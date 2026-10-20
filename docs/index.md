@@ -9,7 +9,7 @@ short, written when the feature works).
 | [`architecture.md`](architecture.md) | developers | ✅ P0, changes only via ADR |
 | [`adr/`](adr/) | developers — decision records 0001…0005 (template: [adr/template.md](adr/template.md)) | ✅ P0 |
 | [`development.md`](development.md) | developers — env setup, xtask tasks | ✅ P0 |
-| [`spikes/`](spikes/) | developers — spike reports S1–S5 | P0, as spikes land |
+| [`../spikes/`](../spikes/) | developers — spike reports S1–S5 (kept outside this repo) | P0, as spikes land |
 | `protocol.md` | integrators — intro + generated method reference | P1 (generator) |
 | `data-formats.md` | users/integrators — schemas, tables from `schemars` | P1 (generator) |
 | `cli.md`, man pages, completions | users — from clap | P1 (generator) |
