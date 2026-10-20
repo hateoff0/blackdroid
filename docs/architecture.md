@@ -1,0 +1,138 @@
+# Architecture
+
+Contract document: changes here require an ADR. Decisions referenced as D-nn; ADRs in `docs/adr/`.
+
+## 1. Shape
+
+```
+ ┌────────────────────────── user session ───────────────────────────────────────┐
+ │  bdroid (CLI) ──┐                                                              │
+ │  bdroid-desktop ┼──► bdroidd ── spawn ──► bdroid-shell (per instance) ◄─ Wayland
+ │  (launcher,     │    (user)        ▲ commands/events  │                        │
+ │   sidebar,      │       │          └──── JSON-RPC ────┘                        │
+ │   overlay)  ────┘       │ spawn: session, adb                                   │
+ └─────────────────────────┼──────────────────────────────────────────────────────┘
+                           │ JSON-RPC over UDS, SO_PEERCRED
+ ┌─────────────────────────▼──────────────────── system (root) ──────────────────┐
+ │  bdroid-rootd ── spawn ──► patched container manager ──► LXC container Android │
+ │     │  closed operation set; validated specs                                   │
+ │     └─► /var/lib/bdroid/{runtimes,images,instances}, overlay, cgroup2,         │
+ │         binderfs, bridge bdroid0 + dnsmasq + nft                               │
+ └────────────────────────────────────────────────────────────────────────────────┘
+```
+
+Hub-and-spoke: every client (CLI, launcher, sidebar, overlay, shell) is a client of `bdroidd`;
+`bdroidd` is the only client of `rootd`. Topology is a deliberate single API surface (D10).
+
+## 2. Design principles
+
+1. **Ponytail ladder** first: reuse → delete → simplest thing; every complication carries a written reason.
+2. **One source of truth per fact**: protocol types in `bdroid-proto`; catalogs as `data/*.toml`;
+   CLI help and protocol schema are generated, never hand-written.
+3. **`trait` only with ≥2 real implementations**; fixed sets are enums (`InputBackend`, `Executor`).
+4. **Files are the database**: TOML/JSON with `schema_version` + migrations (D11).
+5. **Never crash**: no panics on external input; lint-enforced.
+6. **Least privilege**: `rootd` executes a closed set of operations on validated specs; new
+   external bytes enter only through admin authorization (D2, D19, D20; ADR-0002).
+7. **Network is hostile**: HTTPS, pinned hashes, size limits, timeouts, `User-Agent: bdroid/<version>`.
+8. **Spikes before commitments**: S1 (multi-instance), S2 (NVIDIA), S3 (shell), S4 (Tauri-in-shell),
+   S5 (`wl_touch`) each have success criteria + a fallback; each ends in an ADR.
+9. **Honest UX**: the user is told what changes and when ("applies next start"); no silent magic.
+
+## 3. Processes
+
+| Process | User | Lifetime | Responsible for |
+|---|---|---|---|
+| `bdroidd` | user (systemd user unit, socket activation) | while session lives | API, instance state, downloads, supervision of shell/session, ADB, logs |
+| `bdroid-rootd` | root (system unit) | always | narrow privileged operations (§7) |
+| `bdroid-rootd admin …` | root, one-shot via `pkexec` | per command | image/runtime install, setup/uninstall |
+| `bdroid-shell` | user | while a `shell`-mode instance lives | Wayland server for Waydroid, window, scale, input, keymapper (ADR-0004) |
+| `bdroid-desktop` | user | on demand | launcher; sidebar/overlay are extra webview clients of shell (ADR-0005) |
+| container manager (patched Waydroid, python) | root, child of rootd | while instance lives | LXC, mounts, network, binder per instance (ADR-0001) |
+| session (patched Waydroid, python) | user, child of bdroidd | while instance lives | Waydroid session + binder services to Android |
+| `adb server` | user | per instance | dedicated `-P` port per instance |
+
+Instances live and die with the daemon (`KillMode=control-group`); adoption after daemon crash
+is deliberately v1.1+, not v1.0.
+
+## 4. Crates and dependency rules
+
+```
+bdroid-proto ─ types, error kinds, instance schema (serde, ts-rs); no I/O      ≤1.2k LOC
+bdroid-core  ─ pure logic: Draft/resolver, validation, migrations, catalogs,
+                compat, keymap schema, paths                                    ≤3k
+bdroid-client─ async JSON-RPC over UDS (CLI + Tauri)                           ≤0.6k
+bdroidd      ─ daemon                                                           ≤6k
+bdroid-rootd ─ root service + admin                                             ≤2.5k
+bdroid-cli   ─ clap, wizard, formatting                                         ≤3k
+bdroid-shell ─ smithay compositor + keymap engine                              ≤4k
+xtask        ─ dev tasks (zero deps)                                           ≤1k
+apps/desktop ─ Vue (three entries) + src-tauri (2 commands: rpc, subscribe)    ≤0.3k Rust
+```
+
+Arrows point down only: `proto ← core ← everything else`. `core` does no network and spawns no
+processes. HTTP lives only in `bdroidd`; `rootd` has no network. Budgets are machine-checked
+(`cargo xtask loc/deps`); raising them needs an ADR.
+
+## 5. Protocol: `bdroidd`
+
+JSON-RPC 2.0, NDJSON over `$XDG_RUNTIME_DIR/bdroid/bdroidd.sock` (dir 0700, socket 0600).
+One JSON line = one message; line limit 1 MiB (above → disconnect). No batches; parallel
+requests by `id`. First command must be `hello` (proto negotiation, feature list); mismatch →
+`E_PROTO_MISMATCH` + hint. Long operations return `{op_id}` immediately, progress arrives as
+`op.progress` / `op.done` notifications; admin ops raise `auth.required`. Subscriptions:
+`events.*`, `logs.*` with bounded queues (drop-oldest + `daemon.lagged`); responses are never dropped.
+Method namespaces: `daemon instance image runtime translator gpu keymap ui op events logs`.
+This table is the only API description — docs are generated from `bdroid-proto`.
+
+Error model: JSON-RPC `error.code` from `-32000…-32099` (category), stable string in
+`data.kind`: `E_INVALID_PARAMS E_NOT_FOUND E_EXISTS E_STATE E_PRECONDITION E_NETWORK E_VERIFY
+E_DISK_SPACE E_AUTH_DENIED E_CANCELLED E_ROOTD_UNAVAILABLE E_DAEMON_UNAVAILABLE E_PROTO_MISMATCH
+E_START_FAILED E_INTERNAL`; every error carries `message`, `hint`, optional `docs`; CLI exit
+codes map per kind.
+
+## 6. Instance lifecycle
+
+States: `Stopped → Starting → Running → Stopping → Stopped`, plus `Frozen` (from Running) and
+`Broken(reason)` — computed at load (bad TOML, dangling image/runtime refs): broken instances
+list, never crash the daemon. `Starting` substates: `PreparingHost → ContainerUp → AndroidBooting → Ready`.
+
+Start: validate `instance.toml` + installed runtime/images + doctor-lite (`E_PRECONDITION`) →
+allocate ADB port, Wayland socket `bdroid-<id>`, runtime dir → start shell if `display.mode=shell`
+→ `rootd: instance.prepare` + `container.start` (patched container manager; wait D-Bus name) →
+session start with shell's `WAYLAND_DISPLAY` → wait `sys.boot_completed=1` (120 s default) →
+`show-full-ui`, ADB connect if enabled → `Running`.
+
+Failure at step N: roll back N-1…1 in reverse, report `E_START_FAILED{step}`. No auto-restart.
+Operations on one instance are serialized by a single supervisor task (mpsc commands,
+broadcast events). Config layers: built-in → `config.toml` → preset → CLI flags → wizard answers;
+`resolve(layers) → Draft` is a pure function; resolved values land in `instance.toml` (`auto`
+lives only in layers). CLI, wizard and launcher build the same `Draft` and call `instance.create`.
+
+## 7. `rootd` and trust model (ADR-0002)
+
+Socket `/run/bdroid/rootd.sock`, same JSON-RPC framing; `SO_PEERCRED` uid must be in
+`/etc/bdroid/rootd.toml`. Admin operations bypass the socket: one-shot
+`pkexec bdroid-rootd admin <op>`. Closed operation set (§ table in D2/ADR-0002):
+`instance.prepare`, `container.*`, `translator.apply` (sha256 vs release catalog), `gpu.refresh`,
+`image.install` (copy+hash simultaneously, atomic rename), `runtime.install/remove`,
+`image.remove`, `setup`, `uninstall`, `shell.root`.
+
+Forbidden in `rootd`: network, arbitrary exec, client-supplied paths outside `/var/lib/bdroid`
+and `$HOME/.local/share/bdroid`; all file ops via `openat2(RESOLVE_NO_SYMLINKS|RESOLVE_BENEATH)`.
+Principle: without a password, only (a) catalog-pinned bytes, (b) lifecycle of the caller's own
+instances. All new external bytes (OTA images, custom runtimes) require admin authorization.
+
+## 8. Reliability, logs, security posture
+
+External commands: timeouts (30 s default, 120 s start), own process group, `kill_on_drop`.
+Writes: tmp+fsync+rename, `flock` on `instance.toml.lock`. Size limits at every input boundary.
+Logs via `tracing` to `~/.local/state/bdroid/logs/…` (rotation 16 MiB×3, 30 d/256 MiB cap),
+ring buffer 4096 lines feeding `logs.subscribe`; secrets redaction; `bdroid bugreport` sanitizes.
+Android guest is **not** a security boundary (privileged LXC) — stated in README and SECURITY.md.
+
+## 9. Deliberately absent
+
+gRPC/protobuf; databases; apply-loop reconciliation; instance adoption; auto-restart; remote
+catalog; polkit inside rootd; self-updater; traits "for the future"; background "smart"
+optimizations.

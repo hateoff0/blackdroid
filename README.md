@@ -1,0 +1,111 @@
+<div align="center">
+
+# ⬛ blackdroid
+
+**Android on Linux, the way you'd build it yourself.**
+
+A Waydroid superset: multi-instance, runtime bundles, image catalog, ARM translators, ADB,
+and a BlueStacks-style window — no bloatware, no VM, real kernel speed.
+
+<sub>Rust · Tauri · Smithay · Wayland · Waydroid</sub>
+
+![release](https://img.shields.io/badge/release-0.0.0--dev-informational)
+![license](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)
+![linux](https://img.shields.io/badge/platform-Linux-fcc01e)
+![rust](https://img.shields.io/badge/language-Rust-000000)
+![wayland](https://img.shields.io/badge/display-Wayland-c95d3b)
+
+[Docs](docs/index.md) · [Architecture](docs/architecture.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Roadmap](#capabilities)
+
+> Native speed is not a benchmark trick — it is a container sharing your kernel.
+
+</div>
+
+> **Status: P0 bootstrap.** The repository is a green workspace with CI, lints and decision
+> records (ADRs). No user-visible binary exists yet. First CLI release target: `0.1` (P1 core).
+
+## 🧭 At a Glance
+
+| Layer | Technology | What you get |
+|---|---|---|
+| Core | `bdroidd` + `bdroid-rootd` (Rust, JSON-RPC over a Unix socket) | one API for CLI, launcher, shell; a narrow root service that only runs validated operations |
+| Runtime | pinned Waydroid **bundles** in an isolated prefix + our patch-set | several instances in parallel, version management, no system `waydroid` |
+| GPU | Mesa `venus` / NVIDIA stack (wrapped upstream setup) | 3D acceleration on AMD/Intel and NVIDIA, per-driver compat matrix |
+| Window | `bdroid-shell` (Smithay compositor) | fixed Android resolution + free window resize, F11, hotkeys, built-in keymapper |
+| UI | Tauri 2 + Vue 3 (launcher, sidebar, overlay) | BlueStacks-style control panel in en/ru |
+| Apps | ADB first-class, ARM translators (Houdini/NDK) | `bdroid adb install app.apk`, ARM-only apps on x86_64 |
+
+## 📌 Project Facts
+
+| | |
+|---|---|
+| License | GPL-3.0-or-later |
+| Language | Rust (edition 2024), Vue 3 / TypeScript for the UI |
+| Display server | Wayland (X11 is not a target) |
+| Android | official Android 13 images (LineageOS 20), system/vendor channels |
+| Host | Linux with kernel `binder` support; AMD/Intel and NVIDIA GPUs |
+| Security model | Android guest is **not** a security boundary (privileged LXC, as upstream Waydroid) |
+
+## ⏱️ 30-Second Tour
+
+Planned CLI (ships in `0.1`); commands are not implemented yet.
+
+```text
+bdroid doctor                 # verify the host: binder, KVM-free, GPU, drivers
+bdroid image install official/a13/gapps
+bdroid create gaming --quick  # wizard-free defaults from a preset
+bdroid start gaming           # container up, Android boots, window opens
+bdroid adb install game.apk   # ADB is first-class, per instance
+bdroid ls
+gaming    running   a13/gapps   venus   1080x1920
+```
+
+## 🚀 Quick Start
+
+Nothing to install yet — this section lands with `0.1` (`install.sh`, `bdroid setup`).
+Today the developer flow is:
+
+1 · **Clone** the repository and `cd blackdroid`.
+2 · **Toolchain**: `rustup` reads `rust-toolchain.toml`; `cargo install cargo-deny`.
+3 · **Verify**: `cargo xtask ci` is green.
+
+## 🧩 Capabilities
+
+- **Multi-instance** (S1): a parameterized Waydroid patch-set runs several containers side by side — separate `/data`, network, binder nodes.
+- **Runtime bundles** (D1): the exact Waydroid tag + patches, hash-verified, installed under a private prefix; switch and roll back versions.
+- **Image catalog** (D3): official A13 system/vendor channels, resumable downloads, sha256 verification.
+- **ARM translators** (D7/WS pins): auto-install Houdini/NDK per instance; `abilist` verified afterwards.
+- **GPU modes** (D18): Mesa venus on AMD/Intel; NVIDIA via a wrapped upstream setup, driver-change detection (`gpu refresh`).
+- **Window & keymaps** (D4/D6): compositor-drawn window, scale, F11, keymap profiles (`tap`, `dpad`, `aim`, `fire`) injecting `wl_touch`.
+
+## 🖥️ Host Requirements
+
+**Required**
+
+- Linux, kernel with `binder`/`binderfs` (Arch and Debian/Ubuntu kernels ship it)
+- Wayland session (Plasma 6, GNOME, Hyprland)
+- LXC + networking primitives (managed by `bdroid setup`, root via `pkexec`)
+
+**Optional — each one unlocks exactly one feature**
+
+- NVIDIA driver + the waydroid-nvidia stack → NVIDIA GPU mode
+- ARM translator blobs (downloaded on request, not redistributed) → ARM-only apps
+
+## 🚫 Honest limits
+
+- The Android container is privileged LXC: a compromised app escaping it is **not** protected against (same as upstream Waydroid).
+- No Windows/macOS, no QEMU/VM path, no root-for-apps (Magisk), no IMEI/phone number, no anti-cheat/Play Integrity bypass — these are out of scope by design, not "later, maybe".
+- Needs Wayland; X11 sessions and ARM hosts are not targets.
+- Multi-instance and NVIDIA behaviour depend on spike outcomes S1/S2/S3 — fallbacks are recorded in the ADRs.
+
+## 📚 Documentation
+
+[docs/index.md](docs/index.md) — map of everything. Decisions: [docs/adr/](docs/adr/). Dev setup: [docs/development.md](docs/development.md).
+
+## 🤝 Contributing
+
+Read [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md) (yes, AI agents have rules here). Conventional Commits, `cargo xtask ci` green, budgets respected.
+
+## ⚖️ License
+
+GPL-3.0-or-later. Derivatives and attributions: `NOTICE`/`THIRD_PARTY.md` (added with P6).
