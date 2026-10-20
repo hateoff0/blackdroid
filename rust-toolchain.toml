@@ -1,0 +1,4 @@
+# Pin the toolchain (plan 08 §1): bump deliberately, MSRV = stable - 2.
+[toolchain]
+channel = "1.96.0"
+components = ["rustfmt", "clippy"]

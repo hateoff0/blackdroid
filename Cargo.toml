@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# blackdroid workspace. Version lives only here (plan 08 §5).
+[workspace]
+resolver = "3"
+members = ["xtask"]
+# Crates land with P1 (plan 01 §3); keep the list in sync with xtask's crate table.
+# - crates/bdroid-proto   protocol types, error kinds, instance schema (no I/O)
+# - crates/bdroid-core    pure logic: Draft/resolver, validation, migrations, catalogs
+# - crates/bdroid-client  async JSON-RPC client over UDS
+# - crates/bdroidd        daemon
+# - crates/bdroid-rootd   root service + admin
+# - crates/bdroid-cli     clap, wizard, formatting
+# - crates/bdroid-shell   smithay compositor + keymap engine
+# - apps/desktop/src-tauri
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.94"
+license = "GPL-3.0-or-later"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+# "Never crash" (plan 00 §3): enforced in non-test code via cfg_attr in crate roots;
+# these also fire in tests, so keep them at warn here and deny per-crate.
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+todo = "warn"
+dbg_macro = "warn"

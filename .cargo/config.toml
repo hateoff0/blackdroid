@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# `cargo xtask <task>` dispatches through the xtask workspace member.
+[alias]
+xtask = "run --quiet --package xtask --"
