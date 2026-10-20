@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: commit-lint
+on:
+  pull_request:
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Lint commit subjects
+        env:
+          RANGE: ${{ github.event.pull_request.base.sha }}..${{ github.head_sha }}
+        run: cargo xtask commit-lint --range "$RANGE"
+      - name: Lint PR title
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: cargo xtask commit-lint --title "$PR_TITLE"
