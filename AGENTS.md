@@ -63,7 +63,7 @@ all other crates consume it.
 - `cargo xtask ci` must be green on every PR; agents run it before declaring work done.
 - Spike before commitment: an uncertain technology gets a timeboxed spike with success criteria and
   a fallback; each spike ends in an ADR.
-- Documentation classes (plan 11 §2): ADRs/architecture by hand, short; reference docs generated;
+- Documentation classes: ADRs/architecture by hand, short; reference docs generated;
   guides after the feature works. Do not create hand-written reference copies.
 
 ## Hygiene

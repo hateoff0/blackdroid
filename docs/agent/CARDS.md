@@ -1,0 +1,161 @@
+# Task cards
+
+One card = one agent session. Cards are self-contained: a fresh session (after a context
+compaction) must be able to finish the card without re-reading the 12-file plan.
+
+**Every card starts with the same preamble:**
+
+1. Read `docs/agent/DIGEST.md` (ground truth, terms, decisions) and `STATE.md`.
+2. Evidence rules are binding (D22): a cause is only established by a control run; label every
+   claim `verified` (command + raw log path) / `inferred` / `unknown`; a report without raw logs
+   is rejected. Environment details come from `ENV.private.md` (outside the repo), never from
+   memory — do not write hardware, distro or driver versions into repo files.
+3. Long operations: run in the background, write to a log file, poll at most 8 times; if nothing
+   changes across polls, stop and report. Never block a single call for more than 2 minutes.
+4. Root: only through documented wrappers; log every privileged command with timestamp
+   (`YYYY-MM-DDTHH:MM:SS+05:00` + full command) into the spike's `root-cmds.log`. Never create
+   global sudoers entries. Never touch persistent host configuration
+   (`/etc/...`, systemd units, firewall persistence) — runtime changes only, and revert them in
+   the same session.
+5. Cleanup: `spikes/S1/cleanup.sh --dry-run` then `--status`; use `--apply` only for the card's
+   own instances. The script never deletes instance data.
+6. Report: verdict (PASS / FAIL / TBD), per-criterion table, raw log paths, open questions,
+   next card to run. Deviations from the plan are proposals (ADR draft), never code.
+
+**Stop conditions (all cards):** a step needs host-persistent changes, a reboot, a driver swap,
+a second machine, or a decision the plan marks as human-gated → stop and report; do not improvise.
+
+---
+
+## S2.1 — patch set on stock, one instance
+
+Goal: reproduce the S2.0 control result with our fork patch set (no functional divergence).
+
+Read: `docs/adr/0018`, `docs/adr/0019`, `runtime/patches/s1-on-wdn/{BASE,SERIES,SHA256SUMS}`,
+`../docs/spikes/S2-control-report.md` (baseline to reproduce), `plan/09` §1.2 (S2.0/S2.1 rows).
+
+Steps:
+1. Fresh tree at `BASE`; `git apply --check` then `git am` the series. Record output.
+2. Build/install the fork the way the spike packaging does (`spikes/S2/wdn/packaging/aur`).
+3. One instance; start container + session; log time to `sys.boot_completed=1`.
+4. Run the upstream release-gate battery (same suite, unmodified): stage `gatebin/`, `gatedata/`,
+   `gateref/`, `gatepay/` into the instance's host-side data dir
+   (`$XDG_DATA_HOME/waydroid-<n>/data/local/tmp/…`, guest path `/data/local/tmp/…`), then run
+   the suite's `run-all.sh` with `LD_LIBRARY_PATH=/data/local/tmp/gatepay` through
+   `lxc-attach` (needs `export PATH=/system/bin`). Use the vendor's
+   `native/release/run-gpu-gfx-gate.sh` as the reference for the staging layout.
+5. Record host-side proof: `nvidia-smi --query-compute-apps`, guest `getprop` for
+   `ro.hardware.egl|vulkan|gralloc`, `dumpsys SurfaceFlinger` backend line.
+
+Acceptance: same verdicts as the baseline (10/11 `rc=0`; `gl-gradient` failing by ≤1 LSB is the
+known upstream reference tolerance); guest Vulkan device is the real GPU (not `llvmpipe`);
+boot time logged; no writes to the stock instance dir.
+
+Stop: patches do not apply cleanly; battery cannot be staged; GPU path falls back to software.
+
+---
+
+## S2.2 — two guests on one GPU
+
+Goal: two instances render simultaneously on one NVIDIA GPU; no leaks; teardown is clean.
+
+Read: this card's S2.1 result, `docs/adr/0019` (network), `plan/02` §4 (resource table),
+`spikes/S1/cleanup.sh`.
+
+Steps:
+1. Instance A as in S2.1. Instance B: same image, its own work dir, its own bridge (patch-set
+   form), its own venus socket dir (`/run/waydroid-venus-<id>/venus.sock` for `venus` mode;
+   `nvidia-prolapse` mode needs no socket).
+2. Verify network per ADR-0019: both guests get DHCP leases (no static applier), firewall rules
+   present for both bridges, ping gateway and 1.1.1.1 from both.
+3. Run the battery on A and B concurrently; record both logs with timestamps.
+4. Leak counters before/after ≥ 20 start/stop cycles, compared with the recorded baseline:
+   binderfs mounts, bridges, veth, dnsmasq, lxc processes, loop/overlay mounts, cgroup dirs,
+   nft chains/sets, netns. `Session.Stop()` also stops the container — count cycles accordingly.
+5. Stopping A must leave B running: verify `sys.boot_completed` and one battery case on B after
+   A is stopped.
+6. `cleanup.sh --dry-run` for the card's instances, then `--apply`; `--status` must be empty.
+
+Acceptance: both guests render (real GPU device string, VRAM allocations visible host-side);
+no counter above baseline; no crash in 30 min overlap; clean teardown.
+
+Stop: a second guest makes the first lose its GPU context (record it — that is a real finding,
+it changes D18's scope); venus multi-client unsupported on this driver stack.
+
+---
+
+## S2.3 — driver change detection
+
+Goal: after the NVIDIA driver version changes, a start must refuse with a precondition error and
+a repair hint, not start a broken guest.
+
+Read: `plan/02` §6 (GPU modes, driver binding), `spikes/S2/wdn/pkg/waydroid-nvidia-bin/usr/lib/
+waydroid-nvidia/driver-update-note`, `native/dev/driver-mode`.
+
+Steps: record `/sys/module/nvidia/version` and the vendor's recorded mode/driver files; change
+**only the recorded version file** (do not reload kernel modules, do not reboot) and start the
+instance; observe verdict, message and exit code.
+
+Acceptance: start refuses with `E_PRECONDITION` (or upstream's equivalent), names the expected
+and found version, and suggests the refresh action; after restoring the file, start succeeds.
+
+Stop: if a real driver swap is required to reproduce (module reload/reboot) → stop, report.
+
+---
+
+## S2.4 — upstream setup wrapped in a mount namespace (D18)
+
+Goal: run the unmodified upstream `waydroid-nvidia-setup` with `/var/lib/waydroid` bind-mounted
+to an instance dir; the wrapper is what we ship.
+
+Read: `plan/02` §6.3, `spikes/S2/wdn/pkg/.../usr/bin/waydroid-nvidia-setup`, `docs/adr/0018`.
+
+Steps: snapshot the stock dir (mtimes + hashes of the files setup writes);
+`unshare -m` + `mount --rbind <instance-dir> /var/lib/waydroid`; run setup with the same arguments
+as S2.0; compare outputs; verify the stock dir is untouched and the instance dir contains the
+produced vendor image and mode files.
+
+Acceptance: setup completes with no patch to its source; stock dir byte-identical afterwards;
+instance boots with the produced image (S2.0 acceptance applies).
+
+Stop: setup requires network writes to fixed host paths that cannot be redirected (record them —
+that narrows D18 to the "port a subset" branch).
+
+---
+
+## S1 acceptance — machine criteria
+
+Goal: close ADR-0018's "not verified" list; the verdict becomes a machine-checked gate.
+
+Read: `docs/adr/0018` (Not verified section), `plan/09` §1.2 S1 row, `spikes/S1/{RUNBOOK,cleanup.sh,logs/}`,
+`docs/adr/0019`.
+
+Steps: ≥ 20 start/stop cycles of two instances with baseline-diff counters (list in S2.2 step 4);
+≥ 5 repeated `adb connect` per instance; boot time per cycle logged; "stop A leaves B" check;
+`/data` isolation (marker file in A invisible from B, both host-side and guest-side views);
+`/proc/mounts` masking check (host metadata must not be visible in the guest); AppArmor profile
+presence on the host; second OS/kernel run is a follow-up on other hardware.
+
+Acceptance: every counter equals baseline within tolerance; all criteria logged by `xtask integ`
+(a script that runs the checks and diffs against a stored baseline JSON).
+
+Stop: any counter grows monotonically across cycles (leak) → stop, report with data; no AppArmor
+on the host → record `unknown`, do not simulate.
+
+---
+
+## Report template
+
+```
+Card: <id>   Date: <ISO>   Model: <agent model>
+Verdict: PASS | FAIL | TBD
+Criteria:
+  <criterion>  ->  PASS/FAIL  [<verified|inferred|unknown>]  evidence: <command> → <log path>
+Environment: from ENV.private.md (do not restate in the repo)
+Raw logs: <paths>
+Root commands: <path to root-cmds.log>
+Reverted: <runtime changes rolled back, how>
+Findings (new): <what the plan did not predict>
+Proposed ADR (if any): <title + one-paragraph rationale>
+Next: <card id>
+```
