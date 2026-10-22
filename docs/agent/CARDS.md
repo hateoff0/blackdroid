@@ -104,17 +104,29 @@ Harness, `spikes/S2/` (self-checked: `sh -n` + verdict logic positive/negative):
   processes mapped to each container's cgroup), `host_no_leak_growth` (host waydroid mount count),
   `both_containers_running`.
 - `s22-cleanup.sh` (root) — net rules for every bridge, guest marker removal, leaked-spec sweep.
+- `s22-start.sh <inst>` (root) — starts the non-default container: per-instance binderfs mount
+  (`/dev/binderfs-<inst>`), overlay rootfs mount and `lxc-start` all need CAP_SYS_ADMIN and the host
+  sudoers is narrow, so root runs `waydroid -n <inst> container start` with `HOME`/`XDG_DATA_HOME`
+  pinned to the instance owner (keeps the `/data` bind inside the user's tree, as baked in the
+  pre-generated `config_session`), then chowns the user tree back. Instance name is validated.
 
-Steps (this host, 2026-10-22: `inst1`/`inst2` already exist from the S1 spike, and
-`/var/lib/waydroid/inst{1,2}/images/{system,vendor}.img` are byte-identical to the shared
-NVIDIA-staged `/var/lib/waydroid/images/` (hash-verified) — instance 2 needs no init):
-1. user: `waydroid session stop` (Session.Stop also stops the default container), then
-   `waydroid -n inst2 start`.
+Steps (this host, 2026-10-22: `inst1`/`inst2` exist from the S1 spike; their
+`images/{system,vendor}.img` are byte-identical to the shared NVIDIA-staged
+`/var/lib/waydroid/images/` — hash-verified, so no `init` is needed):
+1. user: `waydroid session stop` (Session.Stop also stops the default container).
 2. root: `sh spikes/S2/s22-ns-setup.sh inst2` — the D18 run of the unmodified upstream setup.
-3. user: `waydroid -n inst2 session start`, then `waydroid session start` (two sessions: own
-   terminal each, or `setsid … >/tmp/s22-session-<inst>.log 2>&1 &`).
-4. root: `sh spikes/S2/s22-gate.sh` → read `spikes/S2/logs-s22/verdict.txt`.
-5. root: `sh spikes/S2/s22-cleanup.sh` when done.
+3. root: `sh spikes/S2/s22-start.sh inst2`.
+4. user: `waydroid session start` (the default guest's session; instance 2 runs headless, see gap).
+5. root: `sh spikes/S2/s22-gate.sh` → read `spikes/S2/logs-s22/verdict.txt`.
+6. root: `sh spikes/S2/s22-cleanup.sh` when done.
+
+Known gap, deliberately not worked around (ADR proposal; plan 02 §4): the stock system D-Bus policy
+allows only the exact name `id.waydro.Container`, so the per-instance daemon name
+`id.waydro.Container-<inst>` cannot be owned — the daemon exits right after the container comes up
+(the container stays running: lxc is detached, same as the stock unit's process) and the
+per-instance UI session cannot connect. The fix is one static `own_prefix="id.waydro.Container"` in
+the upstream policy, not an ad-hoc host patch. The gate needs no D-Bus (`lxc-attach` + host-visible
+`/data`), so the acceptance criteria stand.
 
 Extra machine checks the card demands beyond the harness (run by hand, record in the report):
 `sh spikes/S1/counters.sh > base.txt` before and `> snap.txt` after ≥20 start/stop cycles, then
