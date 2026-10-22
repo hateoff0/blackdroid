@@ -106,11 +106,25 @@ Harness, `spikes/S2/` (self-checked: `sh -n` + verdict logic positive/negative):
   processes mapped to each container's cgroup), `host_no_leak_growth` (host waydroid mount count),
   `both_containers_running`.
 - `s22-cleanup.sh` (root) — net rules for every bridge, guest marker removal, leaked-spec sweep.
-- `s22-start.sh <inst>` (root) — starts the non-default container: per-instance binderfs mount
-  (`/dev/binderfs-<inst>`), overlay rootfs mount and `lxc-start` all need CAP_SYS_ADMIN and the host
-  sudoers is narrow, so root runs `waydroid -n <inst> container start` with `HOME`/`XDG_DATA_HOME`
-  pinned to the instance owner (keeps the `/data` bind inside the user's tree, as baked in the
-  pre-generated `config_session`), then chowns the user tree back. Instance name is validated.
+- `s22-start.sh <inst>` (root) — brings a non-default instance up. Starts the **supervisor**
+  (`waydroid -n <inst> container start`: per-instance binderfs mount, overlay rootfs and `lxc-start`
+  need CAP_SYS_ADMIN, the host sudoers is narrow) detached, then the **instance's own session client**
+  as the owner (`waydroid -n <inst> session start`, via `runuser`). The supervisor only owns its D-Bus
+  name and waits in epoll; the session client calls `Start()` and drives first boot, so starting the
+  supervisor alone leaves the container STOPPED forever (observed 2026-10-22: 12 min idle, empty log).
+  Logs `/var/log/bdroid-spike-s22-{daemon,session}-<inst>.log` — root-owned dir, because a user-owned
+  file of the same name in sticky `/tmp` made root's redirect fail with `EACCES` — and
+  `PYTHONUNBUFFERED=1`, because Python block-buffers stdout into a file and the log was empty for the
+  whole first boot. Kills stale per-instance `waydroid -n <inst> {container,session} start` processes
+  first (a leftover supervisor holds the D-Bus name; the stock unit has no `-n`, so it is not
+  matched). Polls up to 600s for RUNNING. `HOME`/`XDG_DATA_HOME` pinned to the instance owner keeps
+  the `/data` bind inside the user's tree (as baked in the pre-generated `config_session`); the tree
+  is chowned back afterwards. Instance name is validated.
+- `s22-status.sh [inst]` (root, **read-only**) — answers "why is the container not RUNNING?":
+  supervisor liveness and where it blocks (process state, `wchan`, unix sockets, 5s `strace` sample),
+  per-instance waydroid log tail, supervisor/session log tails, `waydroid-container` journal tail,
+  owned `id.waydro.*` names on the system bus, staging layout, `.bootcomplete`, bridges. Safe to run
+  while a start is in flight.
 
 Steps (this host, 2026-10-22: `inst1`/`inst2` exist from the S1 spike; their
 `images/{system,vendor}.img` are byte-identical to the shared NVIDIA-staged
@@ -121,22 +135,24 @@ Steps (this host, 2026-10-22: `inst1`/`inst2` exist from the S1 spike; their
 2. user: `setsid waydroid session start >/tmp/s22-i1.log 2>&1 &`, then `waydroid status` must show
    the default container RUNNING (Session.Start starts the container as well).
 3. root: `sh spikes/S2/s22-ns-setup.sh inst2` — the D18 run of the unmodified upstream setup.
-4. root: `sh spikes/S2/s22-start.sh inst2` — detaches the instance daemon (log
-   `/tmp/s22-daemon-<inst>.log`) and returns once lxc reports RUNNING. Never Ctrl-C that daemon:
-   SIGINT is Session.Stop, which stops the container (this made the first attempt look like a hang).
+4. root: `sh spikes/S2/s22-start.sh inst2` — starts the supervisor and the instance's session client,
+   both detached; returns when lxc reports RUNNING (first start = 5-10 min, guest APEX rebuild). If it
+   does not come up: `sh spikes/S2/s22-status.sh inst2` (root, read-only) says where it is blocked.
+   Never Ctrl-C: SIGINT is Session.Stop, which stops the container.
 5. root: `mkdir -p spikes/S2/logs-s22 && sh spikes/S2/s22-gate.sh | tee spikes/S2/logs-s22/gate.txt`
    → read `spikes/S2/logs-s22/verdict.txt` (10 GATE). The gate adds the per-instance bridge net
-   rules (ADR-0019) itself; instance 2 runs headless, see the gap below.
+   rules (ADR-0019) itself; instance 2 runs with its own session client (a second compositor window).
 6. root: `sh spikes/S2/s22-cleanup.sh` — sweeps firewall rules from the live ruleset, so it also
    clears rules whose bridge `waydroid session stop` already destroyed.
 
-Known gap, deliberately not worked around (ADR proposal; plan 02 §4): the stock system D-Bus policy
-allows only the exact name `id.waydro.Container`, so the per-instance daemon name
-`id.waydro.Container-<inst>` cannot be owned — the daemon exits right after the container comes up
-(the container stays running: lxc is detached, same as the stock unit's process) and the
-per-instance UI session cannot connect. The fix is one static `own_prefix="id.waydro.Container"` in
-the upstream policy, not an ad-hoc host patch. The gate needs no D-Bus (`lxc-attach` + host-visible
-`/data`), so the acceptance criteria stand.
+D-Bus, corrected 2026-10-22 (the earlier note in this card was wrong): the S1 spike installed
+`/etc/dbus-1/system.d/waydroid-s1-<inst>.conf` on this host (`<policy user="root"><allow
+own="id.waydro.Container-<inst>"/>` + send/receive), so the root supervisor **does** own
+`id.waydro.Container-<inst>` and it appears in the system bus `ListNames` (observed). Nothing on this
+host blocks the per-instance session client — and that client is not optional: it is what starts the
+container (step 4). For the product the requirement is unchanged: one static
+`own_prefix="id.waydro.Container"` in the upstream policy (plan 02 §4, ADR proposal), not per-instance
+conf files; the files on this host are spike-only artifacts and must not be treated as the design.
 
 Extra machine checks the card demands beyond the harness (run by hand, record in the report):
 `sh spikes/S1/counters.sh > base.txt` before and `> snap.txt` after ≥20 start/stop cycles, then
