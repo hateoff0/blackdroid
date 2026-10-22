@@ -31,7 +31,7 @@ a second machine, or a decision the plan marks as human-gated → stop and repor
 
 Goal: reproduce the S2.0 control result with our fork patch set (no functional divergence).
 
-Read: `docs/adr/0018`, `docs/adr/0019`, `runtime/patches/s1-on-wdn/{BASE,SERIES,SHA256SUMS}`,
+Read: `docs/adr/0018`, `docs/adr/0019`, `runtime/patches/s1-on-wdn-v1/{BASE,SERIES,SHA256SUMS}`,
 `../docs/spikes/S2-control-report.md` (baseline to reproduce), `plan/09` §1.2 (S2.0/S2.1 rows).
 
 Steps:
@@ -50,6 +50,29 @@ Steps:
 Acceptance: same verdicts as the baseline (10/11 `rc=0`; `gl-gradient` failing by ≤1 LSB is the
 known upstream reference tolerance); guest Vulkan device is the real GPU (not `llvmpipe`);
 boot time logged; no writes to the stock instance dir.
+
+Harness (this host, `/home/user/Downloads/blackdroid/spikes/S2/`, scripts are the only root
+channel: narrow sudoers + root-owned 0555 wrappers, journal in `/var/log/bdroid-spike-cmds.log`):
+`s21-preflight.sh` (user, read-only, prints the order) → `s21-install.sh` (root) → user
+`waydroid session start` (FOREGROUND - Ctrl-C kills the session; keep that terminal open, or
+`setsid waydroid session start >/tmp/s21-session.log 2>&1 &`) → `s21-wait.sh` (user, session-liveness poll) → `s21-gate.sh` (root) → `s21-cleanup.sh`
+(root). Verdicts print as `GATE <id>: PASS|FAIL` in `spikes/S2/logs-s21/gate-verdict.txt`;
+guest-network lines print as `INFO` because stock fails them too (ADR-0019) - they are not an
+S2.1 pass condition. The gate refuses to run under host load (needs >=4 GB available RAM, GPU
+<=20 % util, <=2 GB used): the 11-case battery's wall time is only comparable to the S2.0
+baseline (227 s) on a quiet GPU. The 16 GATE ids: container_running, patch_set_installed,
+boot_completed, boot_under_5min, gpu_device_nodes_in_guest, guest_nvidia_egl_gralloc,
+surfaceflinger_not_swiftshader, gpu_render_evidence (a guest binary in
+`nvidia-smi --query-compute-apps`, immune to host GPU users), battery_ran_all_cases (11 cases and
+the `total_seconds` marker), battery_no_new_failures, gradient_within_baseline_tolerance,
+gl_dmabuf_pass, vulkan_cases_pass, data_marker_roundtrip, suite_no_host_oom.
+`s21-rollback.sh` restores the stock manager tree from
+`/var/lib/bdroid-spike/waydroid-stock`.
+
+Baseline facts to reproduce (S2.0, stock, `spikes/S2/logs/`): `sys.boot_completed` ~2 min;
+10/11 battery cases `rc=0`; `gl-gradient` fails by 1 LSB (160/4096 px); Vulkan device
+`example-gpu (NVK NV1B5)`; SurfaceFlinger `GLES: … ANGLE …`, no SwiftShader;
+`/dev/nvidia0` in the guest; guest IPv4 absent on stock (empty dnsmasq lease).
 
 Stop: patches do not apply cleanly; battery cannot be staged; GPU path falls back to software.
 
