@@ -1,0 +1,31 @@
+From 8cf51a0f1a1f58d266cc3bef2946c21c51eed6a5 Mon Sep 17 00:00:00 2001
+From: hateoff0 <vasilhayatoff@gmail.com>
+Date: Tue, 20 Oct 2026 22:10:04 +0500
+Subject: [PATCH 06/13] fix(instance): retarget config_nodes include path to
+ container dir
+
+---
+ tools/helpers/lxc.py | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/tools/helpers/lxc.py b/tools/helpers/lxc.py
+index 09a1d84..b6cbb55 100644
+--- a/tools/helpers/lxc.py
++++ b/tools/helpers/lxc.py
+@@ -168,11 +168,13 @@ def set_lxc_config(args):
+     if inst != "default":
+         # S1: retarget stock templates at per-instance paths (config.set_instance)
+         expr = ("s|/var/lib/waydroid|{}|g;s|waydroid0|{}|g;"
++                "s|/lxc/waydroid/|/lxc/{}|g;"
+                 "s|lxc\\.uts\\.name = waydroid$|lxc.uts.name = {}|;"
+                 "s|lxc\\.utsname = waydroid$|lxc.utsname = {}|").format(
+                     tools.config.defaults["work"],
+                     tools.config.defaults["bridge"],
+                     tools.config.defaults["container_name"],
++                    tools.config.defaults["container_name"],
+                     tools.config.defaults["container_name"])
+         command = ["sed", "-i", expr, lxc_path + "/config"]
+         tools.helpers.run.user(args, command)
+-- 
+2.56.0
+

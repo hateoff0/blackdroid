@@ -1,0 +1,47 @@
+From cc68246f597d03a5b46340fa13bc34915e6b6e2d Mon Sep 17 00:00:00 2001
+From: hateoff0 <vasilhayatoff@gmail.com>
+Date: Tue, 20 Oct 2026 22:18:21 +0500
+Subject: [PATCH 08/16] fix(instance): allocate suffixed binder domains on
+ every probe (binderfs remount wipes them)
+
+---
+ tools/helpers/drivers.py | 14 ++++++++++----
+ 1 file changed, 10 insertions(+), 4 deletions(-)
+
+diff --git a/tools/helpers/drivers.py b/tools/helpers/drivers.py
+index 37f1d06..d1b6d42 100644
+--- a/tools/helpers/drivers.py
++++ b/tools/helpers/drivers.py
+@@ -74,19 +74,25 @@ def probeBinderDriver(args):
+     has_binder = False
+     has_vndbinder = False
+     has_hwbinder = False
++    # S1: suffixed domains live in binderfs only (not module params), and a
++    # binderfs remount wipes them; allocate unconditionally (EEXIST ignored).
++    if tools.config.defaults.get("bus_suffix", ""):
++        binder_dev_nodes.extend(suffixed(args, BINDER_DRIVERS))
++        binder_dev_nodes.extend(suffixed(args, VNDBINDER_DRIVERS))
++        binder_dev_nodes.extend(suffixed(args, HWBINDER_DRIVERS))
+     for node in suffixed(args, BINDER_DRIVERS):
+         if os.path.exists("/dev/" + node):
+             has_binder = True
+-    if not has_binder:
+-        binder_dev_nodes.extend(suffixed(args, BINDER_DRIVERS))
+     for node in suffixed(args, VNDBINDER_DRIVERS):
+         if os.path.exists("/dev/" + node):
+             has_vndbinder = True
+-    if not has_vndbinder:
+-        binder_dev_nodes.extend(suffixed(args, VNDBINDER_DRIVERS))
+     for node in suffixed(args, HWBINDER_DRIVERS):
+         if os.path.exists("/dev/" + node):
+             has_hwbinder = True
++    if not has_binder:
++        binder_dev_nodes.extend(suffixed(args, BINDER_DRIVERS))
++    if not has_vndbinder:
++        binder_dev_nodes.extend(suffixed(args, VNDBINDER_DRIVERS))
+     if not has_hwbinder:
+         binder_dev_nodes.extend(suffixed(args, HWBINDER_DRIVERS))
+ 
+-- 
+2.56.0
+

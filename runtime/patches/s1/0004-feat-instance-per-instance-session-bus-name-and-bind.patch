@@ -1,0 +1,131 @@
+From 0767501a27e27221639cd6a4cee722b3e3226561 Mon Sep 17 00:00:00 2001
+From: hateoff0 <vasilhayatoff@gmail.com>
+Date: Tue, 20 Oct 2026 21:52:44 +0500
+Subject: [PATCH 04/13] feat(instance): per-instance session bus name and
+ binderfs nodes
+
+---
+ tools/actions/session_manager.py |  2 +-
+ tools/helpers/drivers.py         | 33 ++++++++++++++++++++------------
+ tools/helpers/ipc.py             |  5 +++--
+ 3 files changed, 25 insertions(+), 15 deletions(-)
+
+diff --git a/tools/actions/session_manager.py b/tools/actions/session_manager.py
+index 4e8426c..1ae452e 100644
+--- a/tools/actions/session_manager.py
++++ b/tools/actions/session_manager.py
+@@ -39,7 +39,7 @@ def service(args, looper):
+ 
+ def start(args, unlocked_cb=None, background=True):
+     try:
+-        _name = dbus.service.BusName("id.waydro.Session", dbus.SessionBus(), do_not_queue=True)
++        _name = dbus.service.BusName("id.waydro.Session" + tools.config.defaults.get("bus_suffix", ""), dbus.SessionBus(), do_not_queue=True)
+     except dbus.exceptions.NameExistsException:
+         logging.error("Session is already running")
+         if unlocked_cb:
+diff --git a/tools/helpers/drivers.py b/tools/helpers/drivers.py
+index 3045ee5..a18c059 100644
+--- a/tools/helpers/drivers.py
++++ b/tools/helpers/drivers.py
+@@ -30,6 +30,11 @@ HWBINDER_DRIVERS = [
+     "hwbinder"
+ ]
+ 
++def suffixed(args, base_list):
++    # S1: per-instance binderfs nodes -> per-instance binder domains
++    sfx = tools.config.defaults.get("bus_suffix", "")
++    return [n + sfx for n in base_list]
++
+ 
+ def isBinderfsLoaded(args):
+     with open("/proc/filesystems", "r") as handle:
+@@ -69,21 +74,21 @@ def probeBinderDriver(args):
+     has_binder = False
+     has_vndbinder = False
+     has_hwbinder = False
+-    for node in BINDER_DRIVERS:
++    for node in suffixed(args, BINDER_DRIVERS):
+         if os.path.exists("/dev/" + node):
+             has_binder = True
+     if not has_binder:
+-        binder_dev_nodes.append(BINDER_DRIVERS[0])
+-    for node in VNDBINDER_DRIVERS:
++        binder_dev_nodes.append(suffixed(args, BINDER_DRIVERS)[0])
++    for node in suffixed(args, VNDBINDER_DRIVERS):
+         if os.path.exists("/dev/" + node):
+             has_vndbinder = True
+     if not has_vndbinder:
+-        binder_dev_nodes.append(VNDBINDER_DRIVERS[0])
+-    for node in HWBINDER_DRIVERS:
++        binder_dev_nodes.append(suffixed(args, VNDBINDER_DRIVERS)[0])
++    for node in suffixed(args, HWBINDER_DRIVERS):
+         if os.path.exists("/dev/" + node):
+             has_hwbinder = True
+     if not has_hwbinder:
+-        binder_dev_nodes.append(HWBINDER_DRIVERS[0])
++        binder_dev_nodes.append(suffixed(args, HWBINDER_DRIVERS)[0])
+ 
+     if len(binder_dev_nodes) > 0:
+         if not isBinderfsLoaded(args):
+@@ -124,21 +129,21 @@ def setupBinderNodes(args):
+     has_hwbinder = False
+     if args.vendor_type == "MAINLINE":
+         probeBinderDriver(args)
+-        for node in BINDER_DRIVERS:
++        for node in suffixed(args, BINDER_DRIVERS):
+             if os.path.exists("/dev/" + node):
+                 has_binder = True
+                 args.BINDER_DRIVER = node
+         if not has_binder:
+             raise OSError('Binder node "binder" for waydroid not found')
+ 
+-        for node in VNDBINDER_DRIVERS:
++        for node in suffixed(args, VNDBINDER_DRIVERS):
+             if os.path.exists("/dev/" + node):
+                 has_vndbinder = True
+                 args.VNDBINDER_DRIVER = node
+         if not has_vndbinder:
+             raise OSError('Binder node "vndbinder" for waydroid not found')
+ 
+-        for node in HWBINDER_DRIVERS:
++        for node in suffixed(args, HWBINDER_DRIVERS):
+             if os.path.exists("/dev/" + node):
+                 has_hwbinder = True
+                 args.HWBINDER_DRIVER = node
+@@ -168,9 +173,13 @@ def setupBinderNodes(args):
+ 
+ def loadBinderNodes(args):
+     cfg = tools.config.load(args)
+-    args.BINDER_DRIVER = cfg["waydroid"]["binder"]
+-    args.VNDBINDER_DRIVER = cfg["waydroid"]["vndbinder"]
+-    args.HWBINDER_DRIVER = cfg["waydroid"]["hwbinder"]
++    sfx = tools.config.defaults.get("bus_suffix", "")
++    def node(name):
++        # instance cfg is copied from default init; bind suffixed nodes
++        return name + sfx if sfx and not name.endswith(sfx) else name
++    args.BINDER_DRIVER = node(cfg["waydroid"]["binder"])
++    args.VNDBINDER_DRIVER = node(cfg["waydroid"]["vndbinder"])
++    args.HWBINDER_DRIVER = node(cfg["waydroid"]["hwbinder"])
+     # These might not be in cfg on package upgrade
+     args.BINDER_PROTOCOL = cfg["waydroid"].get("binder_protocol")
+     args.SERVICE_MANAGER_PROTOCOL = cfg["waydroid"].get("service_manager_protocol")
+diff --git a/tools/helpers/ipc.py b/tools/helpers/ipc.py
+index d5f42c0..aa13086 100644
+--- a/tools/helpers/ipc.py
++++ b/tools/helpers/ipc.py
+@@ -4,9 +4,10 @@
+ # Currently implemented as FIFO
+ import os
+ import dbus
++import tools.config
+ 
+ def DBusContainerService(object_path="/ContainerManager", intf="id.waydro.ContainerManager"):
+-    return dbus.Interface(dbus.SystemBus().get_object("id.waydro.Container", object_path), intf)
++    return dbus.Interface(dbus.SystemBus().get_object("id.waydro.Container" + tools.config.defaults.get("bus_suffix", ""), object_path), intf)
+ 
+ def DBusSessionService(object_path="/SessionManager", intf="id.waydro.SessionManager"):
+-    return dbus.Interface(dbus.SessionBus().get_object("id.waydro.Session", object_path), intf)
++    return dbus.Interface(dbus.SessionBus().get_object("id.waydro.Session" + tools.config.defaults.get("bus_suffix", ""), object_path), intf)
+-- 
+2.56.0
+

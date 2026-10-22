@@ -1,0 +1,9 @@
+upstream: waydroid (waydroid-nvidia fork, WDN)
+upstream_repo: https://github.com/Shiro836/waydroid-nvidia
+base_tag: a33a5c0b31d89d6ce687381104b30aff4dd2d330 (upstream waydroid)
+base_preconditions: WDN patches/waydroid 0001-nvidia-integration.patch, 0001-lxc-nvidia-native-mounts.patch (apply in that order; not redistributed here)
+base_commit_local: 18004a4ff79225e7b8eaacebbcca0fc6ff7ef553
+patch_set: s1-on-wdn-v0
+commits: 16
+loc: 11 files changed, 162 insertions(+), 53 deletions(-)
+exported: 2026-10-22

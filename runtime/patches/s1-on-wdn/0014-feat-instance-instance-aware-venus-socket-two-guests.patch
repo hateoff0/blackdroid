@@ -1,0 +1,41 @@
+From be8b9447ff52b01ce2e24627ed9975b3d97e4c03 Mon Sep 17 00:00:00 2001
+From: x <x@x>
+Date: Wed, 21 Oct 2026 00:22:25 +0500
+Subject: [PATCH 14/16] feat(instance): instance-aware venus socket (two
+ guests, one GPU)
+
+---
+ tools/helpers/nvidia_native.py | 9 ++++++++-
+ 1 file changed, 8 insertions(+), 1 deletion(-)
+
+diff --git a/tools/helpers/nvidia_native.py b/tools/helpers/nvidia_native.py
+index 907b25c..3da00c6 100755
+--- a/tools/helpers/nvidia_native.py
++++ b/tools/helpers/nvidia_native.py
+@@ -232,7 +232,14 @@ SETUP = "sudo waydroid-nvidia-setup"
+ # Fixed conventions, the one place they are defined (read at call time: tests point them elsewhere).
+ ROOT_LINKS = {"nvidia-prolapse": "/var/lib/waydroid/nvidia-prolapse",
+               "glibc-shim": "/var/lib/waydroid/nvidia-glibc-shim"}
++def venus_socket_path():
++    # S1/S2: two guests on one GPU need separate vtest servers; the guest side
++    # stays /dev/venus/venus.sock (lxc.py mounts the socket's parent dir)
++    import tools.config
++    inst = tools.config.defaults.get("instance", "default")
++    return VENUS_SOCKET if inst in ("", "default") else "/run/waydroid-venus-{}/venus.sock".format(inst)
+ VENUS_SOCKET = "/run/waydroid-venus/venus.sock"
++
+ # Default glibc-shim staging tree written by dev/native-deploy (the glibc-shim link points at it).
+ GLIBC_SHIM_STAGING = "/var/lib/waydroid/nvidia-glibc-shim-staging"
+ # The privileged helper (packaging/native/wd-native, one NOPASSWD sudoers rule): the packaged copy, or a
+@@ -418,7 +425,7 @@ def driver_mode(waydroid):
+         if native_gl:
+             raise _cfg_error("{} = on is not available in venus mode (Venus has no GL driver of its own, GLES is "
+                              "ANGLE on Venus); only glibc-shim mode has native GL. Set {} = off".format(GL_KEY, GL_KEY))
+-        return DriverMode(mode, None, False, "angle", VENUS_SOCKET)
++        return DriverMode(mode, None, False, "angle", venus_socket_path())
+     link, root = root_link(mode)
+     source = os.path.exists(os.path.join(root, SOURCE_RM_MANIFEST))
+     if mode == "nvidia-prolapse":
+-- 
+2.56.0
+

@@ -1,0 +1,16 @@
+c49227082b3b539ef37763d158cc39f8277003b17a68f95890a1c03eac5968e3  0001-feat-instance-add-n-NAME-with-single-point-instance-.patch
+bbe3a919bb4d0a440713a58c585c38633d86443e274f6bc6d2fd6d9f3f9bde54  0002-feat-instance-per-instance-LXC-container-name-and-co.patch
+06f43bd5ba33130d54c97fb1453e574bbec230e37d9f3cb551e9af437dced971  0003-feat-instance-per-instance-bridge-subnet-leases-and-.patch
+48d101d96d67d1d204fdeaa9cfb091306ef58ecc3846fba3cd96dfcce29c43fa  0004-feat-instance-per-instance-session-bus-name-and-bind.patch
+6ee9d95c7ad1d8a202b33b069ba362ae1459e29f65de0fa91d6f53146a378e28  0005-fix-instance-container-config-directory-must-equal-c.patch
+d4f74aeef7741633d24bdf11461dc111adfda6265c7955377af1dd2590000eb1  0006-fix-instance-retarget-config_nodes-include-path-to-c.patch
+0fe919c4cecc1b67d88088383c83f068eb0297505c5acf31adf6f6ef6e8d9ef3  0007-fix-instance-keep-trailing-slash-in-config-include-r.patch
+6089ed55726aa7dadde88673d4ad4faa344a0cc85de7d94644df7462844d21f8  0008-fix-instance-allocate-all-suffixed-binder-domains-no.patch
+38d46cab052df8cde63212baa8ad04ceab6a560df2c2c94965551a05552e0676  0009-fix-instance-allocate-suffixed-binder-domains-on-eve.patch
+df669a3a4d03896466b784471c61dc2f9e9cb0b68ccd12c0c3b12d9f610947d0  0010-fix-instance-probe-allocates-only-missing-binder-cla.patch
+a4c9d68cfe81898789dc033f81714f9ba516cff68f156413d05cc3e00fb7c212  0011-feat-instance-per-instance-binderfs-mountpoint-isola.patch
+e97704cab095563fe9b78b8e30afa62d12c21ed65c1817688f10caac583cf936  0012-feat-s1-host-assigns-static-container-IP-mainline-dh.patch
+824dd3f03d36751f3fc870f7710ead6bf703be592521c398ef15ef2d3cf944a7  0013-fix-s1-lxc-info-pid-extraction-headerless-for-static.patch
+4469b01387d806ea243c37d844497d4f897ad7cc94233bcb7fecc94fa67100bb  BASE
+82266f9c20b5bf4a0ace79c9c163e7a0dc954f6a66e5898b21b57a90ef967f90  SERIES
+3e50b237f0f9cbe43b2c4921a408e2b1bff77827914d77779ee5ae5c44d84055  s1-v0.patch

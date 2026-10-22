@@ -1,0 +1,26 @@
+From 6462dd77fd523232e0271a6777510fe50a1687c7 Mon Sep 17 00:00:00 2001
+From: hateoff0 <vasilhayatoff@gmail.com>
+Date: Tue, 20 Oct 2026 22:44:25 +0500
+Subject: [PATCH 12/16] fix(s1): lxc-info pid extraction headerless for static
+ applier
+
+---
+ data/scripts/waydroid-net.sh | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/data/scripts/waydroid-net.sh b/data/scripts/waydroid-net.sh
+index 97e6c20..1fd077d 100755
+--- a/data/scripts/waydroid-net.sh
++++ b/data/scripts/waydroid-net.sh
+@@ -152,7 +152,7 @@ start_static() {
+     (
+         i=0
+         while [ $i -lt 24 ]; do
+-            pid=$(lxc-info -q -p -P "$lxcpath" -n "$name" 2>/dev/null)
++            pid=$(lxc-info -q -H -p -P "$lxcpath" -n "$name" 2>/dev/null | awk '{print $NF}')
+             if [ -n "$pid" ] && [ "$pid" != "-1" ]; then
+                 nsenter -t "$pid" -n ip link set eth0 up 2>/dev/null
+                 nsenter -t "$pid" -n ip addr replace "${LXC_NET%/*}.2/24" dev eth0 2>/dev/null
+-- 
+2.56.0
+

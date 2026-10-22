@@ -1,0 +1,54 @@
+From 31a10f667a7acae6120f56623e936ea92f40b064 Mon Sep 17 00:00:00 2001
+From: hateoff0 <vasilhayatoff@gmail.com>
+Date: Tue, 20 Oct 2026 22:42:34 +0500
+Subject: [PATCH 11/16] feat(s1): host assigns static container IP (mainline
+ dhcp client dead)
+
+---
+ data/scripts/waydroid-net.sh | 23 +++++++++++++++++++++++
+ 1 file changed, 23 insertions(+)
+
+diff --git a/data/scripts/waydroid-net.sh b/data/scripts/waydroid-net.sh
+index 53709ef..97e6c20 100755
+--- a/data/scripts/waydroid-net.sh
++++ b/data/scripts/waydroid-net.sh
+@@ -142,6 +142,28 @@ add rule ip lxc postrouting ip saddr ${LXC_NETWORK} ip daddr != ${LXC_NETWORK} c
+     nft "${NFT_RULESET}"
+ }
+ 
++start_static() {
++    # S1: this mainline image's Ethernet DHCP path is dead (no IpClient ever
++    # runs, netd keeps eth0 down); the host assigns the address instead.
++    # shortcut: 2min re-apply loop overrides netd; upgrade when bdroidd owns
++    # netd integration (plan/03).
++    lxcpath=$(dirname "$(dirname "$WAYDROID_LXC_CONFIG")")
++    name=$(basename "$(dirname "$WAYDROID_LXC_CONFIG")")
++    (
++        i=0
++        while [ $i -lt 24 ]; do
++            pid=$(lxc-info -q -p -P "$lxcpath" -n "$name" 2>/dev/null)
++            if [ -n "$pid" ] && [ "$pid" != "-1" ]; then
++                nsenter -t "$pid" -n ip link set eth0 up 2>/dev/null
++                nsenter -t "$pid" -n ip addr replace "${LXC_NET%/*}.2/24" dev eth0 2>/dev/null
++                nsenter -t "$pid" -n ip route replace default via "$LXC_ADDR" dev eth0 2>/dev/null
++            fi
++            i=$((i + 1))
++            sleep 5
++        done
++    ) >/dev/null 2>&1 &
++}
++
+ start() {
+     [ "x$USE_LXC_BRIDGE" = "xtrue" ] || { exit 0; }
+ 
+@@ -231,6 +253,7 @@ start() {
+             --dhcp-leasefile="${varlib}"/misc/dnsmasq.${LXC_BRIDGE}.leases \
+             --dhcp-authoritative $LXC_IPV6_ARG || cleanup
+ 
++    start_static
+     touch "${varrun}"/network_up
+     FAILED=0
+ }
+-- 
+2.56.0
+

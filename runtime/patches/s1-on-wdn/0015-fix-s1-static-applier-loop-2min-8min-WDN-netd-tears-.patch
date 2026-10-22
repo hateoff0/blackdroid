@@ -1,0 +1,26 @@
+From c2f0d686c6abe862dc72f7195f68ee36b58e45aa Mon Sep 17 00:00:00 2001
+From: hateoff0 <vasilhayatoff@gmail.com>
+Date: Wed, 21 Oct 2026 00:42:22 +0500
+Subject: [PATCH 15/16] fix(s1): static applier loop 2min -> 8min (WDN netd
+ tears eth0 after 2min)
+
+---
+ data/scripts/waydroid-net.sh | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/data/scripts/waydroid-net.sh b/data/scripts/waydroid-net.sh
+index 1fd077d..2bf08c0 100755
+--- a/data/scripts/waydroid-net.sh
++++ b/data/scripts/waydroid-net.sh
+@@ -151,7 +151,7 @@ start_static() {
+     name=$(basename "$(dirname "$WAYDROID_LXC_CONFIG")")
+     (
+         i=0
+-        while [ $i -lt 24 ]; do
++        while [ $i -lt 96 ]; do
+             pid=$(lxc-info -q -H -p -P "$lxcpath" -n "$name" 2>/dev/null | awk '{print $NF}')
+             if [ -n "$pid" ] && [ "$pid" != "-1" ]; then
+                 nsenter -t "$pid" -n ip link set eth0 up 2>/dev/null
+-- 
+2.56.0
+

@@ -1,0 +1,9 @@
+upstream: waydroid
+upstream_repo: https://github.com/waydroid/waydroid
+base_tag: 1.6.3
+base_commit: 5b7e2e71be3f6bfaaaab3b461251dacaf1ce4991
+patch_set: s1-v0
+commits: 13
+files: 10
+loc: 10 files changed, 154 insertions(+), 52 deletions(-)
+exported: 2026-10-22
