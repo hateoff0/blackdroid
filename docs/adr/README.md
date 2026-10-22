@@ -7,7 +7,8 @@
 | 0003 | Image catalog: official A13 channels only in v1 | accepted | — |
 | 0004 | Instance window drawn by bdroid-shell (Smithay) | accepted (conditional) | S3 |
 | 0005 | UI stack: Tauri 2 + Vue 3 | accepted (conditional) | S4 |
-| 0018 | Multi-instance = instance-name patch set (S1) | accepted | S1b |
+| 0018 | Multi-instance = instance-name patch set (S1) | accepted, amended 2026-10-22 (patch set v0 exported; static-address applier withdrawn — superseded by 0019) | S1 acceptance |
+| 0019 | Guest network: DHCP on the bridge, host firewall integration required | accepted | S1 acceptance (two guests) · firewalld/nft hosts |
 
 Planned as phases land: 0006 input path (D6) · 0007 no SSH, ADB first-class (D7) ·
 0008 JSON-RPC transport (D10) · 0009 files-as-database (D11) · 0010 data layout (D12) ·
@@ -16,4 +17,4 @@ generated changelog (D16) · 0014 wrap upstream NVIDIA setup (D18) · 0015 trust
 catalogs (D19/D20) · 0016 trait rule (principles) · 0017 keymap profile format (D21);
 plus one ADR per spike result (S1–S5). Use [template.md](template.md).
 
-Spike-result ADRs number from 0018 (0018 = S1; S2 → 0019 …).
+Spike-result ADRs number from 0018 (0018 = S1; 0019 = guest network, from T-S1.1; S2 → 0020 …).

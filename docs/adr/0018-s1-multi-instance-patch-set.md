@@ -1,51 +1,85 @@
-# 0018 – Multi-instance via instance-name patch set on the waydroid fork
+# 0018 – Multi-instance via an instance-name patch set on the waydroid fork
 
-- **Status:** accepted
-- **Date:** 2026-10-20
-- **Decisions:** D1 (runtime bundles and patch set), D2 (privilege model)
-- **Gate:** S1b (full namespace virtualization) reopens this only if the patch
-  set stops rebase-rolling onto upstream tags
+- **Status:** accepted, amended 2026-10-22 (patch set v0 exported as an artifact; the network
+  decision is **reopened**, see "Not verified")
+- **Date:** 2026-10-20 · **Amended:** 2026-10-22
+- **Decisions:** D1 (runtime bundles and patch set), D2 (privilege model), D22 (evidence rules)
+- **Gate:** S1b (full namespace virtualization) reopens this only if the patch set stops
+  rebase-rolling onto upstream tags
 
 ## Context
 
-S1 (../spikes/S1/README.md, harness outside repo) proved on real hardware: two patched
-containers boot simultaneously, `/data` is isolated, per-instance binderfs
-mounts keep binder domains separate, per-instance bridges with host-assigned
-static IPs work, both render to one host Wayland compositor, cgroup2 budgets
-apply, 10 start/stop cycles leak nothing. Mainline Android Ethernet DHCP is
-dead under LXC, so the host must assign guest addresses (netctrl). Stock
-single-instance waydroid cannot host the second tenant: singleton D-Bus names,
-shared `/dev/binderfs`, single bridge, global LXC config.
+S1 (spike harness and report live outside this repo, `../spikes/S1/`) ran on real hardware with
+**Android 13** guests (LineageOS 20). Verified there: two patched containers boot simultaneously,
+`/data` is isolated, per-instance binderfs mountpoints keep binder domains apart, cgroup2 budgets
+apply, both guests render to one host Wayland compositor, 10 start/stop cycles with stable leak
+counters. Stock single-instance waydroid cannot host a second tenant: singleton D-Bus names, shared
+`/dev/binderfs`, one bridge, one global LXC config.
+
+The sharpest finding was not in the plan: **one shared `/dev/binderfs` is unusable for
+multi-instance** — allocating a node remounts a new superblock and hides the other instances'
+nodes. Every instance gets its own binderfs mountpoint; stock single-instance behaviour is
+unaffected.
 
 ## Decision
 
-Multi-instance is a **patch set on a waydroid fork** (instance-name threading:
-config, work dirs, D-Bus names, binder node suffixes, bridge subnets — the
-5 commits on `spike/s1` in the fork), not namespace virtualization (S1b) and
-not one-instance-with-profiles. bdroidd (P1) implements lifecycle, netctrl,
-budgets and cleanup natively; it reuses the patch-set outcome (LXC config
-shape, per-instance binderfs probe, static IP assignment) rather than
-embedding the Python harness. `adb` over TCP with host key in
-`/data/misc/adb/adb_keys` is the standard debug channel for the guest.
+Multi-instance is a **patch set on a waydroid fork** (instance-name threading: config, work dirs,
+D-Bus names, binder node names, bridge/subnet, LXC paths), not namespace virtualization (S1b) and
+not one-instance-with-profiles.
+
+The patch set is a repository artifact, not a branch in a scratch worktree:
+
+| Set | Base | Size | Verified |
+|---|---|---|---|
+| `runtime/patches/s1/` | waydroid `1.6.3` | 13 commits, 10 files, +154/−52 | `git apply --check` and `git am --3way` on the clean tag: green |
+| `runtime/patches/s1-on-wdn/` | waydroid `a33a5c0` + WDN's own `patches/waydroid` set | 16 commits, 11 files, +162/−53 | same, on the recorded base: green |
+
+Role split stays as D2 defines it: **`rootd` performs the privileged operations** (bridge and netns
+creation, mounts, binderfs node allocation, cgroup writes, container start) on validated specs;
+**`bdroidd` owns the lifecycle API, instance state — including guest address allocation — and
+teardown ordering**. The patch set stays mechanical (names, paths, prefixes); it never implements
+policy. `adb` over TCP, with the host key in `/data/misc/adb/adb_keys`, is the guest debug channel.
 
 ## Consequences
 
-- Patch set stays small (singleton renames + path prefixes) and rebase-rolls
-  onto upstream waydroid tags; every upstream change touching net/binder/init
-  needs a rebase check in CI (deps lane).
-- Per-instance network is host-controlled (bridge + dnsmasq + static applier
-  + SNAT); the guest never runs its own DHCP client.
-- Teardown ordering (session → daemons → container → bridge → binderfs) is a
-  first-class bdroidd requirement; S1 leak counters (bridges, dnsmasq,
-  daemons, sessions, lxcinit, binderfs, veth) become its regression test.
-- cgroup budgets land in the LXC config (`lxc.cgroup2 cpu.max/memory.max`).
+Spike v0 behaviour vs product shape — where v0 is allowed to be ugly and where it is not:
+
+| Area | Spike v0 (as exported) | Product requirement |
+|---|---|---|
+| D-Bus policy | per-instance `<allow own="id.waydro.Container-$n"/>` files written and reloaded at runtime | one static policy with `own_prefix="org.blackdroid.Container"`; never edit policy at runtime |
+| Instance config | `sed` on generated waydroid text/config files | templated generation from instance state; no text surgery on upstream files |
+| Images | copied per instance | shared read-only image store + per-instance overlay |
+| Network | host assigns a static guest address, address from `cksum(name) % 15` (collides: ~1/15 for a name pair, ~18 % for three instances), applier re-runs every 5 s during boot | address from a daemon-state counter; **network design deferred to T-S1.1** |
+| Teardown | none in stock; spike harness now ships `cleanup.sh` (dry-run by default) | teardown ordering (session → daemons → container → bridge → binderfs) is a first-class `bdroidd` requirement, with the leak counters as its regression test |
+| Leak proof | counters printed, 10 cycles, one `adb connect` | counters **compared with a recorded baseline**, ≥ 20 cycles, ≥ 5 adb reconnects, boot time logged, second instance untouched while one stops |
+
+Upstream drift: every upstream change touching net/binder/init needs a rebase check in CI (deps
+lane), because the patch set is the compatibility surface.
+
+## Not verified / follow-ups (D22: a cause needs a control experiment)
+
+- **Guest network.** The spike claim "mainline Ethernet DHCP is dead under LXC, so the host must
+  assign addresses" is **falsified in the form stated**: the control run on the unpatched stock
+  stack sees DHCP DISCOVER frames on the bridge, dnsmasq running with a matching `--dhcp-range`,
+  and the guest ending with no address, no route and no lease. So the guest's Ethernet stack is
+  present; the exchange fails somewhere (host firewall counters, mangle/`CHECKSUM` rule, bridge
+  bring-up order, dnsmasq socket, or a fork edit). T-S1.1 decides; **until it names the cause, the
+  static applier is a workaround and netctrl must not enter the architecture.**
+- **AppArmor** profile handling is untested (the development host runs no AppArmor/SELinux), and
+  only one host OS/kernel has been used. Reports of "SELinux blocked `lxc-attach`" from a spike
+  session do not apply to that host.
+- **"Stopping one instance leaves the other running"** was asserted in the plan's criteria but not
+  measured by the S1 harness.
+- **NVIDIA (D18) is out of scope here.** The S2 spike merged two forks by hand; S2.0 (stock stack,
+  one instance, GPU really renders) must pass before any patch-set-on-NVIDIA claim is made.
+- Cycle evidence: 10 cycles, no baseline diffing, no loop/overlay-mount, cgroup-directory, nft-rule
+  or netns counters. Criteria in plan/09 §1.2 now demand them.
 
 ## Alternatives
 
-- **S1b namespace virtualization** (one guest namespace per tenant via
-  mount/ pid tricks) — more invasive, no proven gain over instance threading;
-  unexplored, kept as gate.
-- **v1.0 single instance + profiles** — fallback if the patch set becomes
-  un-rebaseable; loses the headline feature.
-- **gVisor/Firecracker per guest** — no Android mainline image story, no
-  Wayland UI story; rejected by plan D1.
+- **S1b namespace virtualization** (per-tenant mount/pid namespace tricks) — more invasive, no
+  proven gain over instance threading; kept as the gate.
+- **v1.0 single instance + profiles** — fallback if the patch set becomes un-rebaseable; loses the
+  headline feature.
+- **gVisor/Firecracker per guest** — no Android mainline image story, no Wayland UI story; rejected
+  by D1.

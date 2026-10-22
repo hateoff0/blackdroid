@@ -30,7 +30,7 @@ and a BlueStacks-style window — no bloatware, no VM, real kernel speed.
 |---|---|---|
 | Core | `bdroidd` + `bdroid-rootd` (Rust, JSON-RPC over a Unix socket) | one API for CLI, launcher, shell; a narrow root service that only runs validated operations |
 | Runtime | pinned Waydroid **bundles** in an isolated prefix + our patch-set | several instances in parallel, version management, no system `waydroid` |
-| GPU | Mesa `venus` / NVIDIA stack (wrapped upstream setup) | 3D acceleration on AMD/Intel and NVIDIA, per-driver compat matrix |
+| GPU | Mesa (native GL/Vulkan) on AMD/Intel; NVIDIA stack through a wrapped upstream setup | 3D acceleration on AMD/Intel and NVIDIA, per-driver compat matrix |
 | Window | `bdroid-shell` (Smithay compositor) | fixed Android resolution + free window resize, F11, hotkeys, built-in keymapper |
 | UI | Tauri 2 + Vue 3 (launcher, sidebar, overlay) | BlueStacks-style control panel in en/ru |
 | Apps | ADB first-class, ARM translators (Houdini/NDK) | `bdroid adb install app.apk`, ARM-only apps on x86_64 |
@@ -57,7 +57,7 @@ bdroid create gaming --quick  # wizard-free defaults from a preset
 bdroid start gaming           # container up, Android boots, window opens
 bdroid adb install game.apk   # ADB is first-class, per instance
 bdroid ls
-gaming    running   a13/gapps   venus   1080x1920
+gaming    running   a13/gapps   mesa    1080x1920
 ```
 
 ## 🚀 Quick Start
@@ -75,7 +75,9 @@ Today the developer flow is:
 - **Runtime bundles** (D1): the exact Waydroid tag + patches, hash-verified, installed under a private prefix; switch and roll back versions.
 - **Image catalog** (D3): official A13 system/vendor channels, resumable downloads, sha256 verification.
 - **ARM translators** (D7/WS pins): auto-install Houdini/NDK per instance; `abilist` verified afterwards.
-- **GPU modes** (D18): Mesa venus on AMD/Intel; NVIDIA via a wrapped upstream setup, driver-change detection (`gpu refresh`).
+- **GPU modes** (D18): Mesa (native GL/Vulkan) on AMD/Intel; NVIDIA via a wrapped upstream setup —
+  `nvidia/prolapse` (open driver inside the guest) or `nvidia/venus` (renderer on the host);
+  driver-change detection (`gpu refresh`).
 - **Window & keymaps** (D4/D6): compositor-drawn window, scale, F11, keymap profiles (`tap`, `dpad`, `aim`, `fire`) injecting `wl_touch`.
 
 ## 🖥️ Host Requirements
@@ -83,7 +85,7 @@ Today the developer flow is:
 **Required**
 
 - Linux, kernel with `binder`/`binderfs` (Arch and Debian/Ubuntu kernels ship it)
-- Wayland session (Plasma 6, GNOME, Hyprland)
+- Wayland session (KDE, GNOME, Hyprland)
 - LXC + networking primitives (managed by `bdroid setup`, root via `pkexec`)
 
 **Optional — each one unlocks exactly one feature**
