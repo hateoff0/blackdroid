@@ -17,6 +17,7 @@ mod ci;
 mod commit_lint;
 mod crates;
 mod deps;
+mod doclint;
 mod gen_ts;
 mod hooks;
 mod integ;
@@ -38,6 +39,7 @@ fn main() -> ExitCode {
         "commit-lint" => commit_lint::run(rest),
         "hooks" => hooks::run(rest),
         "integ" => integ::run(rest),
+        "doclint" => doclint::run(rest),
         "help" | "--help" | "-h" => {
             usage();
             Ok(())
@@ -64,7 +66,7 @@ fn usage() {
          \x20 deps         transitive dependency counts vs budgets\n\
          \x20 gen-ts       regenerate TS bindings from bdroid-proto (--check: fail on diff)\n\
          \x20 commit-lint  --commit-msg <path> | --range <a..b> | --title <text>\n\
-         \x20 integ        leak gate: --baseline <f> --current <f> [--tolerance N]\n\
+         \x20 doclint      agent docs: STATE.md size, `verified` needs ev: <path>, script sleep budget\n\
          \x20 hooks        install | uninstall (core.hooksPath=.githooks)\n"
     );
 }

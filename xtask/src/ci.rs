@@ -28,6 +28,7 @@ pub fn run(_args: &[String]) -> TaskResult {
     crate::gen_ts::run(&["--check".to_owned()])?;
     crate::loc::run(&[])?;
     crate::deps::run(&[])?;
+    crate::doclint::run(&[])?;
     if Path::new("apps/desktop/package.json").exists() {
         let desktop = Path::new("apps/desktop");
         sh::run_in(desktop, "bun", &["run", "typecheck"])?;

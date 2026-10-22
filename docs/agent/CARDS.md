@@ -111,7 +111,8 @@ Harness, `spikes/S2/` (self-checked: `sh -n` + verdict logic positive/negative):
   need CAP_SYS_ADMIN, the host sudoers is narrow) detached, then the **instance's own session client**
   as the owner (`waydroid -n <inst> session start`, via `runuser`). The supervisor only owns its D-Bus
   name and waits in epoll; the session client calls `Start()` and drives first boot, so starting the
-  supervisor alone leaves the container STOPPED forever (observed 2026-10-22: 12 min idle, empty log).
+  supervisor alone leaves the container STOPPED forever (observed 2026-10-22; ev: FACTS.md F-015,
+  F-016): 12 min idle, empty log.
   Logs `/var/log/bdroid-spike-s22-{daemon,session}-<inst>.log` — root-owned dir, because a user-owned
   file of the same name in sticky `/tmp` made root's redirect fail with `EACCES` — and
   `PYTHONUNBUFFERED=1`, because Python block-buffers stdout into a file and the log was empty for the
@@ -125,20 +126,36 @@ Harness, `spikes/S2/` (self-checked: `sh -n` + verdict logic positive/negative):
   per-instance waydroid log tail, supervisor/session log tails, `waydroid-container` journal tail,
   owned `id.waydro.*` names on the system bus, staging layout, `.bootcomplete`, bridges. Safe to run
   while a start is in flight.
+- `s22-preflight.sh [inst]` (self-elevating, **read-only**) — seconds. Machine-checks the known
+  blockers in the order they killed previous runs: setup integrity hashes (F-018, F-019), unit
+  enabled, instance `waydroid.cfg`, per-instance D-Bus policy, staging marker, GPU nodes, Wayland
+  socket (F-032), RAM/disk floors (F-030, F-031), live net-rule state (F-033). Prints
+  `PREFLIGHT PASS/FAIL (n)`.
+- `s22-run.sh [inst]` (self-elevating) — **single entry point**: preflight → restart unit → default
+  session → counters base → D18 ns-setup → start (bounded 120s, resumable) → gate → counters snap →
+  cleanup. Every phase logs to `spikes/S2/logs-s22/`; on exit the directory is archived to a
+  timestamped `.tgz`, and **that file is the deliverable**. `--print` shows the exact commands;
+  `--from <phase>` resumes. An agent runs it as a background job and polls the log (≤ 6 reads).
 
 Steps (this host, 2026-10-22: `inst1`/`inst2` exist from the S1 spike; their
 `images/{system,vendor}.img` are byte-identical to the shared NVIDIA-staged
-`/var/lib/waydroid/images/` — hash-verified, so no `init` is needed):
+`/var/lib/waydroid/images/` — hash-verified, so no `init` is needed). Step 0 is the machine path;
+steps 1-6 are the same phases by hand, for resumes and for knowing what each phase means:
+0. `sh spikes/S2/s22-run.sh inst2 --print` → `sudo sh spikes/S2/s22-run.sh inst2`; send back the
+   printed `.tgz` as-is.
 1. root: `systemctl restart waydroid-container`. The unit's daemon keeps a tracked-session record;
    after an interrupted start it refuses new ones — `RuntimeError: Already tracking a session` at
-   `container_manager.py:158` (observed 2026-10-22) — and the default container stays STOPPED.
+   `container_manager.py:158` (observed 2026-10-22; ev: FACTS.md F-029) — and the default container
+   stays STOPPED.
 2. user: `setsid waydroid session start >/tmp/s22-i1.log 2>&1 &`, then `waydroid status` must show
    the default container RUNNING (Session.Start starts the container as well).
 3. root: `sh spikes/S2/s22-ns-setup.sh inst2` — the D18 run of the unmodified upstream setup.
-4. root: `sh spikes/S2/s22-start.sh inst2` — starts the supervisor and the instance's session client,
-   both detached; returns when lxc reports RUNNING (first start = 5-10 min, guest APEX rebuild). If it
-   does not come up: `sh spikes/S2/s22-status.sh inst2` (root, read-only) says where it is blocked.
-   Never Ctrl-C: SIGINT is Session.Stop, which stops the container.
+4. root: `sh spikes/S2/s22-start.sh inst2` — starts the supervisor and the instance's session
+   client, both detached. The poll is bounded at 120s (AGENTS addendum): if the container is not
+   RUNNING it exits 75 with the state, and re-running the same command **resumes** the wait without
+   killing a live start. A first start needs 5-10 min (guest APEX rebuild; suspected memory
+   pressure, F-031). Diagnosis while it runs: `sh spikes/S2/s22-status.sh inst2` (root, read-only).
+   Never Ctrl-C: SIGINT is Session.Stop, which stops the container (F-001).
 5. root: `mkdir -p spikes/S2/logs-s22 && sh spikes/S2/s22-gate.sh | tee spikes/S2/logs-s22/gate.txt`
    → read `spikes/S2/logs-s22/verdict.txt` (10 GATE). The gate adds the per-instance bridge net
    rules (ADR-0019) itself; instance 2 runs with its own session client (a second compositor window).
