@@ -19,6 +19,7 @@ mod crates;
 mod deps;
 mod gen_ts;
 mod hooks;
+mod integ;
 mod loc;
 mod sh;
 
@@ -36,6 +37,7 @@ fn main() -> ExitCode {
         "gen-ts" => gen_ts::run(rest),
         "commit-lint" => commit_lint::run(rest),
         "hooks" => hooks::run(rest),
+        "integ" => integ::run(rest),
         "help" | "--help" | "-h" => {
             usage();
             Ok(())
@@ -62,6 +64,7 @@ fn usage() {
          \x20 deps         transitive dependency counts vs budgets\n\
          \x20 gen-ts       regenerate TS bindings from bdroid-proto (--check: fail on diff)\n\
          \x20 commit-lint  --commit-msg <path> | --range <a..b> | --title <text>\n\
+         \x20 integ        leak gate: --baseline <f> --current <f> [--tolerance N]\n\
          \x20 hooks        install | uninstall (core.hooksPath=.githooks)\n"
     );
 }

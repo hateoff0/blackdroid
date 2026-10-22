@@ -60,7 +60,7 @@ Stop: patches do not apply cleanly; battery cannot be staged; GPU path falls bac
 Goal: two instances render simultaneously on one NVIDIA GPU; no leaks; teardown is clean.
 
 Read: this card's S2.1 result, `docs/adr/0019` (network), `plan/02` §4 (resource table),
-`spikes/S1/cleanup.sh`.
+`spikes/S1/cleanup.sh`, `spikes/S1/counters.sh`.
 
 Steps:
 1. Instance A as in S2.1. Instance B: same image, its own work dir, its own bridge (patch-set
@@ -69,9 +69,10 @@ Steps:
 2. Verify network per ADR-0019: both guests get DHCP leases (no static applier), firewall rules
    present for both bridges, ping gateway and 1.1.1.1 from both.
 3. Run the battery on A and B concurrently; record both logs with timestamps.
-4. Leak counters before/after ≥ 20 start/stop cycles, compared with the recorded baseline:
-   binderfs mounts, bridges, veth, dnsmasq, lxc processes, loop/overlay mounts, cgroup dirs,
-   nft chains/sets, netns. `Session.Stop()` also stops the container — count cycles accordingly.
+4. Leak gate: `sh ../../spikes/S1/counters.sh > base.txt` on an idle host **before** the cycles,
+   `sh ../../spikes/S1/counters.sh > snap.txt` after ≥ 20 start/stop cycles, then
+   `cargo run -p xtask -- integ --baseline base.txt --current snap.txt` (must PASS).
+   `Session.Stop()` also stops the container — count cycles accordingly.
 5. Stopping A must leave B running: verify `sys.boot_completed` and one battery case on B after
    A is stopped.
 6. `cleanup.sh --dry-run` for the card's instances, then `--apply`; `--status` must be empty.
@@ -136,8 +137,10 @@ Steps: ≥ 20 start/stop cycles of two instances with baseline-diff counters (li
 `/proc/mounts` masking check (host metadata must not be visible in the guest); AppArmor profile
 presence on the host; second OS/kernel run is a follow-up on other hardware.
 
-Acceptance: every counter equals baseline within tolerance; all criteria logged by `xtask integ`
-(a script that runs the checks and diffs against a stored baseline JSON).
+Acceptance: `cargo run -p xtask -- integ --baseline base.txt --current snap.txt` exits 0 (no
+counter grew; base taken on an idle host, snap after the last cycle; snapshots saved under
+`spikes/S1/logs/`), and every criterion above has a `verified` log line (boot time per cycle,
+`adb connect` repeats, isolation and `/proc/mounts` checks).
 
 Stop: any counter grows monotonically across cycles (leak) → stop, report with data; no AppArmor
 on the host → record `unknown`, do not simulate.
