@@ -86,7 +86,9 @@ also answers **D18**: can the *unmodified* upstream `waydroid-nvidia-setup` serv
 Read: S2.1 card above (gate, net rules, baseline), `docs/adr/0019`, `spikes/S1/counters.sh`.
 
 Harness, `spikes/S2/` (self-checked: `sh -n` + verdict logic positive/negative):
-- `s22-ns-setup.sh <inst>` (root) — the D18 test. Runs upstream `waydroid-nvidia-setup` untouched in
+- `s22-ns-setup.sh <inst> [setup args]` (root) — the D18 test. First argument = the instance name,
+  the rest passes verbatim to `waydroid-nvidia-setup` (no args = GPU auto-detect; `--force` = restage).
+  Runs upstream `waydroid-nvidia-setup` untouched in
   a private mount namespace: bind `/var/lib/waydroid/<inst>/lxc/waydroid-<inst>` →
   `/var/lib/waydroid/lxc/waydroid`, bind `~/.local/share/waydroid-<inst>` → `~/.local/share/waydroid`,
   `PATH` shim mapping `systemctl {start,stop,is-active} waydroid-container` to
