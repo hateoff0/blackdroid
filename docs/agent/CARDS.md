@@ -78,33 +78,57 @@ Stop: patches do not apply cleanly; battery cannot be staged; GPU path falls bac
 
 ---
 
-## S2.2 — two guests on one GPU
+## S2.2 — two guests on one GPU; D18 test (harness ready)
 
-Goal: two instances render simultaneously on one NVIDIA GPU; no leaks; teardown is clean.
+Goal: two instances render simultaneously on one NVIDIA GPU; no leaks; teardown clean. This card
+also answers **D18**: can the *unmodified* upstream `waydroid-nvidia-setup` serve a second instance?
 
-Read: this card's S2.1 result, `docs/adr/0019` (network), `plan/02` §4 (resource table),
-`spikes/S1/cleanup.sh`, `spikes/S1/counters.sh`.
+Read: S2.1 card above (gate, net rules, baseline), `docs/adr/0019`, `spikes/S1/counters.sh`.
 
-Steps:
-1. Instance A as in S2.1. Instance B: same image, its own work dir, its own bridge (patch-set
-   form), its own venus socket dir (`/run/waydroid-venus-<id>/venus.sock` for `venus` mode;
-   `nvidia-prolapse` mode needs no socket).
-2. Verify network per ADR-0019: both guests get DHCP leases (no static applier), firewall rules
-   present for both bridges, ping gateway and 1.1.1.1 from both.
-3. Run the battery on A and B concurrently; record both logs with timestamps.
-4. Leak gate: `sh ../../spikes/S1/counters.sh > base.txt` on an idle host **before** the cycles,
-   `sh ../../spikes/S1/counters.sh > snap.txt` after ≥ 20 start/stop cycles, then
-   `cargo run -p xtask -- integ --baseline base.txt --current snap.txt` (must PASS).
-   `Session.Stop()` also stops the container — count cycles accordingly.
-5. Stopping A must leave B running: verify `sys.boot_completed` and one battery case on B after
-   A is stopped.
-6. `cleanup.sh --dry-run` for the card's instances, then `--apply`; `--status` must be empty.
+Harness, `spikes/S2/` (self-checked: `sh -n` + verdict logic positive/negative):
+- `s22-ns-setup.sh <inst>` (root) — the D18 test. Runs upstream `waydroid-nvidia-setup` untouched in
+  a private mount namespace: bind `/var/lib/waydroid/<inst>/lxc/waydroid-<inst>` →
+  `/var/lib/waydroid/lxc/waydroid`, bind `~/.local/share/waydroid-<inst>` → `~/.local/share/waydroid`,
+  `PATH` shim mapping `systemctl {start,stop,is-active} waydroid-container` to
+  `lxc-{start,stop,info} -P /var/lib/waydroid/<inst>/lxc -n waydroid-<inst>`. Why binds suffice: the
+  setup hardcodes `lxc-config /var/lib/waydroid/lxc/waydroid/config`; that shared cfg carries no
+  per-instance paths (data/rootfs come from `set_instance`, patches 0001+0002), and
+  `/var/lib/waydroid/images` is shared and already NVIDIA-staged (`is_our_image` → no restage, no
+  container stop). Guard: stop the default container before this run (the setup stops containers
+  when it restages).
+- `s22-gate.sh` (root) — per-instance prerequisites, then the two S2.1 suites **concurrently**
+  (GPU contention), then machine GATEs appended to `spikes/S2/logs-s22/verdict.txt`:
+  `gate_<inst>_all_pass` (`total_failures: 0`), `gate_<inst>_battery_ran`,
+  `gate_<inst>_boot_completed` (×2), `isolation_writes_invisible_cross` (marker written in one
+  guest's `/data` must not read in the other), `gpu_processes_from_both_guests` (`nvidia-smi`
+  processes mapped to each container's cgroup), `host_no_leak_growth` (host waydroid mount count),
+  `both_containers_running`.
+- `s22-cleanup.sh` (root) — net rules for every bridge, guest marker removal, leaked-spec sweep.
 
-Acceptance: both guests render (real GPU device string, VRAM allocations visible host-side);
-no counter above baseline; no crash in 30 min overlap; clean teardown.
+Steps (this host, 2026-10-22: `inst1`/`inst2` already exist from the S1 spike, and
+`/var/lib/waydroid/inst{1,2}/images/{system,vendor}.img` are byte-identical to the shared
+NVIDIA-staged `/var/lib/waydroid/images/` (hash-verified) — instance 2 needs no init):
+1. user: `waydroid session stop` (Session.Stop also stops the default container), then
+   `waydroid -n inst2 start`.
+2. root: `sh spikes/S2/s22-ns-setup.sh inst2` — the D18 run of the unmodified upstream setup.
+3. user: `waydroid -n inst2 session start`, then `waydroid session start` (two sessions: own
+   terminal each, or `setsid … >/tmp/s22-session-<inst>.log 2>&1 &`).
+4. root: `sh spikes/S2/s22-gate.sh` → read `spikes/S2/logs-s22/verdict.txt`.
+5. root: `sh spikes/S2/s22-cleanup.sh` when done.
 
-Stop: a second guest makes the first lose its GPU context (record it — that is a real finding,
-it changes D18's scope); venus multi-client unsupported on this driver stack.
+Extra machine checks the card demands beyond the harness (run by hand, record in the report):
+`sh spikes/S1/counters.sh > base.txt` before and `> snap.txt` after ≥20 start/stop cycles, then
+`cargo run -p xtask -- integ --baseline base.txt --current snap.txt`; stopping A must leave B
+running (`sys.boot_completed` + one battery case on B after A stops).
+
+Acceptance: all 10 harness GATEs PASS; concurrent suites finish with no new battery failures and
+GPU processes from both containers in the same `nvidia-smi` window; extra checks PASS.
+
+Stop / real finding: if instance 2 renders in software (Vulkan `llvmpipe`, SwiftShader), the D18
+blocker is the shared per-user host renderer (`wd_manager`, `venus` socket,
+`/tmp/waydroid-nvidia/properties` is one path per user) — that is a design fact, not a script bug:
+write it as an ADR proposal (per-instance socket/props dir, renderer multi-client) and stop.
+If a second guest makes the first lose its GPU context, record that too: it changes D18's scope.
 
 ---
 
