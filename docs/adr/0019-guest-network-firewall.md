@@ -25,6 +25,12 @@ Control run on the stock stack, one instance, no patch set:
 - inserting two non-persistent ACCEPT rules for BOOTP on the bridge interface yields a lease, a
   `/24` address, and 0 % packet loss to the gateway, `1.1.1.1` and `8.8.8.8`;
 - removing them makes the failure return in the same boot (no address, drop counter moves again).
+- the same three rules on the **patch-set** install (S2.1 gate, 2026-10-22, example-gpu + driver
+  <driver>, host with ufw) yield `1792690397 00:16:3e:f9:d3:03 192.168.240.112
+  WayDroid-x86-64-Device` in `dnsmasq.waydroid0.leases`, guest `2: eth0 inet 192.168.240.112/24`,
+  a default route via `192.168.240.1`, and `ping 1.1.1.1` 3/3 at 0 % loss:
+  `../spikes/S2/logs-s21/net.txt`. So the per-instance bridge naming in the patch set is **not** a
+  cause of the S1 "DHCP is dead" symptom — the missing firewall rules were, as predicted.
 
 Mechanism: stock `waydroid-net.sh` on Debian adds `-A INPUT -i <bridge> -s <subnet> -j ACCEPT` and
 the `mangle … --dport 68 -j CHECKSUM --checksum-fill` rule. On a ufw-managed host those rules are
@@ -58,6 +64,14 @@ DHCP client. The product's job is host integration, not guest surgery:
 - The fork needs no network patch beyond per-instance bridge/subnet names (already in patch set v0).
 - Guests boot to `sys.boot_completed` in ~2 min on a healthy host; network is up with it, so
   `adb connect <leased-ip>:5555` works without an applier.
+- `adb` over TCP needs the host key **authorized inside the guest**: a headless guest shows no
+  confirmation dialog, so instance provisioning writes the host's `~/.android/adbkey.pub` into
+  `/data/misc/adb/adb_keys`. Verified as a failure mode: without the key, `adb connect
+  192.168.240.112:5555` reports `unauthorized` and every `adb shell` call fails
+  (`../spikes/S2/logs-s21/net.txt`); the S2.1 gate provisions it and `adb getprop` returns values.
+- Readiness polls for the **default route**, not only the address: the route appears a moment
+  after the lease, and a snapshot taken between the two shows an address with no route (the S2.1
+  gate recorded exactly that race on its first run).
 - File delivery into a guest before networking: `tar | lxc-attach -- sh -c 'tar -xf -'` is verified
   and is the documented spike channel (product: guest tools over the container, adb over TCP for
   debug).
@@ -70,4 +84,5 @@ DHCP client. The product's job is host integration, not guest surgery:
 firewalld and nftables-only hosts; ufw variants other than the one tested; IPv6 behaviour; DHCP on
 per-instance bridges with two guests running (needs S2.2 / S1 acceptance); hosts with AppArmor;
 AMD/Intel GPU hosts. `gl-gradient` in the NVIDIA gate suite fails by 1 LSB (upstream reference
-tolerance) — re-check on a second machine.
+tolerance) — re-check on a second machine. The adb-key provisioning step is verified only as a
+requirement, not as product code.
