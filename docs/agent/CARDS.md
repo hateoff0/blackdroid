@@ -113,12 +113,20 @@ Harness, `spikes/S2/` (self-checked: `sh -n` + verdict logic positive/negative):
 Steps (this host, 2026-10-22: `inst1`/`inst2` exist from the S1 spike; their
 `images/{system,vendor}.img` are byte-identical to the shared NVIDIA-staged
 `/var/lib/waydroid/images/` — hash-verified, so no `init` is needed):
-1. user: `waydroid session stop` (Session.Stop also stops the default container).
-2. root: `sh spikes/S2/s22-ns-setup.sh inst2` — the D18 run of the unmodified upstream setup.
-3. root: `sh spikes/S2/s22-start.sh inst2`.
-4. user: `waydroid session start` (the default guest's session; instance 2 runs headless, see gap).
-5. root: `sh spikes/S2/s22-gate.sh` → read `spikes/S2/logs-s22/verdict.txt`.
-6. root: `sh spikes/S2/s22-cleanup.sh` when done.
+1. root: `systemctl restart waydroid-container`. The unit's daemon keeps a tracked-session record;
+   after an interrupted start it refuses new ones — `RuntimeError: Already tracking a session` at
+   `container_manager.py:158` (observed 2026-10-22) — and the default container stays STOPPED.
+2. user: `setsid waydroid session start >/tmp/s22-i1.log 2>&1 &`, then `waydroid status` must show
+   the default container RUNNING (Session.Start starts the container as well).
+3. root: `sh spikes/S2/s22-ns-setup.sh inst2` — the D18 run of the unmodified upstream setup.
+4. root: `sh spikes/S2/s22-start.sh inst2` — detaches the instance daemon (log
+   `/tmp/s22-daemon-<inst>.log`) and returns once lxc reports RUNNING. Never Ctrl-C that daemon:
+   SIGINT is Session.Stop, which stops the container (this made the first attempt look like a hang).
+5. root: `mkdir -p spikes/S2/logs-s22 && sh spikes/S2/s22-gate.sh | tee spikes/S2/logs-s22/gate.txt`
+   → read `spikes/S2/logs-s22/verdict.txt` (10 GATE). The gate adds the per-instance bridge net
+   rules (ADR-0019) itself; instance 2 runs headless, see the gap below.
+6. root: `sh spikes/S2/s22-cleanup.sh` — sweeps firewall rules from the live ruleset, so it also
+   clears rules whose bridge `waydroid session stop` already destroyed.
 
 Known gap, deliberately not worked around (ADR proposal; plan 02 §4): the stock system D-Bus policy
 allows only the exact name `id.waydro.Container`, so the per-instance daemon name
