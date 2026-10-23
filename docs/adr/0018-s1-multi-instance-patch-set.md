@@ -1,8 +1,8 @@
 # 0018 – Multi-instance via an instance-name patch set on the waydroid fork
 
-- **Status:** accepted, amended 2026-10-22 (patch set v0 exported as an artifact; the network
-  decision is **reopened**, see "Not verified")
-- **Date:** 2026-10-20 · **Amended:** 2026-10-22
+- **Status:** accepted, amended 2026-10-23 (v2 re-exported: 15 patches, octet allocator; the network
+  decision stays **reopened**, see "Not verified")
+- **Date:** 2026-10-20 · **Amended:** 2026-10-23
 - **Decisions:** D1 (runtime bundles and patch set), D2 (privilege model), D22 (evidence rules)
 - **Gate:** S1b (full namespace virtualization) reopens this only if the patch set stops
   rebase-rolling onto upstream tags
@@ -34,7 +34,7 @@ The patch set is a repository artifact, not a branch in a scratch worktree:
 | `runtime/patches/s1/` | waydroid `1.6.3` | 13 commits, 10 files, +154/−52 | `git apply --check` and `git am --3way` on the clean tag: green |
 | `runtime/patches/s1-on-wdn/` (v0) | waydroid `a33a5c0` + WDN's own `patches/waydroid` set | 16 commits, 11 files, +162/−53 | superseded: base not rebuildable (FACTS.md F-042) |
 | `runtime/patches/s1-on-wdn-v1/` | `a33a5c0` + a WDN patch that is not shipped, local commit that no longer exists | 12 patches, 11 files, +139/−53 | superseded: gate fails 5 of 12 (F-053) |
-| **`runtime/patches/s1-on-wdn-v2/`** | waydroid `a33a5c0` + WDN rc10's shipped `patches/waydroid/0001-nvidia-integration.patch`, committed as the precondition | 14 patches, 13 files, +163/−81 | root-free gates green: `spikes/S1/patchset-gate.sh` 14/14, `spikes/S2/s2-invariants.sh` `INVARIANTS PASS`, `git am -3` from the recorded base leaves a clean tree (F-052) |
+| **`runtime/patches/s1-on-wdn-v2/`** | waydroid `a33a5c0` + WDN rc10's shipped `patches/waydroid/0001-nvidia-integration.patch`, committed as the precondition | 15 patches, 14 files, +201/−81, tip `7092702` on branch `spike/s1-v2` | root-free gates green: `spikes/S1/patchset-gate.sh` 15 of 15, `spikes/S2/s2-invariants.sh` `INVARIANTS PASS`, net-octet self-check 9/9 (F-063, F-064); regenerate with `spikes/S1/export-patchset.sh`; `spike/s1` is the obsolete v1 line (F-065) |
 
 v2 carries three defect fixes found by reading the spike tree (FACTS.md F-045, F-046; machine-checked
 by the invariants gate): the lxc state probe follows `defaults["lxc"]/<container_name>` instead of the
@@ -44,6 +44,11 @@ rules and one guest's stop no longer deletes the other's. v2 also drops the host
 (ADR-0019: the cause was the host firewall, control experiment F-008) and the instance-aware venus
 socket, whose target file exists only in the private merged S2 tree (F-043) — venus moves to S2 scope.
 **Runtime behaviour of these fixes is not verified**: that is the S2.2 root run plus the S1 cycle gate.
+The octet for the per-instance bridge subnet is no longer derived from the name: v2 allocates it once,
+persists it in the instance's LXC config dir and frees it on `waydroid remove`, capped at 15 named
+instances (F-063 — the `cksum(name) % 15` hash collided, dnsmasq binds its gateway with
+`--bind-interfaces`, and the comment claiming a collision guard described code that never existed).
+The runtime consequence for two live guests is an S2.2 measurement, not an established fact.
 
 Role split stays as D2 defines it: **`rootd` performs the privileged operations** (bridge and netns
 creation, mounts, binderfs node allocation, cgroup writes, container start) on validated specs;
@@ -60,7 +65,7 @@ Spike v0 behaviour vs product shape — where v0 is allowed to be ugly and where
 | D-Bus policy | per-instance `<allow own="id.waydro.Container-$n"/>` files written and reloaded at runtime | one static policy with `own_prefix="org.blackdroid.Container"`; never edit policy at runtime |
 | Instance config | `sed` on generated waydroid text/config files | templated generation from instance state; no text surgery on upstream files |
 | Images | copied per instance | shared read-only image store + per-instance overlay |
-| Network | host assigns a static guest address, address from `cksum(name) % 15` (collides: ~1/15 for a name pair, ~18 % for three instances), applier re-runs every 5 s during boot | address from a daemon-state counter; **network design deferred to T-S1.1** |
+| Network | host assigns a static guest address; bridge octet from a persisted per-instance allocation (`data/scripts/waydroid-net-octet.sh`, cap 15, freed on `waydroid remove`) | guest address allocation lives in `bdroidd` daemon state, never in a name hash; **network design deferred to T-S1.1** |
 | Teardown | none in stock; spike harness now ships `cleanup.sh` (dry-run by default) | teardown ordering (session → daemons → container → bridge → binderfs) is a first-class `bdroidd` requirement, with the leak counters as its regression test |
 | Leak proof | counters printed, 10 cycles, one `adb connect` | counters **compared with a recorded baseline**, ≥ 20 cycles, ≥ 5 adb reconnects, boot time logged, second instance untouched while one stops |
 
@@ -83,6 +88,11 @@ lane), because the patch set is the compatibility surface.
   measured by the S1 harness.
 - **NVIDIA (D18) is out of scope here.** The S2 spike merged two forks by hand; S2.0 (stock stack,
   one instance, GPU really renders) must pass before any patch-set-on-NVIDIA claim is made.
+- **Per-instance NVIDIA setup is product scope, not a fork patch.** Upstream `waydroid-nvidia-setup`
+  writes the GPU props and `lxc.config_nodes` for the *default* container path only, so a named
+  instance is not served by it; the venus renderer has one socket per user, so two guests collide
+  there (F-048). Both need a product-side mechanism (D18's open branch, ADR pending on the S2.2
+  measurement of F-023). Neither may be smuggled into this patch set.
 - Cycle evidence: 10 cycles, no baseline diffing, no loop/overlay-mount, cgroup-directory, nft-rule
   or netns counters. Criteria in plan/09 §1.2 now demand them.
 

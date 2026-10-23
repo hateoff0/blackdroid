@@ -86,12 +86,24 @@ also answers **D18**: can the *unmodified* upstream `waydroid-nvidia-setup` serv
 
 Read: S2.1 card above (gate, net rules, baseline), `docs/adr/0019`, `spikes/S1/counters.sh`.
 
-**Blocker (F-045):** the net patch puts every bridge's rules in the host-shared nft table `lxc`, so
-starting guest B flushes guest A's NAT/forward/masquerade rules and stopping either deletes both.
-Fixed by card "S1 patch-set re-export" (invariant I5); show it with
-`sh spikes/S2/s2-invariants.sh spikes/S2/wdn-waydroid`.
+**Blocker (F-045):** the v1 net patch put every bridge's rules in the host-shared nft table `lxc`, so
+starting guest B flushed guest A's NAT/forward/masquerade rules and stopping either deleted both.
+**Resolved in v2** (card "S1 patch-set re-export", invariant I5): the set is now 15 patches,
+14 files, +201/−81, tip `7092702` on branch `spike/s1-v2` (`spike/s1` is the obsolete v1 line, F-065);
+`sh spikes/S1/patchset-gate.sh` prints `GATE PASS` 15 of 15 and `sh spikes/S2/s2-invariants.sh
+<applied-tree>` prints `INVARIANTS PASS` (I2, I3, I3b, I5; F-064). The bridge octet is a persisted
+per-instance allocation, not a name hash (F-063).
 
 Harness, `spikes/S2/` (self-checked: `sh -n` + verdict logic positive/negative):
+- `s22-run.sh` installs the set under test **before** anything else (in phase `prepare`, via
+  s21-install.sh): it swaps `/usr/lib/waydroid/{tools,data}` to `spikes/S1/v2-work/` (the v2 tree
+  rebuilt by `spikes/S1/v2-rebuild.sh`, clean tip `7092702`, no venus hunk) and refuses to proceed
+  unless **every path the package ships hashes like the tree under test** (`s21-hashgate.sh`,
+  sha256 from the package's own mtree; F-057 — symbol greps alone let a tree that was not the set
+  under test through once). `tools/helpers/nvidia_native.py` is package content, not fork content,
+  so the install restores the pristine package copy and requires it to match
+  (F-054) — that is the D18 "unmodified upstream GPU generator" condition. Roll back with
+  `sh spikes/S2/s21-rollback.sh` (stock backup from the first install).
 - `s22-ns-setup.sh <inst> [setup args]` (root) — the D18 test. First argument = the instance name,
   the rest passes verbatim to `waydroid-nvidia-setup` (no args = GPU auto-detect; `--force` = restage).
   Runs upstream `waydroid-nvidia-setup` untouched in
@@ -135,26 +147,37 @@ Harness, `spikes/S2/` (self-checked: `sh -n` + verdict logic positive/negative):
 - `s22-preflight.sh [inst]` (self-elevating, **read-only**) — seconds. Machine-checks the known
   blockers in the order they killed previous runs: setup integrity hashes (F-018, F-019), unit
   enabled, instance `waydroid.cfg`, per-instance D-Bus policy, staging marker, GPU nodes, Wayland
-  socket (F-032), RAM/disk floors (F-030, F-031), live net-rule state (F-033). Prints
+  socket (F-032), RAM/disk floors (F-030, F-031), live net-rule state (F-033), and whether the
+  installed manager is the set under test (`s21-hashgate.sh`, F-057; FAIL is expected pre-install). Prints
   `PREFLIGHT PASS/FAIL (n)`.
-- `s22-run.sh [inst]` (self-elevating) — **single entry point**: preflight → restart unit → default
-  session → counters base → D18 ns-setup → start (bounded 120s, resumable) → gate → counters snap →
-  cleanup. Every phase logs to `spikes/S2/logs-s22/`; on exit the directory is archived to a
-  timestamped `.tgz`, and **that file is the deliverable**. `--print` shows the exact commands;
-  `--from <phase>` resumes. An agent runs it as a background job and polls the log (≤ 6 reads).
+- `s22-run.sh [inst]` (self-elevating) — **single entry point**, four resumable phases
+  (`prepare boot measure collect`, contract in F-062): preflight → install (v2 set, hash-gated) →
+  unit restart → default session (stale clients stopped first, F-059) → bounded instance boot →
+  counters base → D18 ns-setup → gates → counters snap → cleanup. `--plan` prints the exact sudo
+  command and runs nothing; `--from <phase>` resumes. Every leaf's rc lands in
+  `spikes/S2/logs-s22/phases.txt`, and `verdict.json` (phase rc, gate pass/fail counts, the D18
+  verdict, counters, `boot_resume_needed`) is written by the exit trap, so it exists after an abort.
+  The archived `spikes/S2/logs-s22/s22-<time>.tgz` printed at the end is **the deliverable**.
+- `s22-fixture.sh` (root-free, ~6 s) — runs the driver end to end against stub leaves and asserts
+  phase order, resume semantics, the "setup unreachable" D18 case, and that `--plan` runs nothing:
+  `sh spikes/S2/s22-fixture.sh` → `fixture: 22 ok, 0 failed` (F-061). Run it **before** scheduling
+  any root run; it is the only way to exercise the harness without touching the host.
 
 Steps (this host, 2026-10-22: `inst1`/`inst2` exist from the S1 spike; their
 `images/{system,vendor}.img` are byte-identical to the shared NVIDIA-staged
 `/var/lib/waydroid/images/` — hash-verified, so no `init` is needed). Step 0 is the machine path;
 steps 1-6 are the same phases by hand, for resumes and for knowing what each phase means:
-0. `sh spikes/S2/s22-run.sh inst2 --print` → `sudo sh spikes/S2/s22-run.sh inst2`; send back the
-   printed `.tgz` as-is.
+0. root-free `sh spikes/S2/s22-fixture.sh`, then `sh spikes/S2/s22-run.sh inst2 --plan`, then
+   `sudo sh spikes/S2/s22-run.sh inst2` in an interactive terminal (first boot 5-10 min; exit 75 →
+   paste back the printed `--from boot` command). Send back the printed `.tgz` and `verdict.json`.
 1. root: `systemctl restart waydroid-container`. The unit's daemon keeps a tracked-session record;
    after an interrupted start it refuses new ones — `RuntimeError: Already tracking a session` at
    `container_manager.py:158` (observed 2026-10-22; ev: FACTS.md F-029) — and the default container
    stays STOPPED.
-2. user: `setsid waydroid session start >/tmp/s22-i1.log 2>&1 &`, then `waydroid status` must show
-   the default container RUNNING (Session.Start starts the container as well).
+2. user: `waydroid session stop` **first** — a stale client (from an earlier run) makes a new one
+   print "Session is already running" and exit, so the container stays STOPPED (F-059). Then
+   `setsid waydroid session start >/tmp/s22-i1.log 2>&1 &`, and `waydroid status` must show the
+   default container RUNNING (Session.Start starts the container as well).
 3. root: `sh spikes/S2/s22-ns-setup.sh inst2` — the D18 run of the unmodified upstream setup.
 4. root: `sh spikes/S2/s22-start.sh inst2` — starts the supervisor and the instance's session
    client, both detached. The poll is bounded at 120s (AGENTS addendum): if the container is not
@@ -189,6 +212,9 @@ Stop / real finding: if instance 2 renders in software (Vulkan `llvmpipe`, Swift
 blocker is the shared per-user host renderer (`wd_manager`, `venus` socket,
 `/tmp/waydroid-nvidia/properties` is one path per user) — that is a design fact, not a script bug:
 write it as an ADR proposal (per-instance socket/props dir, renderer multi-client) and stop.
+The per-instance NVIDIA pieces the upstream setup cannot serve (it writes GPU props and
+`lxc.config_nodes` for the *default* container path only) are product scope, not fork patches: they
+are recorded as an open item in `docs/adr/0018` and must never be smuggled into the S1 patch set.
 If a second guest makes the first lose its GPU context, record that too: it changes D18's scope.
 
 ---
