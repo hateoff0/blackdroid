@@ -1,0 +1,26 @@
+upstream: waydroid (waydroid-nvidia fork, WDN)
+upstream_repo: https://github.com/Shiro836/waydroid-nvidia
+base_tag: a33a5c0b31d89d6ce687381104b30aff4dd2d330 (upstream waydroid)
+base_preconditions: WDN patches/waydroid 0001-nvidia-integration.patch (v0.2.0-rc10, 224 lines) -
+  apply first; not redistributed here. It is the only precondition: v1's
+  0001-lxc-nvidia-native-mounts.patch does not exist in wdn (F-042) and is gone.
+patch_set: s1-on-wdn-v2
+commits: 14
+loc: 13 files changed, 163 insertions(+), 81 deletions(-)
+exported: 2026-10-23
+supersedes: s1-on-wdn-v1 (12 patches on an unresolvable base, F-042, F-043, F-044)
+source: branch spike/s1 = 13 commits on 1.6.3 (5b7e2e7); rebased onto a33a5c0 by cherry-pick, one
+  conflict (lxc.py post-stop hook vs config retarget, both kept). Branch tip 20aba98, series tip 03fdd07.
+diff_vs_v1: drops 0012 (instance-aware venus socket in tools/helpers/nvidia_native.py): that file
+  exists only in the merged S2 tree (F-043), so the change is GPU scope, not portable S1 scope; in
+  prolapse mode nothing is lost, in venus mode it returns as an S2-scoped patch with a per-instance
+  wd-venus unit (card "S2.2"). Drops the two host-side static-IP commits (81e3521, 20aba98): ADR-0019
+  and F-008 show guest DHCP died on the host firewall, not in the image. Adds three fixes:
+  lxc state check by container name (I3), bugreport follows -n NAME (I3b, F-046),
+  nft tables per bridge (I5, F-045).
+verified: sh spikes/S1/patchset-gate.sh a33a5c0 <rc10 0001> = GATE PASS (14 of 14 patches apply on
+  base + precondition); sh spikes/S2/s2-invariants.sh <tree with the series applied> =
+  INVARIANTS PASS (I2 default==stock, I3, I3b, I5); sh -n on net.sh; py_compile on the touched files.
+unverified: runtime behaviour of the per-bridge nft tables and of the fixes against two live guests -
+  that is the S2.2 root run (needs RAM freed, F-035). The fixes are also not covered by upstream tests
+  (waydroid has none).

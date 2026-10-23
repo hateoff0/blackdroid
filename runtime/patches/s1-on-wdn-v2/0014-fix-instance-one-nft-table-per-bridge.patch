@@ -1,0 +1,94 @@
+From 03fdd07c17e21c3371a18f6c7c68d711e807e867 Mon Sep 17 00:00:00 2001
+From: spike <spike@local>
+Date: Fri, 23 Oct 2026 08:16:01 +0500
+Subject: [PATCH 14/14] fix(instance): one nft table per bridge
+
+The stock table names ip lxc / ip6 lxc / inet lxc are host-wide: a second instance's
+start ran `flush table` on them and removed the first instance's INPUT, FORWARD and
+masquerade rules, and any instance's stop deleted the other's rules entirely. Name the
+tables lxc-$bridge and flush/delete only your own.
+---
+ data/scripts/waydroid-net.sh | 47 +++++++++++++++++++-----------------
+ 1 file changed, 25 insertions(+), 22 deletions(-)
+
+diff --git a/data/scripts/waydroid-net.sh b/data/scripts/waydroid-net.sh
+index bc467ee..3f75125 100755
+--- a/data/scripts/waydroid-net.sh
++++ b/data/scripts/waydroid-net.sh
+@@ -27,6 +27,9 @@ echo "vnic is $vnic"
+ 
+ USE_LXC_BRIDGE="true"
+ LXC_BRIDGE="${vnic}"
++# S1: one nft table per bridge. The stock name `lxc` is host-wide, so `flush table` in a second
++# instance's start (and `delete table` in any instance's stop) wipes the first instance's rules.
++NFT_TABLE="lxc-${LXC_BRIDGE}"
+ LXC_BRIDGE_MAC="00:16:3e:$(printf %02x $((OCT - 240))):00:01"
+ LXC_ADDR="192.168.${OCT}.1"
+ LXC_NETMASK="255.255.255.0"
+@@ -114,25 +117,25 @@ start_nftables() {
+     NFT_RULESET=""
+     if [ -n "$LXC_IPV6_ARG" ] && [ "$LXC_IPV6_NAT" = "true" ]; then
+         NFT_RULESET="${NFT_RULESET}
+-add table ip6 lxc;
+-flush table ip6 lxc;
+-add chain ip6 lxc postrouting { type nat hook postrouting priority 100; };
+-add rule ip6 lxc postrouting ip saddr ${LXC_IPV6_NETWORK} ip daddr != ${LXC_IPV6_NETWORK} counter masquerade;
++add table ip6 ${NFT_TABLE};
++flush table ip6 ${NFT_TABLE};
++add chain ip6 ${NFT_TABLE} postrouting { type nat hook postrouting priority 100; };
++add rule ip6 ${NFT_TABLE} postrouting ip saddr ${LXC_IPV6_NETWORK} ip daddr != ${LXC_IPV6_NETWORK} counter masquerade;
+ "
+     fi
+     NFT_RULESET="${NFT_RULESET};
+-add table inet lxc;
+-flush table inet lxc;
+-add chain inet lxc input { type filter hook input priority 0; };
+-add rule inet lxc input iifname ${LXC_BRIDGE} udp dport { 53, 67 } accept;
+-add rule inet lxc input iifname ${LXC_BRIDGE} tcp dport { 53, 67 } accept;
+-add chain inet lxc forward { type filter hook forward priority 0; };
+-add rule inet lxc forward iifname ${LXC_BRIDGE} accept;
+-add rule inet lxc forward oifname ${LXC_BRIDGE} accept;
+-add table ip lxc;
+-flush table ip lxc;
+-add chain ip lxc postrouting { type nat hook postrouting priority 100; };
+-add rule ip lxc postrouting ip saddr ${LXC_NETWORK} ip daddr != ${LXC_NETWORK} counter masquerade"
++add table inet ${NFT_TABLE};
++flush table inet ${NFT_TABLE};
++add chain inet ${NFT_TABLE} input { type filter hook input priority 0; };
++add rule inet ${NFT_TABLE} input iifname ${LXC_BRIDGE} udp dport { 53, 67 } accept;
++add rule inet ${NFT_TABLE} input iifname ${LXC_BRIDGE} tcp dport { 53, 67 } accept;
++add chain inet ${NFT_TABLE} forward { type filter hook forward priority 0; };
++add rule inet ${NFT_TABLE} forward iifname ${LXC_BRIDGE} accept;
++add rule inet ${NFT_TABLE} forward oifname ${LXC_BRIDGE} accept;
++add table ip ${NFT_TABLE};
++flush table ip ${NFT_TABLE};
++add chain ip ${NFT_TABLE} postrouting { type nat hook postrouting priority 100; };
++add rule ip ${NFT_TABLE} postrouting ip saddr ${LXC_NETWORK} ip daddr != ${LXC_NETWORK} counter masquerade"
+     nft "${NFT_RULESET}"
+ }
+ 
+@@ -246,15 +249,15 @@ stop_iptables() {
+ stop_nftables() {
+     # Adding table before removing them is just to avoid
+     # delete error for non-existent table
+-    NFT_RULESET="add table inet lxc;
+-delete table inet lxc;
+-add table ip lxc;
+-delete table ip lxc;
++    NFT_RULESET="add table inet ${NFT_TABLE};
++delete table inet ${NFT_TABLE};
++add table ip ${NFT_TABLE};
++delete table ip ${NFT_TABLE};
+ "
+     if [ "$LXC_IPV6_NAT" = "true" ]; then
+         NFT_RULESET="${NFT_RULESET};
+-add table ip6 lxc;
+-delete table ip6 lxc;"
++add table ip6 ${NFT_TABLE};
++delete table ip6 ${NFT_TABLE};"
+     fi
+     nft "${NFT_RULESET}"
+ }
+-- 
+2.56.0
+

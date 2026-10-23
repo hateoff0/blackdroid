@@ -1,0 +1,17 @@
+c986f88eb0601b2c2f4e9be9a6cfa9c4b9a6915033bb63d56fe5dd7562845d8c  0001-feat-instance-add-n-NAME-with-single-point-instance-.patch
+a20cf9925dc49b32307967c502cf466cd7264860b587e83bd2437f74989fa3cc  0002-feat-instance-per-instance-LXC-container-name-and-co.patch
+a2c512e2e0745f4cb197f92a3adf48f3e2bdd4d5d50adc9fe27768415af0a457  0003-feat-instance-per-instance-bridge-subnet-leases-and-.patch
+eaf246fd22bcc91cb63abea9117eebe7690a7e2065a40d8bbe4578e7fd0f6706  0004-feat-instance-per-instance-session-bus-name-and-bind.patch
+bc9a9f13619d6104ddf216c6c3fecc11e68c2527f803073918121a33de03cb3e  0005-fix-instance-container-config-directory-must-equal-c.patch
+d09f1cf5cc754fa9de8eed913206626dfbcf2978c0a32acdd16ddbc2f2f193df  0006-fix-instance-retarget-config_nodes-include-path-to-c.patch
+8958807c9e49235fb78fd37ef1a2e12ca004905cee32b51db60eee990e88a027  0007-fix-instance-keep-trailing-slash-in-config-include-r.patch
+380cedd0e8fb393043976dce39212b0a6d9c6d091971171e34f2158b752d4a89  0008-fix-instance-allocate-all-suffixed-binder-domains-no.patch
+ed549e9881030e2028edc93301bcd04e5497c72eafa5faa687ba88e4e5e11d78  0009-fix-instance-allocate-suffixed-binder-domains-on-eve.patch
+e2f10ff2ce35805c7d5724c1a168cb29b6c1b2f3f27c6e8c2640b6bf2d9a1d5d  0010-fix-instance-probe-allocates-only-missing-binder-cla.patch
+8971cf0fd7781aafbc8b32dea531032c5e173cf50d41115fa8e67e7ff8ce8e1b  0011-feat-instance-per-instance-binderfs-mountpoint-isola.patch
+9531e1f486359903a295eb27ffa9b11e7246739deb10c02abd2510fcc8b34fa8  0012-fix-instance-lxc-state-check-follows-the-container-n.patch
+d110ea748c7f59f8dfac35507598460edf4c0689117d833d7e9774f4b3ec305a  0013-fix-instance-bugreport-archives-the-selected-instanc.patch
+b1dd1a8fa1cd5b16acabad381aacb396aed590a8a48e42b4659f60e2aca20665  0014-fix-instance-one-nft-table-per-bridge.patch
+27511cad02ab7b17f32a33c9a0c178484a5f3c47dc6ad65dd76ca010eb7e2b45  BASE
+ba01ab0674a924d6668577213875a6639e03252ed7f1c64fc1f1a75186226e2d  s1-on-wdn-v2.patch
+f5e14f7ce3d69644d7e4496ec3b501771b224a0ab8bb61d8077eeaa2f43e610d  SERIES

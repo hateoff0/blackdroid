@@ -1,0 +1,30 @@
+From 3bbd3dc69f0f4a924ce94a733e6aa3919a2b3584 Mon Sep 17 00:00:00 2001
+From: hateoff0 <vasilhayatoff@gmail.com>
+Date: Tue, 20 Oct 2026 22:31:08 +0500
+Subject: [PATCH 10/14] fix(instance): probe allocates only missing binder
+ classes (avoid binderfs remount storm)
+
+---
+ tools/helpers/drivers.py | 6 ------
+ 1 file changed, 6 deletions(-)
+
+diff --git a/tools/helpers/drivers.py b/tools/helpers/drivers.py
+index d1b6d42..5611ab7 100644
+--- a/tools/helpers/drivers.py
++++ b/tools/helpers/drivers.py
+@@ -74,12 +74,6 @@ def probeBinderDriver(args):
+     has_binder = False
+     has_vndbinder = False
+     has_hwbinder = False
+-    # S1: suffixed domains live in binderfs only (not module params), and a
+-    # binderfs remount wipes them; allocate unconditionally (EEXIST ignored).
+-    if tools.config.defaults.get("bus_suffix", ""):
+-        binder_dev_nodes.extend(suffixed(args, BINDER_DRIVERS))
+-        binder_dev_nodes.extend(suffixed(args, VNDBINDER_DRIVERS))
+-        binder_dev_nodes.extend(suffixed(args, HWBINDER_DRIVERS))
+     for node in suffixed(args, BINDER_DRIVERS):
+         if os.path.exists("/dev/" + node):
+             has_binder = True
+-- 
+2.56.0
+

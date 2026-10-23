@@ -31,7 +31,8 @@ a second machine, or a decision the plan marks as human-gated → stop and repor
 
 Goal: reproduce the S2.0 control result with our fork patch set (no functional divergence).
 
-Read: `docs/adr/0018`, `docs/adr/0019`, `runtime/patches/s1-on-wdn-v1/{BASE,SERIES,SHA256SUMS}`,
+Read: `docs/adr/0018`, `docs/adr/0019`, `runtime/patches/s1-on-wdn-v2/{BASE,SERIES,SHA256SUMS}` (v1
+is superseded: unreproducible base, F-042, F-052),
 `../docs/spikes/S2-control-report.md` (baseline to reproduce), `plan/09` §1.2 (S2.0/S2.1 rows).
 
 Steps:
@@ -84,6 +85,11 @@ Goal: two instances render simultaneously on one NVIDIA GPU; no leaks; teardown 
 also answers **D18**: can the *unmodified* upstream `waydroid-nvidia-setup` serve a second instance?
 
 Read: S2.1 card above (gate, net rules, baseline), `docs/adr/0019`, `spikes/S1/counters.sh`.
+
+**Blocker (F-045):** the net patch puts every bridge's rules in the host-shared nft table `lxc`, so
+starting guest B flushes guest A's NAT/forward/masquerade rules and stopping either deletes both.
+Fixed by card "S1 patch-set re-export" (invariant I5); show it with
+`sh spikes/S2/s2-invariants.sh spikes/S2/wdn-waydroid`.
 
 Harness, `spikes/S2/` (self-checked: `sh -n` + verdict logic positive/negative):
 - `s22-ns-setup.sh <inst> [setup args]` (root) — the D18 test. First argument = the instance name,
@@ -244,10 +250,71 @@ counter grew; base taken on an idle host, snap after the last cycle; snapshots s
 `spikes/S1/logs/`), and every criterion above has a `verified` log line (boot time per cycle,
 `adb connect` repeats, isolation and `/proc/mounts` checks).
 
+Patch-set base, updated 2026-10-23 (ev: FACTS.md F-039, F-040, F-041, F-042): the series' declared base
+is `a33a5c0` — the commit the wdn package builds and wdn's own waydroid base — not tag 1.6.3, which is
+only the pin of the local `refs/waydroid` clone. The gate is `sh spikes/S1/patchset-gate.sh`
+(`git apply` of the SERIES on a33a5c0 + wdn's shipped 0001). It FAILED: 5 of 12 on wdn rc10's 0001
+(F-042's "4 of 12" is the stale count; the 2026-10-23 re-run gives 5, `spikes/S1/logs/patchset-gate-v2-20261023.log`
+runs the v1 set as the negative control), and the recorded local base commit is absent from
+the object store. Upstream main is +5 from a33a5c0 and touches `tools/__init__.py` and
+`tools/helpers/lxc.py` (2 of the 13 v2 files); wdn rc10 moves the setup, the gate and SELinux support
+(F-040), so moving the base is an ADR, not a chore.
+
 Stop: any counter grows monotonically across cycles (leak) → stop, report with data; no AppArmor
 on the host → record `unknown`, do not simulate.
 
 ---
+
+## S1 patch-set re-export (reproducible base) — DONE 2026-10-23
+
+Goal: `sh spikes/S1/patchset-gate.sh` exits 0 on a base anyone can rebuild.
+Outcome: `runtime/patches/s1-on-wdn-v2/` = 14 patches (11 instance-scoped from `spike/s1` + 3 fixes:
+I3, I3b, I5), gate `GATE PASS` 14/14, `INVARIANTS PASS` on the ported tree, and the export proven
+end to end: `git apply` wdn 0001 → commit → `git apply --check s1-on-wdn-v2.patch` → `git am -3
+$(sed "s|^|<dir>/|" SERIES)` = 14 commits, clean tree (F-052). The wdn precondition must be
+**committed**, not left in the working tree, or `git am` refuses (dirty index, lxc.py).
+
+Read: `runtime/patches/s1-on-wdn-v1/BASE` (its `unverified:` lines), `spikes/S1/patchset-gate.sh`,
+FACTS.md F-042, F-043, F-044, `spikes/S1/logs/patchset-gate-20261023.log`.
+
+Steps: base = `a33a5c0` + wdn rc10 `patches/waydroid/0001-nvidia-integration.patch`; rewrite BASE to
+record only resolvable commits (the local sha `18004a4` and the `0001-lxc-nvidia-native-mounts.patch`
+precondition are gone — F-042); port the instance-scoped hunks from branch `spike/s1` onto that base
+as new commits (the branch is the source of the changes, not of the context: patches 0001, 0005, 0006
+fail on every wdn version because their lxc.py context is private, F-044); drop patch 0012, whose
+target `tools/helpers/nvidia_native.py` exists only in the private S2 tree (F-043) — GPU scope moves
+to the S2 area; re-export as `s1-on-wdn-v2` (SERIES, BASE, loc line, `exported:` date).
+
+Fix list the ported set must carry, machine-checked by `sh spikes/S2/s2-invariants.sh <tree>` (fails
+on `spikes/S2/wdn-waydroid` today; ev: FACTS.md F-045, F-046, F-047, F-048):
+- `tools/helpers/lxc.py:578`, `tools/actions/initializer.py:138`, `tools/actions/upgrader.py:37` —
+  the lxc dir is `defaults["lxc"]/<container_name>`, never the literal `waydroid` (I3). Stock 1.6.3
+  has four such sites (lxc.py:144,212 too), which the instance patch already converts.
+- `tools/actions/bugreport.py:126-130` — five hardcoded `/var/lib/waydroid/*` paths: `waydroid -n
+  inst2 bugreport` collects the **default** instance's cfg/log/prop/base.prop/lxc dir, so diagnostics
+  leak across instances (I3b).
+- `data/scripts/waydroid-net.sh:124,131,139,256,258,263` — nft tables `ip lxc`, `ip6 lxc`, `inet lxc`
+  are flushed/deleted wholesale: name them per bridge (`lxc-$vnic`) and flush only your own (I5).
+- Keep `rootfs` per instance in v2: the overlay's lowerdir is `defaults["overlay"]:defaults["rootfs"]`
+  and the union is mounted **at** `rootfs`, so sharing the extracted image needs a per-instance merged
+  mountpoint = separate refactor. v2 cost: one extracted system+vendor copy per instance (F-034);
+  plan 05's "shared read-only images" stays a follow-up card.
+- Dropping 0012 (GPU scope, F-043) loses nothing in `prolapse` mode (venus is unused there); in
+  `venus` mode two guests collide on `/run/waydroid-venus/venus.sock`, so the per-instance socket
+  (patch 0012's hunk) returns as an **S2-scoped** patch, with per-instance `wd-venus.service`.
+- `waydroid-net.sh` already keys bridge run dir, dnsmasq pid and lease file on the bridge name
+  (`/run/waydroid-lxc-$vnic`, `/var/lib/misc/dnsmasq.$vnic.leases`) — nothing to do; its `cksum % 15`
+  octet allocator can collide and says so in its own `shortcut:` comment (F-048).
+
+Acceptance (met): `sh spikes/S1/patchset-gate.sh` prints `GATE PASS` for all 14; the v2 SERIES is 14
+patches (11 instance + 3 fix); BASE names no absent objects;
+`sh spikes/S2/s2-invariants.sh <ported-tree>` prints `INVARIANTS PASS` (I2, I3, I3b, I5).
+In the ported tree I3 has 2 sites, not 3: `lxc.py:578` is wdn's private nvidia-mount hunk (F-043).
+The I3b fix uses `args.log`/`args.config`/`args.work`, the codebase's own per-instance convention.
+
+Stop: a hunk that cannot port without a private file → stop, record the file and the hunks, propose
+the scope split as an ADR; do not invent context to make the gate green.
+
 
 ## Report template
 

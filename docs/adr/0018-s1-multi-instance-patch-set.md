@@ -32,7 +32,18 @@ The patch set is a repository artifact, not a branch in a scratch worktree:
 | Set | Base | Size | Verified |
 |---|---|---|---|
 | `runtime/patches/s1/` | waydroid `1.6.3` | 13 commits, 10 files, +154/−52 | `git apply --check` and `git am --3way` on the clean tag: green |
-| `runtime/patches/s1-on-wdn/` | waydroid `a33a5c0` + WDN's own `patches/waydroid` set | 16 commits, 11 files, +162/−53 | same, on the recorded base: green |
+| `runtime/patches/s1-on-wdn/` (v0) | waydroid `a33a5c0` + WDN's own `patches/waydroid` set | 16 commits, 11 files, +162/−53 | superseded: base not rebuildable (FACTS.md F-042) |
+| `runtime/patches/s1-on-wdn-v1/` | `a33a5c0` + a WDN patch that is not shipped, local commit that no longer exists | 12 patches, 11 files, +139/−53 | superseded: gate fails 5 of 12 (F-053) |
+| **`runtime/patches/s1-on-wdn-v2/`** | waydroid `a33a5c0` + WDN rc10's shipped `patches/waydroid/0001-nvidia-integration.patch`, committed as the precondition | 14 patches, 13 files, +163/−81 | root-free gates green: `spikes/S1/patchset-gate.sh` 14/14, `spikes/S2/s2-invariants.sh` `INVARIANTS PASS`, `git am -3` from the recorded base leaves a clean tree (F-052) |
+
+v2 carries three defect fixes found by reading the spike tree (FACTS.md F-045, F-046; machine-checked
+by the invariants gate): the lxc state probe follows `defaults["lxc"]/<container_name>` instead of the
+literal `waydroid`; `bugreport` archives the selected instance, not the default one; nft tables are
+named per bridge (`lxc-$vnic`) so a second guest's start no longer flushes the first one's NAT/forward
+rules and one guest's stop no longer deletes the other's. v2 also drops the host-side static-IP applier
+(ADR-0019: the cause was the host firewall, control experiment F-008) and the instance-aware venus
+socket, whose target file exists only in the private merged S2 tree (F-043) — venus moves to S2 scope.
+**Runtime behaviour of these fixes is not verified**: that is the S2.2 root run plus the S1 cycle gate.
 
 Role split stays as D2 defines it: **`rootd` performs the privileged operations** (bridge and netns
 creation, mounts, binderfs node allocation, cgroup writes, container start) on validated specs;

@@ -17,25 +17,43 @@ Each directory:
 | Set | Base | Content |
 |---|---|---|
 | `s1/` | waydroid `1.6.3` | instance-name threading: `-n NAME`, per-instance container/config dir, bridge+subnet, D-Bus name, per-instance binderfs mountpoint, LXC/cgroup paths. 13 commits, 10 files, +154/−52 |
-| `s1-on-wdn/` | waydroid `a33a5c0` + WDN's own `patches/waydroid` set (see `BASE`) | the same set on the NVIDIA (waydroid-nvidia) base, plus instance-aware venus socket. 16 commits, 11 files, +162/−53 |
+| `s1-on-wdn/` (v0) | waydroid `a33a5c0` + WDN's own `patches/waydroid` set (see `BASE`) | the same set on the NVIDIA (waydroid-nvidia) base, plus instance-aware venus socket. 16 commits, 11 files, +162/−53. Superseded: base not rebuildable |
+| `s1-on-wdn-v1/` | `a33a5c0` + a WDN patch that `patches/waydroid` does not ship, on a local commit that no longer exists | 12 patches, 11 files, +139/−53. **Superseded** (FACTS.md F-042, F-043, F-044): gate fails 5 of 12 |
+| **`s1-on-wdn-v2/`** | waydroid `a33a5c0` + WDN rc10's shipped `patches/waydroid/0001-nvidia-integration.patch` | **current set.** 14 patches, 13 files, +163/−81: 11 instance-scoped (`-n NAME`, per-instance container/config dir, bridge+subnet, D-Bus name, per-instance binderfs mount, venus-free) + 3 fixes: lxc state check by container name, bugreport follows `-n NAME`, nft table per bridge. Proven: gate 14/14, invariants pass, `git am -3` clean |
 
 ## Verify
 
 ```sh
-git worktree add --detach /tmp/ps 1.6.3
-git -C /tmp/ps apply --check -p1 runtime/patches/s1/s1-v0.patch        # squashed applies
-git -C /tmp/ps checkout -q -b check && git -C /tmp/ps am -3 runtime/patches/s1/$(sed 's,$,/,' SERIES | tr '\n' ' ')
-git worktree remove --force /tmp/ps
+# s1-on-wdn-v2 (current). The WDN precondition must be COMMITTED before git am,
+# otherwise git am refuses with "does not match index" (dirty working tree).
+D=runtime/patches/s1-on-wdn-v2
+git -C refs/waydroid worktree add --detach /tmp/ps a33a5c0
+git -C /tmp/ps apply refs/waydroid-nvidia/patches/waydroid/0001-nvidia-integration.patch
+git -C /tmp/ps commit -qam "wdn precondition"
+git -C /tmp/ps apply --check $D/s1-on-wdn-v2.patch                    # squashed applies
+git -C /tmp/ps checkout -q -b check && git -C /tmp/ps am -3 $(sed "s|^|$PWD/$D/|" $D/SERIES | tr '\n' ' ')
+git -C /tmp/ps rev-list --count HEAD~14..HEAD                         # 14
+sh spikes/S2/s2-invariants.sh /tmp/ps                                 # INVARIANTS PASS
+git -C refs/waydroid worktree remove --force /tmp/ps
 ```
+The root-free machine gate for the series: `sh spikes/S1/patchset-gate.sh` (v2 is the default;
+`PSET=<dir>` selects an older set, e.g. v1 as the negative control).
 
 `BASE` + `SHA256SUMS` are the contract: a bundle build fails if the set does not apply to its
 recorded base unchanged.
 
 ## Known open items in these sets
 
-- `0012`/`0013` (`s1/`) and `0015`/`0016` (`s1-on-wdn/`): host-assigned static guest IP. The
-  reason (guest DHCP client never configuring `eth0`) has **no control experiment** behind it yet;
-  T-S1.1 decides whether this stays. Treat these patches as provisional.
-- Guest IP allocation by `cksum(name) % 15` is collision-prone: replace with a counter from daemon
-  state before it becomes product code.
+- v2 **drops** the host-assigned static guest IP (v0 patches 0015/0016, v1's applier commits): the
+  control experiment (FACTS.md F-008, ADR-0019) shows guest DHCP died on the host `ufw` rules, not in
+  the image. Network = per-instance bridge + dnsmasq DHCP; the BOOTP/mangle rules are host integration
+  owned by rootd/the harness, not a fork patch.
+- v2 **drops** the instance-aware venus socket (v1 patch 0012): its file `tools/helpers/nvidia_native.py`
+  exists only in the private merged S2 tree (F-043). In `prolapse` mode nothing is lost; in `venus` mode
+  two guests collide on `/run/waydroid-venus/venus.sock`, so it returns as an S2-scoped patch with a
+  per-instance `wd-venus.service`.
+- Guest IP/subnet octet by `cksum(bridge) % 15` is collision-prone (the script says so in its own
+  `shortcut:` comment): replace with a counter from daemon state before it becomes product code.
 - Config edits are `sed` on generated text; a templated config is the product shape (see ADR-0018).
+- `rootfs` stays per instance: the overlay's lowerdir is `overlay:rootfs` and the union mounts **at**
+  `rootfs`, so a shared read-only image needs a per-instance merged mountpoint (F-047) — separate card.

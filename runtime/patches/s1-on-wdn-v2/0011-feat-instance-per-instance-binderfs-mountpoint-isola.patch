@@ -1,0 +1,63 @@
+From 641571e55ad186357c61af5501e23f68f88bb8ab Mon Sep 17 00:00:00 2001
+From: hateoff0 <vasilhayatoff@gmail.com>
+Date: Tue, 20 Oct 2026 22:35:05 +0500
+Subject: [PATCH 11/14] feat(instance): per-instance binderfs mountpoint
+ isolates binder domains
+
+---
+ tools/helpers/drivers.py | 23 +++++++++++++++--------
+ 1 file changed, 15 insertions(+), 8 deletions(-)
+
+diff --git a/tools/helpers/drivers.py b/tools/helpers/drivers.py
+index 5611ab7..0c8047b 100644
+--- a/tools/helpers/drivers.py
++++ b/tools/helpers/drivers.py
+@@ -45,6 +45,12 @@ def isBinderfsLoaded(args):
+ 
+     return False
+ 
++def binderfs_mountpoint(args):
++    # S1: per-instance binderfs = per-instance binder domains. A shared
++    # /dev/binderfs stacks: re-allocation hides other instances' nodes.
++    return "/dev/binderfs" + tools.config.defaults.get("bus_suffix", "")
++
++
+ def allocBinderNodes(args, binder_dev_nodes):
+     NRBITS = 8
+     TYPEBITS = 8
+@@ -63,7 +69,7 @@ def allocBinderNodes(args, binder_dev_nodes):
+         return IOC(READ|WRITE, _type, nr, size)
+ 
+     BINDER_CTL_ADD = IOWR(98, 1, 264)
+-    with open('/dev/binderfs/binder-control', 'rb') as f:
++    with open(binderfs_mountpoint(args) + '/binder-control', 'rb') as f:
+         for node in binder_dev_nodes:
+             node_struct = struct.pack('256sII', bytes(node, 'utf-8'), 0, 0)
+             with suppress(FileExistsError):
+@@ -101,15 +107,16 @@ def probeBinderDriver(args):
+                 logging.error(output.strip())
+ 
+         if isBinderfsLoaded(args):
+-            command = ["mkdir", "-p", "/dev/binderfs"]
+-            tools.helpers.run.user(args, command, check=False)
+-            command = ["mount", "-t", "binder", "binder", "/dev/binderfs"]
++            mp = binderfs_mountpoint(args)
++            command = ["mkdir", "-p", mp]
+             tools.helpers.run.user(args, command, check=False)
++            if not os.path.ismount(mp):
++                command = ["mount", "-t", "binder", "binder", mp]
++                tools.helpers.run.user(args, command, check=False)
+             allocBinderNodes(args, binder_dev_nodes)
+-            command = ["ln", "-s"]
+-            command.extend(glob.glob("/dev/binderfs/*"))
+-            command.append("/dev/")
+-            tools.helpers.run.user(args, command, check=False)
++            for node in binder_dev_nodes:
++                command = ["ln", "-sf", mp + "/" + node, "/dev/" + node]
++                tools.helpers.run.user(args, command, check=False)
+ 
+     return 0
+ 
+-- 
+2.56.0
+

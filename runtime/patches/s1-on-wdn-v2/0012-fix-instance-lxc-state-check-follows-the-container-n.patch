@@ -1,0 +1,43 @@
+From 8377b8b5477f19d6f46c9e6c7b4a1f74bb445c71 Mon Sep 17 00:00:00 2001
+From: spike <spike@local>
+Date: Fri, 23 Oct 2026 08:16:01 +0500
+Subject: [PATCH 12/14] fix(instance): lxc state check follows the container
+ name
+
+initializer and upgrader probed defaults[lxc]/waydroid, the stock single-instance
+directory. For -n NAME the container dir is lxcpath/<container_name>, so both actions
+saw no container and skipped the running check.
+---
+ tools/actions/initializer.py | 2 +-
+ tools/actions/upgrader.py    | 2 +-
+ 2 files changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/tools/actions/initializer.py b/tools/actions/initializer.py
+index 0456e59..26c9b21 100644
+--- a/tools/actions/initializer.py
++++ b/tools/actions/initializer.py
+@@ -130,7 +130,7 @@ def init(args):
+ 
+     status = "STOPPED"
+     session = None
+-    if os.path.exists(tools.config.defaults["lxc"] + "/waydroid"):
++    if os.path.exists(tools.config.defaults["lxc"] + "/" + tools.config.defaults["container_name"]):
+         status = helpers.lxc.status(args)
+     if status != "STOPPED":
+         if "running_init_in_service" in args:
+diff --git a/tools/actions/upgrader.py b/tools/actions/upgrader.py
+index eb97123..43ec933 100644
+--- a/tools/actions/upgrader.py
++++ b/tools/actions/upgrader.py
+@@ -34,7 +34,7 @@ def migration(args):
+ def upgrade(args):
+     get_config(args)
+     status = "STOPPED"
+-    if os.path.exists(tools.config.defaults["lxc"] + "/waydroid"):
++    if os.path.exists(tools.config.defaults["lxc"] + "/" + tools.config.defaults["container_name"]):
+         status = helpers.lxc.status(args)
+     if status != "STOPPED":
+         logging.info("Stopping container")
+-- 
+2.56.0
+
