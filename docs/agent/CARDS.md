@@ -167,9 +167,15 @@ Steps (this host, 2026-10-22: `inst1`/`inst2` exist from the S1 spike; their
 `images/{system,vendor}.img` are byte-identical to the shared NVIDIA-staged
 `/var/lib/waydroid/images/` — hash-verified, so no `init` is needed). Step 0 is the machine path;
 steps 1-6 are the same phases by hand, for resumes and for knowing what each phase means:
-0. root-free `sh spikes/S2/s22-fixture.sh`, then `sh spikes/S2/s22-run.sh inst2 --plan`, then
-   `sudo sh spikes/S2/s22-run.sh inst2` in an interactive terminal (first boot 5-10 min; exit 75 →
-   paste back the printed `--from boot` command). Send back the printed `.tgz` and `verdict.json`.
+0. **Free the host first** (F-066): stop the local model server (`example-host-a`, `example-host-b` —
+   measured at <rss> GiB RSS and <used> MiB of the GPU's <vram> MiB). Confirm with `free -m` and
+   `nvidia-smi --query-compute-apps`. Preflight will NOT stop a loaded host — its RAM floor is 2 GiB,
+   so it prints `ok ram <available> of <total> MiB (swap: …; top: <rss>G example-host-a)` and proceeds
+   (`spikes/S2/s22-preflight.sh:82`): stopping the server is a human prerequisite, and its evidence is
+   that `top:` field in `preflight.txt`. Then root-free `sh spikes/S2/s22-fixture.sh` (22 ok),
+   `sh spikes/S2/s22-run.sh inst2 --plan`, then `sudo sh spikes/S2/s22-run.sh inst2` in an interactive
+   terminal (first boot 5-10 min; exit 75 → paste back the printed `--from boot` command). Send back
+   the printed `.tgz` and `verdict.json`.
 1. root: `systemctl restart waydroid-container`. The unit's daemon keeps a tracked-session record;
    after an interrupted start it refuses new ones — `RuntimeError: Already tracking a session` at
    `container_manager.py:158` (observed 2026-10-22; ev: FACTS.md F-029) — and the default container
@@ -212,6 +218,10 @@ Stop / real finding: if instance 2 renders in software (Vulkan `llvmpipe`, Swift
 blocker is the shared per-user host renderer (`wd_manager`, `venus` socket,
 `/tmp/waydroid-nvidia/properties` is one path per user) — that is a design fact, not a script bug:
 write it as an ADR proposal (per-instance socket/props dir, renderer multi-client) and stop.
+Rule out host occupancy **before** writing that ADR: a model server holding <used> GiB of the <vram> GiB
+GPU leaves no room for a second context (F-066), and the venus server is already `--multi-clients` on
+one shared socket by upstream design (F-067), so "instance 2 renders in software" measured on a
+loaded host is not evidence about the renderer's multi-client capability.
 The per-instance NVIDIA pieces the upstream setup cannot serve (it writes GPU props and
 `lxc.config_nodes` for the *default* container path only) are product scope, not fork patches: they
 are recorded as an open item in `docs/adr/0018` and must never be smuggled into the S1 patch set.

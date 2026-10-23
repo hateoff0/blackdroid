@@ -90,9 +90,10 @@ lane), because the patch set is the compatibility surface.
   one instance, GPU really renders) must pass before any patch-set-on-NVIDIA claim is made.
 - **Per-instance NVIDIA setup is product scope, not a fork patch.** Upstream `waydroid-nvidia-setup`
   writes the GPU props and `lxc.config_nodes` for the *default* container path only, so a named
-  instance is not served by it; the venus renderer has one socket per user, so two guests collide
-  there (F-048). Both need a product-side mechanism (D18's open branch, ADR pending on the S2.2
-  measurement of F-023). Neither may be smuggled into this patch set.
+  instance is not served by it and needs a product-side mechanism (D18's open branch; the ADR waits
+  on the S2.2 measurement of F-023). The venus renderer is **one shared socket started with
+  `--multi-clients`** (F-067), so the per-instance question there is guest-side identity and the
+  one-per-user props file, not the socket path. Neither item may be smuggled into this patch set.
 - Cycle evidence: 10 cycles, no baseline diffing, no loop/overlay-mount, cgroup-directory, nft-rule
   or netns counters. Criteria in plan/09 §1.2 now demand them.
 
