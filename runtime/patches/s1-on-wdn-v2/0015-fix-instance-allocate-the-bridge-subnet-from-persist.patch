@@ -1,0 +1,99 @@
+From 709270227a374a3ad381c56b833be457caeca522 Mon Sep 17 00:00:00 2001
+From: hateoff0 <vasilhayatoff@gmail.com>
+Date: Fri, 23 Oct 2026 15:29:15 +0500
+Subject: [PATCH 15/15] fix(instance): allocate the bridge subnet from
+ persisted state, not a name hash
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+The third octet came from `cksum(name) % 15 + 241`: two names collide
+(~18% for three instances), and the second dnsmasq, run with
+--bind-interfaces, fails to bind the duplicated gateway address. The
+guest then gets no DHCP at all, which is the F-008 symptom class.
+
+The octet is allocated once, stored in the instance's own LXC config dir
+(<lxcpath>/waydroid-<name>/octet) and freed with that dir by
+`waydroid remove -n NAME`. Cap 15 named instances (241..255); over the
+cap the call fails loudly instead of reusing an octet. Concurrent first
+starts are not serialised - the loser's dnsmasq bind fails loudly, and
+the upgrade path is a locked allocation in the daemon / netns (02 §4).
+
+Self-check: sh spikes/S1/net-octet-test.sh (9 checks, root-free).
+---
+ data/scripts/waydroid-net-octet.sh | 36 ++++++++++++++++++++++++++++++
+ data/scripts/waydroid-net.sh       |  8 ++++---
+ 2 files changed, 41 insertions(+), 3 deletions(-)
+ create mode 100755 data/scripts/waydroid-net-octet.sh
+
+diff --git a/data/scripts/waydroid-net-octet.sh b/data/scripts/waydroid-net-octet.sh
+new file mode 100755
+index 0000000..05e7fb4
+--- /dev/null
++++ b/data/scripts/waydroid-net-octet.sh
+@@ -0,0 +1,36 @@
++#!/bin/sh
++# S1: stable, collision-free third octet for a named instance's bridge subnet.
++# Usage: waydroid-net-octet.sh <instance-name> <lxc-config-root>   -> prints the octet
++# State: <lxc-config-root>/waydroid-<name>/octet. The file dies with the instance's config dir,
++# so `waydroid remove -n NAME` frees the octet. No daemon, no hash: a hash collided and the
++# second dnsmasq failed to bind the duplicated gateway (see waydroid-net.sh).
++# shortcut: 15 named instances (241..255) and a non-atomic read-then-write; two *first* starts of
++# two new instances at the same instant can pick one octet - the loser's dnsmasq bind fails
++# loudly, restart it. Upgrade to a locked allocation in the daemon (plan 02 §4, netns per instance).
++set -eu
++
++name=${1:?"usage: waydroid-net-octet.sh <instance-name> <lxc-config-root>"}
++lxcpath=${2:?}
++dir="$lxcpath/waydroid-$name"
++
++if [ ! -d "$dir" ]; then
++    echo "net-octet: no config dir $dir - run 'waydroid init -n $name' first" >&2
++    exit 1
++fi
++
++if [ -f "$dir/octet" ]; then
++    cat "$dir/octet"
++    exit 0
++fi
++used=$(cat "$lxcpath"/waydroid-*/octet 2>/dev/null | xargs 2>/dev/null || true)   # one line: the case patterns need space-delimited members
++for octet in $(seq 241 255); do
++    case " $used " in
++        *" $octet "*) continue ;;
++    esac
++    printf '%s\n' "$octet" > "$dir/octet"
++    echo "$octet"
++    exit 0
++done
++
++echo "net-octet: no free octet in 241..255 for $name (cap: 15 named instances; netns is the way out)" >&2
++exit 1
+diff --git a/data/scripts/waydroid-net.sh b/data/scripts/waydroid-net.sh
+index 3f75125..8c6ae14 100755
+--- a/data/scripts/waydroid-net.sh
++++ b/data/scripts/waydroid-net.sh
+@@ -7,8 +7,10 @@ case "$(lxc-info --version)" in [012].*) net_link_key="lxc.network.link" ;; esac
+ vnic=$(awk "\$1 == \"$net_link_key\" {print \$3}" "$WAYDROID_LXC_CONFIG")
+ : ${vnic:=waydroid0}
+ 
+-# S1: per-instance networking. shortcut: <=16 named instances share host
+-# bridges, name->subnet hash collides guarded in start(); revisit with netns.
++# S1: per-instance networking. The third octet is allocated once per instance and persisted by
++# waydroid-net-octet.sh. A name hash put two instances on one subnet (measured ~18% chance for
++# three names) and the second dnsmasq, run with --bind-interfaces, silently failed to bind the
++# duplicated gateway address: the guest got no DHCP at all.
+ case "$vnic" in
+     waydroid0)
+         varrun="/run/waydroid-lxc"
+@@ -16,7 +18,7 @@ case "$vnic" in
+         ;;
+     waydroid-*)
+         varrun="/run/waydroid-lxc-$vnic"
+-        OCT=$(( $(printf %s "${vnic#waydroid-}" | cksum | cut -d' ' -f1) % 15 + 241 ))
++        OCT=$(sh "$(dirname "$0")/waydroid-net-octet.sh" "${vnic#waydroid-}" "$(dirname "$WAYDROID_LXC_CONFIG")") || exit 1
+         ;;
+     *)
+         echo "vnic $vnic is not a waydroid bridge, bailing out"
+-- 
+2.56.0
+

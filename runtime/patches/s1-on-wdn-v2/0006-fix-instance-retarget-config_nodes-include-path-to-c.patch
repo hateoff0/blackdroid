@@ -1,7 +1,7 @@
 From 8cfa9a791c56747f4c4d929ea45737480331ae8a Mon Sep 17 00:00:00 2001
 From: hateoff0 <vasilhayatoff@gmail.com>
 Date: Tue, 20 Oct 2026 22:10:04 +0500
-Subject: [PATCH 06/14] fix(instance): retarget config_nodes include path to
+Subject: [PATCH 06/15] fix(instance): retarget config_nodes include path to
  container dir
 
 ---

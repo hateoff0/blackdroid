@@ -1,7 +1,7 @@
 From 641571e55ad186357c61af5501e23f68f88bb8ab Mon Sep 17 00:00:00 2001
 From: hateoff0 <vasilhayatoff@gmail.com>
 Date: Tue, 20 Oct 2026 22:35:05 +0500
-Subject: [PATCH 11/14] feat(instance): per-instance binderfs mountpoint
+Subject: [PATCH 11/15] feat(instance): per-instance binderfs mountpoint
  isolates binder domains
 
 ---

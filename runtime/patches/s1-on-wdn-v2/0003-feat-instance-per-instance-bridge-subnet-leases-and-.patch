@@ -1,7 +1,7 @@
 From 4c503d82f4b5808a82cea6b356bd39baf15af164 Mon Sep 17 00:00:00 2001
 From: hateoff0 <vasilhayatoff@gmail.com>
 Date: Tue, 20 Oct 2026 21:52:44 +0500
-Subject: [PATCH 03/14] feat(instance): per-instance bridge, subnet, leases and
+Subject: [PATCH 03/15] feat(instance): per-instance bridge, subnet, leases and
  daemon bus name
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8

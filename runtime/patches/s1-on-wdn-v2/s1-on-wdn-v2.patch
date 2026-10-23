@@ -1,8 +1,50 @@
+diff --git a/data/scripts/waydroid-net-octet.sh b/data/scripts/waydroid-net-octet.sh
+new file mode 100755
+index 0000000..05e7fb4
+--- /dev/null
++++ b/data/scripts/waydroid-net-octet.sh
+@@ -0,0 +1,36 @@
++#!/bin/sh
++# S1: stable, collision-free third octet for a named instance's bridge subnet.
++# Usage: waydroid-net-octet.sh <instance-name> <lxc-config-root>   -> prints the octet
++# State: <lxc-config-root>/waydroid-<name>/octet. The file dies with the instance's config dir,
++# so `waydroid remove -n NAME` frees the octet. No daemon, no hash: a hash collided and the
++# second dnsmasq failed to bind the duplicated gateway (see waydroid-net.sh).
++# shortcut: 15 named instances (241..255) and a non-atomic read-then-write; two *first* starts of
++# two new instances at the same instant can pick one octet - the loser's dnsmasq bind fails
++# loudly, restart it. Upgrade to a locked allocation in the daemon (plan 02 §4, netns per instance).
++set -eu
++
++name=${1:?"usage: waydroid-net-octet.sh <instance-name> <lxc-config-root>"}
++lxcpath=${2:?}
++dir="$lxcpath/waydroid-$name"
++
++if [ ! -d "$dir" ]; then
++    echo "net-octet: no config dir $dir - run 'waydroid init -n $name' first" >&2
++    exit 1
++fi
++
++if [ -f "$dir/octet" ]; then
++    cat "$dir/octet"
++    exit 0
++fi
++used=$(cat "$lxcpath"/waydroid-*/octet 2>/dev/null | xargs 2>/dev/null || true)   # one line: the case patterns need space-delimited members
++for octet in $(seq 241 255); do
++    case " $used " in
++        *" $octet "*) continue ;;
++    esac
++    printf '%s\n' "$octet" > "$dir/octet"
++    echo "$octet"
++    exit 0
++done
++
++echo "net-octet: no free octet in 241..255 for $name (cap: 15 named instances; netns is the way out)" >&2
++exit 1
 diff --git a/data/scripts/waydroid-net.sh b/data/scripts/waydroid-net.sh
-index 3ce3910..3f75125 100755
+index 3ce3910..8c6ae14 100755
 --- a/data/scripts/waydroid-net.sh
 +++ b/data/scripts/waydroid-net.sh
-@@ -1,26 +1,40 @@
+@@ -1,26 +1,42 @@
  #!/bin/sh -
  
 -varrun="/run/waydroid-lxc"
@@ -20,8 +62,10 @@ index 3ce3910..3f75125 100755
 -else 
 -    echo "vnic is waydroid0"
 -fi
-+# S1: per-instance networking. shortcut: <=16 named instances share host
-+# bridges, name->subnet hash collides guarded in start(); revisit with netns.
++# S1: per-instance networking. The third octet is allocated once per instance and persisted by
++# waydroid-net-octet.sh. A name hash put two instances on one subnet (measured ~18% chance for
++# three names) and the second dnsmasq, run with --bind-interfaces, silently failed to bind the
++# duplicated gateway address: the guest got no DHCP at all.
 +case "$vnic" in
 +    waydroid0)
 +        varrun="/run/waydroid-lxc"
@@ -29,7 +73,7 @@ index 3ce3910..3f75125 100755
 +        ;;
 +    waydroid-*)
 +        varrun="/run/waydroid-lxc-$vnic"
-+        OCT=$(( $(printf %s "${vnic#waydroid-}" | cksum | cut -d' ' -f1) % 15 + 241 ))
++        OCT=$(sh "$(dirname "$0")/waydroid-net-octet.sh" "${vnic#waydroid-}" "$(dirname "$WAYDROID_LXC_CONFIG")") || exit 1
 +        ;;
 +    *)
 +        echo "vnic $vnic is not a waydroid bridge, bailing out"
@@ -55,7 +99,7 @@ index 3ce3910..3f75125 100755
  LXC_DHCP_MAX="253"
  LXC_DHCP_CONFILE=""
  LXC_DHCP_PING="true"
-@@ -103,25 +117,25 @@ start_nftables() {
+@@ -103,25 +119,25 @@ start_nftables() {
      NFT_RULESET=""
      if [ -n "$LXC_IPV6_ARG" ] && [ "$LXC_IPV6_NAT" = "true" ]; then
          NFT_RULESET="${NFT_RULESET}
@@ -97,7 +141,7 @@ index 3ce3910..3f75125 100755
      nft "${NFT_RULESET}"
  }
  
-@@ -149,7 +163,16 @@ start() {
+@@ -149,7 +165,16 @@ start() {
      set -e
  
      # set up the lxc network
@@ -115,7 +159,7 @@ index 3ce3910..3f75125 100755
      echo 1 > /proc/sys/net/ipv4/ip_forward
      echo 0 > /proc/sys/net/ipv6/conf/${LXC_BRIDGE}/accept_dad || true
  
-@@ -226,15 +249,15 @@ stop_iptables() {
+@@ -226,15 +251,15 @@ stop_iptables() {
  stop_nftables() {
      # Adding table before removing them is just to avoid
      # delete error for non-existent table

@@ -1,7 +1,7 @@
 From 37480c6007907aa89be3d2b39d45505134814e77 Mon Sep 17 00:00:00 2001
 From: spike <spike@local>
 Date: Fri, 23 Oct 2026 08:16:01 +0500
-Subject: [PATCH 13/14] fix(instance): bugreport archives the selected
+Subject: [PATCH 13/15] fix(instance): bugreport archives the selected
  instance's files
 
 Five paths were hardcoded to /var/lib/waydroid, so `waydroid -n inst2 bugreport` packed

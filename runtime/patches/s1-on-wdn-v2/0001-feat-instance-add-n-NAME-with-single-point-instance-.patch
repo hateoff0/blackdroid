@@ -1,7 +1,7 @@
 From cff038f7c6a00d11351dcfee8e449450980ac418 Mon Sep 17 00:00:00 2001
 From: hateoff0 <vasilhayatoff@gmail.com>
 Date: Tue, 20 Oct 2026 21:52:44 +0500
-Subject: [PATCH 01/14] feat(instance): add -n NAME with single-point instance
+Subject: [PATCH 01/15] feat(instance): add -n NAME with single-point instance
  parameterization
 
 Stock 1.6.3 is single-instance. set_instance() retargets workdir,

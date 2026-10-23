@@ -1,7 +1,7 @@
 From a57eb452b636829c5e390b21427f940d1a47807b Mon Sep 17 00:00:00 2001
 From: hateoff0 <vasilhayatoff@gmail.com>
 Date: Tue, 20 Oct 2026 21:52:44 +0500
-Subject: [PATCH 02/14] feat(instance): per-instance LXC container name and
+Subject: [PATCH 02/15] feat(instance): per-instance LXC container name and
  config retarget
 
 ---

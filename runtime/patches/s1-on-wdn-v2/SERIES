@@ -12,3 +12,4 @@
 0012-fix-instance-lxc-state-check-follows-the-container-n.patch
 0013-fix-instance-bugreport-archives-the-selected-instanc.patch
 0014-fix-instance-one-nft-table-per-bridge.patch
+0015-fix-instance-allocate-the-bridge-subnet-from-persist.patch

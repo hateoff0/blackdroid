@@ -1,7 +1,7 @@
 From c1492a76d66a561eca60b8b71ec96d842f15385a Mon Sep 17 00:00:00 2001
 From: hateoff0 <vasilhayatoff@gmail.com>
 Date: Tue, 20 Oct 2026 21:52:44 +0500
-Subject: [PATCH 04/14] feat(instance): per-instance session bus name and
+Subject: [PATCH 04/15] feat(instance): per-instance session bus name and
  binderfs nodes
 
 ---

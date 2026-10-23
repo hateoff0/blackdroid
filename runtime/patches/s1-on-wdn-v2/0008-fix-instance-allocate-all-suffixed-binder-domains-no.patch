@@ -1,7 +1,7 @@
 From 57ae2983ff38dcad876098ed464f303e6e097ddf Mon Sep 17 00:00:00 2001
 From: hateoff0 <vasilhayatoff@gmail.com>
 Date: Tue, 20 Oct 2026 22:15:33 +0500
-Subject: [PATCH 08/14] fix(instance): allocate all suffixed binder domains,
+Subject: [PATCH 08/15] fix(instance): allocate all suffixed binder domains,
  not just the first name
 
 ---

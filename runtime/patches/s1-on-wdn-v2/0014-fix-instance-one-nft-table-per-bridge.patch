@@ -1,7 +1,7 @@
 From 03fdd07c17e21c3371a18f6c7c68d711e807e867 Mon Sep 17 00:00:00 2001
 From: spike <spike@local>
 Date: Fri, 23 Oct 2026 08:16:01 +0500
-Subject: [PATCH 14/14] fix(instance): one nft table per bridge
+Subject: [PATCH 14/15] fix(instance): one nft table per bridge
 
 The stock table names ip lxc / ip6 lxc / inet lxc are host-wide: a second instance's
 start ran `flush table` on them and removed the first instance's INPUT, FORWARD and
