@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Doc-harness lint (AGENTS-ADDENDUM §Evidence, §Long operations): the agent's working
+//! Doc-harness lint (AGENTS.md `## Appendix: long-form rules`, §2 Evidence rules, §3 Long
+//! running commands): the agent's working
 //! documents must stay small, and every "verified" must point at a real evidence file.
 //!
 //! `cargo xtask doclint [--state-dir <dir>]`. `ci` runs it only when a state dir is
@@ -226,7 +227,7 @@ fn resolve(path: &str, dir: &Path) -> bool {
     dir.join(p).exists() || p.exists()
 }
 
-/// Sum of literal `sleep N` in a script: the addendum caps one tool call at 120 s.
+/// Sum of literal `sleep N` in a script: AGENTS.md stop rule 5 caps one tool call at 120 s.
 fn sleep_total(text: &str) -> f64 {
     let mut total = 0.0;
     let mut prev = "";
