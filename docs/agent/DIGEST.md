@@ -15,7 +15,7 @@ launcher/sidebar/overlay). Non-goals are binding: no Windows/macOS, no QEMU/VM, 
 no ARM hosts, no Magisk/root-for-apps, no IMEI, no anti-cheat or Play Integrity work, no remote catalog
 in v1, no telemetry (plan/00 §2). Current phase is P0: S1 (multi-instance) is a conditional PASS, S2
 (NVIDIA) is ~20–30 % and `TBD`; the repository holds bootstrap scaffolding plus the exported patch
-sets, not product features (plan/12 §1).
+sets, not product features (../docs/reviews/12-review-s1-s2-and-next-steps.md §1).
 
 ## Decisions in one line each
 
@@ -45,7 +45,7 @@ Status vocabulary: `binding` = decided, follow it; `confirmed by S1` = spike evi
 | D19 | Catalogs (runtimes, translators, compat, profiles, channels) ship as data in the signed bdroid release; no remote catalog in v1 | binding |
 | D20 | `bdroid-rootd` without a polkit dependency: admin ops are `pkexec bdroid-rootd admin …` | binding |
 | D21 | Keymap profiles in TOML, coordinates normalized to 0..1, no randomization/jitter | binding |
-| D22 | Evidence: a conclusion about a cause counts only with a control experiment; label facts | open — defined in plan/12 §7.4, used by plan/09 and ADR-0018, row absent from plan/00 §4 |
+| D22 | Evidence: a conclusion about a cause counts only with a control experiment; label facts | open — defined in ../docs/reviews/12-review-s1-s2-and-next-steps.md §7.4, used by plan/09 and ADR-0018, row absent from plan/00 §4 |
 
 ## Vocabulary
 
@@ -99,19 +99,19 @@ Status vocabulary: `binding` = decided, follow it; `confirmed by S1` = spike evi
 ## Frequent agent mistakes
 
 1. Wrong: guest is "mainline Android 12". Fact: **Android 13** (LineageOS 20) + vendor type `MAINLINE`. Why: `MAINLINE` is a vendor OTA channel type, not a version.
-2. Wrong: "10 start/stop cycles" cycles a session cheaply. Fact: `Session.Stop()` also stops the container. Why: each cycle is a full container restart (plan/12 §2).
+2. Wrong: "10 start/stop cycles" cycles a session cheaply. Fact: `Session.Stop()` also stops the container. Why: each cycle is a full container restart (../docs/reviews/12-review-s1-s2-and-next-steps.md §2).
 3. Wrong: one shared `/dev/binderfs` serves all instances. Fact: one binderfs mount **per instance**. Why: node allocation remounts a new superblock and hides the other instances' nodes.
 4. Wrong: NVIDIA needs proprietary bionic blobs in the guest, so "GeForce GPU path is doomed". Fact: no NVIDIA blobs in the guest — `nvidia/prolapse` = open driver inside the Android vendor image, `nvidia/venus` = guest Mesa Venus → host render server over a vtest UNIX socket. Why: both paths exist upstream; Venus needs no virtio device.
 5. Wrong: "`bdroidd` implements netctrl" / privileged work in `bdroidd`. Fact: privileged operations belong to `rootd` (D2, ADR-0002); `bdroidd` owns the lifecycle API, instance state (incl. guest address allocation) and teardown ordering. Why: that ADR wording is a role violation and drifts toward the deferred "own Rust runtime".
 6. Wrong: per-instance D-Bus policy `<allow own="id.waydro.Container-$n"/>` written and reloaded at runtime. Fact: one static policy with `own_prefix="org.blackdroid.Container"` (plan/02 §3); instance id is `[a-z][a-z0-9_]{1,23}`. Why: runtime policy edits and `id.waydro.*` names are spike-only.
-7. Wrong: "Mesa `venus`" on AMD/Intel. Fact: AMD/Intel use Mesa natively; `nvidia/venus` is a mode of the NVIDIA stack. Why: the GPU column is `mesa` | `nvidia/<mode>` (plan/12 §4).
+7. Wrong: "Mesa `venus`" on AMD/Intel. Fact: AMD/Intel use Mesa natively; `nvidia/venus` is a mode of the NVIDIA stack. Why: the GPU column is `mesa` | `nvidia/<mode>` (../docs/reviews/12-review-s1-s2-and-next-steps.md §4).
 8. Wrong: 5–8 min cold boot is a product fact. Fact: on the developer host it is RAM pressure (host RAM pinned by a local model server; warm boot is far shorter) — see `../ENV.private.md`, outside this repo. Why: a measurement of one loaded host is not a platform property; time boots only with free RAM recorded, and never write the host spec into the repo.
 9. Wrong: edit upstream/foreign code in place. Fact: never edit it without an ADR; exported patch sets live in `runtime/patches/` with `BASE`, `SERIES`, `SHA256SUMS`. Why: a bundle build must fail if the set does not apply to its recorded base unchanged.
 10. Wrong: "SELinux blocked `lxc-attach`", "AppArmor is covered". Fact: AppArmor profile handling and SELinux paths are **untested**; the spike host runs neither, and only one host OS/kernel was used. Why: a rule that is not on the tested host cannot explain a failure there.
 11. Wrong: "10 cycles, counters printed, therefore leak-free". Fact: criteria are machine-checkable — counters compared with a recorded baseline, ≥ 20 cycles, ≥ 5 `adb connect` repeats, boot time logged, "stopping one leaves the other running" measured, loop/overlay mounts, cgroup dirs, nft rules, netns counted. Why: printing a counter proves nothing (plan/09 §1.2).
 12. Wrong: "DHCP is dead, so the host assigns static IPs and netctrl enters the architecture". Fact: the claim is falsified in the stated form (DISCOVER frames are visible on the bridge, no OFFER, no lease); the cause is unnamed, T-S1.1 decides. Why: `cksum(name) % 15` collides (~1/15 per name pair, ~18 % for three instances); product addresses come from daemon state, never a hash.
 
-## Evidence rules (D22, plan/12 §7.4)
+## Evidence rules (D22, ../docs/reviews/12-review-s1-s2-and-next-steps.md §7.4)
 
 - A cause counts only with a **control experiment**: same steps, one variable changed, results recorded. "It looks like X" is a hypothesis; label it as one.
 - Label every statement `verified` (command + raw log path), `inferred`, or `unknown`.
@@ -119,9 +119,9 @@ Status vocabulary: `binding` = decided, follow it; `confirmed by S1` = spike evi
 - Host facts come from the probing script (`../ENV.private.md`), never from the agent's memory; in the repository describe the environment by **class** only ("NVIDIA GPU, open kernel module").
 - Never edit existing results to look better: a failed criterion stays failed, and you say what you would try next.
 
-## Work protocol (plan/12 §7.5–§7.10)
+## Work protocol (../docs/reviews/12-review-s1-s2-and-next-steps.md §7.5–§7.10)
 
-- One session = one task card; no card, no work (plan/12 §7.1). `docs/agent/CARDS.md` is planned and **not in the repo yet** — ask for the card, do not invent a task.
+- One session = one task card; no card, no work (../docs/reviews/12-review-s1-s2-and-next-steps.md §7.1). `docs/agent/CARDS.md` is planned and **not in the repo yet** — ask for the card, do not invent a task.
 - State lives in `../STATE.md` (goal, last confirmed fact, next step, open questions): update it after every step, read it first after a compaction, never re-derive verified facts.
 - Never block more than 2 minutes in one call: run in the background with a log file, poll with a bounded loop, and stop to report when the poll budget yields no progress. Same command 3 times = change approach or ask.
 - Root only through wrappers; never global/blanket sudoers; every experiment ships a `cleanup` script (bridges, mounts, netns, nft rules, D-Bus policy, temporary rules) run at the end and after failures; root-requiring sessions go to a VM/dedicated machine.
@@ -143,7 +143,7 @@ Status vocabulary: `binding` = decided, follow it; `confirmed by S1` = spike evi
 
 | Topic | Reading A | Reading B | How to act |
 |---|---|---|---|
-| D22 | plan/12 §5 and plan/09 §1.2 + ADR-0018 treat it as binding | plan/00 §4 journal ends at D21; no D22 row | Follow the rule (evidence rules above); say so when citing "D1–D22"; the plan row still needs adding |
+| D22 | ../docs/reviews/12-review-s1-s2-and-next-steps.md §5 and plan/09 §1.2 + ADR-0018 treat it as binding | plan/00 §4 journal ends at D21; no D22 row | Follow the rule (evidence rules above); say so when citing "D1–D22"; the plan row still needs adding |
 | Guest network | plan/02 §4: shared bridge `bdroid0` + DHCP, decision deferred to T-S1.1 | spike exports `runtime/patches/*` carry a host-assigned static IP (`cksum % 15`, provisional) | Product design = plan; static IP is spike workaround only; netctrl stays out of the architecture until T-S1.1 names the cause |
 | D-Bus naming | plan/02 §3: `org.blackdroid.Container.<id>`, one static `own_prefix` | spike export: `id.waydro.Container-$n` + runtime policy reload | Product = plan (ADR-0018 marks the spike form as spike-only); never edit policy at runtime |
 | NVIDIA support matrix | plan/00 §9 records upstream marking Blackwell ✅ in all three modes at driver 615 | plan/00 §9 also demands re-verification on AMD/Intel and on non-KDE compositors (GNOME, Hyprland); S2 is `TBD` | The ✅ is an upstream matrix claim, not our verified result; S2.0 must pass before any GPU claim of our own |
