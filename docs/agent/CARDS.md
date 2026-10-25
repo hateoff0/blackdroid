@@ -310,7 +310,7 @@ end to end: `git apply` wdn 0001 → commit → `git apply --check s1-on-wdn-v2.
 $(sed "s|^|<dir>/|" SERIES)` = 14 commits, clean tree (F-052). The wdn precondition must be
 **committed**, not left in the working tree, or `git am` refuses (dirty index, lxc.py).
 
-Read: `runtime/patches/s1-on-wdn-v1/BASE` (its `unverified:` lines), `spikes/S1/patchset-gate.sh`,
+Read: `runtime/patches/s1-on-wdn-v2/BASE` (its `unverified:` lines), `spikes/S1/patchset-gate.sh`,
 FACTS.md F-042, F-043, F-044, `spikes/S1/logs/patchset-gate-20261023.log`.
 
 Steps: base = `a33a5c0` + wdn rc10 `patches/waydroid/0001-nvidia-integration.patch`; rewrite BASE to
@@ -351,6 +351,164 @@ The I3b fix uses `args.log`/`args.config`/`args.work`, the codebase's own per-in
 Stop: a hunk that cannot port without a private file → stop, record the file and the hunks, propose
 the scope split as an ADR; do not invent context to make the gate green.
 
+
+## H1 — harness refactor (bench repo)
+
+Seven sub-cards; one sub-card = one session, in order. Commit, update `STATE.md`, report, stop.
+Rules: ONE script path per human command (host shell is fish); a STEP that says STOP means stop.
+
+### Decisions already made (do not re-open; deviations = ADR proposal)
+
+- A1. `tools/bdroid-instance.sh` is the ONLY way to prepare or check an instance
+  (`prepare <name>`, `check [name...]`, `thaw <name>`, `rules <name>`). Harness phases call it.
+  They never re-implement its steps (cfg keys, symlink, `upgrade -o`, DHCP rules).
+- A2. `tools/waydroid-net-octet.sh` is the shared allocator of the bridge third octet. Name only.
+  State dir: `/var/lib/waydroid/.octets` (one dir for all instances).
+- A3. Patch set v2 is the only live set. v1 is removed after `s21-gate.sh` is migrated (H1.4).
+- A4. D18 is a MEASUREMENT. The harness records its verdict and continues. Never abort on it.
+  Never touch the default container or the shared `images/` from the D18 step.
+- A5. Do not move or rename anything under `spikes/` in this card. `FACTS.md` `ev:` paths and
+  `s22-run.sh` point there.
+- A6. `LOG.md` stays as is until H1.7 and needs a human OK first.
+
+### H1.1 — intake (no root, no code)
+
+Read: `STATE.md`, `FACTS.md` (tail 40). The human saves the evidence first:
+`sudo sh tools/bdroid-instance.sh check > spikes/S2/logs-s22/bdroid-check-20261025.txt`
+(if the file is missing: STOP and ask for it).
+
+Steps:
+1. Append these to `FACTS.md` (next free `F-nnn`, format from its header). `ev:` is the file above.
+   - observed: `default` and `inst2` both pass `check`: system_server stable, netd and
+     surfaceflinger running, DHCP lease, ping 1.1.1.1.
+   - observed: inst2 was `FROZEN` (Session RUNNING, Container FROZEN) and `lxc-attach` into it hung;
+     `thaw` brought it back. Cause of the freeze: **hypothesis**, `check:` run
+     `sh tools/bdroid-instance.sh check inst2` again after 10 min idle. Do NOT write "idle
+     suspend" as a cause; `grep -i freez /tmp/inst2.log` found nothing.
+   - observed: `default` and `inst2` have the same guest MAC `00:16:3e:f9:d3:03`.
+   - observed: `inst1` has no GPU keys and no NVIDIA-layer symlink, and is STOPPED.
+   - observed: `/var/lib/waydroid/before-vendor-image-*` (5 dirs) hold only a cfg, no lxc dir.
+2. Update `STATE.md` (≤60 lines): the S2.2 "Now" block must say both guests are healthy by hand-made
+   fixes, and the next work is this card. Move nothing else.
+3. `sh tools/doclint.sh`.
+
+Acceptance: doclint passes; `git diff --stat` touches only `FACTS.md` and `STATE.md`.
+
+### H1.2 — tools in, tidy
+
+Human, once: `cp ~/Downloads/bdroid-instance.sh ~/Downloads/bdroid-instance-test.sh ~/Downloads/waydroid-net-octet.sh ~/Downloads/net-octet-test.sh ~/Downloads/tidy.sh .`
+(from the bench repo root). Then the agent:
+
+1. `mkdir -p tools`, then `mv` the four tool scripts into `tools/`. Keep `tidy.sh` in the root.
+2. `sh tools/bdroid-instance-test.sh` must print `15 ok, 0 failed`.
+   `sh tools/net-octet-test.sh` must print `10 ok, 0 failed`. Any other number: STOP.
+3. `sh tidy.sh` (dry run). Paste the output into the report.
+4. `sh tidy.sh --apply` (no `--patches`). Then `sh tools/doclint.sh`.
+5. Commit: `chore: tidy bench repo, add tools/`.
+
+Acceptance: both tests green; no dangling references reported; doclint passes;
+tag `pre-cleanup` exists (undo path).
+
+### H1.3 — docs: one rule file
+
+Goal: `AGENTS-ADDENDUM.md` stops being a second place for rules.
+
+1. Read both files. List rules that exist in both (by meaning). Put the list in the report.
+2. Append the addendum's unique content to `AGENTS.md` under `## Appendix: long-form rules`,
+   keeping the heading structure. Do not renumber the "Stop rules" 1–8.
+3. Replace `AGENTS-ADDENDUM.md` by a 3-line stub pointing to the appendix. Delete it in H1.7.
+4. Fix `AGENTS.md` Map entry "Long-form rules".
+5. `sh tools/doclint.sh`, commit.
+
+Acceptance: `grep -c` of every stop-rule number 1–8 in `AGENTS.md` is unchanged; doclint passes.
+
+### H1.4 — migrate `s21-gate.sh` to v2, retire legacy patch sets
+
+Read: `spikes/S2/s21-gate.sh`, `spikes/S2/logs-s21/preflight.txt`, `runtime/patches/s1-on-wdn-v2/{BASE,SERIES,SHA256SUMS}`.
+
+1. In `s21-gate.sh` and its comments, replace the v1 set name by `s1-on-wdn-v2`. Only the name/paths.
+   If the script uses a v1-only hash or file, STOP and report it.
+2. `sh -n spikes/S2/s21-gate.sh`. No root run is needed; record in `FACTS.md`:
+   `hypothesis: s21-gate.sh works with v2 unchanged`, `check:` the next S2.1 gate run.
+3. `git grep -n 's1-on-wdn-v1'` outside `FACTS.md`, `LOG.md`, `logs-*`, `docs/adr/`: each hit gets
+   fixed (v2) or reported.
+4. `sh tidy.sh --apply --patches` is refused on `pre-cleanup`: delete the tag
+   (`git tag -d pre-cleanup`) after H1.2 is committed, then run it. It drops `s1` and `s1-on-wdn`.
+5. In the nested repo: `git rm -r runtime/patches/s1-on-wdn-v1` (tag `legacy-patches` already
+   exists from step 4). Fix `runtime/patches/README.md` and the `CARDS.md` mentions.
+6. Fix the `AGENTS.md` Map entry to `s1-on-wdn-v2`.
+
+Acceptance: only `s1-on-wdn-v2` is left in `runtime/patches/`; `git grep s1-on-wdn-v1` outside the
+excluded files is empty; `xtask integ` passes (`cargo run -p xtask -- integ`).
+
+### H1.5 — product patch 0015: shared octet and per-instance MAC
+
+Why: `cksum % 15` in the net shim can collide; the guests share one MAC. Both were manual fixes.
+Read: `docs/adr/0018`, `docs/adr/0019`, patch 0003 (`waydroid-net.sh`), `tools/waydroid-net-octet.sh`,
+`tools/net-octet-test.sh`, the card section "S1 patch-set re-export".
+
+1. Fresh tree at `BASE`, apply v2 (`git am`), as in the re-export card.
+2. In `data/scripts/waydroid-net.sh` take the third octet from
+   `waydroid-net-octet.sh <name>` (name only; state dir comes from the environment or the default
+   `/var/lib/waydroid/.octets`). Install the script next to `waydroid-net.sh` through the same
+   packaging path. Remove the `cksum` computation. On `free`, call `waydroid-net-octet.sh free <name>`
+   from the instance-removal path.
+3. MAC: find the single place where `lxc.net.0.hwaddr` is generated (`grep -rn hwaddr` in the tree).
+   If there is not exactly one place: STOP. For a named instance, the last byte is the octet in
+   hex (241 -> `f1`); the default instance keeps its current MAC.
+4. Add a root-free test for both (name -> octet, name -> MAC) next to the other helper tests.
+5. Commit as ONE new patch `0015`; re-export with the card's procedure (`BASE`, `SERIES`,
+   `SHA256SUMS`, `git diff` of tips). The first 14 patches stay byte-identical.
+
+Acceptance: new test green; `xtask integ` green; `sha256sum -c SHA256SUMS` OK.
+Runtime proof is a human step: `sudo sh tools/bdroid-instance.sh check` shows no `duplicate guest MAC`
+warning and bridges on distinct subnets. Until then the claim is `inferred`, not `verified`.
+
+### H1.6 — `s22-run.sh`: plan mode, fixture tests, four phases
+
+Read: `spikes/S2/s22-run.sh` and the other `s22-*.sh`, `docs/agent/CARDS.md` section S2.2.
+
+Part A (no behaviour change; own commit):
+1. Add `--plan`: print each phase, what it will do, and the host state it needs. No root, no side
+   effects, exit 0.
+2. Add `spikes/S2/test/s22-fixtures.sh`: fake `waydroid`, `lxc-info`, `lxc-attach`, `pgrep` in a temp
+   `PATH`, root-free. Cases (each must be a named check): stale session client; container FROZEN;
+   `config_nodes` without NVIDIA entries; instance not initialised. Each case: the phase either
+   repairs the state (`ensure_*`) or stops with a message naming the cause.
+
+Part B (own commit, after the human reviews Part A):
+3. Collapse to four phases: `prepare` (calls `tools/bdroid-instance.sh prepare` for default and
+   inst2, restarts the unit, clears stale sessions), `boot` (default, inst2; wait with
+   `tools/bdroid-instance.sh check`, never a bare `lxc-attach`), `measure` (counters, D18 verdict,
+   gate), `collect` (tgz, cleanup in a `trap`, always runs).
+4. Replace `--from` by one state file `logs-s22/state.json`; each phase is idempotent.
+5. Guards that abort become `ensure_*` (repair, or fail with a named reason).
+
+Acceptance: `sh spikes/S2/test/s22-fixtures.sh` green without root; `sh spikes/S2/s22-run.sh --plan`
+lists exactly the four phases. A root run is NOT part of this card (human-gated).
+
+### H1.7 — verdict.json, ADR draft, docs generation
+
+1. `collect` writes `verdict.json` into the tgz: phases and exit codes, tree and generator hashes,
+   patch-set `SERIES` hash, D18 status, counters before and after, results of `check`.
+   Add a fixture test that validates the keys of a fake run.
+2. Draft `blackdroid/docs/adr/0020-d18-verdict.md` from `template.md`, status `proposed`. Wording of
+   the measured fact only: the unpatched NVIDIA layer reads `lxc/waydroid/config_nodes` and has no
+   `-n NAME`. No decision, the human decides.
+3. With the human's OK only: make `LOG.md` generated from `FACTS.md` + run archives
+   (`tools/log-gen.sh`), delete `AGENTS-ADDENDUM.md`, archive the old `LOG.md` to `docs/archive/`.
+
+Acceptance: fixture test green; the ADR exists and says `proposed`; doclint passes.
+
+### Stop conditions (this card)
+
+A step needs root or a reboot; a test count differs from the one stated; a grep that must find
+exactly one place finds none or several; a deviation from A1–A6 is needed; the same step fails 3
+times. Report with the raw output.
+
+### Report (every sub-card)
+
+Verdict (PASS / FAIL / TBD), per-step table, raw output paths, what was NOT run, next sub-card.
 
 ## Report template
 
