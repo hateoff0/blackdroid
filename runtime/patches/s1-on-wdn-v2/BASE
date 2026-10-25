@@ -21,10 +21,10 @@ diff_vs_v1: drops 0012 (instance-aware venus socket in tools/helpers/nvidia_nati
   check by container name (I3), bugreport follows -n NAME (I3b, F-046), nft tables per bridge (I5,
   F-045), bridge subnet octet allocated once per instance and persisted (0015): the old
   cksum(name) % 15 put two instances on one subnet and the second dnsmasq failed to bind its gateway.
-verified: sh spikes/S1/export-patchset.sh regenerated patches, SERIES, squashed diff, SHA256SUMS;
-  KEEP=<dir> sh spikes/S1/patchset-gate.sh = GATE PASS, 15 of 15 patches apply on base + precondition;
-  sh spikes/S2/s2-invariants.sh <applied tree> = INVARIANTS PASS (I2 default==stock, I3, I3b, I5);
-  sh spikes/S1/net-octet-test.sh = 9 of 9, run on the worktree copy and on the applied-tree copy;
+verified: sh "$BDROID_TOOLS_DIR/evidence/S1/export-patchset.sh" regenerated patches, SERIES, squashed diff, SHA256SUMS;
+  KEEP=<dir> sh "$BDROID_TOOLS_DIR/evidence/S1/patchset-gate.sh" = GATE PASS, 15 of 15 patches apply on base + precondition;
+  sh "$BDROID_TOOLS_DIR/spikes/S2/s2-invariants.sh" <applied tree> = INVARIANTS PASS (I2 default==stock, I3, I3b, I5);
+  sh "$BDROID_TOOLS_DIR/evidence/S1/net-octet-test.sh" = 9 of 9, run on the worktree copy and on the applied-tree copy;
   sh -n on net.sh and net-octet.sh, py_compile on the touched python files.
 unverified: runtime behaviour of the per-bridge nft tables, of octet allocation against a real
   dnsmasq, and of the fixes against two live guests - that is the S2.2 root run (needs RAM freed,

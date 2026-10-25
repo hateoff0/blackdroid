@@ -12,7 +12,7 @@ Thanks for spending cycles here. This project is a container-based Android runti
 
 ## First change
 
-Pick a P0 item (spikes S1–S5, `docs/spikes/`) or a P1 milestone (`plan → docs/architecture.md`).
+Pick a P0 item (pre-integration experiments S1–S5) or a P1 milestone (`plan → docs/architecture.md`).
 For anything that changes the protocol, propose it as an ADR first
 (`docs/adr/template.md`) — protocol changes are expensive, code is cheap.
 

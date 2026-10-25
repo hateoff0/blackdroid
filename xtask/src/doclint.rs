@@ -5,7 +5,7 @@
 //!
 //! `cargo xtask doclint [--state-dir <dir>]`. `ci` runs it only when a state dir is
 //! configured (`--state-dir` or `$BDROID_STATE_DIR`), because the workbench state files
-//! (STATE.md, FACTS.md, LOG.md, spikes/) live outside this repository.
+//!! (state, facts, journal, experiment logs) live outside this repository.
 
 use crate::sh::TaskResult;
 use std::path::{Path, PathBuf};
@@ -295,7 +295,7 @@ mod tests {
         assert_eq!(fact_id(line).as_deref(), Some("F-007"));
         assert_eq!(field(line, "status").as_deref(), Some("observed"));
         assert_eq!(field(line, "check"), None);
-        let hypo = "- F-008 x status: hypothesis check: sh spikes/S2/s22-preflight.sh";
+        let hypo = "- F-008 x status: hypothesis check: sh tools/preflight.sh";
         assert!(field(hypo, "check").is_some());
         assert_eq!(field(line, "check"), None);
     }

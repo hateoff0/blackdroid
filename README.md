@@ -98,7 +98,7 @@ Today the developer flow is:
 - The Android container is privileged LXC: a compromised app escaping it is **not** protected against (same as upstream Waydroid).
 - No Windows/macOS, no QEMU/VM path, no root-for-apps (Magisk), no IMEI/phone number, no anti-cheat/Play Integrity bypass — these are out of scope by design, not "later, maybe".
 - Needs Wayland; X11 sessions and ARM hosts are not targets.
-- Multi-instance and NVIDIA behaviour depend on spike outcomes S1/S2/S3 — fallbacks are recorded in the ADRs.
+- Multi-instance and NVIDIA behaviour depend on the pre-integration experiment outcomes S1/S2/S3 — fallbacks are recorded in the ADRs.
 
 ## 📚 Documentation
 

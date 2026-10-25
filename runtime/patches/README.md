@@ -1,6 +1,6 @@
 # `runtime/patches` — exported patch sets
 
-Exported artifacts of the P0 spikes, kept here so they survive the spike worktrees.
+Exported artifacts of the P0 pre-integration experiments, kept here so they survive the experiment worktrees.
 These are **not** product code: they are the upstream-diff material that M1.4
 (bundle build, `runtime install/use`, drift-watch) consumes.
 
@@ -33,10 +33,10 @@ git -C /tmp/ps commit -qam "wdn precondition"
 git -C /tmp/ps apply --check $D/s1-on-wdn-v2.patch                    # squashed applies
 git -C /tmp/ps checkout -q -b check && git -C /tmp/ps am -3 $(sed "s|^|$PWD/$D/|" $D/SERIES | tr '\n' ' ')
 git -C /tmp/ps rev-list --count HEAD~15..HEAD                         # 15
-sh spikes/S2/s2-invariants.sh /tmp/ps                                 # INVARIANTS PASS
-git -C refs/waydroid worktree remove --force /tmp/ps
+sh "$BDROID_TOOLS_DIR/spikes/S2/s2-invariants.sh" /tmp/ps                         # INVARIANTS PASS
+git -C "$BDROID_TOOLS_DIR/refs/waydroid" worktree remove --force /tmp/ps
 ```
-The root-free machine gate for the series: `sh spikes/S1/patchset-gate.sh` (v2 is the default;
+The root-free machine gate for the series: `sh "$BDROID_TOOLS_DIR/evidence/S1/patchset-gate.sh"` (v2 is the default;
 `PSET=<dir>` selects an older set, e.g. v1 as the negative control).
 
 `BASE` + `SHA256SUMS` are the contract: a bundle build fails if the set does not apply to its

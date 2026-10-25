@@ -3,7 +3,7 @@
 - **Status:** proposed → accepted → superseded by NNNN
 - **Date:** YYYY-MM-DD
 - **Decisions:** D-nn (plan decision registry, mirrored in ADR index)
-- **Gate:** spike/condition that can reopen this decision, or `—`
+- **Gate:** experiment/condition that can reopen this decision, or `—`
 
 ## Context
 

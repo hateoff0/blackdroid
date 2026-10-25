@@ -2,15 +2,15 @@
 
 - **Status:** accepted
 - **Date:** 2026-10-22
-- **Decisions:** D2 (privilege model), D22 (evidence rules); replaces the provisional static
-  address applier exported by the S1 spike (ADR-0018)
-- **Evidence:** control run on the **unpatched stock stack** — `../spikes/S2/logs/`
+- **Decisions:** D2 (privilege model), D22 (proof rules); replaces the provisional static
+  address applier exported by the S1 experiment (ADR-0018)
+- **Proof:** control run on the **unpatched stock stack** — its logs
   (`n1-counter-watch.txt`, `n1-control-reachability.txt`, `dhcp-pcap-summary.txt`,
-  `host-dnsmasq-*.txt`, `guest-n1-*.txt`), report `../docs/spikes/S2-control-report.md`
+  `host-dnsmasq-*.txt`, `guest-n1-*.txt`), the control report of the same run
 
 ## Context
 
-The S1 spike concluded "mainline Android's Ethernet DHCP is dead under LXC" and shipped a
+The S1 experiment concluded "mainline Android's Ethernet DHCP is dead under LXC" and shipped a
 workaround: host-assigned static addresses from `cksum(instance) % 15` plus an applier re-run every
 5 s for 8 min. That conclusion became an architectural proposal (a `netctrl` component) without a
 control experiment (D22 violation).
@@ -29,7 +29,7 @@ Control run on the stock stack, one instance, no patch set:
   <driver>, host with ufw) yield `1792690397 00:16:3e:f9:d3:03 192.168.240.112
   WayDroid-x86-64-Device` in `dnsmasq.waydroid0.leases`, guest `2: eth0 inet 192.168.240.112/24`,
   a default route via `192.168.240.1`, and `ping 1.1.1.1` 3/3 at 0 % loss:
-  `../spikes/S2/logs-s21/net.txt`. So the per-instance bridge naming in the patch set is **not** a
+  the S2.1 network log. So the per-instance bridge naming in the patch set is **not** a
   cause of the S1 "DHCP is dead" symptom — the missing firewall rules were, as predicted.
 
 Mechanism: stock `waydroid-net.sh` on Debian adds `-A INPUT -i <bridge> -s <subnet> -j ACCEPT` and
@@ -54,7 +54,7 @@ DHCP client. The product's job is host integration, not guest surgery:
    `dnsmasq` running with the right range/interface, lease present, guest has an address and a
    default route. The control sequence above is the acceptance test for this ADR (`xtask integ`).
 4. `netctrl` is **not** a component: the above is owned by `rootd` (privileged rule installation)
-   and `bdroidd` (lease state, teardown ordering) per D2. The S1 exported applier stays a spike
+   and `bdroidd` (lease state, teardown ordering) per D2. The S1 exported applier stays an experiment
    artifact, marked as such.
 5. IPv6 is out of scope for v1: Router Solicitation is subject to the same filtering; the
    behaviour is recorded by `doctor`, not promised as connectivity.
@@ -68,12 +68,12 @@ DHCP client. The product's job is host integration, not guest surgery:
   confirmation dialog, so instance provisioning writes the host's `~/.android/adbkey.pub` into
   `/data/misc/adb/adb_keys`. Verified as a failure mode: without the key, `adb connect
   192.168.240.112:5555` reports `unauthorized` and every `adb shell` call fails
-  (`../spikes/S2/logs-s21/net.txt`); the S2.1 gate provisions it and `adb getprop` returns values.
+  (the S2.1 network log); the S2.1 gate provisions it and `adb getprop` returns values.
 - Readiness polls for the **default route**, not only the address: the route appears a moment
   after the lease, and a snapshot taken between the two shows an address with no route (the S2.1
   gate recorded exactly that race on its first run).
 - File delivery into a guest before networking: `tar | lxc-attach -- sh -c 'tar -xf -'` is verified
-  and is the documented spike channel (product: guest tools over the container, adb over TCP for
+  and is the documented debug channel (product: guest tools over the container, adb over TCP for
   debug).
 - Teardown must remove exactly the rules it created; a host reboot must not leave residue
   (integration + cleanup script as the regression test).

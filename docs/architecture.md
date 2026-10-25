@@ -35,7 +35,7 @@ Hub-and-spoke: every client (CLI, launcher, sidebar, overlay, shell) is a client
 6. **Least privilege**: `rootd` executes a closed set of operations on validated specs; new
    external bytes enter only through admin authorization (D2, D19, D20; ADR-0002).
 7. **Network is hostile**: HTTPS, pinned hashes, size limits, timeouts, `User-Agent: bdroid/<version>`.
-8. **Spikes before commitments**: S1 (multi-instance), S2 (NVIDIA), S3 (shell), S4 (Tauri-in-shell),
+8. **Experiments before commitments**: S1 (multi-instance), S2 (NVIDIA), S3 (shell), S4 (Tauri-in-shell),
    S5 (`wl_touch`) each have success criteria + a fallback; each ends in an ADR.
 9. **Honest UX**: the user is told what changes and when ("applies next start"); no silent magic.
 

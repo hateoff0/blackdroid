@@ -15,6 +15,6 @@ Planned as phases land: 0006 input path (D6) · 0007 no SSH, ADB first-class (D7
 0011 install method (D13) · 0012 v1.0 boundary (D14/D15) · 0013 Conventional Commits +
 generated changelog (D16) · 0014 wrap upstream NVIDIA setup (D18) · 0015 trust model and
 catalogs (D19/D20) · 0016 trait rule (principles) · 0017 keymap profile format (D21);
-plus one ADR per spike result (S1–S5). Use [template.md](template.md).
+plus one ADR per experiment result (S1–S5). Use [template.md](template.md).
 
-Spike-result ADRs number from 0018 (0018 = S1; 0019 = guest network, from T-S1.1; S2 → 0020 …).
+Experiment-result ADRs number from 0018 (0018 = S1; 0019 = guest network, from T-S1.1; S2 → 0020 …).
