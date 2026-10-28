@@ -216,6 +216,7 @@ pub fn default_config(name: &InstanceName) -> InstanceConfig {
             mode: DisplayMode::Shell,
             scale: WindowScale::Stretch,
         },
+        runtime: None,
     }
 }
 

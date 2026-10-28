@@ -122,6 +122,10 @@ impl Client {
         self.instance_op("container.stop", name)
     }
 
+    pub fn start_session(&mut self, name: &str) -> Result<InstanceOpResult, ClientError> {
+        self.instance_op("session.start", name)
+    }
+
     fn instance_op(&mut self, method: &str, name: &str) -> Result<InstanceOpResult, ClientError> {
         let params = InstanceOpParams {
             name: name.to_owned(),

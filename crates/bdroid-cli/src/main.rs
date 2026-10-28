@@ -55,6 +55,8 @@ enum CliCommand {
     Start { name: String },
     /// Stop the instance container.
     Stop { name: String },
+    /// Start the desktop-user Waydroid session.
+    Session { name: String },
     /// List instances from the daemon registry.
     Ls,
 }
@@ -134,6 +136,7 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
         }
         CliCommand::Start { name } => container_op(&socket, &name, true, cli.json),
         CliCommand::Stop { name } => container_op(&socket, &name, false, cli.json),
+        CliCommand::Session { name } => session(&socket, &name, cli.json),
         CliCommand::Ls => list_instances(&socket, cli.json),
     }
 }
@@ -214,6 +217,17 @@ fn container_op(
     } else {
         client.stop_container(name)?
     };
+    if json {
+        println!("{}", serde_json::to_string_pretty(&result)?);
+    } else {
+        println!("{} {}", result.id, result.state);
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn session(socket: &Path, name: &str, json: bool) -> Result<ExitCode, Box<dyn std::error::Error>> {
+    let mut client = Client::connect(socket)?;
+    let result = client.start_session(name)?;
     if json {
         println!("{}", serde_json::to_string_pretty(&result)?);
     } else {

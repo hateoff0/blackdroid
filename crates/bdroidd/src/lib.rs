@@ -19,11 +19,13 @@ use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::{FileTypeExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::thread;
 
 use bdroid_client::Client;
 use bdroid_core::{
-    ensure_private_dir, home as default_home, list_instances, socket_path as default_socket,
+    InstanceName, ensure_private_dir, home as default_home, list_instances, load_instance,
+    socket_path as default_socket,
 };
 use bdroid_proto::{
     DaemonStatus, ErrorKind, HelloParams, HelloResult, InstanceList, InstanceOpParams,
@@ -31,13 +33,20 @@ use bdroid_proto::{
     PrepareInstanceResult, Request, Response, RpcError,
 };
 
-pub const FEATURES: &[&str] = &["daemon.status", "instance.create", "instance.list"];
+pub const FEATURES: &[&str] = &[
+    "daemon.status",
+    "instance.create",
+    "instance.list",
+    "session.start",
+];
 
 pub const DEFAULT_ROOTD_SOCKET: &str = "/run/bdroid/rootd.sock";
+pub const DEFAULT_ROOT_HOME: &str = "/var/lib/bdroid";
 
 #[derive(Debug, Clone)]
 pub struct Server {
     home: PathBuf,
+    root_home: PathBuf,
     socket: PathBuf,
     rootd_socket: PathBuf,
     version: String,
@@ -45,8 +54,18 @@ pub struct Server {
 
 impl Server {
     pub fn new(home: PathBuf, socket: PathBuf, rootd_socket: PathBuf) -> Self {
+        Self::with_root_home(home, PathBuf::from(DEFAULT_ROOT_HOME), socket, rootd_socket)
+    }
+
+    pub fn with_root_home(
+        home: PathBuf,
+        root_home: PathBuf,
+        socket: PathBuf,
+        rootd_socket: PathBuf,
+    ) -> Self {
         Self {
             home,
+            root_home,
             socket,
             rootd_socket,
             version: env!("CARGO_PKG_VERSION").to_owned(),
@@ -54,8 +73,9 @@ impl Server {
     }
 
     pub fn from_env() -> Self {
-        Self::new(
+        Self::with_root_home(
             default_home(),
+            PathBuf::from(DEFAULT_ROOT_HOME),
             default_socket(),
             PathBuf::from(DEFAULT_ROOTD_SOCKET),
         )
@@ -71,6 +91,10 @@ impl Server {
 
     pub fn rootd_socket(&self) -> &Path {
         &self.rootd_socket
+    }
+
+    pub fn root_home(&self) -> &Path {
+        &self.root_home
     }
 
     pub fn bind(&self) -> std::io::Result<UnixListener> {
@@ -207,6 +231,16 @@ impl Server {
                 ),
                 Err(e) => Response::error(id, e),
             },
+            "session.start" => {
+                let params: InstanceOpParams = match request.params() {
+                    Ok(params) => params,
+                    Err(e) => return Response::error(id, e),
+                };
+                match self.start_session(&params.name) {
+                    Ok(result) => ok(id, result),
+                    Err(e) => Response::error(id, e),
+                }
+            }
             "container.start" | "container.stop" => {
                 let params: InstanceOpParams = match request.params() {
                     Ok(params) => params,
@@ -262,6 +296,44 @@ impl Server {
         client
             .prepare_instance(&params.name, params.mode, params.scale)
             .map_err(|e| RpcError::new(ErrorKind::RootdUnavailable, e.to_string()))
+    }
+
+    fn start_session(&self, name: &str) -> Result<InstanceOpResult, RpcError> {
+        let name = InstanceName::new(name)
+            .map_err(|e| RpcError::new(ErrorKind::InvalidParams, e.to_string()))?;
+        let record = load_instance(self.root_home(), name.as_str())
+            .map_err(|e| RpcError::new(ErrorKind::Precondition, e.to_string()))?;
+        let runtime = record.config.runtime.ok_or_else(|| {
+            RpcError::new(
+                ErrorKind::Precondition,
+                "instance has no runtime; prepare it through rootd with a [runtime] config",
+            )
+        })?;
+        let log_dir = self.home.join("logs");
+        ensure_private_dir(&log_dir)
+            .map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string()))?;
+        let log = log_dir.join(format!("{}-session.log", name.as_str()));
+        let out = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&log)
+            .map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string()))?;
+        let child = Command::new(&runtime.python)
+            .arg(&runtime.waydroid)
+            .arg("-n")
+            .arg(name.as_str())
+            .arg("session")
+            .arg("start")
+            .env("WAYDROID_ROOT", self.root_home())
+            .stdin(Stdio::null())
+            .stdout(Stdio::from(out))
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| RpcError::new(ErrorKind::StartFailed, e.to_string()))?;
+        Ok(InstanceOpResult {
+            id: name.as_str().to_owned(),
+            state: format!("session starting pid {}", child.id()),
+        })
     }
 
     fn container_op(&self, name: &str, start: bool) -> Result<InstanceOpResult, RpcError> {

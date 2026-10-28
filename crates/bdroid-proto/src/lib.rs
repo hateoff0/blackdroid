@@ -265,6 +265,8 @@ pub struct InstanceConfig {
     pub schema_version: u32,
     pub instance: InstanceSection,
     pub display: DisplaySection,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runtime: Option<RuntimeSection>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -278,6 +280,12 @@ pub struct DisplaySection {
     pub scale: WindowScale,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuntimeSection {
+    pub python: String,
+    pub waydroid: String,
+}
+
 impl InstanceConfig {
     pub fn new(name: impl Into<String>) -> Self {
         Self {
@@ -287,6 +295,7 @@ impl InstanceConfig {
                 mode: DisplayMode::Shell,
                 scale: WindowScale::Stretch,
             },
+            runtime: None,
         }
     }
 }

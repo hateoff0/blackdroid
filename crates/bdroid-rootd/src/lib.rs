@@ -364,6 +364,13 @@ impl RootdServer {
         let mut config = default_config(&name);
         config.display.mode = params.mode;
         config.display.scale = params.scale;
+        config.runtime = self
+            .runtime
+            .as_ref()
+            .map(|runtime| bdroid_proto::RuntimeSection {
+                python: runtime.python.display().to_string(),
+                waydroid: runtime.waydroid.display().to_string(),
+            });
         let text =
             toml::to_string(&config).map_err(|e| bdroid_core::CoreError::Toml(e.to_string()))?;
         let temporary = dir.join(".instance.toml.tmp");
