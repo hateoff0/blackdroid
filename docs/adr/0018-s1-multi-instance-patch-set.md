@@ -8,7 +8,7 @@
   rebase-rolling onto upstream tags. The product runtime/version policy is now ADR-0020.
 
 > **Artifact note (2026-10-28):** the in-product `runtime/patches/` copies are removed;
-> the current 27-patch set and its provenance live in `../harness/patches/current/`.
+> the current 27-patch set and its provenance live in `../blackdroid-harness/patches/current/`.
 > Paths in the table below are historical experiment paths, not repository contents.
 
 ## Context
