@@ -233,8 +233,12 @@ fn admin(argv: &[String]) -> ExitCode {
                 let enable = std::process::Command::new("systemctl")
                     .args(["enable", "--now", "bdroid-rootd.service"])
                     .status();
+                let restart = std::process::Command::new("systemctl")
+                    .args(["restart", "bdroid-rootd.service"])
+                    .status();
                 if !reload.is_ok_and(|status| status.success())
                     || !enable.is_ok_and(|status| status.success())
+                    || !restart.is_ok_and(|status| status.success())
                 {
                     eprintln!(
                         "bdroid-rootd: warning: systemd rootd unit was written but not activated"
