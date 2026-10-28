@@ -22,6 +22,8 @@ fn main() -> ExitCode {
     let mut socket = None;
     let mut rootd_socket = None;
     let mut root_home = None;
+    let mut lease_dir = None;
+    let mut adb_bin = None;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -29,6 +31,8 @@ fn main() -> ExitCode {
             "--socket" => socket = args.next().map(PathBuf::from),
             "--rootd-socket" => rootd_socket = args.next().map(PathBuf::from),
             "--root-home" => root_home = args.next().map(PathBuf::from),
+            "--lease-dir" => lease_dir = args.next().map(PathBuf::from),
+            "--adb" => adb_bin = args.next().map(PathBuf::from),
             "-h" | "--help" => {
                 println!(
                     "bdroidd [--home DIR] [--root-home DIR] [--socket PATH] [--rootd-socket PATH]"
@@ -41,12 +45,18 @@ fn main() -> ExitCode {
             }
         }
     }
-    let server = Server::with_root_home(
+    let mut server = Server::with_root_home(
         home.unwrap_or_else(bdroid_core::home),
         root_home.unwrap_or_else(|| PathBuf::from(bdroidd::DEFAULT_ROOT_HOME)),
         socket.unwrap_or_else(bdroid_core::socket_path),
         rootd_socket.unwrap_or_else(|| PathBuf::from(bdroidd::DEFAULT_ROOTD_SOCKET)),
     );
+    if let Some(dir) = lease_dir {
+        server = server.with_lease_dir(dir);
+    }
+    if let Some(bin) = adb_bin {
+        server = server.with_adb_bin(bin);
+    }
 
     eprintln!(
         "bdroidd {} listening on {}",
