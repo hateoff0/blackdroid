@@ -10,7 +10,7 @@
 | 0018 | Multi-instance = instance-name patch set (S1) | accepted, amended 2026-10-22 (patch set v0 exported; static-address applier withdrawn — superseded by 0019) | S1 acceptance |
 | 0019 | Guest network: DHCP on the bridge, host firewall integration required | accepted | S1 acceptance (two guests) · firewalld/nft hosts |
 | 0020 | Universal runtime families, GPU-mode mixing and delivery order | accepted | S1 A/B · S2 A/B |
-| 0021 | Runtime and patch manager | proposed | C1–C5 |
+| 0021 | Runtime and patch manager | accepted (C1 implemented; C2–C5 pending) | C1–C5 |
 
 Planned as phases land: 0006 input path (D6) · 0007 no SSH, ADB first-class (D7) ·
 0008 JSON-RPC transport (D10) · 0009 files-as-database (D11) · 0010 data layout (D12) ·

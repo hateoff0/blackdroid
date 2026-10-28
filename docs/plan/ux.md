@@ -1,0 +1,124 @@
+# CLI and desktop UX plan
+
+## CLI shape
+
+```
+bdroid doctor [--json]
+bdroid setup | uninstall                    # planned (E)
+bdroid create NAME [--runtime auto|ID] [--mode M|A..G] [--scale stretch|fit|native]
+bdroid start|stop|session NAME
+bdroid ls [--json]
+bdroid delete NAME [--force]                # planned
+bdroid adb start|stop|connect|install|uninstall|shell NAME …
+bdroid translator install NAME [--translator libndk|libhoudini] [--source DIR]
+bdroid translator remove|verify NAME
+bdroid runtime list
+bdroid runtime status|patches ID            # planned
+bdroid runtime install BUNDLE               # planned, admin
+bdroid runtime remove|default|use|rollback  # planned
+bdroid image list|install|remove            # planned
+bdroid show-full-ui NAME                    # planned
+```
+
+Rules:
+
+- readers accept `--json`; output is stable, one object/array per command;
+- mutating commands report the exact thing changed and whether it applies next start;
+- exit codes: 0 ok, 1 operational failure, 2 usage, 3 refused/precondition, 130 interrupt;
+- errors are `message` + `hint` + stable kind; no traceback in normal output;
+- destructive commands require explicit name and `--force` only where documented;
+- `--runtime auto` is the default; explicit IDs are shown in errors;
+- admin actions print the exact `pkexec` command and never prompt for a password inside a
+  daemon.
+
+### Runtime list
+
+```
+ID                              FAMILY   VERSION  PATCHES  MODES  STATUS
+nvidia-multi-1.6.3-mi27         nvidia   1.6.3    27       A–G    installed, default
+stock-multi-1.6.3-mi27          stock    1.6.3    27       M      in use by 2, update available
+```
+
+States: `installed`, `default`, `in use by N`, `broken: reason`, `update available`.
+Broken entries remain removable and never crash the reader.
+
+### Install/progress
+
+```
+verify manifest… ok
+verify files… ok
+check host… ok
+activate… ok
+installed nvidia-multi-1.6.3-mi27
+```
+
+Failures name the phase and leave no partial runtime. Admin operations may be cancelled only
+before the atomic activate; after that they are complete.
+
+### Create summary
+
+```
+runtime:  nvidia-multi-1.6.3-mi27 (auto, NVIDIA detected)
+mode:     A (ANGLE over native Vulkan)
+images:   system official-a13, vendor nvidia-a13
+adb:      port 5555
+applies:  next start
+```
+
+If `--mode` is unavailable: `mode G is not in runtime …` plus the missing asset and a remedy.
+No silent mode substitution.
+
+## Desktop (planned, G)
+
+Hub: sidebar (Instances, Runtime, Images, Settings) + main panel.
+
+### First run
+
+1. **Host check**: binder, Wayland, LXC, GPU, daemon/rootd; each PASS/FAIL with a remedy.
+2. **Setup**: one visible admin prompt; progress; no silent root.
+3. **Runtime**: recommended card (auto by GPU) + Install/Set default.
+4. **Images**: choose channel/variant; download with size, progress, cancel, hash.
+5. **Create**: name, runtime (advanced), mode (advanced; recommended hidden), scale.
+6. **Done**: Start.
+
+### Runtime manager
+
+- Cards grouped by family; badges `default`, `in use`, `broken`, `update available`.
+- Details: version, base, patch-set name/count/tree, WDN version, modes, images, validation,
+  instances.
+- Actions: Set default, Install…, Remove (disabled with reason while in use), Details.
+- No editable IDs, no path fields in the normal UI; advanced/copy JSON only.
+- Update is install-new + explicit bind/rollback.
+
+### Instance details
+
+- Status with `Starting` substep (`Preparing host`, `Container`, `Android boot`, `Ready`).
+- Runtime, image set, mode, scale, ADB port/state, translator, disk use.
+- Start/Stop, Open window (when shell exists), ADB connect, Install APK, Runtime change
+  (disabled while running with “stop first”), Rollback, Delete.
+- Broken binding banner with remedy and copyable details.
+
+### Errors and honesty
+
+- Human sentence + one action button; “Show details” for JSON/logs.
+- Never hide a refusal; no “retry until it works”.
+- “Applies next start” whenever a stopped-only change is queued.
+- Destructive confirmation names the instance and what will be removed; user data removal is
+  a separate checkbox.
+- Accessibility: keyboard-first, focus rings, labels, no color-only state; en/ru strings;
+  no untranslated protocol jargon in primary UI.
+
+### Localization and formatting
+
+- UI strings en/ru; IDs, paths and JSON details stay literal.
+- Numbers: sizes in MiB/GiB, durations in seconds, versions verbatim.
+- Empty states: runtime manager “No runtimes installed” + Install; instances “No instances” +
+  Create.
+
+## Non-goals
+
+- Registering a runtime from an arbitrary path in the UI.
+- Editing manifest fields or patches.
+- Auto-updating a running instance; auto-downloading proprietary images/translators without
+  consent.
+- Hiding C–G developer modes behind normal mode selection.

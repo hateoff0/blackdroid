@@ -12,9 +12,10 @@ Thanks for spending cycles here. This project is a container-based Android runti
 
 ## First change
 
-Pick a P0 item (pre-integration experiments S1–S5) or a P1 milestone (`plan → docs/architecture.md`).
-For anything that changes the protocol, propose it as an ADR first
-(`docs/adr/template.md`) — protocol changes are expensive, code is cheap.
+Pick the next phase in [`docs/roadmap.md`](docs/roadmap.md); the current state and the
+fake/live boundary are in [`docs/status.md`](docs/status.md). For anything that changes the
+protocol or the target contract, propose it as an ADR first (`docs/adr/template.md`) —
+protocol changes are expensive, code is cheap.
 
 ## Commit format (enforced by `cargo xtask commit-lint`)
 

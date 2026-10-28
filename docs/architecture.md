@@ -1,6 +1,9 @@
 # Architecture
 
-Contract document: changes here require an ADR. Decisions referenced as D-nn; ADRs in `docs/adr/`.
+Target contract: changes here require an ADR. Decisions referenced as D-nn; ADRs in `docs/adr/`.
+What is actually implemented — and with which fixtures — is tracked in
+[`status.md`](status.md). The shell/desktop and image catalog below are target architecture,
+not shipped code.
 
 ## 1. Shape
 
@@ -46,8 +49,8 @@ Hub-and-spoke: every client (CLI, launcher, sidebar, overlay, shell) is a client
 | `bdroidd` | user (systemd user unit, socket activation) | while session lives | API, instance state, downloads, supervision of shell/session, ADB, logs |
 | `bdroid-rootd` | root (system unit) | always | narrow privileged operations (§7) |
 | `bdroid-rootd admin …` | root, one-shot via `pkexec` | per command | image/runtime install, setup/uninstall |
-| `bdroid-shell` | user | while a `shell`-mode instance lives | Wayland server for Waydroid, window, scale, input, keymapper (ADR-0004) |
-| `bdroid-desktop` | user | on demand | launcher; sidebar/overlay are extra webview clients of shell (ADR-0005) |
+| `bdroid-shell` | user | planned (G) | Wayland server for Waydroid, window, scale, input, keymapper (ADR-0004) |
+| `bdroid-desktop` | user | planned (G) | launcher; sidebar/overlay are extra webview clients of shell (ADR-0005) |
 | container manager (patched Waydroid, python) | root, child of rootd | while instance lives | LXC, mounts, network, binder per instance (ADR-0001) |
 | session (patched Waydroid, python) | user, child of bdroidd | while instance lives | Waydroid session + binder services to Android |
 | `adb server` | user | per instance | dedicated `-P` port per instance |
@@ -65,7 +68,7 @@ bdroid-client─ async JSON-RPC over UDS (CLI + Tauri)                          
 bdroidd      ─ daemon                                                           ≤6k
 bdroid-rootd ─ root service + admin                                             ≤2.5k
 bdroid-cli   ─ clap, wizard, formatting                                         ≤3k
-bdroid-shell ─ smithay compositor + keymap engine                              ≤4k
+bdroid-shell ─ smithay compositor + keymap engine (planned)                   ≤4k
 xtask        ─ dev tasks (zero deps)                                           ≤1k
 apps/desktop ─ Vue (three entries) + src-tauri (2 commands: rpc, subscribe)    ≤0.3k Rust
 ```
@@ -84,6 +87,10 @@ requests by `id`. First command must be `hello` (proto negotiation, feature list
 `events.*`, `logs.*` with bounded queues (drop-oldest + `daemon.lagged`); responses are never dropped.
 Method namespaces: `daemon instance image runtime translator gpu keymap ui op events logs`.
 This table is the only API description — docs are generated from `bdroid-proto`.
+Current implementation: sync client, no subscriptions/events, no long-operation progress;
+`hello`, `daemon.status`, `instance.*`, `container.*`, `session.start`, `adb.*`,
+`translator.*`, `runtime.list` are what the daemon and rootd actually serve today. See
+[`status.md`](status.md).
 
 Error model: JSON-RPC `error.code` from `-32000…-32099` (category), stable string in
 `data.kind`: `E_INVALID_PARAMS E_NOT_FOUND E_EXISTS E_STATE E_PRECONDITION E_NETWORK E_VERIFY
@@ -97,11 +104,16 @@ States: `Stopped → Starting → Running → Stopping → Stopped`, plus `Froze
 `Broken(reason)` — computed at load (bad TOML, dangling image/runtime refs): broken instances
 list, never crash the daemon. `Starting` substates: `PreparingHost → ContainerUp → AndroidBooting → Ready`.
 
-Start: validate `instance.toml` + installed runtime/images + doctor-lite (`E_PRECONDITION`) →
-allocate ADB port, Wayland socket `bdroid-<id>`, runtime dir → start shell if `display.mode=shell`
-→ `rootd: instance.prepare` + `container.start` (patched container manager; wait D-Bus name) →
-session start with shell's `WAYLAND_DISPLAY` → wait `sys.boot_completed=1` (120 s default) →
-`show-full-ui`, ADB connect if enabled → `Running`.
+Start target: validate `instance.toml` + installed runtime/images + doctor-lite
+(`E_PRECONDITION`) → allocate ADB port, Wayland socket `bdroid-<id>`, runtime dir → start
+shell if `display.mode=shell` → `rootd: instance.prepare` + `container.start` (patched
+container manager; wait D-Bus name) → session start with shell's `WAYLAND_DISPLAY` → wait
+`sys.boot_completed=1` (120 s default) → `show-full-ui`, ADB connect if enabled → `Running`.
+
+Current implementation: no shell socket, no `show-full-ui`; `instance.prepare` invokes the
+configured runtime's `init`, `container.start/stop` invoke the runtime, `session.start`
+spawns the runtime session and polls rootd `container.status` for boot (600 s). ADB is
+manual after session. See [`status.md`](status.md).
 
 Failure at step N: roll back N-1…1 in reverse, report `E_START_FAILED{step}`. No auto-restart.
 Operations on one instance are serialized by a single supervisor task (mpsc commands,
@@ -118,12 +130,17 @@ Socket `/run/bdroid/rootd.sock`, same JSON-RPC framing; `SO_PEERCRED` uid must b
 `image.install` (copy+hash simultaneously, atomic rename), `runtime.install/remove`,
 `image.remove`, `setup`, `uninstall`, `shell.root`.
 
-Forbidden in `rootd`: network, arbitrary exec, client-supplied paths outside `/var/lib/bdroid`
-and `$HOME/.local/share/bdroid`; all file ops via `openat2(RESOLVE_NO_SYMLINKS|RESOLVE_BENEATH)`.
-Principle: without a password, only (a) catalog-pinned bytes, (b) lifecycle of the caller's own
-instances. All new external bytes (OTA images, custom runtimes) require admin authorization.
-`/etc/bdroid/rootd.toml` carries the uid allowlist and the `[runtime]` python/waydroid/images
-paths; the service never accepts a client-supplied executable.
+Target: forbidden in `rootd`: network, arbitrary exec, client-supplied paths outside
+`/var/lib/bdroid` and `$HOME/.local/share/bdroid`; all file ops via
+`openat2(RESOLVE_NO_SYMLINKS|RESOLVE_BENEATH)`. Principle: without a password, only
+(a) catalog-pinned bytes, (b) lifecycle of the caller's own instances. All new external bytes
+(OTA images, custom runtimes) require admin authorization.
+
+Current: rootd binds a 0666 socket and authorizes the peer uid through
+`/etc/bdroid/rootd.toml`; path checks are canonical-prefix checks, not yet `openat2`. It
+currently reads a global `[runtime]` python/waydroid/images block and a `[runtime]` entry in
+each instance. Runtime bundles (`C2`), per-instance bindings (`C3`) and setup (`E`) are target.
+Treat the current rootd as development code pending security review; see [`status.md`](status.md).
 
 The patched Waydroid reads `WAYDROID_ROOT`; `rootd` sets it to `/var/lib/bdroid` for every
 runtime child. The patch moves the root-owned work tree (config, images, per-instance dirs,
@@ -132,10 +149,14 @@ them for now.
 
 ## 8. Reliability, logs, security posture
 
-External commands: timeouts (30 s default, 120 s start), own process group, `kill_on_drop`.
-Writes: tmp+fsync+rename, `flock` on `instance.toml.lock`. Size limits at every input boundary.
-Logs via `tracing` to `~/.local/state/bdroid/logs/…` (rotation 16 MiB×3, 30 d/256 MiB cap),
-ring buffer 4096 lines feeding `logs.subscribe`; secrets redaction; `bdroid bugreport` sanitizes.
+Target: external commands timeouts (30 s default, 120 s start), own process group,
+`kill_on_drop`; writes tmp+fsync+rename, `flock` on `instance.toml.lock`; size limits at
+every input boundary; `tracing` logs with rotation and `logs.subscribe`; secret redaction and
+sanitized `bugreport`.
+
+Current: command timeouts are partial (session wait, ADB calls are unbounded), writes are not
+uniformly fsynced, logs go to per-instance files/stderr, and events/log streaming are not
+implemented. See [`status.md`](status.md).
 Android guest is **not** a security boundary (privileged LXC) — stated in README and SECURITY.md.
 
 ## 9. Deliberately absent

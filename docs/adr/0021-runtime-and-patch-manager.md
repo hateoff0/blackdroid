@@ -1,6 +1,6 @@
 # 0021 – Runtime and patch manager
 
-- **Status:** proposed (C design; implementation starts with C1)
+- **Status:** accepted (C1 implemented; C2–C5 pending)
 - **Date:** 2026-10-28
 - **Decisions:** D1 (runtime bundles and patch set), D3 (images), D18 (GPU modes), D22 (proof rules)
 - **Depends on:** ADR-0001 (runtime bundles), ADR-0006/0020 (universal families and mode mixing)
@@ -73,7 +73,9 @@ Rules:
 - `modes` must be a subset of the family's capability set.
 - `images` may name a set or a choice (`any`); the resolver must produce a concrete image.
 - `entry` is a relative path; `..`, absolute paths and symlinks are refused.
-- The installer recomputes `bundle_sha256` and every file hash; a mismatch aborts atomically.
+- `SHA256SUMS` covers every payload file except itself and `runtime.toml`;
+  `bundle_sha256` is the hash of `SHA256SUMS`. The manifest is the trusted description, not
+  self-hashed; release signatures cover it. A mismatch in any payload file aborts atomically.
 
 ### 3. Storage
 
@@ -242,6 +244,16 @@ Readers accept `--json`. Errors use stable kinds plus a one-line hint. Install s
 | C3 | instance `runtime_id`/image binding, use/rollback, migration | stopped switch, running refusal, rollback, broken binding |
 | C4 | image sets and capability resolution (D) | A/B NVIDIA, C–G official, mixed per-instance image |
 | C5 | desktop runtime manager and wizard | same states/actions as CLI; no silent update |
+
+## Implementation status
+
+C1 landed: manifest validation, `/var/lib/bdroid/runtimes` registry, rootd `runtime.list`,
+daemon/CLI `bdroid runtime list`, broken entries. C2 admin landed in rootd:
+`runtime.install/remove` with `SHA256SUMS`, tamper refusal, atomic staging and referenced
+removal refusal. Still next: pkexec/CLI install UX and host checks (C2), instance
+binding/use/rollback (C3), images (C4), desktop (C5). The existing `rootd.toml [runtime]` and
+`instance.toml [runtime]` remain the development bootstrap until C3. See
+[`../status.md`](../status.md).
 
 ## Not in this ADR
 

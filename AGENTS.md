@@ -2,6 +2,12 @@
 
 Rules for humans and AI agents working on this repository. Read before writing code.
 
+## Where the truth is
+
+- [`docs/status.md`](docs/status.md) — implemented vs planned, live vs fake-fixture claims.
+- [`docs/roadmap.md`](docs/roadmap.md) — ordered phases C2–G and acceptance.
+- [`docs/architecture.md`](docs/architecture.md) — target contract; changes need an ADR.
+
 ## What this project is
 
 A Waydroid superset for Linux: multi-instance Android with runtime bundles, image catalog,

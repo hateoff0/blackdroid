@@ -15,17 +15,18 @@ and a BlueStacks-style window — no bloatware, no VM, real kernel speed.
 ![rust](https://img.shields.io/badge/language-Rust-000000)
 ![wayland](https://img.shields.io/badge/display-Wayland-c95d3b)
 
-[Docs](docs/index.md) · [Architecture](docs/architecture.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Roadmap](#capabilities)
+[Docs](docs/index.md) · [Architecture](docs/architecture.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Roadmap](docs/roadmap.md)
 
 > Native speed is not a benchmark trick — it is a container sharing your kernel.
 
 </div>
 
 > **Status: P1 first slice.** `bdroidd`, `bdroid-rootd` and `bdroid` exist: doctor, daemon
-> status, create/list, container start/stop, a session that waits for Android boot, live
-> instance state, per-instance ADB connect/install/uninstall/shell, on-demand ARM translator
-> install/remove/verify, and read-only runtime-bundle listing. Runtime install/select and
-> setup are next. First CLI release target: `0.1` (P1 core).
+> status, create/list, container start/stop, boot-waiting session, live state, per-instance
+> ADB, on-demand ARM translators, and admin runtime install/remove plus read-only listing.
+> Runtime select/rollback, image catalog, setup and the shell are not implemented yet. The
+> exact map is [`docs/status.md`](docs/status.md); the plan is
+> [`docs/roadmap.md`](docs/roadmap.md). First CLI release target: `0.1` (P1 core).
 
 ## 🧭 At a Glance
 
@@ -51,22 +52,30 @@ and a BlueStacks-style window — no bloatware, no VM, real kernel speed.
 
 ## ⏱️ 30-Second Tour
 
-Planned CLI (ships in `0.1`); commands are not implemented yet.
+Working today:
 
 ```text
-bdroid doctor                 # verify the host: binder, KVM-free, GPU, drivers
-bdroid image install official/a13/gapps
-bdroid create gaming --quick  # wizard-free defaults from a preset
-bdroid start gaming           # container up, Android boots, window opens
-bdroid adb install game.apk   # ADB is first-class, per instance
+bdroid doctor                 # binder, LXC, daemon reachability
+bdroid create gaming --scale fit
+bdroid start gaming
+bdroid session gaming         # waits for sys.boot_completed=1
+bdroid adb connect gaming
+bdroid adb install gaming app.apk
+bdroid translator install gaming --translator libndk
+bdroid translator verify gaming
+bdroid runtime list
 bdroid ls
-gaming    running   a13/gapps   mesa    1080x1920
+gaming    running   shell    5555
+bdroid stop gaming
 ```
+
+Planned: `bdroid image install`, `bdroid create --quick` presets, `bdroid setup`,
+`bdroid delete`, `bdroid show-full-ui`, `bdroid gpu`.
 
 ## 🚀 Quick Start
 
-Nothing to install yet — this section lands with `0.1` (`install.sh`, `bdroid setup`).
-Today the developer flow is:
+There is no packaged first-run yet (`install.sh`, `bdroid setup` land with `0.1`). The
+developer flow is:
 
 1 · **Clone** the repository and `cd blackdroid`.
 2 · **Toolchain**: `rustup` reads `rust-toolchain.toml`; `cargo install cargo-deny`.
@@ -89,6 +98,9 @@ cargo build -p bdroid-rootd -p bdroidd -p bdroid-cli
 ./target/debug/bdroid translator verify gaming
 ./target/debug/bdroid translator remove gaming
 ./target/debug/bdroid runtime list
+# admin (pkexec/sudo, not a daemon socket call):
+#   sudo ./target/debug/bdroid-rootd admin runtime.install ./bundle
+#   sudo ./target/debug/bdroid-rootd admin runtime.remove <id>
 ./target/debug/bdroid ls
 ./target/debug/bdroid stop gaming
 ```
@@ -109,24 +121,19 @@ images = "/var/lib/bdroid/images"
 
 ## 🧩 Capabilities
 
-- **Multi-instance** (S1): a parameterized Waydroid patch-set runs several containers side by side — separate `/data`, network, binder nodes.
-- **Runtime bundles** (D1): the exact Waydroid tag + patches, hash-verified, installed under a private prefix; switch and roll back versions.
-- **Image catalog** (D3): official A13 system/vendor channels, resumable downloads, sha256 verification.
-- **ARM translators** (D7/WS pins): auto-install Houdini/NDK per instance; `abilist` verified afterwards.
-- **GPU modes** (D18): Mesa (native GL/Vulkan) on AMD/Intel; NVIDIA via a wrapped upstream setup —
-  `nvidia/prolapse` (open driver inside the guest) or `nvidia/venus` (renderer on the host);
-  driver-change detection (`gpu refresh`).
-- **Window & keymaps** (D4/D6): compositor-drawn window, `stretch`/`fit`/`native` scaling (free aspect or letterbox), F11, keymap profiles (`tap`, `dpad`, `aim`, `fire`) injecting `wl_touch`.
+- **Multi-instance** (S1): a parameterized Waydroid patch-set runs several containers side by side — separate `/data`, network, binder nodes. Proven in the harness for A/B; product lifecycle exists, real runtime install is C2.
+- **Runtime bundles** (D1): the exact Waydroid tag + patches, hash-verified, installed under a private prefix; switch and roll back versions. **C1 read-only listing landed; install/use/rollback are next.**
+- **Image catalog** (D3): official A13 system/vendor channels, resumable downloads, sha256 verification. **Not implemented.**
+- **ARM translators** (D7/WS pins): per-instance Houdini/NDK, default off, downloaded on request or local bundle, applied by rootd, `abilist` verified through ADB. **Implemented; real guest validation pending.**
+- **GPU modes** (D18): Mesa on AMD/Intel; NVIDIA via a wrapped upstream setup — A/B proven in the harness; C–G need host assets and per-instance images. **Product image/mode matrix is C4/D.**
+- **Window & keymaps** (D4/D6): compositor-drawn window, `stretch`/`fit`/`native` scaling, F11, keymap profiles — **not implemented; shell/desktop are after C–F.**
 
 ### Delivery order
 
-1. Runtime + patch manager and container lifecycle: `stock-multi` for AMD/Intel,
-   `nvidia-multi` for NVIDIA, with capability manifests and image requirements; rootd
-   start/stop plus the user session.
-2. Per-instance ADB: port, keys, install/shell through `bdroidd`.
-3. ARM translators: pinned blobs downloaded on request, applied by `rootd`, `abilist`
-   verified.
-4. `bdroid-shell` and the desktop UI.
+1. Runtime + patch manager and container lifecycle. **Lifecycle done (A); runtime C1 done; C2/C3 next.**
+2. Per-instance ADB. **Done (A); live hardware pending.**
+3. ARM translators. **Done (B); live hardware pending.**
+4. Image catalog, setup, C–G; then `bdroid-shell` and the desktop UI. **Not implemented.**
 
 The shell and desktop do not block ADB or translator work. Mixed A/B + C–G on one farm is
 gated on per-instance vendor image sets, not on the multi-instance patch (ADR-0020).
@@ -150,10 +157,13 @@ gated on per-instance vendor image sets, not on the multi-instance patch (ADR-00
 - No Windows/macOS, no QEMU/VM path, no root-for-apps (Magisk), no IMEI/phone number, no anti-cheat/Play Integrity bypass — these are out of scope by design, not "later, maybe".
 - Needs Wayland; X11 sessions and ARM hosts are not targets.
 - Multi-instance and NVIDIA behaviour depend on the pre-integration experiment outcomes S1/S2/S3 — fallbacks are recorded in the ADRs.
+- The current daemon/rootd/CLI were exercised with fake runtime/LXC/ADB/translator fixtures. Real Waydroid, GPU, LXC and ADB through the product are not yet proven; see [`docs/status.md`](docs/status.md).
+- Rootd currently uses a 0666 socket plus a uid allowlist; the target is a group-owned 0660 socket, `openat2`-confined file operations and a setup flow. This needs security review before install.
+- Runtime list is read-only: no install, select, rollback or per-instance runtime binding yet.
 
 ## 📚 Documentation
 
-[docs/index.md](docs/index.md) — map of everything. Decisions: [docs/adr/](docs/adr/). Dev setup: [docs/development.md](docs/development.md).
+[docs/index.md](docs/index.md) — map of everything. Current state: [docs/status.md](docs/status.md). Plan: [docs/roadmap.md](docs/roadmap.md). Decisions: [docs/adr/](docs/adr/). Dev setup: [docs/development.md](docs/development.md).
 
 ## 🤝 Contributing
 

@@ -6,9 +6,12 @@ short, written when the feature works).
 
 | Doc | Audience | Status |
 |---|---|---|
-| [`architecture.md`](architecture.md) | developers | ✅ P0, changes only via ADR |
-| [`adr/`](adr/) | developers — decision records 0001…0005 and 0018–0021 (template: [adr/template.md](adr/template.md)) | ✅ P0 |
-| [`development.md`](development.md) | developers — env setup, xtask tasks | ✅ P0 |
+| [`status.md`](status.md) | everyone — implemented vs planned, with the fake/live boundary | ✅ current |
+| [`roadmap.md`](roadmap.md) | everyone — phases, dependencies, acceptance | ✅ current |
+| [`plan/`](plan/README.md) | developers — daemon/instances/runtime/images/UX/setup/testing plans | ✅ current |
+| [`architecture.md`](architecture.md) | developers | target contract; changes only via ADR |
+| [`adr/`](adr/) | developers — decision records 0001…0005 and 0018–0021 (template: [adr/template.md](adr/template.md)) | ✅ current |
+| [`development.md`](development.md) | developers — env setup, xtask tasks, dev daemon run | ✅ current |
 | `protocol.md` | integrators — intro + generated method reference | P1 (generator) |
 | `data-formats.md` | users/integrators — schemas, tables from `schemars` | P1 (generator) |
 | `cli.md`, man pages, completions | users — from clap | P1 (generator) |
@@ -20,6 +23,8 @@ short, written when the feature works).
 | `shell.md`, `keymaps.md` | users/maintainers | P3 / P5 |
 | `release-checklist.md` | maintainers | P6 |
 
-Rules: reference docs are generated (`cargo xtask docs`, CI `docs --check` = diff fails);
-guides use "you", present tense, superlatives banned, numbers test-verified or marked "≈";
-every code block is runnable or labeled `text`.
+Rules: reference docs are generated and never hand-written; the generator (`cargo xtask docs`)
+does not exist yet, so `protocol.md`, `data-formats.md` and `cli.md` stay absent rather than
+being hand-copied. Guides use "you", present tense, superlatives banned, numbers test-verified
+or marked "≈"; every code block is runnable or labeled `text`. `status.md` is the only place
+that claims implementation state, and it must distinguish live from fake-fixture evidence.
