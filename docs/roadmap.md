@@ -151,6 +151,12 @@ Depends on: C4/D host assets. Risks: proprietary staging, builds, venus socket s
 
 ### E — setup, install, uninstall
 
+**Status:** first-run implemented: `bdroid setup` writes the uid allowlist, `/var/lib/bdroid`
+dirs and systemd units, enables `bdroid-rootd`; `bdroid uninstall [--purge]` removes owned
+units/allowlist and preserves data unless purged; `doctor` checks deps, daemon/rootd, allowlist,
+dirs and units. Pending: packaged binaries/`install.sh`, firewall/GPU/udev, automatic user-unit
+activation.
+
 **Goal.** Clean machine → `bdroid setup` → runtime/image → create/start/session/ADB, and a
 removal that leaves no units/socket/policy.
 

@@ -3,7 +3,8 @@
 ## Setup (E)
 
 `bdroid setup` is the only first-run path. It is a visible admin operation, not a silent
-daemon action.
+daemon action. Implemented now: allowlist merge, data dirs, systemd units and rootd activation;
+pending: firewall/GPU packaging and automatic user-unit activation.
 
 ### Steps
 

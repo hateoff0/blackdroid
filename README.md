@@ -24,8 +24,8 @@ and a BlueStacks-style window — no bloatware, no VM, real kernel speed.
 > **Status: P1 first slice.** `bdroidd`, `bdroid-rootd` and `bdroid` exist: doctor, daemon
 > status, create/list, container start/stop, boot-waiting session, live state, per-instance
 > ADB, on-demand ARM translators, runtime install/remove/list, per-instance runtime
-> use/rollback, official image catalog/list/download, local bundle install, and per-instance
-> image use. Setup and the shell are not implemented yet. The
+> use/rollback, official image catalog/list/download, local bundle install, per-instance
+> image use, and privileged setup/uninstall. The shell is not implemented yet. The
 > exact map is [`docs/status.md`](docs/status.md); the plan is
 > [`docs/roadmap.md`](docs/roadmap.md). First CLI release target: `0.1` (P1 core).
 
@@ -70,13 +70,14 @@ gaming    running   shell    5555
 bdroid stop gaming
 ```
 
-Planned: `bdroid create --quick` presets, `bdroid setup`,
-`bdroid delete`, `bdroid show-full-ui`, `bdroid gpu`.
+Planned: `bdroid create --quick` presets, `bdroid delete`, `bdroid show-full-ui`,
+`bdroid gpu`, desktop and shell.
 
 ## 🚀 Quick Start
 
-There is no packaged first-run yet (`install.sh`, `bdroid setup` land with `0.1`). The
-developer flow is:
+There is no packaged `install.sh` yet. The privileged first-run is `sudo bdroid setup`
+(or `bdroid setup` through pkexec); it writes the allowlist, data dirs and systemd units.
+The developer flow is:
 
 1 · **Clone** the repository and `cd blackdroid`.
 2 · **Toolchain**: `rustup` reads `rust-toolchain.toml`; `cargo install cargo-deny`.
@@ -84,7 +85,9 @@ developer flow is:
 
 ```sh
 cargo build -p bdroid-rootd -p bdroidd -p bdroid-cli
-# rootd needs an allowlist and a runtime bundle; for a dev run use --home/--socket/--config
+# first-run: writes /etc/bdroid/rootd.toml, /var/lib/bdroid, systemd units
+sudo ./target/debug/bdroid setup
+# for a throwaway dev run instead use --home/--socket/--config
 ./target/debug/bdroid-rootd --config /tmp/rootd.toml &
 ./target/debug/bdroidd &
 ./target/debug/bdroid doctor

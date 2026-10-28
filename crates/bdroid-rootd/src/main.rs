@@ -17,7 +17,8 @@ use std::process::ExitCode;
 
 use bdroid_rootd::{
     ALLOWLIST, DEFAULT_HOME, DEFAULT_IMAGES, DEFAULT_RUNTIMES, DEFAULT_SOCKET, RootdServer,
-    install_image, install_runtime, load_allowlist, load_runtime, remove_image, remove_runtime,
+    SetupPaths, install_image, install_runtime, load_allowlist, load_runtime, remove_image,
+    remove_runtime, setup, uninstall,
 };
 
 fn main() -> ExitCode {
@@ -123,6 +124,8 @@ fn admin(argv: &[String]) -> ExitCode {
     let mut runtimes = PathBuf::from(DEFAULT_RUNTIMES);
     let mut images = PathBuf::from(DEFAULT_IMAGES);
     let mut argument: Option<PathBuf> = None;
+    let mut uid: Option<u32> = None;
+    let mut purge = false;
     let mut args = argv.iter().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -138,6 +141,11 @@ fn admin(argv: &[String]) -> ExitCode {
                 Some(value) => images = PathBuf::from(value),
                 None => return admin_usage(),
             },
+            "--uid" => match args.next().and_then(|value| value.parse().ok()) {
+                Some(value) => uid = Some(value),
+                None => return admin_usage(),
+            },
+            "--purge" => purge = true,
             value => {
                 if argument.is_some() {
                     return admin_usage();
@@ -146,28 +154,95 @@ fn admin(argv: &[String]) -> ExitCode {
             }
         }
     }
-    let Some(argument) = argument else {
-        return admin_usage();
+    let rootd_binary =
+        std::env::current_exe().unwrap_or_else(|_| PathBuf::from("/usr/bin/bdroid-rootd"));
+    let daemon_binary = rootd_binary
+        .parent()
+        .map(|parent| parent.join("bdroidd"))
+        .unwrap_or_else(|| PathBuf::from("/usr/bin/bdroidd"));
+    let setup_paths = SetupPaths {
+        data: home.clone(),
+        rootd_binary,
+        daemon_binary,
+        ..SetupPaths::default()
     };
-    let result = match command.as_str() {
-        "runtime.install" => install_runtime(&argument, &runtimes),
-        "image.install" => install_image(&argument, &images),
+    if matches!(command.as_str(), "uninstall") {
+        let _ = std::process::Command::new("systemctl")
+            .args(["disable", "--now", "bdroid-rootd.service"])
+            .status();
+    }
+    let result: Result<Vec<String>, bdroid_core::CoreError> = match command.as_str() {
+        "setup" => {
+            let uid = uid
+                .or_else(|| {
+                    std::env::var("PKEXEC_UID")
+                        .ok()
+                        .and_then(|v| v.parse().ok())
+                })
+                .or_else(|| std::env::var("SUDO_UID").ok().and_then(|v| v.parse().ok()));
+            match uid {
+                Some(uid) => setup(uid, &setup_paths),
+                None => return admin_usage(),
+            }
+        }
+        "uninstall" => uninstall(&setup_paths, purge),
+        "runtime.install" => {
+            let Some(argument) = argument else {
+                return admin_usage();
+            };
+            install_runtime(&argument, &runtimes).map(|()| Vec::new())
+        }
+        "image.install" => {
+            let Some(argument) = argument else {
+                return admin_usage();
+            };
+            install_image(&argument, &images).map(|()| Vec::new())
+        }
         "image.remove" => {
+            let Some(argument) = argument else {
+                return admin_usage();
+            };
             let Some(id) = argument.file_name().and_then(|name| name.to_str()) else {
                 return admin_usage();
             };
-            remove_image(id, &images, &home)
+            remove_image(id, &images, &home).map(|()| Vec::new())
         }
         "runtime.remove" => {
+            let Some(argument) = argument else {
+                return admin_usage();
+            };
             let Some(id) = argument.file_name().and_then(|name| name.to_str()) else {
                 return admin_usage();
             };
-            remove_runtime(id, &runtimes, &home)
+            remove_runtime(id, &runtimes, &home).map(|()| Vec::new())
         }
         _ => return admin_usage(),
     };
     match result {
-        Ok(()) => {
+        Ok(actions) => {
+            for action in actions {
+                println!("{action}");
+            }
+            if command == "setup" {
+                let reload = std::process::Command::new("systemctl")
+                    .arg("daemon-reload")
+                    .status();
+                let enable = std::process::Command::new("systemctl")
+                    .args(["enable", "--now", "bdroid-rootd.service"])
+                    .status();
+                if !reload.is_ok_and(|status| status.success())
+                    || !enable.is_ok_and(|status| status.success())
+                {
+                    eprintln!(
+                        "bdroid-rootd: warning: systemd rootd unit was written but not activated"
+                    );
+                }
+            }
+            if command == "uninstall" {
+                let _ = std::process::Command::new("systemctl")
+                    .arg("daemon-reload")
+                    .status();
+            }
             println!("{command}: ok");
             ExitCode::SUCCESS
         }
@@ -183,7 +258,9 @@ fn admin_usage() -> ExitCode {
         "bdroid-rootd admin runtime.install <bundle> [--runtimes-dir DIR] [--home DIR]\n\
          bdroid-rootd admin runtime.remove <id> [--runtimes-dir DIR] [--home DIR]\n\
          bdroid-rootd admin image.install <bundle> [--images-dir DIR] [--home DIR]\n\
-         bdroid-rootd admin image.remove <id> [--images-dir DIR] [--home DIR]"
+         bdroid-rootd admin image.remove <id> [--images-dir DIR] [--home DIR]\n\
+         bdroid-rootd admin setup [--uid UID]\n\
+         bdroid-rootd admin uninstall [--purge]"
     );
     ExitCode::from(2)
 }

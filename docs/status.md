@@ -33,7 +33,7 @@ proof.
 | Images | C4 official catalog/list/download, local/URL install, remove, manifest/hash validation, in-use refusal; per-instance images, symlink view, cfg `images_path`, runtime-requirement and start-time validation | live Waydroid validation, mixed A/B+C–G, disk preflight, older-build selection |
 | Rootd runtime | per-instance `runtime_id` with global `[runtime]` fallback; per-instance image view when bound | default runtime and live image validation |
 | Instances | schema 2 supports `runtime_id`/previous and image IDs; schema 1 absolute-runtime data is development-only and still loads | no user migration is promised at 0.0.0; defaults are C4 |
-| Setup | none | units, allowlist/setup, UFW/LXC/binder checks, uninstall |
+| Setup | `bdroid setup/uninstall` through pkexec: allowlist merge, data dirs, rootd+user units, rootd unit activation; `uninstall --purge`; expanded doctor | firewall/GPU/udev, packaged binaries, automatic user-unit activation |
 | Delete | no CLI/rootd delete | stop, release bridge/binder/data |
 | State | in-memory map + rootd status | persistence and crash adoption |
 | Translators | downloaded with MD5 via `curl`/`unzip`; local source; apply to overlay | sha256 pins, real guest validation, auto-verify after boot |
@@ -44,7 +44,7 @@ proof.
 
 - Capability resolution and mixed A/B + C–G.
 - C–G GPU modes on a product instance; mixed A/B + C–G with per-instance vendor images.
-- `bdroid setup`, `install.sh`, `uninstall`, systemd units, unprivileged first-run.
+- `install.sh`, packaged binaries, firewall/GPU/udev setup, automatic user-unit activation.
 - `bdroid-shell`, desktop UI, keymaps, F11 window, scaling modes in the shell.
 - `bdroid delete`, ADB key management UI, `show-full-ui`, `gpu status/refresh`.
 - Default runtime selection, host preflight on runtime install.
@@ -53,7 +53,7 @@ proof.
 ## Known limits
 
 - The Android guest is privileged LXC, not a security boundary.
-- Rootd startup requires a hand-written allowlist and `[runtime]` config; no setup flow.
+- Setup writes an allowlist and units; the user daemon unit is enabled manually until setup can reach the user manager.
 - The session wait uses `lxc-attach`; `lxc-info`/`lxc-attach` must exist.
 - ADB connect reads `/var/lib/misc/dnsmasq.waydroid-<name>.leases`; no lease means no connect.
 - Translator install refuses running instances but overlay semantics are not live-tested.

@@ -1,0 +1,13 @@
+[Unit]
+Description=blackdroid user daemon
+Documentation=https://github.com/hateoff0/blackdroid
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/bdroidd
+Restart=on-failure
+
+[Install]
+WantedBy=default.target

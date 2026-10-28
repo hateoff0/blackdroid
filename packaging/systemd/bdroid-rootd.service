@@ -1,0 +1,22 @@
+[Unit]
+Description=blackdroid privileged service
+Documentation=https://github.com/hateoff0/blackdroid
+After=local-fs.target
+ConditionPathExists=/etc/bdroid/rootd.toml
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/bdroid-rootd
+Restart=on-failure
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+RuntimeDirectory=bdroid
+RuntimeDirectoryMode=0755
+StateDirectory=bdroid
+StateDirectoryMode=0755
+ReadWritePaths=/var/lib/bdroid /run/bdroid
+
+[Install]
+WantedBy=multi-user.target

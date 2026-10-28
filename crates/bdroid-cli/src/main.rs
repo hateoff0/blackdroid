@@ -41,6 +41,13 @@ struct Cli {
 enum CliCommand {
     /// Check the host and the daemon without changing anything.
     Doctor,
+    /// One-time privileged setup: allowlist, directories and systemd units.
+    Setup,
+    /// Remove units and allowlist; keep runtimes/images/instances by default.
+    Uninstall {
+        #[arg(long)]
+        purge: bool,
+    },
     /// Daemon information.
     Daemon {
         #[command(subcommand)]
@@ -242,6 +249,7 @@ struct Check {
     name: &'static str,
     ok: bool,
     detail: String,
+    remedy: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -266,6 +274,14 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
     let socket = cli.socket.unwrap_or_else(bdroid_core::socket_path);
     match cli.command {
         CliCommand::Doctor => doctor(&socket, cli.json),
+        CliCommand::Setup => admin_args(&["setup"]),
+        CliCommand::Uninstall { purge } => {
+            if purge {
+                admin_args(&["uninstall", "--purge"])
+            } else {
+                admin_args(&["uninstall"])
+            }
+        }
         CliCommand::Daemon {
             command: DaemonCommand::Status,
         } => daemon_status(&socket, cli.json),
@@ -383,16 +399,31 @@ fn doctor(socket: &Path, json: bool) -> Result<ExitCode, Box<dyn std::error::Err
         name: "binder",
         ok: binder_ready(),
         detail: "binder module or binderfs mount".to_owned(),
+        remedy: "enable CONFIG_ANDROID_BINDER_IPC and mount binderfs".to_owned(),
     });
-    let lxc = ProcessCommand::new("lxc-info").arg("--version").output();
-    checks.push(Check {
-        name: "lxc",
-        ok: lxc.as_ref().is_ok_and(|o| o.status.success()),
-        detail: match lxc {
-            Ok(output) => String::from_utf8_lossy(&output.stdout).trim().to_owned(),
-            Err(e) => e.to_string(),
-        },
-    });
+    for (name, program, flag) in [
+        ("lxc-info", "lxc-info", "--version"),
+        ("lxc-start", "lxc-start", "--version"),
+        ("python3", "python3", "--version"),
+        ("curl", "curl", "--version"),
+        ("unzip", "unzip", "-v"),
+    ] {
+        let output = ProcessCommand::new(program).arg(flag).output();
+        checks.push(Check {
+            name,
+            ok: output.as_ref().is_ok_and(|o| o.status.success()),
+            detail: match output {
+                Ok(output) => String::from_utf8_lossy(&output.stdout)
+                    .lines()
+                    .next()
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned(),
+                Err(e) => e.to_string(),
+            },
+            remedy: format!("install {program}"),
+        });
+    }
     let daemon = Client::connect(socket);
     checks.push(Check {
         name: "daemon",
@@ -401,7 +432,76 @@ fn doctor(socket: &Path, json: bool) -> Result<ExitCode, Box<dyn std::error::Err
             Ok(_) => socket.display().to_string(),
             Err(e) => e.to_string(),
         },
+        remedy: "systemctl --user enable --now bdroidd".to_owned(),
     });
+    let rootd_socket = std::env::var("BDROID_ROOTD_SOCKET")
+        .unwrap_or_else(|_| "/run/bdroid/rootd.sock".to_owned());
+    checks.push(Check {
+        name: "rootd-socket",
+        ok: Path::new(&rootd_socket).exists(),
+        detail: rootd_socket.clone(),
+        remedy: "sudo systemctl enable --now bdroid-rootd".to_owned(),
+    });
+    let allowlist = std::fs::read_to_string("/etc/bdroid/rootd.toml");
+    let uid = ProcessCommand::new("id")
+        .arg("-u")
+        .output()
+        .ok()
+        .and_then(|output| String::from_utf8(output.stdout).ok())
+        .and_then(|text| text.trim().parse::<u32>().ok())
+        .unwrap_or_default();
+    checks.push(Check {
+        name: "allowlist",
+        ok: allowlist
+            .as_ref()
+            .is_ok_and(|text| text.contains(&uid.to_string())),
+        detail: match allowlist {
+            Ok(_) => format!("/etc/bdroid/rootd.toml includes uid {uid}"),
+            Err(e) => e.to_string(),
+        },
+        remedy: "sudo bdroid setup".to_owned(),
+    });
+    let rootd_unit = ProcessCommand::new("systemctl")
+        .args(["is-active", "bdroid-rootd.service"])
+        .output();
+    checks.push(Check {
+        name: "rootd-unit",
+        ok: rootd_unit
+            .as_ref()
+            .is_ok_and(|output| String::from_utf8_lossy(&output.stdout).trim() == "active"),
+        detail: match rootd_unit {
+            Ok(output) => String::from_utf8_lossy(&output.stdout).trim().to_owned(),
+            Err(e) => e.to_string(),
+        },
+        remedy: "sudo systemctl enable --now bdroid-rootd".to_owned(),
+    });
+    let daemon_unit = ProcessCommand::new("systemctl")
+        .args(["--user", "is-active", "bdroidd.service"])
+        .output();
+    checks.push(Check {
+        name: "daemon-unit",
+        ok: daemon_unit
+            .as_ref()
+            .is_ok_and(|output| String::from_utf8_lossy(&output.stdout).trim() == "active"),
+        detail: match daemon_unit {
+            Ok(output) => String::from_utf8_lossy(&output.stdout).trim().to_owned(),
+            Err(e) => e.to_string(),
+        },
+        remedy: "systemctl --user enable --now bdroidd".to_owned(),
+    });
+    for name in ["runtimes", "images", "instances"] {
+        let dir = Path::new("/var/lib/bdroid").join(name);
+        checks.push(Check {
+            name: match name {
+                "runtimes" => "runtime-dir",
+                "images" => "image-dir",
+                _ => "instance-dir",
+            },
+            ok: dir.is_dir(),
+            detail: dir.display().to_string(),
+            remedy: "sudo bdroid setup".to_owned(),
+        });
+    }
     let report = Doctor {
         ok: checks.iter().all(|c| c.ok),
         socket: socket.display().to_string(),
@@ -412,11 +512,14 @@ fn doctor(socket: &Path, json: bool) -> Result<ExitCode, Box<dyn std::error::Err
     } else {
         for check in &report.checks {
             println!(
-                "{}  {:<8} {}",
+                "{}  {:<12} {}",
                 if check.ok { "PASS" } else { "FAIL" },
                 check.name,
                 check.detail
             );
+            if !check.ok && !check.remedy.is_empty() {
+                println!("      → {}", check.remedy);
+            }
         }
         println!("RESULT: {}", if report.ok { "ok" } else { "failed" });
     }
@@ -522,12 +625,15 @@ fn translator_install(
 }
 
 fn admin_operation(command: &str, argument: &str) -> Result<ExitCode, Box<dyn std::error::Error>> {
+    admin_args(&[command, argument])
+}
+
+fn admin_args(args: &[&str]) -> Result<ExitCode, Box<dyn std::error::Error>> {
     let binary = std::env::var("BDROID_ROOTD").unwrap_or_else(|_| "bdroid-rootd".to_owned());
     let status = ProcessCommand::new("pkexec")
         .arg(binary)
         .arg("admin")
-        .arg(command)
-        .arg(argument)
+        .args(args)
         .status()?;
     Ok(if status.success() {
         ExitCode::SUCCESS
