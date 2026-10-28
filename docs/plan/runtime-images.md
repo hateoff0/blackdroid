@@ -77,6 +77,8 @@ images/<id>/
   - C–G: official vendor image;
   - M: official.
 - Per-instance `image_system`/`image_vendor`; mixed A/B + C–G uses separate vendor images.
+  Implemented: binding creates a symlink view and cfg `images_path`; runtime `[images]`
+  requirements are checked on bind and start; missing view/files fail with a remedy.
 - Implemented: `image.toml` registry, `bdroid image list`, and local admin
   `image.install/remove` (hash/size, atomic staging, in-use refusal).
 - Still pending: network downloader in `bdroidd` (HTTPS, resume, size limit, sha256,

@@ -30,7 +30,7 @@ proof.
 | Area | Current state | Gap |
 |---|---|---|
 | Runtime manager | C1 registry/list; C2 rootd admin install/remove + CLI pkexec wrapper; C3 schema 2 `runtime_id` + CLI `runtime use/rollback`, per-instance rootd resolution, legacy previous derivation | default runtime selection, host preflight on install |
-| Images | C4 registry/list, local bundle install/remove, manifest/hash validation, in-use refusal; per-instance `image_system`/`image_vendor`, `.bdroid-images` symlink view and cfg `images_path` | network download, live Waydroid validation, mixed A/B+C–G |
+| Images | C4 registry/list, local bundle install/remove, manifest/hash validation, in-use refusal; per-instance `image_system`/`image_vendor`, `.bdroid-images` symlink view, cfg `images_path`, runtime-requirement and start-time validation | network download, live Waydroid validation, mixed A/B+C–G |
 | Rootd runtime | per-instance `runtime_id` with global `[runtime]` fallback; per-instance image view when bound | default runtime and live image validation |
 | Instances | schema 2 supports `runtime_id`/previous and image IDs; schema 1 absolute-runtime data is development-only and still loads | no user migration is promised at 0.0.0; defaults are C4 |
 | Setup | none | units, allowlist/setup, UFW/LXC/binder checks, uninstall |
@@ -57,6 +57,6 @@ proof.
 - The session wait uses `lxc-attach`; `lxc-info`/`lxc-attach` must exist.
 - ADB connect reads `/var/lib/misc/dnsmasq.waydroid-<name>.leases`; no lease means no connect.
 - Translator install refuses running instances but overlay semantics are not live-tested.
-- `image use` requires an existing `waydroid.cfg`; per-instance images are not validated on a live guest yet.
+- `image use` requires an existing `waydroid.cfg` and an installed runtime with compatible `[images]`; the guest itself is not live-validated yet.
 - Runtime list does not count instance usage/default yet (C3).
 - All live checks so far used fake processes; real Waydroid/GPU/ADB not yet run through the product.

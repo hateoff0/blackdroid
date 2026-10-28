@@ -569,6 +569,70 @@ impl RootdServer {
         ))
     }
 
+    fn check_runtime_images(
+        &self,
+        runtime_id: Option<&str>,
+        system: &str,
+        vendor: &str,
+    ) -> Result<(), bdroid_core::CoreError> {
+        let Some(id) = runtime_id else {
+            return Ok(());
+        };
+        let manifest = bdroid_core::load_runtime_manifest(&self.runtimes_dir, id)?;
+        for (kind, selected, wanted) in [
+            ("system", system, manifest.images.get("system")),
+            ("vendor", vendor, manifest.images.get("vendor")),
+        ] {
+            if let Some(wanted) = wanted
+                && wanted != selected
+            {
+                return Err(bdroid_core::CoreError::Config(format!(
+                    "runtime {id} requires {kind} image {wanted}, not {selected}"
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    fn validate_instance_images(
+        &self,
+        config: &bdroid_proto::InstanceConfig,
+    ) -> Result<(), bdroid_core::CoreError> {
+        let (Some(system), Some(vendor)) = (
+            config.image_system.as_deref(),
+            config.image_vendor.as_deref(),
+        ) else {
+            return Ok(());
+        };
+        for id in [system, vendor] {
+            bdroid_core::load_image_manifest(&self.images_dir, id)?;
+            for file in ["system.img", "vendor.img"] {
+                let path = self.images_dir.join(id).join(file);
+                let meta = fs::symlink_metadata(&path)?;
+                if meta.file_type().is_symlink() || !meta.is_file() {
+                    return Err(bdroid_core::CoreError::Config(format!(
+                        "image {id} has no regular {file}"
+                    )));
+                }
+            }
+        }
+        for file in ["system.img", "vendor.img"] {
+            let view = self
+                .home
+                .join("instances")
+                .join(&config.instance.name)
+                .join(".bdroid-images")
+                .join(file);
+            if !view.is_file() {
+                return Err(bdroid_core::CoreError::Config(format!(
+                    "image view for {} is missing {file}; run bdroid image use again",
+                    config.instance.name
+                )));
+            }
+        }
+        Ok(())
+    }
+
     fn runtime_for_config(
         &self,
         config: &bdroid_proto::InstanceConfig,
@@ -659,6 +723,7 @@ impl RootdServer {
             }
         }
         let mut record = bdroid_core::load_instance(&self.home, name.as_str())?;
+        self.check_runtime_images(record.config.runtime_id.as_deref(), &params.system, &vendor)?;
         self.apply_image_view(name.as_str(), &params.system, &vendor)?;
         record.config.image_system = Some(params.system.clone());
         record.config.image_vendor = Some(vendor.clone());
@@ -756,6 +821,12 @@ impl RootdServer {
             )));
         }
         let mut record = bdroid_core::load_instance(&self.home, name.as_str())?;
+        if let (Some(system), Some(vendor)) = (
+            record.config.image_system.as_deref(),
+            record.config.image_vendor.as_deref(),
+        ) {
+            self.check_runtime_images(Some(runtime_id), system, vendor)?;
+        }
         let previous = record
             .config
             .runtime_id
@@ -1070,6 +1141,9 @@ impl RootdServer {
     ) -> Result<InstanceOpResult, bdroid_core::CoreError> {
         let name = InstanceName::new(name)?;
         let record = bdroid_core::load_instance(&self.home, name.as_str())?;
+        if start {
+            self.validate_instance_images(&record.config)?;
+        }
         let runtime = self.runtime_for_config(&record.config)?;
         let action = if start { "start" } else { "stop" };
         let log = self.home.join(name.as_str()).join("container.log");
@@ -1953,6 +2027,26 @@ vendor = "nvidia-a13"
         let error = remove_runtime("test-runtime", &runtimes, &home).unwrap_err();
         assert!(error.to_string().contains("in use"));
         assert!(runtimes.join("test-runtime").exists());
+    }
+
+    #[test]
+    fn rejects_an_image_that_the_runtime_does_not_require() {
+        let dir = tempfile::tempdir().unwrap();
+        let runtimes = dir.path().join("runtimes");
+        install_runtime(&write_bundle(dir.path(), "test-runtime", false), &runtimes).unwrap();
+        let server = RootdServer::new(
+            dir.path().join("home"),
+            dir.path().join("run/rootd.sock"),
+            vec![1000],
+        )
+        .with_runtimes_dir(runtimes);
+        server
+            .check_runtime_images(Some("test-runtime"), "official-a13", "nvidia-a13")
+            .unwrap();
+        let error = server
+            .check_runtime_images(Some("test-runtime"), "official-a13", "official-a13")
+            .unwrap_err();
+        assert!(error.to_string().contains("requires vendor image"));
     }
 
     #[test]

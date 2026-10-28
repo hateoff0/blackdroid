@@ -100,9 +100,10 @@ running-switch refusal, default selection, image binding through the CLI.
 
 ### C4 — image sets and capability resolution
 
-**Status:** image registry/list, local bundle install/remove, and per-instance binding
-(`image use`, `.bdroid-images` view, cfg `images_path`) implemented. Still pending: network
-download/resume, capability resolution, live Waydroid validation, mixed A/B + C–G.
+**Status:** image registry/list, local bundle install/remove, per-instance binding
+(`image use`, `.bdroid-images` view, cfg `images_path`), runtime-requirement checks and
+start-time image-view checks implemented. Still pending: network download/resume, full
+capability resolution, live Waydroid validation, mixed A/B + C–G.
 
 **Goal.** Pick the right system/vendor pair per instance, so modes stop sharing one vendor
 image.
@@ -112,7 +113,8 @@ Work:
 - `image.toml`: id, channel, android version, variant, system/vendor hashes, size, source,
   provenance; image store under `/var/lib/bdroid/images/<id>/`;
 - official and NVIDIA vendor channels; `system` may be shared, `vendor` per mode;
-- per-instance `image_system`/`image_vendor`; `runtime.toml.images` requirements;
+- per-instance `image_system`/`image_vendor`; `runtime.toml.images` requirements checked
+  before binding and before start;
 - A/B → NVIDIA vendor; C–G → official; M → official; mixed per-instance path for A/B + C–G;
 - downloader in `bdroidd` (HTTPS, resume, size limits, sha256), admin `image.install`;
 - disk-space preflight; remove unused image; broken image binding in `ls`.
