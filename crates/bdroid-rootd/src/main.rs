@@ -15,7 +15,9 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use bdroid_rootd::{ALLOWLIST, DEFAULT_HOME, DEFAULT_SOCKET, RootdServer, load_allowlist};
+use bdroid_rootd::{
+    ALLOWLIST, DEFAULT_HOME, DEFAULT_SOCKET, RootdServer, load_allowlist, load_runtime,
+};
 
 fn main() -> ExitCode {
     let mut home = PathBuf::from(DEFAULT_HOME);
@@ -53,13 +55,23 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    let runtime = match load_runtime(&config) {
+        Ok(runtime) => runtime,
+        Err(e) => {
+            eprintln!(
+                "bdroid-rootd: cannot read runtime from {}: {e}",
+                config.display()
+            );
+            return ExitCode::FAILURE;
+        }
+    };
     if allow.is_empty() {
         eprintln!(
             "bdroid-rootd: warning: {} has no allowed uids; every client will be refused",
             config.display()
         );
     }
-    let server = RootdServer::new(home, socket, allow);
+    let server = RootdServer::with_runtime(home, socket, allow, runtime);
     eprintln!(
         "bdroid-rootd {} listening on {}",
         env!("CARGO_PKG_VERSION"),

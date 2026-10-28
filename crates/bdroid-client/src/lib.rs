@@ -19,9 +19,9 @@ use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 
 use bdroid_proto::{
-    DaemonStatus, DisplayMode, ErrorKind, HelloParams, HelloResult, InstanceList,
-    MAX_MESSAGE_BYTES, PROTOCOL_VERSION, PrepareInstanceParams, PrepareInstanceResult, Request,
-    Response, RpcError, WindowScale,
+    DaemonStatus, DisplayMode, ErrorKind, HelloParams, HelloResult, InstanceList, InstanceOpParams,
+    InstanceOpResult, MAX_MESSAGE_BYTES, PROTOCOL_VERSION, PrepareInstanceParams,
+    PrepareInstanceResult, Request, Response, RpcError, WindowScale,
 };
 
 #[derive(Debug)]
@@ -112,6 +112,23 @@ impl Client {
         scale: WindowScale,
     ) -> Result<PrepareInstanceResult, ClientError> {
         self.instance_call("instance.create", name, mode, scale)
+    }
+
+    pub fn start_container(&mut self, name: &str) -> Result<InstanceOpResult, ClientError> {
+        self.instance_op("container.start", name)
+    }
+
+    pub fn stop_container(&mut self, name: &str) -> Result<InstanceOpResult, ClientError> {
+        self.instance_op("container.stop", name)
+    }
+
+    fn instance_op(&mut self, method: &str, name: &str) -> Result<InstanceOpResult, ClientError> {
+        let params = InstanceOpParams {
+            name: name.to_owned(),
+        };
+        let value = serde_json::to_value(params).map_err(ClientError::Json)?;
+        let response = self.call(method, Some(value))?;
+        response.into_result().map_err(ClientError::Rpc)
     }
 
     fn instance_call(

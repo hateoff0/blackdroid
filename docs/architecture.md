@@ -122,6 +122,8 @@ Forbidden in `rootd`: network, arbitrary exec, client-supplied paths outside `/v
 and `$HOME/.local/share/bdroid`; all file ops via `openat2(RESOLVE_NO_SYMLINKS|RESOLVE_BENEATH)`.
 Principle: without a password, only (a) catalog-pinned bytes, (b) lifecycle of the caller's own
 instances. All new external bytes (OTA images, custom runtimes) require admin authorization.
+`/etc/bdroid/rootd.toml` carries the uid allowlist and the `[runtime]` python/waydroid/images
+paths; the service never accepts a client-supplied executable.
 
 The patched Waydroid reads `WAYDROID_ROOT`; `rootd` sets it to `/var/lib/bdroid` for every
 runtime child. The patch moves the root-owned work tree (config, images, per-instance dirs,

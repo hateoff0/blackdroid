@@ -20,18 +20,25 @@ use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::{FileTypeExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::thread;
 
 use bdroid_core::{InstanceName, default_config, instance_dir, list_instances};
 use bdroid_proto::{
-    DaemonStatus, ErrorKind, HelloParams, HelloResult, InstanceList, JSONRPC_VERSION,
-    MAX_MESSAGE_BYTES, PROTOCOL_VERSION, PrepareInstanceParams, PrepareInstanceResult, Request,
-    Response, RpcError,
+    DaemonStatus, ErrorKind, HelloParams, HelloResult, InstanceList, InstanceOpParams,
+    InstanceOpResult, JSONRPC_VERSION, MAX_MESSAGE_BYTES, PROTOCOL_VERSION, PrepareInstanceParams,
+    PrepareInstanceResult, Request, Response, RpcError,
 };
 use nix::sys::socket::{getsockopt, sockopt::PeerCredentials};
 use serde::Deserialize;
 
-pub const FEATURES: &[&str] = &["daemon.status", "instance.list", "instance.prepare"];
+pub const FEATURES: &[&str] = &[
+    "container.start",
+    "container.stop",
+    "daemon.status",
+    "instance.list",
+    "instance.prepare",
+];
 pub const DEFAULT_HOME: &str = "/var/lib/bdroid";
 pub const DEFAULT_SOCKET: &str = "/run/bdroid/rootd.sock";
 pub const ALLOWLIST: &str = "/etc/bdroid/rootd.toml";
@@ -40,6 +47,8 @@ pub const ALLOWLIST: &str = "/etc/bdroid/rootd.toml";
 struct RootdConfig {
     #[serde(default)]
     access: Access,
+    #[serde(default)]
+    runtime: Option<RuntimeConfig>,
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
@@ -48,14 +57,39 @@ struct Access {
     uids: Vec<u32>,
 }
 
-pub fn load_allowlist(path: &Path) -> Result<Vec<u32>, Box<dyn std::error::Error>> {
+#[derive(Debug, Clone, Deserialize)]
+struct RuntimeConfig {
+    python: PathBuf,
+    waydroid: PathBuf,
+    images: PathBuf,
+}
+
+#[derive(Debug, Clone)]
+pub struct Runtime {
+    pub python: PathBuf,
+    pub waydroid: PathBuf,
+    pub images: PathBuf,
+}
+
+fn read_config(path: &Path) -> Result<RootdConfig, Box<dyn std::error::Error>> {
     let text = match fs::read_to_string(path) {
         Ok(text) => text,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(RootdConfig::default()),
         Err(e) => return Err(e.into()),
     };
-    let config: RootdConfig = toml::from_str(&text)?;
-    Ok(config.access.uids)
+    Ok(toml::from_str(&text)?)
+}
+
+pub fn load_allowlist(path: &Path) -> Result<Vec<u32>, Box<dyn std::error::Error>> {
+    Ok(read_config(path)?.access.uids)
+}
+
+pub fn load_runtime(path: &Path) -> Result<Option<Runtime>, Box<dyn std::error::Error>> {
+    Ok(read_config(path)?.runtime.map(|runtime| Runtime {
+        python: runtime.python,
+        waydroid: runtime.waydroid,
+        images: runtime.images,
+    }))
 }
 
 pub fn peer_uid(stream: &UnixStream) -> std::io::Result<u32> {
@@ -69,24 +103,36 @@ pub struct RootdServer {
     home: PathBuf,
     socket: PathBuf,
     allow: Vec<u32>,
+    runtime: Option<Runtime>,
     version: String,
 }
 
 impl RootdServer {
     pub fn new(home: PathBuf, socket: PathBuf, allow: Vec<u32>) -> Self {
+        Self::with_runtime(home, socket, allow, None)
+    }
+
+    pub fn with_runtime(
+        home: PathBuf,
+        socket: PathBuf,
+        allow: Vec<u32>,
+        runtime: Option<Runtime>,
+    ) -> Self {
         Self {
             home,
             socket,
             allow,
+            runtime,
             version: env!("CARGO_PKG_VERSION").to_owned(),
         }
     }
 
     pub fn from_env() -> Result<Self, Box<dyn std::error::Error>> {
-        Ok(Self::new(
+        Ok(Self::with_runtime(
             PathBuf::from(DEFAULT_HOME),
             PathBuf::from(DEFAULT_SOCKET),
             load_allowlist(Path::new(ALLOWLIST))?,
+            load_runtime(Path::new(ALLOWLIST))?,
         ))
     }
 
@@ -259,6 +305,28 @@ impl RootdServer {
                 ),
                 Err(e) => Response::error(id, RpcError::new(ErrorKind::Internal, e.to_string())),
             },
+            "container.start" => {
+                let params: InstanceOpParams = match request.params() {
+                    Ok(params) => params,
+                    Err(e) => return Response::error(id, e),
+                };
+                match self.container(&params.name, true) {
+                    Ok(result) => ok(id, result),
+                    Err(e) => {
+                        Response::error(id, RpcError::new(ErrorKind::StartFailed, e.to_string()))
+                    }
+                }
+            }
+            "container.stop" => {
+                let params: InstanceOpParams = match request.params() {
+                    Ok(params) => params,
+                    Err(e) => return Response::error(id, e),
+                };
+                match self.container(&params.name, false) {
+                    Ok(result) => ok(id, result),
+                    Err(e) => Response::error(id, RpcError::new(ErrorKind::State, e.to_string())),
+                }
+            }
             "instance.prepare" => {
                 let params: PrepareInstanceParams = match request.params() {
                     Ok(params) => params,
@@ -301,10 +369,98 @@ impl RootdServer {
         let temporary = dir.join(".instance.toml.tmp");
         fs::write(&temporary, text)?;
         fs::rename(&temporary, dir.join(bdroid_core::INSTANCE_FILE))?;
+        if let Some(runtime) = &self.runtime {
+            self.init_runtime(runtime, name.as_str())?;
+        }
         Ok(PrepareInstanceResult {
             id: name.as_str().to_owned(),
             name: name.as_str().to_owned(),
         })
+    }
+
+    fn init_runtime(&self, runtime: &Runtime, name: &str) -> Result<(), bdroid_core::CoreError> {
+        for image in ["system.img", "vendor.img"] {
+            if !runtime.images.join(image).is_file() {
+                return Err(bdroid_core::CoreError::Config(format!(
+                    "runtime image {} is missing",
+                    runtime.images.join(image).display()
+                )));
+            }
+        }
+        let output = Command::new(&runtime.python)
+            .arg(&runtime.waydroid)
+            .arg("-n")
+            .arg(name)
+            .arg("init")
+            .env("WAYDROID_ROOT", &self.home)
+            .output()
+            .map_err(bdroid_core::CoreError::Io)?;
+        if !output.status.success() {
+            return Err(bdroid_core::CoreError::Config(format!(
+                "waydroid init failed: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            )));
+        }
+        Ok(())
+    }
+
+    fn container(
+        &self,
+        name: &str,
+        start: bool,
+    ) -> Result<InstanceOpResult, bdroid_core::CoreError> {
+        let name = InstanceName::new(name)?;
+        bdroid_core::load_instance(&self.home, name.as_str())?;
+        let runtime = self.runtime.as_ref().ok_or_else(|| {
+            bdroid_core::CoreError::Config("rootd has no [runtime] configuration".to_owned())
+        })?;
+        let action = if start { "start" } else { "stop" };
+        let log = self.home.join(name.as_str()).join("container.log");
+        if let Some(parent) = log.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        if start {
+            let out = fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&log)?;
+            let child = Command::new(&runtime.python)
+                .arg(&runtime.waydroid)
+                .arg("-n")
+                .arg(name.as_str())
+                .arg("container")
+                .arg(action)
+                .env("WAYDROID_ROOT", &self.home)
+                .stdin(Stdio::null())
+                .stdout(Stdio::from(out))
+                .stderr(Stdio::null())
+                .spawn()
+                .map_err(bdroid_core::CoreError::Io)?;
+            Ok(InstanceOpResult {
+                id: name.as_str().to_owned(),
+                state: format!("starting pid {}", child.id()),
+            })
+        } else {
+            let output = Command::new(&runtime.python)
+                .arg(&runtime.waydroid)
+                .arg("-n")
+                .arg(name.as_str())
+                .arg("container")
+                .arg(action)
+                .env("WAYDROID_ROOT", &self.home)
+                .output()
+                .map_err(bdroid_core::CoreError::Io)?;
+            if !output.status.success() {
+                return Err(bdroid_core::CoreError::Config(format!(
+                    "waydroid container stop failed: {}",
+                    String::from_utf8_lossy(&output.stderr).trim()
+                )));
+            }
+            Ok(InstanceOpResult {
+                id: name.as_str().to_owned(),
+                state: "stopped".to_owned(),
+            })
+        }
     }
 }
 
@@ -381,6 +537,70 @@ mod tests {
         assert_eq!(record.config.display.scale, WindowScale::Fit);
         let list = bdroid_core::list_instances(server.home()).unwrap();
         assert_eq!(list.instances.len(), 1);
+    }
+
+    #[test]
+    fn runtime_init_start_and_stop_use_the_private_root() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        std::fs::create_dir_all(home.join("images")).unwrap();
+        std::fs::write(home.join("images/system.img"), b"s").unwrap();
+        std::fs::write(home.join("images/vendor.img"), b"v").unwrap();
+        let log = dir.path().join("runtime.log");
+        let script = dir.path().join("waydroid.sh");
+        std::fs::write(
+            &script,
+            format!("#!/bin/sh\nprintf '%s\\n' \"$*\" >> {}\n", log.display()),
+        )
+        .unwrap();
+        let runtime = Runtime {
+            python: PathBuf::from("/bin/sh"),
+            waydroid: script,
+            images: home.join("images"),
+        };
+        let server = RootdServer::with_runtime(
+            home.clone(),
+            dir.path().join("run/rootd.sock"),
+            vec![1000],
+            Some(runtime),
+        );
+        let mut seen = false;
+        hello(&server, &mut seen);
+        let response = server.handle(
+            &Request::new(
+                2,
+                "instance.prepare",
+                Some(serde_json::json!({"name": "gaming", "mode": "shell", "scale": "fit"})),
+            ),
+            1000,
+            &mut seen,
+        );
+        assert!(response.error.is_none());
+        let response = server.handle(
+            &Request::new(
+                3,
+                "container.start",
+                Some(serde_json::json!({"name": "gaming"})),
+            ),
+            1000,
+            &mut seen,
+        );
+        assert!(response.error.is_none());
+        let response = server.handle(
+            &Request::new(
+                4,
+                "container.stop",
+                Some(serde_json::json!({"name": "gaming"})),
+            ),
+            1000,
+            &mut seen,
+        );
+        assert!(response.error.is_none());
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        let text = std::fs::read_to_string(&log).unwrap();
+        assert!(text.contains("-n gaming init"));
+        assert!(text.contains("-n gaming container start"));
+        assert!(text.contains("-n gaming container stop"));
     }
 
     #[test]

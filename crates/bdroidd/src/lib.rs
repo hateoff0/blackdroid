@@ -26,9 +26,9 @@ use bdroid_core::{
     ensure_private_dir, home as default_home, list_instances, socket_path as default_socket,
 };
 use bdroid_proto::{
-    DaemonStatus, ErrorKind, HelloParams, HelloResult, InstanceList, JSONRPC_VERSION,
-    MAX_MESSAGE_BYTES, PROTOCOL_VERSION, PrepareInstanceParams, PrepareInstanceResult, Request,
-    Response, RpcError,
+    DaemonStatus, ErrorKind, HelloParams, HelloResult, InstanceList, InstanceOpParams,
+    InstanceOpResult, JSONRPC_VERSION, MAX_MESSAGE_BYTES, PROTOCOL_VERSION, PrepareInstanceParams,
+    PrepareInstanceResult, Request, Response, RpcError,
 };
 
 pub const FEATURES: &[&str] = &["daemon.status", "instance.create", "instance.list"];
@@ -207,6 +207,17 @@ impl Server {
                 ),
                 Err(e) => Response::error(id, e),
             },
+            "container.start" | "container.stop" => {
+                let params: InstanceOpParams = match request.params() {
+                    Ok(params) => params,
+                    Err(e) => return Response::error(id, e),
+                };
+                let start = request.method == "container.start";
+                match self.container_op(&params.name, start) {
+                    Ok(result) => ok(id, result),
+                    Err(e) => Response::error(id, e),
+                }
+            }
             "instance.create" => {
                 let params: PrepareInstanceParams = match request.params() {
                     Ok(params) => params,
@@ -251,6 +262,19 @@ impl Server {
         client
             .prepare_instance(&params.name, params.mode, params.scale)
             .map_err(|e| RpcError::new(ErrorKind::RootdUnavailable, e.to_string()))
+    }
+
+    fn container_op(&self, name: &str, start: bool) -> Result<InstanceOpResult, RpcError> {
+        let mut client = self.rootd()?;
+        if start {
+            client
+                .start_container(name)
+                .map_err(|e| RpcError::new(ErrorKind::StartFailed, e.to_string()))
+        } else {
+            client
+                .stop_container(name)
+                .map_err(|e| RpcError::new(ErrorKind::State, e.to_string()))
+        }
     }
 }
 

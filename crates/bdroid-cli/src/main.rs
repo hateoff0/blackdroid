@@ -51,6 +51,10 @@ enum CliCommand {
         #[arg(long, value_enum, default_value_t = ScaleArg::Stretch)]
         scale: ScaleArg,
     },
+    /// Start the root container supervisor for an instance.
+    Start { name: String },
+    /// Stop the instance container.
+    Stop { name: String },
     /// List instances from the daemon registry.
     Ls,
 }
@@ -128,6 +132,8 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
         CliCommand::Create { name, mode, scale } => {
             create_instance(&socket, &name, mode.into(), scale.into(), cli.json)
         }
+        CliCommand::Start { name } => container_op(&socket, &name, true, cli.json),
+        CliCommand::Stop { name } => container_op(&socket, &name, false, cli.json),
         CliCommand::Ls => list_instances(&socket, cli.json),
     }
 }
@@ -192,6 +198,26 @@ fn daemon_status(socket: &Path, json: bool) -> Result<ExitCode, Box<dyn std::err
         println!("version:   {}", status.version);
         println!("protocol:  {}", status.protocol);
         println!("instances: {}", status.instances);
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn container_op(
+    socket: &Path,
+    name: &str,
+    start: bool,
+    json: bool,
+) -> Result<ExitCode, Box<dyn std::error::Error>> {
+    let mut client = Client::connect(socket)?;
+    let result = if start {
+        client.start_container(name)?
+    } else {
+        client.stop_container(name)?
+    };
+    if json {
+        println!("{}", serde_json::to_string_pretty(&result)?);
+    } else {
+        println!("{} {}", result.id, result.state);
     }
     Ok(ExitCode::SUCCESS)
 }

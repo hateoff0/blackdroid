@@ -22,8 +22,8 @@ and a BlueStacks-style window — no bloatware, no VM, real kernel speed.
 </div>
 
 > **Status: P1 first slice.** `bdroidd`, `bdroid-rootd` and `bdroid` exist: doctor, daemon
-> status, create/list through the validated root service. Container start/stop and the shell
-> are next. First CLI release target: `0.1` (P1 core).
+> status, create/list, and container start/stop through the validated root service. The user
+> session, ADB and translators are next. First CLI release target: `0.1` (P1 core).
 
 ## 🧭 At a Glance
 
@@ -72,12 +72,14 @@ Today the developer flow is:
 
 ```sh
 cargo build -p bdroid-rootd -p bdroidd -p bdroid-cli
-# rootd needs an allowlist; for a dev run use --home/--socket/--config
+# rootd needs an allowlist and a runtime bundle; for a dev run use --home/--socket/--config
 ./target/debug/bdroid-rootd --config /tmp/rootd.toml &
 ./target/debug/bdroidd &
 ./target/debug/bdroid doctor
 ./target/debug/bdroid create gaming --scale fit
+./target/debug/bdroid start gaming
 ./target/debug/bdroid ls
+./target/debug/bdroid stop gaming
 ```
 
 4 · **Verify**: `cargo test --workspace` and the xtask gates are green.
