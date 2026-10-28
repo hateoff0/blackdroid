@@ -22,6 +22,22 @@ webview windows (ADR-0005). Built in stages (v0 basic window, v1 features).
 `display.mode = direct` (client talks to the host compositor) remains as a mode and
 as the fallback.
 
+### Window scaling
+
+`display.scale` selects how the fixed Android surface maps into the window:
+
+- `stretch` (default): fill the window, allowing a non-uniform scale. This is the
+  Waydroid/direct-mode behaviour the user preferred; the aspect ratio may change when the
+  window is dragged.
+- `fit`: uniform scale, preserving the Android aspect ratio; letterbox or pillarbox bars
+  fill the remainder. No distortion; bars are compositor output, not extra guest work.
+- `native`: no resampling; the Android surface is shown at its logical size, with black
+  around it when the window is larger.
+
+All three are runtime choices, not instance-mode choices; F11 and resize work in each.
+The shell picks the cheapest correct blit path for the chosen mode; whether `fit`/`native`
+uses less GPU than `stretch` is measured, not assumed.
+
 ## Consequences
 
 - The headline UX ("window like BlueStacks") is ours to build: scale, letterbox,

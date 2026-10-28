@@ -31,7 +31,7 @@ and a BlueStacks-style window — no bloatware, no VM, real kernel speed.
 | Core | `bdroidd` + `bdroid-rootd` (Rust, JSON-RPC over a Unix socket) | one API for CLI, launcher, shell; a narrow root service that only runs validated operations |
 | Runtime | pinned Waydroid **bundles** in an isolated prefix + our patch-set | several instances in parallel, version management, no system `waydroid` |
 | GPU | Mesa (native GL/Vulkan) on AMD/Intel; NVIDIA stack through a wrapped upstream setup | 3D acceleration on AMD/Intel and NVIDIA, per-driver compat matrix |
-| Window | `bdroid-shell` (Smithay compositor) | fixed Android resolution + free window resize, F11, hotkeys, built-in keymapper |
+| Window | `bdroid-shell` (Smithay compositor) | fixed Android resolution + selectable `stretch`/`fit`/`native` scaling, F11, hotkeys, built-in keymapper |
 | UI | Tauri 2 + Vue 3 (launcher, sidebar, overlay) | BlueStacks-style control panel in en/ru |
 | Apps | ADB first-class, ARM translators (Houdini/NDK) | `bdroid adb install app.apk`, ARM-only apps on x86_64 |
 
@@ -78,7 +78,7 @@ Today the developer flow is:
 - **GPU modes** (D18): Mesa (native GL/Vulkan) on AMD/Intel; NVIDIA via a wrapped upstream setup —
   `nvidia/prolapse` (open driver inside the guest) or `nvidia/venus` (renderer on the host);
   driver-change detection (`gpu refresh`).
-- **Window & keymaps** (D4/D6): compositor-drawn window, scale, F11, keymap profiles (`tap`, `dpad`, `aim`, `fire`) injecting `wl_touch`.
+- **Window & keymaps** (D4/D6): compositor-drawn window, `stretch`/`fit`/`native` scaling (free aspect or letterbox), F11, keymap profiles (`tap`, `dpad`, `aim`, `fire`) injecting `wl_touch`.
 
 ## 🖥️ Host Requirements
 
