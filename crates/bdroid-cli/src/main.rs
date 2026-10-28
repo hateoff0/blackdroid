@@ -424,13 +424,26 @@ fn doctor(socket: &Path, json: bool) -> Result<ExitCode, Box<dyn std::error::Err
             remedy: format!("install {program}"),
         });
     }
-    let daemon = Client::connect(socket);
+    let mut daemon_error = None;
+    let mut daemon_ok = false;
+    for _ in 0..10 {
+        match Client::connect(socket) {
+            Ok(_) => {
+                daemon_ok = true;
+                break;
+            }
+            Err(e) => {
+                daemon_error = Some(e.to_string());
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+        }
+    }
     checks.push(Check {
         name: "daemon",
-        ok: daemon.is_ok(),
-        detail: match &daemon {
-            Ok(_) => socket.display().to_string(),
-            Err(e) => e.to_string(),
+        ok: daemon_ok,
+        detail: match daemon_ok {
+            true => socket.display().to_string(),
+            false => daemon_error.unwrap_or_else(|| "not reachable".to_owned()),
         },
         remedy: "systemctl --user enable --now bdroidd".to_owned(),
     });
