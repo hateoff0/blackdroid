@@ -25,7 +25,7 @@ use bdroid_proto::{
 };
 
 pub const INSTANCE_FILE: &str = "instance.toml";
-pub const SCHEMA_VERSION: u32 = 1;
+pub const SCHEMA_VERSION: u32 = 2;
 pub const MAX_NAME_LEN: usize = 32;
 
 #[derive(Debug)]
@@ -136,9 +136,9 @@ pub fn ensure_private_dir(dir: &Path) -> io::Result<()> {
 }
 
 fn validate(config: &InstanceConfig, id: &str) -> Result<(), CoreError> {
-    if config.schema_version != SCHEMA_VERSION {
+    if !(1..=SCHEMA_VERSION).contains(&config.schema_version) {
         return Err(CoreError::Config(format!(
-            "schema_version {} is not {SCHEMA_VERSION}",
+            "schema_version {} is not supported (1..={SCHEMA_VERSION})",
             config.schema_version
         )));
     }
@@ -193,6 +193,7 @@ pub fn list_instances(home: &Path) -> Result<InstanceList, CoreError> {
                 state: InstanceState::Stopped,
                 display_mode: record.config.display.mode,
                 adb_port: record.config.adb.port,
+                runtime_id: record.config.runtime_id,
                 broken: None,
             }),
             Err(e) => instances.push(InstanceSummary {
@@ -201,6 +202,7 @@ pub fn list_instances(home: &Path) -> Result<InstanceList, CoreError> {
                 state: InstanceState::Broken,
                 display_mode: DisplayMode::Shell,
                 adb_port: 0,
+                runtime_id: None,
                 broken: Some(e.to_string()),
             }),
         }
@@ -222,6 +224,10 @@ pub fn default_config(name: &InstanceName) -> InstanceConfig {
         },
         adb: bdroid_proto::AdbSection::default(),
         translator: bdroid_proto::ArmTranslator::None,
+        runtime_id: None,
+        previous_runtime_id: None,
+        image_system: None,
+        image_vendor: None,
         runtime: None,
     }
 }

@@ -24,7 +24,8 @@ use bdroid_proto::{
     AdbInstallParams, AdbOpParams, AdbOutput, AdbPackageParams, AdbResult, AdbShellParams,
     DaemonStatus, DisplayMode, ErrorKind, HelloParams, HelloResult, InstanceList, InstanceOpParams,
     InstanceOpResult, InstanceStatus, MAX_MESSAGE_BYTES, PROTOCOL_VERSION, PrepareInstanceParams,
-    PrepareInstanceResult, Request, Response, RpcError, RuntimeList, TranslatorInstallParams,
+    PrepareInstanceResult, Request, Response, RpcError, RuntimeBindingResult, RuntimeList,
+    RuntimeRollbackParams, RuntimeSection, RuntimeUseParams, TranslatorInstallParams,
     TranslatorRemoveParams, TranslatorResult, WindowScale,
 };
 
@@ -133,6 +134,38 @@ impl Client {
 
     pub fn start_session(&mut self, name: &str) -> Result<InstanceOpResult, ClientError> {
         self.instance_op("session.start", name)
+    }
+
+    pub fn use_runtime(
+        &mut self,
+        name: &str,
+        runtime_id: &str,
+    ) -> Result<RuntimeBindingResult, ClientError> {
+        let params = RuntimeUseParams {
+            name: name.to_owned(),
+            runtime_id: runtime_id.to_owned(),
+        };
+        let value = serde_json::to_value(params).map_err(ClientError::Json)?;
+        let response = self.call("runtime.use", Some(value))?;
+        response.into_result().map_err(ClientError::Rpc)
+    }
+
+    pub fn rollback_runtime(&mut self, name: &str) -> Result<RuntimeBindingResult, ClientError> {
+        let params = RuntimeRollbackParams {
+            name: name.to_owned(),
+        };
+        let value = serde_json::to_value(params).map_err(ClientError::Json)?;
+        let response = self.call("runtime.rollback", Some(value))?;
+        response.into_result().map_err(ClientError::Rpc)
+    }
+
+    pub fn instance_runtime(&mut self, name: &str) -> Result<RuntimeSection, ClientError> {
+        let params = InstanceOpParams {
+            name: name.to_owned(),
+        };
+        let value = serde_json::to_value(params).map_err(ClientError::Json)?;
+        let response = self.call("instance.runtime", Some(value))?;
+        response.into_result().map_err(ClientError::Rpc)
     }
 
     pub fn container_status(&mut self, name: &str) -> Result<InstanceStatus, ClientError> {

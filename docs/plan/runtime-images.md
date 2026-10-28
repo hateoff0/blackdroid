@@ -57,6 +57,8 @@ remove only after a stopped-state check and ownership check.
 ## Binding (C3)
 
 Instance records `runtime_id`; resolution is requested → default → host recommendation.
+Implemented: rootd per-instance resolution, `runtime use/rollback`, previous ID; default and
+full migration are pending.
 Family/mode/image validation happens before rootd. Switching requires stopped; previous
 binding is recorded for rollback. No `current` symlink.
 

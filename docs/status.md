@@ -27,9 +27,9 @@ list, stop. Fake `lxc-*`, `adb`, runtime and lease were used; this is not hardwa
 
 | Area | Current state | Gap |
 |---|---|---|
-| Runtime manager | C1 registry/list; C2 rootd admin `runtime.install/remove` with hash/atomicity/reference refusal | no `bdroid runtime install`/pkexec UX, no use/rollback/instance binding |
+| Runtime manager | C1 registry/list; C2 rootd admin install/remove; C3 schema 2 `runtime_id` + CLI `runtime use/rollback`, per-instance rootd resolution, legacy previous derivation | no `bdroid runtime install`/pkexec UX, no default runtime selection, image binding C4 |
 | Rootd runtime | global `[runtime]` in `/etc/bdroid/rootd.toml` | per-instance `runtime_id` and image set |
-| Instances | `instance.toml` schema 1 with absolute `[runtime]` | schema 2 (`runtime_id`, images) and migration |
+| Instances | schema 2 supports `runtime_id`/previous; legacy schema 1 absolute runtime still loads; rootd resolves per instance | full migration on load, image IDs and defaults (C4) |
 | Images | one shared image path from runtime config | image catalog and per-instance vendor image (D) |
 | Setup | none | units, allowlist/setup, UFW/LXC/binder checks, uninstall |
 | Delete | no CLI/rootd delete | stop, release bridge/binder/data |

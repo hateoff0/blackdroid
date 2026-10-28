@@ -215,6 +215,8 @@ pub struct InstanceSummary {
     #[serde(default)]
     pub adb_port: u16,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runtime_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub broken: Option<String>,
 }
 
@@ -288,6 +290,15 @@ pub struct InstanceConfig {
     #[serde(default)]
     pub translator: ArmTranslator,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runtime_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub previous_runtime_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image_system: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image_vendor: Option<String>,
+    /// Legacy development bootstrap; schema 2 migrates this into runtime_id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub runtime: Option<RuntimeSection>,
 }
 
@@ -311,6 +322,25 @@ pub struct RuntimeSection {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct AdbSection {
     pub port: u16,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuntimeUseParams {
+    pub name: String,
+    pub runtime_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuntimeRollbackParams {
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuntimeBindingResult {
+    pub id: String,
+    pub runtime_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub previous_runtime_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -409,6 +439,10 @@ impl InstanceConfig {
             },
             adb: AdbSection::default(),
             translator: ArmTranslator::None,
+            runtime_id: None,
+            previous_runtime_id: None,
+            image_system: None,
+            image_vendor: None,
             runtime: None,
         }
     }

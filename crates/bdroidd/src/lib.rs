@@ -35,8 +35,8 @@ use bdroid_proto::{
     ArmTranslator, DaemonStatus, ErrorKind, HelloParams, HelloResult, InstanceList,
     InstanceOpParams, InstanceOpResult, InstanceState, InstanceStatus, JSONRPC_VERSION,
     MAX_MESSAGE_BYTES, PROTOCOL_VERSION, PrepareInstanceParams, PrepareInstanceResult, Request,
-    Response, RpcError, RuntimeList, TranslatorInstallParams, TranslatorRemoveParams,
-    TranslatorResult,
+    Response, RpcError, RuntimeBindingResult, RuntimeList, RuntimeRollbackParams, RuntimeUseParams,
+    TranslatorInstallParams, TranslatorRemoveParams, TranslatorResult,
 };
 
 pub const FEATURES: &[&str] = &[
@@ -44,6 +44,8 @@ pub const FEATURES: &[&str] = &[
     "instance.create",
     "instance.list",
     "runtime.list",
+    "runtime.rollback",
+    "runtime.use",
     "session.start",
 ];
 
@@ -269,6 +271,26 @@ impl Server {
                 }
                 Err(e) => Response::error(id, e),
             },
+            "runtime.use" => {
+                let params: RuntimeUseParams = match request.params() {
+                    Ok(params) => params,
+                    Err(e) => return Response::error(id, e),
+                };
+                match self.use_runtime(&params.name, &params.runtime_id) {
+                    Ok(result) => ok(id, result),
+                    Err(e) => Response::error(id, e),
+                }
+            }
+            "runtime.rollback" => {
+                let params: RuntimeRollbackParams = match request.params() {
+                    Ok(params) => params,
+                    Err(e) => return Response::error(id, e),
+                };
+                match self.rollback_runtime(&params.name) {
+                    Ok(result) => ok(id, result),
+                    Err(e) => Response::error(id, e),
+                }
+            }
             "runtime.list" => match self.runtimes() {
                 Ok(list) => ok(id, list),
                 Err(e) => Response::error(id, e),
@@ -418,14 +440,14 @@ impl Server {
     fn start_session(&self, name: &str) -> Result<InstanceOpResult, RpcError> {
         let name = InstanceName::new(name)
             .map_err(|e| RpcError::new(ErrorKind::InvalidParams, e.to_string()))?;
-        let record = load_instance(self.root_home(), name.as_str())
+        load_instance(self.root_home(), name.as_str())
             .map_err(|e| RpcError::new(ErrorKind::Precondition, e.to_string()))?;
-        let runtime = record.config.runtime.ok_or_else(|| {
-            RpcError::new(
-                ErrorKind::Precondition,
-                "instance has no runtime; prepare it through rootd with a [runtime] config",
-            )
-        })?;
+        let runtime = {
+            let mut rootd = self.rootd()?;
+            rootd
+                .instance_runtime(name.as_str())
+                .map_err(|e| RpcError::new(ErrorKind::Precondition, e.to_string()))?
+        };
         let log_dir = self.home.join("logs");
         ensure_private_dir(&log_dir)
             .map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string()))?;
@@ -475,6 +497,20 @@ impl Server {
             }
             std::thread::sleep(Duration::from_secs(1));
         }
+    }
+
+    fn use_runtime(&self, name: &str, runtime_id: &str) -> Result<RuntimeBindingResult, RpcError> {
+        let mut client = self.rootd()?;
+        client
+            .use_runtime(name, runtime_id)
+            .map_err(|e| RpcError::new(ErrorKind::Precondition, e.to_string()))
+    }
+
+    fn rollback_runtime(&self, name: &str) -> Result<RuntimeBindingResult, RpcError> {
+        let mut client = self.rootd()?;
+        client
+            .rollback_runtime(name)
+            .map_err(|e| RpcError::new(ErrorKind::State, e.to_string()))
     }
 
     fn runtimes(&self) -> Result<RuntimeList, RpcError> {

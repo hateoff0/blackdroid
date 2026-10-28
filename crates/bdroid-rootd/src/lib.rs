@@ -31,7 +31,8 @@ use bdroid_proto::{
     ArmTranslator, DaemonStatus, ErrorKind, HelloParams, HelloResult, InstanceList,
     InstanceOpParams, InstanceOpResult, InstanceState, InstanceStatus, JSONRPC_VERSION,
     MAX_MESSAGE_BYTES, PROTOCOL_VERSION, PrepareInstanceParams, PrepareInstanceResult, Request,
-    Response, RpcError, RuntimeFamily, RuntimeInfo, RuntimeList, TranslatorInstallParams,
+    Response, RpcError, RuntimeBindingResult, RuntimeFamily, RuntimeInfo, RuntimeList,
+    RuntimeRollbackParams, RuntimeSection, RuntimeUseParams, TranslatorInstallParams,
     TranslatorRemoveParams, TranslatorResult,
 };
 use nix::sys::socket::{getsockopt, sockopt::PeerCredentials};
@@ -43,6 +44,7 @@ pub const FEATURES: &[&str] = &[
     "daemon.status",
     "instance.list",
     "instance.prepare",
+    "instance.runtime",
     "runtime.list",
     "translator.apply",
     "translator.remove",
@@ -88,6 +90,8 @@ struct Access {
 
 #[derive(Debug, Clone, Deserialize)]
 struct RuntimeConfig {
+    #[serde(default)]
+    id: Option<String>,
     python: PathBuf,
     waydroid: PathBuf,
     images: PathBuf,
@@ -95,6 +99,7 @@ struct RuntimeConfig {
 
 #[derive(Debug, Clone)]
 pub struct Runtime {
+    pub id: Option<String>,
     pub python: PathBuf,
     pub waydroid: PathBuf,
     pub images: PathBuf,
@@ -115,6 +120,7 @@ pub fn load_allowlist(path: &Path) -> Result<Vec<u32>, Box<dyn std::error::Error
 
 pub fn load_runtime(path: &Path) -> Result<Option<Runtime>, Box<dyn std::error::Error>> {
     Ok(read_config(path)?.runtime.map(|runtime| Runtime {
+        id: runtime.id,
         python: runtime.python,
         waydroid: runtime.waydroid,
         images: runtime.images,
@@ -355,6 +361,42 @@ impl RootdServer {
                     }
                 }
             }
+            "instance.runtime" => {
+                let params: InstanceOpParams = match request.params() {
+                    Ok(params) => params,
+                    Err(e) => return Response::error(id, e),
+                };
+                match self.instance_runtime(&params.name) {
+                    Ok(runtime) => ok(id, runtime),
+                    Err(e) => {
+                        Response::error(id, RpcError::new(ErrorKind::Precondition, e.to_string()))
+                    }
+                }
+            }
+            "runtime.use" => {
+                let params: RuntimeUseParams = match request.params() {
+                    Ok(params) => params,
+                    Err(e) => return Response::error(id, e),
+                };
+                match self.use_runtime(&params.name, &params.runtime_id) {
+                    Ok(result) => ok(id, result),
+                    Err(e) => {
+                        Response::error(id, RpcError::new(ErrorKind::Precondition, e.to_string()))
+                    }
+                }
+            }
+            "runtime.rollback" => {
+                let params: RuntimeRollbackParams = match request.params() {
+                    Ok(params) => params,
+                    Err(e) => return Response::error(id, e),
+                };
+                match self.rollback_runtime(&params.name) {
+                    Ok(result) => ok(id, result),
+                    Err(e) => {
+                        Response::error(id, RpcError::new(ErrorKind::Precondition, e.to_string()))
+                    }
+                }
+            }
             "runtime.list" => match self.runtimes() {
                 Ok(list) => ok(id, list),
                 Err(e) => Response::error(id, RpcError::new(ErrorKind::Internal, e.to_string())),
@@ -445,20 +487,28 @@ impl RootdServer {
         config.display.mode = params.mode;
         config.display.scale = params.scale;
         config.adb.port = self.allocate_adb_port(name.as_str())?;
-        config.runtime = self
-            .runtime
-            .as_ref()
-            .map(|runtime| bdroid_proto::RuntimeSection {
-                python: runtime.python.display().to_string(),
-                waydroid: runtime.waydroid.display().to_string(),
-            });
+        config.runtime_id = self.runtime.as_ref().and_then(|runtime| runtime.id.clone());
+        config.runtime = if config.runtime_id.is_none() {
+            self.runtime
+                .as_ref()
+                .map(|runtime| bdroid_proto::RuntimeSection {
+                    python: runtime.python.display().to_string(),
+                    waydroid: runtime.waydroid.display().to_string(),
+                })
+        } else {
+            None
+        };
         let text =
             toml::to_string(&config).map_err(|e| bdroid_core::CoreError::Toml(e.to_string()))?;
         let temporary = dir.join(".instance.toml.tmp");
         fs::write(&temporary, text)?;
         fs::rename(&temporary, dir.join(bdroid_core::INSTANCE_FILE))?;
-        if let Some(runtime) = &self.runtime {
-            self.init_runtime(runtime, name.as_str())?;
+        match self.runtime_for_config(&config) {
+            Ok(runtime) => self.init_runtime(&runtime, name.as_str())?,
+            Err(e) if config.runtime_id.is_none() && self.runtime.is_none() => {
+                let _ = e;
+            }
+            Err(e) => return Err(e),
         }
         Ok(PrepareInstanceResult {
             id: name.as_str().to_owned(),
@@ -494,6 +544,41 @@ impl RootdServer {
         ))
     }
 
+    fn runtime_for_config(
+        &self,
+        config: &bdroid_proto::InstanceConfig,
+    ) -> Result<Runtime, bdroid_core::CoreError> {
+        if let Some(id) = &config.runtime_id {
+            let manifest = bdroid_core::load_runtime_manifest(&self.runtimes_dir, id)?;
+            let images = self
+                .runtime
+                .as_ref()
+                .map(|runtime| runtime.images.clone())
+                .unwrap_or_default();
+            return Ok(Runtime {
+                id: Some(id.clone()),
+                python: PathBuf::from(manifest.python),
+                waydroid: self.runtimes_dir.join(id).join(&manifest.entry),
+                images,
+            });
+        }
+        if let Some(legacy) = &config.runtime {
+            return Ok(Runtime {
+                id: None,
+                python: PathBuf::from(&legacy.python),
+                waydroid: PathBuf::from(&legacy.waydroid),
+                images: self
+                    .runtime
+                    .as_ref()
+                    .map(|runtime| runtime.images.clone())
+                    .unwrap_or_default(),
+            });
+        }
+        self.runtime.clone().ok_or_else(|| {
+            bdroid_core::CoreError::Config("instance has no runtime binding".to_owned())
+        })
+    }
+
     fn init_runtime(&self, runtime: &Runtime, name: &str) -> Result<(), bdroid_core::CoreError> {
         for image in ["system.img", "vendor.img"] {
             if !runtime.images.join(image).is_file() {
@@ -520,24 +605,139 @@ impl RootdServer {
         Ok(())
     }
 
+    fn instance_runtime(&self, name: &str) -> Result<RuntimeSection, bdroid_core::CoreError> {
+        let record = bdroid_core::load_instance(&self.home, name)?;
+        let runtime = self.runtime_for_config(&record.config)?;
+        Ok(RuntimeSection {
+            python: runtime.python.display().to_string(),
+            waydroid: runtime.waydroid.display().to_string(),
+        })
+    }
+
+    fn use_runtime(
+        &self,
+        name: &str,
+        runtime_id: &str,
+    ) -> Result<RuntimeBindingResult, bdroid_core::CoreError> {
+        let name = InstanceName::new(name)?;
+        bdroid_core::load_runtime_manifest(&self.runtimes_dir, runtime_id)?;
+        let status = self.status(name.as_str())?;
+        if status.state != InstanceState::Stopped {
+            return Err(bdroid_core::CoreError::Config(format!(
+                "instance {} must be stopped before changing runtime",
+                name.as_str()
+            )));
+        }
+        let mut record = bdroid_core::load_instance(&self.home, name.as_str())?;
+        let previous = record
+            .config
+            .runtime_id
+            .clone()
+            .or_else(|| self.legacy_runtime_id(&record.config));
+        record.config.schema_version = bdroid_core::SCHEMA_VERSION;
+        record.config.previous_runtime_id = previous.clone();
+        record.config.runtime_id = Some(runtime_id.to_owned());
+        record.config.runtime = None;
+        fs::write(
+            bdroid_core::instance_file(&self.home, name.as_str()),
+            toml::to_string(&record.config)
+                .map_err(|e| bdroid_core::CoreError::Toml(e.to_string()))?,
+        )?;
+        Ok(RuntimeBindingResult {
+            id: name.as_str().to_owned(),
+            runtime_id: runtime_id.to_owned(),
+            previous_runtime_id: previous,
+        })
+    }
+
+    fn legacy_runtime_id(&self, config: &bdroid_proto::InstanceConfig) -> Option<String> {
+        let runtime = config.runtime.as_ref()?;
+        let path = Path::new(&runtime.waydroid);
+        for entry in fs::read_dir(&self.runtimes_dir).ok()?.flatten() {
+            let id = entry.file_name().to_str()?.to_owned();
+            if path.starts_with(self.runtimes_dir.join(&id)) {
+                return Some(id);
+            }
+        }
+        None
+    }
+
+    fn rollback_runtime(&self, name: &str) -> Result<RuntimeBindingResult, bdroid_core::CoreError> {
+        let name = InstanceName::new(name)?;
+        let status = self.status(name.as_str())?;
+        if status.state != InstanceState::Stopped {
+            return Err(bdroid_core::CoreError::Config(format!(
+                "instance {} must be stopped before rollback",
+                name.as_str()
+            )));
+        }
+        let mut record = bdroid_core::load_instance(&self.home, name.as_str())?;
+        let previous = record.config.previous_runtime_id.clone().ok_or_else(|| {
+            bdroid_core::CoreError::Config("instance has no previous runtime".to_owned())
+        })?;
+        bdroid_core::load_runtime_manifest(&self.runtimes_dir, &previous)?;
+        let current = record.config.runtime_id.clone();
+        record.config.runtime_id = Some(previous.clone());
+        record.config.previous_runtime_id = current;
+        record.config.runtime = None;
+        fs::write(
+            bdroid_core::instance_file(&self.home, name.as_str()),
+            toml::to_string(&record.config)
+                .map_err(|e| bdroid_core::CoreError::Toml(e.to_string()))?,
+        )?;
+        Ok(RuntimeBindingResult {
+            id: name.as_str().to_owned(),
+            runtime_id: previous,
+            previous_runtime_id: record.config.previous_runtime_id.clone(),
+        })
+    }
+
     fn runtimes(&self) -> Result<RuntimeList, bdroid_core::CoreError> {
         let manifests = list_runtime_manifests(&self.runtimes_dir)?;
+        let mut usage: std::collections::BTreeMap<String, usize> =
+            std::collections::BTreeMap::new();
+        let instances = self.home.join("instances");
+        if let Ok(entries) = fs::read_dir(&instances) {
+            for entry in entries.flatten() {
+                let Some(id) = entry.file_name().to_str().map(str::to_owned) else {
+                    continue;
+                };
+                let Ok(record) = bdroid_core::load_instance(&self.home, &id) else {
+                    continue;
+                };
+                if let Some(runtime_id) = record.config.runtime_id {
+                    *usage.entry(runtime_id).or_default() += 1;
+                } else if let Some(runtime) = record.config.runtime {
+                    for (_, result) in &manifests {
+                        if let Ok(manifest) = result {
+                            let prefix = self.runtimes_dir.join(&manifest.id);
+                            if Path::new(&runtime.waydroid).starts_with(&prefix) {
+                                *usage.entry(manifest.id.clone()).or_default() += 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
         let mut runtimes = Vec::new();
         for (id, result) in manifests {
             match result {
-                Ok(manifest) => runtimes.push(RuntimeInfo {
-                    id: manifest.id,
-                    family: manifest.family,
-                    waydroid_version: manifest.waydroid_version,
-                    patches: manifest.patch_set.patches,
-                    tree: manifest.patch_set.tree,
-                    wdn: manifest.wdn.map(|wdn| wdn.version),
-                    modes: manifest.modes,
-                    capabilities: manifest.capabilities,
-                    default: false,
-                    instances: 0,
-                    broken: None,
-                }),
+                Ok(manifest) => {
+                    let instances = usage.get(&manifest.id).copied().unwrap_or(0);
+                    runtimes.push(RuntimeInfo {
+                        id: manifest.id,
+                        family: manifest.family,
+                        waydroid_version: manifest.waydroid_version,
+                        patches: manifest.patch_set.patches,
+                        tree: manifest.patch_set.tree,
+                        wdn: manifest.wdn.map(|wdn| wdn.version),
+                        modes: manifest.modes,
+                        capabilities: manifest.capabilities,
+                        default: false,
+                        instances,
+                        broken: None,
+                    });
+                }
                 Err(e) => runtimes.push(RuntimeInfo {
                     id,
                     family: RuntimeFamily::Stock,
@@ -742,10 +942,8 @@ impl RootdServer {
         start: bool,
     ) -> Result<InstanceOpResult, bdroid_core::CoreError> {
         let name = InstanceName::new(name)?;
-        bdroid_core::load_instance(&self.home, name.as_str())?;
-        let runtime = self.runtime.as_ref().ok_or_else(|| {
-            bdroid_core::CoreError::Config("rootd has no [runtime] configuration".to_owned())
-        })?;
+        let record = bdroid_core::load_instance(&self.home, name.as_str())?;
+        let runtime = self.runtime_for_config(&record.config)?;
         let action = if start { "start" } else { "stop" };
         let log = self.home.join(name.as_str()).join("container.log");
         if let Some(parent) = log.parent() {
@@ -1190,6 +1388,7 @@ mod tests {
         )
         .unwrap();
         let runtime = Runtime {
+            id: None,
             python: PathBuf::from("/bin/sh"),
             waydroid: script,
             images: home.join("images"),
@@ -1314,9 +1513,9 @@ mod tests {
         assert!(!cfg_text.contains("ro.product.cpu.abilist"));
     }
 
-    fn write_bundle(root: &Path, tamper: bool) -> PathBuf {
+    fn write_bundle(root: &Path, id: &str, tamper: bool) -> PathBuf {
         use sha2::Digest;
-        let bundle = root.join("bundle");
+        let bundle = root.join(id);
         std::fs::create_dir_all(bundle.join("waydroid")).unwrap();
         std::fs::write(bundle.join("waydroid/waydroid.py"), "print('ok')\n").unwrap();
         let payload = std::fs::read(bundle.join("waydroid/waydroid.py")).unwrap();
@@ -1330,7 +1529,7 @@ mod tests {
         let bundle_hash = format!("{:x}", sha2::Sha256::digest(&sums));
         let manifest = format!(
             r#"schema_version = 1
-id = "test-runtime"
+id = "{id}"
 family = "nvidia"
 waydroid_version = "1.6.3"
 base = "a33a5c0"
@@ -1362,7 +1561,7 @@ vendor = "nvidia-a13"
     #[test]
     fn installs_and_removes_an_unreferenced_runtime() {
         let dir = tempfile::tempdir().unwrap();
-        let bundle = write_bundle(dir.path(), false);
+        let bundle = write_bundle(dir.path(), "test-runtime", false);
         let runtimes = dir.path().join("runtimes");
         let home = dir.path().join("home");
         std::fs::create_dir_all(&home).unwrap();
@@ -1382,7 +1581,7 @@ vendor = "nvidia-a13"
     #[test]
     fn refuses_a_tampered_runtime_and_leaves_no_partial_install() {
         let dir = tempfile::tempdir().unwrap();
-        let bundle = write_bundle(dir.path(), true);
+        let bundle = write_bundle(dir.path(), "test-runtime", true);
         let runtimes = dir.path().join("runtimes");
         let error = install_runtime(&bundle, &runtimes).unwrap_err();
         assert!(error.to_string().contains("hash mismatch"));
@@ -1390,9 +1589,62 @@ vendor = "nvidia-a13"
     }
 
     #[test]
+    fn switches_runtime_and_rolls_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let runtimes = dir.path().join("runtimes");
+        let home = dir.path().join("home");
+        for id in ["runtime-a", "runtime-b"] {
+            let bundle = write_bundle(dir.path(), id, false);
+            install_runtime(&bundle, &runtimes).unwrap();
+        }
+        let instance = home.join("instances/gaming");
+        std::fs::create_dir_all(&instance).unwrap();
+        let mut cfg =
+            bdroid_core::default_config(&bdroid_core::InstanceName::new("gaming").unwrap());
+        cfg.runtime_id = Some("runtime-a".to_owned());
+        std::fs::write(
+            instance.join("instance.toml"),
+            toml::to_string(&cfg).unwrap(),
+        )
+        .unwrap();
+        let server = RootdServer::new(home.clone(), dir.path().join("run/rootd.sock"), vec![1000])
+            .with_runtimes_dir(runtimes);
+        let mut seen = false;
+        hello(&server, &mut seen);
+        let response = server.handle(
+            &Request::new(
+                2,
+                "runtime.use",
+                Some(serde_json::json!({"name": "gaming", "runtime_id": "runtime-b"})),
+            ),
+            1000,
+            &mut seen,
+        );
+        assert!(response.error.is_none(), "{response:?}");
+        let record = bdroid_core::load_instance(&home, "gaming").unwrap();
+        assert_eq!(record.config.runtime_id.as_deref(), Some("runtime-b"));
+        assert_eq!(
+            record.config.previous_runtime_id.as_deref(),
+            Some("runtime-a")
+        );
+        let response = server.handle(
+            &Request::new(
+                3,
+                "runtime.rollback",
+                Some(serde_json::json!({"name": "gaming"})),
+            ),
+            1000,
+            &mut seen,
+        );
+        assert!(response.error.is_none(), "{response:?}");
+        let record = bdroid_core::load_instance(&home, "gaming").unwrap();
+        assert_eq!(record.config.runtime_id.as_deref(), Some("runtime-a"));
+    }
+
+    #[test]
     fn refuses_to_remove_a_referenced_runtime() {
         let dir = tempfile::tempdir().unwrap();
-        let bundle = write_bundle(dir.path(), false);
+        let bundle = write_bundle(dir.path(), "test-runtime", false);
         let runtimes = dir.path().join("runtimes");
         let home = dir.path().join("home");
         std::fs::create_dir_all(home.join("instances/gaming")).unwrap();

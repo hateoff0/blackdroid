@@ -173,6 +173,8 @@ impl From<TranslatorArg> for ArmTranslator {
 #[derive(Debug, Subcommand)]
 enum RuntimeCommand {
     List,
+    Use { name: String, runtime: String },
+    Rollback { name: String },
 }
 
 #[derive(Debug, Subcommand)]
@@ -254,6 +256,12 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
         CliCommand::Runtime {
             command: RuntimeCommand::List,
         } => list_runtimes(&socket, cli.json),
+        CliCommand::Runtime {
+            command: RuntimeCommand::Use { name, runtime },
+        } => use_runtime(&socket, &name, &runtime, cli.json),
+        CliCommand::Runtime {
+            command: RuntimeCommand::Rollback { name },
+        } => rollback_runtime(&socket, &name, cli.json),
         CliCommand::Ls => list_instances(&socket, cli.json),
     }
 }
@@ -398,6 +406,47 @@ fn translator_install(
         println!("{}", serde_json::to_string_pretty(&result)?);
     } else {
         print_translator(result);
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn print_binding(result: bdroid_proto::RuntimeBindingResult) {
+    match result.previous_runtime_id {
+        Some(previous) => println!(
+            "{} runtime {} (previous {previous})",
+            result.id, result.runtime_id
+        ),
+        None => println!("{} runtime {}", result.id, result.runtime_id),
+    }
+}
+
+fn use_runtime(
+    socket: &Path,
+    name: &str,
+    runtime: &str,
+    json: bool,
+) -> Result<ExitCode, Box<dyn std::error::Error>> {
+    let mut client = Client::connect(socket)?;
+    let result = client.use_runtime(name, runtime)?;
+    if json {
+        println!("{}", serde_json::to_string_pretty(&result)?);
+    } else {
+        print_binding(result);
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn rollback_runtime(
+    socket: &Path,
+    name: &str,
+    json: bool,
+) -> Result<ExitCode, Box<dyn std::error::Error>> {
+    let mut client = Client::connect(socket)?;
+    let result = client.rollback_runtime(name)?;
+    if json {
+        println!("{}", serde_json::to_string_pretty(&result)?);
+    } else {
+        print_binding(result);
     }
     Ok(ExitCode::SUCCESS)
 }

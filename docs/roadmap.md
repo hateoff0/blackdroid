@@ -36,6 +36,7 @@ G  shell, desktop, keymaps
 | B | default `none`; on-demand libndk/libhoudini download or local bundle; rootd apply/remove; props; `abilist` verify | rootd apply/remove test, ADB verify CLI smoke; real guest pending |
 | C1 | runtime manifest + registry + `runtime list` | rootd manifest tests, CLI smoke |
 | C2 admin | rootd one-shot `runtime.install/remove`; SHA256SUMS, tamper/staging/reference tests | rootd tests; CLI/pkexec UX still next |
+| C3 binding | schema 2 `runtime_id`/previous; rootd runtime use/rollback; per-instance runtime for container/session; CLI commands; legacy previous derivation | rootd/CLI; default runtime and full migration pending |
 
 “Evidence” here is repository-local; live hardware evidence is an explicit gate in F.
 
@@ -65,6 +66,11 @@ Depends on: C1. Risks: bundle format churn, Python entry resolution, rootd secur
 
 ### C3 — per-instance runtime binding, use, rollback
 
+**Status:** runtime binding/use/rollback implemented in rootd and CLI; schema 2 supports
+`runtime_id`/`previous_runtime_id`; rootd resolves a per-instance bundle for container/session.
+Still pending: default-runtime preference, image IDs (C4), automatic migration of every legacy
+instance on load, and full running-switch negative tests.
+
 **Goal.** A runtime is a property of an instance, not of the daemon process.
 
 Work:
@@ -88,7 +94,8 @@ Acceptance:
 - unknown runtime/image → Broken, not repaired;
 - schema 1 migration and rollback evidence.
 
-Depends on: C2. Risks: schema migration, rootd/daemon ownership of instance state.
+Depends on: C2. Risks: schema migration, rootd/daemon ownership of instance state. Remaining
+acceptance: running-switch refusal, default selection, image binding.
 
 ### C4 — image sets and capability resolution
 
