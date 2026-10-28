@@ -227,6 +227,9 @@ fn admin(argv: &[String]) -> ExitCode {
                 let reload = std::process::Command::new("systemctl")
                     .arg("daemon-reload")
                     .status();
+                let _ = std::process::Command::new("systemctl")
+                    .args(["reset-failed", "bdroid-rootd.service"])
+                    .status();
                 let enable = std::process::Command::new("systemctl")
                     .args(["enable", "--now", "bdroid-rootd.service"])
                     .status();
