@@ -1756,14 +1756,26 @@ pub fn setup(uid: u32, paths: &SetupPaths) -> Result<Vec<String>, bdroid_core::C
     )?;
     actions.push(format!("allowlist: {}", config.display()));
 
-    let rootd_unit = include_str!("../../../packaging/systemd/bdroid-rootd.service").replace(
-        "/usr/bin/bdroid-rootd",
-        &paths.rootd_binary.display().to_string(),
-    );
-    let user_unit = include_str!("../../../packaging/systemd/bdroidd.service").replace(
-        "/usr/bin/bdroidd",
-        &paths.daemon_binary.display().to_string(),
-    );
+    fs::create_dir_all(&paths.install_dir)?;
+    let rootd_binary = paths.install_dir.join("bdroid-rootd");
+    let daemon_binary = paths.install_dir.join("bdroidd");
+    for (source, target) in [
+        (&paths.rootd_binary, &rootd_binary),
+        (&paths.daemon_binary, &daemon_binary),
+    ] {
+        if source != target {
+            fs::copy(source, target)?;
+        }
+        use std::os::unix::fs::PermissionsExt;
+        let mut permissions = fs::metadata(target)?.permissions();
+        permissions.set_mode(0o755);
+        fs::set_permissions(target, permissions)?;
+    }
+    actions.push(format!("binaries: {}", paths.install_dir.display()));
+    let rootd_unit = include_str!("../../../packaging/systemd/bdroid-rootd.service")
+        .replace("/usr/bin/bdroid-rootd", &rootd_binary.display().to_string());
+    let user_unit = include_str!("../../../packaging/systemd/bdroidd.service")
+        .replace("/usr/bin/bdroidd", &daemon_binary.display().to_string());
     if let Some(parent) = paths.system_unit.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -2061,10 +2073,13 @@ vendor = "nvidia-a13"
             run: dir.path().join("run/bdroid"),
             system_unit: dir.path().join("etc/systemd/system/bdroid-rootd.service"),
             user_unit: dir.path().join("etc/systemd/user/bdroidd.service"),
-            rootd_binary: PathBuf::from("/usr/bin/bdroid-rootd"),
-            daemon_binary: PathBuf::from("/usr/bin/bdroidd"),
-            install_dir: PathBuf::from("/usr/libexec/bdroid"),
+            rootd_binary: dir.path().join("source/bdroid-rootd"),
+            daemon_binary: dir.path().join("source/bdroidd"),
+            install_dir: dir.path().join("usr/libexec/bdroid"),
         };
+        std::fs::create_dir_all(dir.path().join("source")).unwrap();
+        std::fs::write(&paths.rootd_binary, b"rootd").unwrap();
+        std::fs::write(&paths.daemon_binary, b"daemon").unwrap();
         setup(1000, &paths).unwrap();
         setup(1001, &paths).unwrap();
         let config = std::fs::read_to_string(paths.etc.join("rootd.toml")).unwrap();
