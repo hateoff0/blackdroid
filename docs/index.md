@@ -7,7 +7,7 @@ short, written when the feature works).
 | Doc | Audience | Status |
 |---|---|---|
 | [`architecture.md`](architecture.md) | developers | ✅ P0, changes only via ADR |
-| [`adr/`](adr/) | developers — decision records 0001…0005 and 0018–0020 (template: [adr/template.md](adr/template.md)) | ✅ P0 |
+| [`adr/`](adr/) | developers — decision records 0001…0005 and 0018–0021 (template: [adr/template.md](adr/template.md)) | ✅ P0 |
 | [`development.md`](development.md) | developers — env setup, xtask tasks | ✅ P0 |
 | `protocol.md` | integrators — intro + generated method reference | P1 (generator) |
 | `data-formats.md` | users/integrators — schemas, tables from `schemars` | P1 (generator) |
