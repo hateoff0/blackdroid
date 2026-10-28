@@ -17,7 +17,7 @@ use std::process::ExitCode;
 
 use bdroid_rootd::{
     ALLOWLIST, DEFAULT_HOME, DEFAULT_IMAGES, DEFAULT_RUNTIMES, DEFAULT_SOCKET, RootdServer,
-    install_runtime, load_allowlist, load_runtime, remove_runtime,
+    install_image, install_runtime, load_allowlist, load_runtime, remove_image, remove_runtime,
 };
 
 fn main() -> ExitCode {
@@ -121,6 +121,7 @@ fn admin(argv: &[String]) -> ExitCode {
     };
     let mut home = PathBuf::from(DEFAULT_HOME);
     let mut runtimes = PathBuf::from(DEFAULT_RUNTIMES);
+    let mut images = PathBuf::from(DEFAULT_IMAGES);
     let mut argument: Option<PathBuf> = None;
     let mut args = argv.iter().skip(1);
     while let Some(arg) = args.next() {
@@ -131,6 +132,10 @@ fn admin(argv: &[String]) -> ExitCode {
             },
             "--runtimes-dir" => match args.next() {
                 Some(value) => runtimes = PathBuf::from(value),
+                None => return admin_usage(),
+            },
+            "--images-dir" => match args.next() {
+                Some(value) => images = PathBuf::from(value),
                 None => return admin_usage(),
             },
             value => {
@@ -146,6 +151,13 @@ fn admin(argv: &[String]) -> ExitCode {
     };
     let result = match command.as_str() {
         "runtime.install" => install_runtime(&argument, &runtimes),
+        "image.install" => install_image(&argument, &images),
+        "image.remove" => {
+            let Some(id) = argument.file_name().and_then(|name| name.to_str()) else {
+                return admin_usage();
+            };
+            remove_image(id, &images, &home)
+        }
         "runtime.remove" => {
             let Some(id) = argument.file_name().and_then(|name| name.to_str()) else {
                 return admin_usage();
@@ -169,7 +181,9 @@ fn admin(argv: &[String]) -> ExitCode {
 fn admin_usage() -> ExitCode {
     eprintln!(
         "bdroid-rootd admin runtime.install <bundle> [--runtimes-dir DIR] [--home DIR]\n\
-         bdroid-rootd admin runtime.remove <id> [--runtimes-dir DIR] [--home DIR]"
+         bdroid-rootd admin runtime.remove <id> [--runtimes-dir DIR] [--home DIR]\n\
+         bdroid-rootd admin image.install <bundle> [--images-dir DIR] [--home DIR]\n\
+         bdroid-rootd admin image.remove <id> [--images-dir DIR] [--home DIR]"
     );
     ExitCode::from(2)
 }

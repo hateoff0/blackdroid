@@ -100,9 +100,9 @@ running-switch refusal, default selection, image binding.
 
 ### C4 — image sets and capability resolution
 
-**Status:** read-only image registry and `bdroid image list` implemented (manifest validation,
-broken entries). Still pending: download/install/remove, per-instance image binding, capability
-resolution, mixed A/B + C–G.
+**Status:** image registry/list and local bundle install/remove implemented (manifest, hash,
+size, atomic staging, in-use refusal). Still pending: network download/resume, per-instance
+image binding, capability resolution, mixed A/B + C–G.
 
 **Goal.** Pick the right system/vendor pair per instance, so modes stop sharing one vendor
 image.

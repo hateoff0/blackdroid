@@ -1317,6 +1317,125 @@ fn copy_runtime_tree(source: &Path, destination: &Path) -> Result<(), bdroid_cor
     Ok(())
 }
 
+pub fn install_image(bundle: &Path, images: &Path) -> Result<(), bdroid_core::CoreError> {
+    use sha2::Digest;
+    let source = fs::canonicalize(bundle)?;
+    if !source.is_dir() {
+        return Err(bdroid_core::CoreError::Config(
+            "image bundle is not a directory".to_owned(),
+        ));
+    }
+    let text = fs::read_to_string(source.join("image.toml"))?;
+    let manifest: bdroid_core::ImageManifest =
+        toml::from_str(&text).map_err(|e| bdroid_core::CoreError::Toml(e.to_string()))?;
+    if manifest.schema_version != bdroid_core::IMAGE_SCHEMA_VERSION {
+        return Err(bdroid_core::CoreError::Config(format!(
+            "image schema_version {} is not {}",
+            manifest.schema_version,
+            bdroid_core::IMAGE_SCHEMA_VERSION
+        )));
+    }
+    if manifest.id.is_empty()
+        || manifest.id == "."
+        || manifest.id == ".."
+        || manifest.id.contains('/')
+        || manifest.id.contains('\\')
+    {
+        return Err(bdroid_core::CoreError::Config(
+            "invalid image id".to_owned(),
+        ));
+    }
+    if image_manifest_for(&source.join("image.toml"))?.id != manifest.id {
+        return Err(bdroid_core::CoreError::Config(
+            "image manifest id does not match".to_owned(),
+        ));
+    }
+    for (name, expected, size) in [
+        ("system.img", &manifest.system_sha256, manifest.system_size),
+        ("vendor.img", &manifest.vendor_sha256, manifest.vendor_size),
+    ] {
+        let path = source.join(name);
+        let meta = fs::symlink_metadata(&path)?;
+        if meta.file_type().is_symlink() || !meta.is_file() {
+            return Err(bdroid_core::CoreError::Config(format!(
+                "image file {name} is missing or not a regular file"
+            )));
+        }
+        if size != 0 && meta.len() != size {
+            return Err(bdroid_core::CoreError::Config(format!(
+                "image file {name} has size {}, expected {size}",
+                meta.len()
+            )));
+        }
+        let actual = format!("{:x}", sha2::Sha256::digest(fs::read(&path)?));
+        if actual != *expected {
+            return Err(bdroid_core::CoreError::Config(format!(
+                "hash mismatch for {name}: expected {expected}, got {actual}"
+            )));
+        }
+    }
+    fs::create_dir_all(images)?;
+    let target = images.join(&manifest.id);
+    if target.exists() {
+        return Err(bdroid_core::CoreError::Config(format!(
+            "image {} is already installed",
+            manifest.id
+        )));
+    }
+    let staging_root = images.join(".staging");
+    fs::create_dir_all(&staging_root)?;
+    let staging = staging_root.join(format!("{}-{}", manifest.id, std::process::id()));
+    let _ = fs::remove_dir_all(&staging);
+    let result = (|| {
+        copy_runtime_tree(&source, &staging)?;
+        fs::rename(&staging, &target)?;
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = fs::remove_dir_all(&staging);
+    }
+    result
+}
+
+fn image_manifest_for(path: &Path) -> Result<bdroid_core::ImageManifest, bdroid_core::CoreError> {
+    let text = fs::read_to_string(path)?;
+    toml::from_str(&text).map_err(|e| bdroid_core::CoreError::Toml(e.to_string()))
+}
+
+pub fn remove_image(id: &str, images: &Path, home: &Path) -> Result<(), bdroid_core::CoreError> {
+    if id.is_empty() || id == "." || id == ".." || id.contains('/') || id.contains('\\') {
+        return Err(bdroid_core::CoreError::Config(format!(
+            "invalid image id {id:?}"
+        )));
+    }
+    let target = images.join(id);
+    if !target.is_dir() {
+        return Err(bdroid_core::CoreError::NotFound(format!(
+            "image {id} is not installed"
+        )));
+    }
+    let instances = home.join("instances");
+    if let Ok(entries) = fs::read_dir(&instances) {
+        for entry in entries.flatten() {
+            let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+                continue;
+            };
+            let Ok(record) = bdroid_core::load_instance(home, &name) else {
+                continue;
+            };
+            if record.config.image_system.as_deref() == Some(id)
+                || record.config.image_vendor.as_deref() == Some(id)
+            {
+                return Err(bdroid_core::CoreError::Config(format!(
+                    "image {id} is in use by {name}"
+                )));
+            }
+        }
+    }
+    fs::remove_dir_all(target)?;
+    Ok(())
+}
+
 pub fn remove_runtime(
     id: &str,
     runtimes: &Path,
@@ -1712,6 +1831,60 @@ vendor = "nvidia-a13"
         let error = remove_runtime("test-runtime", &runtimes, &home).unwrap_err();
         assert!(error.to_string().contains("in use"));
         assert!(runtimes.join("test-runtime").exists());
+    }
+
+    #[test]
+    fn installs_and_removes_an_image_bundle() {
+        use sha2::Digest;
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("bundle");
+        std::fs::create_dir_all(&source).unwrap();
+        std::fs::write(source.join("system.img"), b"system").unwrap();
+        std::fs::write(source.join("vendor.img"), b"vendor").unwrap();
+        let system = format!("{:x}", sha2::Sha256::digest(b"system"));
+        let vendor = format!("{:x}", sha2::Sha256::digest(b"vendor"));
+        std::fs::write(
+            source.join("image.toml"),
+            format!(
+                r#"schema_version = 1
+id = "official-a13"
+android = "13"
+variant = "VANILLA"
+channel = "official"
+system_sha256 = "{system}"
+vendor_sha256 = "{vendor}"
+system_size = 6
+vendor_size = 6
+"#
+            ),
+        )
+        .unwrap();
+        let images = dir.path().join("images");
+        install_image(&source, &images).unwrap();
+        assert!(images.join("official-a13/system.img").is_file());
+        remove_image("official-a13", &images, &dir.path().join("home")).unwrap();
+        assert!(!images.join("official-a13").exists());
+    }
+
+    #[test]
+    fn refuses_to_remove_an_image_in_use() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        let images = dir.path().join("images");
+        std::fs::create_dir_all(images.join("official-a13")).unwrap();
+        std::fs::write(images.join("official-a13/system.img"), b"s").unwrap();
+        let instance = home.join("instances/gaming");
+        std::fs::create_dir_all(&instance).unwrap();
+        let mut config =
+            bdroid_core::default_config(&bdroid_core::InstanceName::new("gaming").unwrap());
+        config.image_system = Some("official-a13".to_owned());
+        std::fs::write(
+            instance.join("instance.toml"),
+            toml::to_string(&config).unwrap(),
+        )
+        .unwrap();
+        let error = remove_image("official-a13", &images, &home).unwrap_err();
+        assert!(error.to_string().contains("in use"));
     }
 
     #[test]

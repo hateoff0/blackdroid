@@ -77,9 +77,10 @@ images/<id>/
   - C–G: official vendor image;
   - M: official.
 - Per-instance `image_system`/`image_vendor`; mixed A/B + C–G uses separate vendor images.
-- Implemented: read-only `image.toml` registry and `bdroid image list`.
-- Still pending: downloader in `bdroidd` (HTTPS, resume, size limit, sha256, disk-space
-  check); admin `image.install`; rootd never has network.
+- Implemented: `image.toml` registry, `bdroid image list`, and local admin
+  `image.install/remove` (hash/size, atomic staging, in-use refusal).
+- Still pending: network downloader in `bdroidd` (HTTPS, resume, size limit, sha256,
+  disk-space check); per-instance binding; rootd never has network.
 - Remove unused image; in-use or runtime-required image refused.
 
 ## Capability resolution
