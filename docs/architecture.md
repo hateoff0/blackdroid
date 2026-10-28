@@ -123,6 +123,11 @@ and `$HOME/.local/share/bdroid`; all file ops via `openat2(RESOLVE_NO_SYMLINKS|R
 Principle: without a password, only (a) catalog-pinned bytes, (b) lifecycle of the caller's own
 instances. All new external bytes (OTA images, custom runtimes) require admin authorization.
 
+The patched Waydroid reads `WAYDROID_ROOT`; `rootd` sets it to `/var/lib/bdroid` for every
+runtime child. The patch moves the root-owned work tree (config, images, per-instance dirs,
+WDN roots, octet state); host-level assets and the D-Bus policy stay where the package put
+them for now.
+
 ## 8. Reliability, logs, security posture
 
 External commands: timeouts (30 s default, 120 s start), own process group, `kill_on_drop`.
