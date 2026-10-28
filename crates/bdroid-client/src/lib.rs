@@ -24,7 +24,7 @@ use bdroid_proto::{
     AdbInstallParams, AdbOpParams, AdbOutput, AdbPackageParams, AdbResult, AdbShellParams,
     DaemonStatus, DisplayMode, ErrorKind, HelloParams, HelloResult, InstanceList, InstanceOpParams,
     InstanceOpResult, InstanceStatus, MAX_MESSAGE_BYTES, PROTOCOL_VERSION, PrepareInstanceParams,
-    PrepareInstanceResult, Request, Response, RpcError, TranslatorInstallParams,
+    PrepareInstanceResult, Request, Response, RpcError, RuntimeList, TranslatorInstallParams,
     TranslatorRemoveParams, TranslatorResult, WindowScale,
 };
 
@@ -124,6 +124,11 @@ impl Client {
 
     pub fn stop_container(&mut self, name: &str) -> Result<InstanceOpResult, ClientError> {
         self.instance_op("container.stop", name)
+    }
+
+    pub fn list_runtimes(&mut self) -> Result<RuntimeList, ClientError> {
+        let response = self.call("runtime.list", None)?;
+        response.into_result().map_err(ClientError::Rpc)
     }
 
     pub fn start_session(&mut self, name: &str) -> Result<InstanceOpResult, ClientError> {

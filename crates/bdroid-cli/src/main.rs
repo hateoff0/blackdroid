@@ -70,6 +70,11 @@ enum CliCommand {
         #[command(subcommand)]
         command: TranslatorCommand,
     },
+    /// Installed runtime bundles.
+    Runtime {
+        #[command(subcommand)]
+        command: RuntimeCommand,
+    },
     /// List instances from the daemon registry.
     Ls,
 }
@@ -166,6 +171,11 @@ impl From<TranslatorArg> for ArmTranslator {
 }
 
 #[derive(Debug, Subcommand)]
+enum RuntimeCommand {
+    List,
+}
+
+#[derive(Debug, Subcommand)]
 enum DaemonCommand {
     /// Show the daemon version and instance count.
     Status,
@@ -241,6 +251,9 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
         CliCommand::Translator {
             command: TranslatorCommand::Verify { name },
         } => translator_verify(&socket, &name),
+        CliCommand::Runtime {
+            command: RuntimeCommand::List,
+        } => list_runtimes(&socket, cli.json),
         CliCommand::Ls => list_instances(&socket, cli.json),
     }
 }
@@ -385,6 +398,31 @@ fn translator_install(
         println!("{}", serde_json::to_string_pretty(&result)?);
     } else {
         print_translator(result);
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn list_runtimes(socket: &Path, json: bool) -> Result<ExitCode, Box<dyn std::error::Error>> {
+    let mut client = Client::connect(socket)?;
+    let list = client.list_runtimes()?;
+    if json {
+        println!("{}", serde_json::to_string_pretty(&list)?);
+    } else {
+        println!(
+            "{:<34} {:<7} {:<8} {:<8} STATUS",
+            "ID", "FAMILY", "VERSION", "PATCHES"
+        );
+        for runtime in &list.runtimes {
+            let family = match runtime.family {
+                bdroid_proto::RuntimeFamily::Stock => "stock",
+                bdroid_proto::RuntimeFamily::Nvidia => "nvidia",
+            };
+            let status = runtime.broken.as_deref().unwrap_or("installed");
+            println!(
+                "{:<34} {:<7} {:<8} {:<8} {}",
+                runtime.id, family, runtime.waydroid_version, runtime.patches, status
+            );
+        }
     }
     Ok(ExitCode::SUCCESS)
 }

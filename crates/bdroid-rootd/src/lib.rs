@@ -24,12 +24,15 @@ use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
-use bdroid_core::{InstanceName, default_config, instance_dir, list_instances};
+use bdroid_core::{
+    InstanceName, default_config, instance_dir, list_instances, list_runtime_manifests,
+};
 use bdroid_proto::{
     ArmTranslator, DaemonStatus, ErrorKind, HelloParams, HelloResult, InstanceList,
     InstanceOpParams, InstanceOpResult, InstanceState, InstanceStatus, JSONRPC_VERSION,
     MAX_MESSAGE_BYTES, PROTOCOL_VERSION, PrepareInstanceParams, PrepareInstanceResult, Request,
-    Response, RpcError, TranslatorInstallParams, TranslatorRemoveParams, TranslatorResult,
+    Response, RpcError, RuntimeFamily, RuntimeInfo, RuntimeList, TranslatorInstallParams,
+    TranslatorRemoveParams, TranslatorResult,
 };
 use nix::sys::socket::{getsockopt, sockopt::PeerCredentials};
 use serde::{Deserialize, Serialize};
@@ -40,6 +43,7 @@ pub const FEATURES: &[&str] = &[
     "daemon.status",
     "instance.list",
     "instance.prepare",
+    "runtime.list",
     "translator.apply",
     "translator.remove",
 ];
@@ -64,6 +68,7 @@ struct TranslatorMarker {
     props: Vec<String>,
 }
 pub const DEFAULT_HOME: &str = "/var/lib/bdroid";
+pub const DEFAULT_RUNTIMES: &str = "/var/lib/bdroid/runtimes";
 pub const DEFAULT_SOCKET: &str = "/run/bdroid/rootd.sock";
 pub const ALLOWLIST: &str = "/etc/bdroid/rootd.toml";
 
@@ -128,6 +133,7 @@ pub struct RootdServer {
     socket: PathBuf,
     allow: Vec<u32>,
     runtime: Option<Runtime>,
+    runtimes_dir: PathBuf,
     port_lock: Arc<Mutex<()>>,
     version: String,
 }
@@ -148,6 +154,7 @@ impl RootdServer {
             socket,
             allow,
             runtime,
+            runtimes_dir: PathBuf::from(DEFAULT_RUNTIMES),
             port_lock: Arc::new(Mutex::new(())),
             version: env!("CARGO_PKG_VERSION").to_owned(),
         }
@@ -168,6 +175,11 @@ impl RootdServer {
 
     pub fn socket(&self) -> &Path {
         &self.socket
+    }
+
+    pub fn with_runtimes_dir(mut self, dir: PathBuf) -> Self {
+        self.runtimes_dir = dir;
+        self
     }
 
     pub fn bind(&self) -> std::io::Result<UnixListener> {
@@ -343,6 +355,10 @@ impl RootdServer {
                     }
                 }
             }
+            "runtime.list" => match self.runtimes() {
+                Ok(list) => ok(id, list),
+                Err(e) => Response::error(id, RpcError::new(ErrorKind::Internal, e.to_string())),
+            },
             "translator.apply" => {
                 let params: TranslatorInstallParams = match request.params() {
                     Ok(params) => params,
@@ -502,6 +518,42 @@ impl RootdServer {
             )));
         }
         Ok(())
+    }
+
+    fn runtimes(&self) -> Result<RuntimeList, bdroid_core::CoreError> {
+        let manifests = list_runtime_manifests(&self.runtimes_dir)?;
+        let mut runtimes = Vec::new();
+        for (id, result) in manifests {
+            match result {
+                Ok(manifest) => runtimes.push(RuntimeInfo {
+                    id: manifest.id,
+                    family: manifest.family,
+                    waydroid_version: manifest.waydroid_version,
+                    patches: manifest.patch_set.patches,
+                    tree: manifest.patch_set.tree,
+                    wdn: manifest.wdn.map(|wdn| wdn.version),
+                    modes: manifest.modes,
+                    capabilities: manifest.capabilities,
+                    default: false,
+                    instances: 0,
+                    broken: None,
+                }),
+                Err(e) => runtimes.push(RuntimeInfo {
+                    id,
+                    family: RuntimeFamily::Stock,
+                    waydroid_version: String::new(),
+                    patches: 0,
+                    tree: String::new(),
+                    wdn: None,
+                    modes: Vec::new(),
+                    capabilities: Vec::new(),
+                    default: false,
+                    instances: 0,
+                    broken: Some(e),
+                }),
+            }
+        }
+        Ok(RuntimeList { runtimes })
     }
 
     fn apply_translator(
@@ -1070,6 +1122,67 @@ mod tests {
         );
         let cfg_text = std::fs::read_to_string(home.join("gaming/waydroid.cfg")).unwrap();
         assert!(!cfg_text.contains("ro.product.cpu.abilist"));
+    }
+
+    #[test]
+    fn lists_installed_runtime_manifests() {
+        let dir = tempfile::tempdir().unwrap();
+        let runtimes = dir.path().join("runtimes");
+        let bundle = runtimes.join("nvidia-multi-test");
+        std::fs::create_dir_all(&bundle).unwrap();
+        std::fs::write(
+            bundle.join("runtime.toml"),
+            r#"schema_version = 1
+id = "nvidia-multi-test"
+family = "nvidia"
+waydroid_version = "1.6.3"
+base = "a33a5c0"
+entry = "waydroid/waydroid.py"
+python = "/usr/bin/python3"
+bundle_sha256 = "deadbeef"
+capabilities = ["multi-instance", "nvidia-prolapse"]
+modes = ["A", "B"]
+[patch_set]
+name = "test"
+patches = 27
+tree = "cec29ae"
+sha256 = "abc"
+[wdn]
+version = "0.2.0-rc10"
+precondition_sha256 = "def"
+[images]
+system = "official-a13"
+vendor = "nvidia-a13"
+"#,
+        )
+        .unwrap();
+        std::fs::create_dir_all(runtimes.join("broken")).unwrap();
+        std::fs::write(runtimes.join("broken/runtime.toml"), "schema_version = 1\n").unwrap();
+        let server = RootdServer::new(
+            dir.path().join("home"),
+            dir.path().join("run/rootd.sock"),
+            vec![1000],
+        )
+        .with_runtimes_dir(runtimes);
+        let mut seen = false;
+        hello(&server, &mut seen);
+        let response = server.handle(&Request::new(2, "runtime.list", None), 1000, &mut seen);
+        let list: RuntimeList = response.into_result().unwrap();
+        assert_eq!(list.runtimes.len(), 2);
+        let good = list
+            .runtimes
+            .iter()
+            .find(|runtime| runtime.id == "nvidia-multi-test")
+            .unwrap();
+        assert_eq!(good.family, RuntimeFamily::Nvidia);
+        assert_eq!(good.patches, 27);
+        assert!(good.broken.is_none());
+        let broken = list
+            .runtimes
+            .iter()
+            .find(|runtime| runtime.id == "broken")
+            .unwrap();
+        assert!(broken.broken.is_some());
     }
 
     #[test]

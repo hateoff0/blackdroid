@@ -369,6 +369,35 @@ pub struct TranslatorResult {
     pub state: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RuntimeFamily {
+    Stock,
+    Nvidia,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuntimeInfo {
+    pub id: String,
+    pub family: RuntimeFamily,
+    pub waydroid_version: String,
+    pub patches: u32,
+    pub tree: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wdn: Option<String>,
+    pub modes: Vec<String>,
+    pub capabilities: Vec<String>,
+    pub default: bool,
+    pub instances: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub broken: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuntimeList {
+    pub runtimes: Vec<RuntimeInfo>,
+}
+
 impl InstanceConfig {
     pub fn new(name: impl Into<String>) -> Self {
         Self {

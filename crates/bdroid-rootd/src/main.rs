@@ -23,6 +23,7 @@ fn main() -> ExitCode {
     let mut home = PathBuf::from(DEFAULT_HOME);
     let mut socket = PathBuf::from(DEFAULT_SOCKET);
     let mut config = PathBuf::from(ALLOWLIST);
+    let mut runtimes_dir = None;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -34,12 +35,18 @@ fn main() -> ExitCode {
                 Some(value) => socket = PathBuf::from(value),
                 None => return usage(),
             },
+            "--runtimes-dir" => match args.next() {
+                Some(value) => runtimes_dir = Some(PathBuf::from(value)),
+                None => return usage(),
+            },
             "--config" => match args.next() {
                 Some(value) => config = PathBuf::from(value),
                 None => return usage(),
             },
             "-h" | "--help" => {
-                println!("bdroid-rootd [--home DIR] [--socket PATH] [--config PATH]");
+                println!(
+                    "bdroid-rootd [--home DIR] [--runtimes-dir DIR] [--socket PATH] [--config PATH]"
+                );
                 return ExitCode::SUCCESS;
             }
             other => {
@@ -71,7 +78,10 @@ fn main() -> ExitCode {
             config.display()
         );
     }
-    let server = RootdServer::with_runtime(home, socket, allow, runtime);
+    let mut server = RootdServer::with_runtime(home, socket, allow, runtime);
+    if let Some(dir) = runtimes_dir {
+        server = server.with_runtimes_dir(dir);
+    }
     eprintln!(
         "bdroid-rootd {} listening on {}",
         env!("CARGO_PKG_VERSION"),
@@ -87,6 +97,6 @@ fn main() -> ExitCode {
 }
 
 fn usage() -> ExitCode {
-    eprintln!("bdroid-rootd [--home DIR] [--socket PATH] [--config PATH]");
+    eprintln!("bdroid-rootd [--home DIR] [--runtimes-dir DIR] [--socket PATH] [--config PATH]");
     ExitCode::from(2)
 }

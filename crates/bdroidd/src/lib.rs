@@ -35,13 +35,15 @@ use bdroid_proto::{
     ArmTranslator, DaemonStatus, ErrorKind, HelloParams, HelloResult, InstanceList,
     InstanceOpParams, InstanceOpResult, InstanceState, InstanceStatus, JSONRPC_VERSION,
     MAX_MESSAGE_BYTES, PROTOCOL_VERSION, PrepareInstanceParams, PrepareInstanceResult, Request,
-    Response, RpcError, TranslatorInstallParams, TranslatorRemoveParams, TranslatorResult,
+    Response, RpcError, RuntimeList, TranslatorInstallParams, TranslatorRemoveParams,
+    TranslatorResult,
 };
 
 pub const FEATURES: &[&str] = &[
     "daemon.status",
     "instance.create",
     "instance.list",
+    "runtime.list",
     "session.start",
 ];
 
@@ -267,6 +269,10 @@ impl Server {
                 }
                 Err(e) => Response::error(id, e),
             },
+            "runtime.list" => match self.runtimes() {
+                Ok(list) => ok(id, list),
+                Err(e) => Response::error(id, e),
+            },
             "translator.apply" => {
                 let mut params: TranslatorInstallParams = match request.params() {
                     Ok(params) => params,
@@ -469,6 +475,13 @@ impl Server {
             }
             std::thread::sleep(Duration::from_secs(1));
         }
+    }
+
+    fn runtimes(&self) -> Result<RuntimeList, RpcError> {
+        let mut client = self.rootd()?;
+        client
+            .list_runtimes()
+            .map_err(|e| RpcError::new(ErrorKind::RootdUnavailable, e.to_string()))
     }
 
     fn translator_apply(
