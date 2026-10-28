@@ -119,7 +119,7 @@ images = "/var/lib/bdroid/images"
 4. `bdroid-shell` and the desktop UI.
 
 The shell and desktop do not block ADB or translator work. Mixed A/B + C–G on one farm is
-gated on per-instance vendor image sets, not on the multi-instance patch (ADR-0006).
+gated on per-instance vendor image sets, not on the multi-instance patch (ADR-0020).
 
 ## 🖥️ Host Requirements
 

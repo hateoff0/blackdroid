@@ -1,4 +1,4 @@
-# 0006 – Universal runtime families, GPU-mode mixing and delivery order
+# 0020 – Universal runtime families, GPU-mode mixing and delivery order
 
 - **Status:** accepted
 - **Date:** 2026-10-28

@@ -5,7 +5,11 @@
 - **Date:** 2026-10-20 · **Amended:** 2026-10-23
 - **Decisions:** D1 (runtime bundles and patch set), D2 (privilege model), D22 (proof rules)
 - **Gate:** S1b (full namespace virtualization) reopens this only if the patch set stops
-  rebase-rolling onto upstream tags
+  rebase-rolling onto upstream tags. The product runtime/version policy is now ADR-0020.
+
+> **Artifact note (2026-10-28):** the in-product `runtime/patches/` copies are removed;
+> the current 27-patch set and its provenance live in `../harness/patches/current/`.
+> Paths in the table below are historical experiment paths, not repository contents.
 
 ## Context
 
