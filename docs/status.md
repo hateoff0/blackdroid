@@ -19,15 +19,16 @@
 | Boot state | `sys.boot_completed=1` through `lxc-attach`, daemon state overlay, session waits up to 600 s | rootd + daemon |
 | Runtime registry | read-only list; admin one-shot install/remove with `SHA256SUMS` and atomic staging | rootd + daemon + CLI |
 
-Verified by `cargo xtask ci` and a fake-runtime CLI acceptance run (rootd → daemon → CLI):
+Verified by `cargo xtask ci` and fake-runtime CLI acceptance runs (rootd → daemon → CLI):
 create, start, session, ADB connect/install/shell, translator install/verify/remove, runtime
-list, stop. Fake `lxc-*`, `adb`, runtime and lease were used; this is not hardware proof.
+list/use/rollback, stop. Fake `lxc-*`, `adb`, runtime and lease were used; this is not hardware
+proof.
 
 ## Partial / development shape
 
 | Area | Current state | Gap |
 |---|---|---|
-| Runtime manager | C1 registry/list; C2 rootd admin install/remove; C3 schema 2 `runtime_id` + CLI `runtime use/rollback`, per-instance rootd resolution, legacy previous derivation | no `bdroid runtime install`/pkexec UX, no default runtime selection, image binding C4 |
+| Runtime manager | C1 registry/list; C2 rootd admin install/remove + CLI pkexec wrapper; C3 schema 2 `runtime_id` + CLI `runtime use/rollback`, per-instance rootd resolution, legacy previous derivation | default runtime selection, host preflight on install, image binding C4 |
 | Rootd runtime | global `[runtime]` in `/etc/bdroid/rootd.toml` | per-instance `runtime_id` and image set |
 | Instances | schema 2 supports `runtime_id`/previous; legacy schema 1 absolute runtime still loads; rootd resolves per instance | full migration on load, image IDs and defaults (C4) |
 | Images | one shared image path from runtime config | image catalog and per-instance vendor image (D) |

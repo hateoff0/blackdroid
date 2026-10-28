@@ -14,8 +14,9 @@ bdroid translator install NAME [--translator libndk|libhoudini] [--source DIR]
 bdroid translator remove|verify NAME
 bdroid runtime list
 bdroid runtime status|patches ID            # planned
-bdroid runtime install BUNDLE               # planned, admin
-bdroid runtime remove|default|use|rollback  # planned
+bdroid runtime install BUNDLE               # pkexec admin (implemented)
+bdroid runtime remove                      # pkexec admin (implemented)
+bdroid runtime default|use|rollback        # use/rollback implemented; default planned
 bdroid image list|install|remove            # planned
 bdroid show-full-ui NAME                    # planned
 ```

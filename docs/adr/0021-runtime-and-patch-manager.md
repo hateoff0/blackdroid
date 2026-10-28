@@ -252,8 +252,8 @@ daemon/CLI `bdroid runtime list`, broken entries. C2 admin landed in rootd:
 `runtime.install/remove` with `SHA256SUMS`, tamper refusal, atomic staging and referenced
 removal refusal. C3 binding/use/rollback landed in rootd/CLI: schema 2 `runtime_id`,
 per-instance runtime resolution for container/session, legacy previous derivation. Still next:
-pkexec/CLI install UX and host checks (C2), default-runtime preference and full migration
-(C3), images (C4), desktop (C5). The existing `rootd.toml [runtime]` and
+pkexec/CLI install UX is wrapped (`bdroid runtime install/remove`), host checks (C2),
+default-runtime preference and full migration (C3), images (C4), desktop (C5). The existing `rootd.toml [runtime]` and
 `instance.toml [runtime]` remain the development bootstrap until C3. See
 [`../status.md`](../status.md).
 

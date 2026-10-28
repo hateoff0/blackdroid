@@ -35,8 +35,8 @@ G  shell, desktop, keymaps
 | A | daemon/rootd/CLI lifecycle, boot wait, live state, lease IP, ADB start/connect/install/uninstall/shell | fake runtime/LXC/ADB CLI acceptance; `cargo xtask ci` |
 | B | default `none`; on-demand libndk/libhoudini download or local bundle; rootd apply/remove; props; `abilist` verify | rootd apply/remove test, ADB verify CLI smoke; real guest pending |
 | C1 | runtime manifest + registry + `runtime list` | rootd manifest tests, CLI smoke |
-| C2 admin | rootd one-shot `runtime.install/remove`; SHA256SUMS, tamper/staging/reference tests | rootd tests; CLI/pkexec UX still next |
-| C3 binding | schema 2 `runtime_id`/previous; rootd runtime use/rollback; per-instance runtime for container/session; CLI commands; legacy previous derivation | rootd/CLI; default runtime and full migration pending |
+| C2 admin | rootd one-shot `runtime.install/remove`; SHA256SUMS, tamper/staging/reference tests; CLI pkexec wrapper | rootd tests; CLI wrapper compiles; host preflight still next |
+| C3 binding | schema 2 `runtime_id`/previous; rootd runtime use/rollback; per-instance runtime for container/session; CLI use/rollback; legacy previous derivation | CLI smoke a → b → rollback; default runtime/full migration pending |
 
 “Evidence” here is repository-local; live hardware evidence is an explicit gate in F.
 

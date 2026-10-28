@@ -173,6 +173,8 @@ impl From<TranslatorArg> for ArmTranslator {
 #[derive(Debug, Subcommand)]
 enum RuntimeCommand {
     List,
+    Install { bundle: PathBuf },
+    Remove { id: String },
     Use { name: String, runtime: String },
     Rollback { name: String },
 }
@@ -256,6 +258,12 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
         CliCommand::Runtime {
             command: RuntimeCommand::List,
         } => list_runtimes(&socket, cli.json),
+        CliCommand::Runtime {
+            command: RuntimeCommand::Install { bundle },
+        } => admin_runtime("runtime.install", &bundle.display().to_string()),
+        CliCommand::Runtime {
+            command: RuntimeCommand::Remove { id },
+        } => admin_runtime("runtime.remove", &id),
         CliCommand::Runtime {
             command: RuntimeCommand::Use { name, runtime },
         } => use_runtime(&socket, &name, &runtime, cli.json),
@@ -408,6 +416,21 @@ fn translator_install(
         print_translator(result);
     }
     Ok(ExitCode::SUCCESS)
+}
+
+fn admin_runtime(command: &str, argument: &str) -> Result<ExitCode, Box<dyn std::error::Error>> {
+    let binary = std::env::var("BDROID_ROOTD").unwrap_or_else(|_| "bdroid-rootd".to_owned());
+    let status = ProcessCommand::new("pkexec")
+        .arg(binary)
+        .arg("admin")
+        .arg(command)
+        .arg(argument)
+        .status()?;
+    Ok(if status.success() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    })
 }
 
 fn print_binding(result: bdroid_proto::RuntimeBindingResult) {
