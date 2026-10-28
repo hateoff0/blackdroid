@@ -21,9 +21,9 @@ and a BlueStacks-style window — no bloatware, no VM, real kernel speed.
 
 </div>
 
-> **Status: P1 first slice.** `bdroidd` and `bdroid` now exist for doctor, daemon status and
-> the instance registry. Privileged lifecycle (`bdroid-rootd`) and create/start/stop are next.
-> First CLI release target: `0.1` (P1 core).
+> **Status: P1 first slice.** `bdroidd`, `bdroid-rootd` and `bdroid` exist: doctor, daemon
+> status, create/list through the validated root service. Container start/stop and the shell
+> are next. First CLI release target: `0.1` (P1 core).
 
 ## 🧭 At a Glance
 
@@ -71,10 +71,12 @@ Today the developer flow is:
 3 · **Build the first daemon/CLI slice**:
 
 ```sh
-cargo build -p bdroidd -p bdroid-cli
+cargo build -p bdroid-rootd -p bdroidd -p bdroid-cli
+# rootd needs an allowlist; for a dev run use --home/--socket/--config
+./target/debug/bdroid-rootd --config /tmp/rootd.toml &
 ./target/debug/bdroidd &
 ./target/debug/bdroid doctor
-./target/debug/bdroid daemon status
+./target/debug/bdroid create gaming --scale fit
 ./target/debug/bdroid ls
 ```
 

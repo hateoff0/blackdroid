@@ -21,34 +21,44 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::thread;
 
+use bdroid_client::Client;
 use bdroid_core::{
     ensure_private_dir, home as default_home, list_instances, socket_path as default_socket,
 };
 use bdroid_proto::{
     DaemonStatus, ErrorKind, HelloParams, HelloResult, InstanceList, JSONRPC_VERSION,
-    MAX_MESSAGE_BYTES, PROTOCOL_VERSION, Request, Response, RpcError,
+    MAX_MESSAGE_BYTES, PROTOCOL_VERSION, PrepareInstanceParams, PrepareInstanceResult, Request,
+    Response, RpcError,
 };
 
-pub const FEATURES: &[&str] = &["daemon.status", "instance.list"];
+pub const FEATURES: &[&str] = &["daemon.status", "instance.create", "instance.list"];
+
+pub const DEFAULT_ROOTD_SOCKET: &str = "/run/bdroid/rootd.sock";
 
 #[derive(Debug, Clone)]
 pub struct Server {
     home: PathBuf,
     socket: PathBuf,
+    rootd_socket: PathBuf,
     version: String,
 }
 
 impl Server {
-    pub fn new(home: PathBuf, socket: PathBuf) -> Self {
+    pub fn new(home: PathBuf, socket: PathBuf, rootd_socket: PathBuf) -> Self {
         Self {
             home,
             socket,
+            rootd_socket,
             version: env!("CARGO_PKG_VERSION").to_owned(),
         }
     }
 
     pub fn from_env() -> Self {
-        Self::new(default_home(), default_socket())
+        Self::new(
+            default_home(),
+            default_socket(),
+            PathBuf::from(DEFAULT_ROOTD_SOCKET),
+        )
     }
 
     pub fn home(&self) -> &Path {
@@ -57,6 +67,10 @@ impl Server {
 
     pub fn socket(&self) -> &Path {
         &self.socket
+    }
+
+    pub fn rootd_socket(&self) -> &Path {
+        &self.rootd_socket
     }
 
     pub fn bind(&self) -> std::io::Result<UnixListener> {
@@ -172,14 +186,9 @@ impl Server {
                 ok(id, result)
             }
             "daemon.status" => {
-                let count = match list_instances(&self.home) {
+                let count = match self.instances() {
                     Ok(list) => list.instances.len(),
-                    Err(e) => {
-                        return Response::error(
-                            id,
-                            RpcError::new(ErrorKind::Internal, e.to_string()),
-                        );
-                    }
+                    Err(e) => return Response::error(id, e),
                 };
                 let status = DaemonStatus {
                     pid: std::process::id(),
@@ -189,20 +198,59 @@ impl Server {
                 };
                 ok(id, status)
             }
-            "instance.list" => match list_instances(&self.home) {
+            "instance.list" => match self.instances() {
                 Ok(list) => ok(
                     id,
                     InstanceList {
                         instances: list.instances,
                     },
                 ),
-                Err(e) => Response::error(id, RpcError::new(ErrorKind::Internal, e.to_string())),
+                Err(e) => Response::error(id, e),
             },
+            "instance.create" => {
+                let params: PrepareInstanceParams = match request.params() {
+                    Ok(params) => params,
+                    Err(e) => return Response::error(id, e),
+                };
+                match self.prepare_instance(params) {
+                    Ok(result) => ok(id, result),
+                    Err(e) => Response::error(id, e),
+                }
+            }
             other => Response::error(
                 id,
                 RpcError::new(ErrorKind::NotFound, format!("unknown method {other:?}")),
             ),
         }
+    }
+}
+
+impl Server {
+    fn rootd(&self) -> Result<Client, RpcError> {
+        Client::connect(&self.rootd_socket).map_err(|e| {
+            RpcError::new(ErrorKind::RootdUnavailable, e.to_string())
+                .with_hint("start bdroid-rootd and ensure this uid is in /etc/bdroid/rootd.toml")
+        })
+    }
+
+    fn instances(&self) -> Result<InstanceList, RpcError> {
+        match self.rootd() {
+            Ok(mut client) => client
+                .list_instances()
+                .map_err(|e| RpcError::new(ErrorKind::RootdUnavailable, e.to_string())),
+            Err(_) => list_instances(&self.home)
+                .map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string())),
+        }
+    }
+
+    fn prepare_instance(
+        &self,
+        params: PrepareInstanceParams,
+    ) -> Result<PrepareInstanceResult, RpcError> {
+        let mut client = self.rootd()?;
+        client
+            .prepare_instance(&params.name, params.mode, params.scale)
+            .map_err(|e| RpcError::new(ErrorKind::RootdUnavailable, e.to_string()))
     }
 }
 
@@ -226,7 +274,11 @@ mod tests {
 
     fn server() -> (Server, tempfile::TempDir) {
         let dir = tempfile::tempdir().unwrap();
-        let server = Server::new(dir.path().join("home"), dir.path().join("run/bdroidd.sock"));
+        let server = Server::new(
+            dir.path().join("home"),
+            dir.path().join("run/bdroidd.sock"),
+            dir.path().join("run/rootd.sock"),
+        );
         (server, dir)
     }
 

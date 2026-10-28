@@ -1,0 +1,26 @@
+[package]
+name = "bdroid-rootd"
+description = "blackdroid narrow root service: validated instance preparation"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "bdroid-rootd"
+path = "src/main.rs"
+
+[dependencies]
+bdroid-core = { version = "0.0.0", path = "../bdroid-core" }
+bdroid-proto = { version = "0.0.0", path = "../bdroid-proto" }
+nix = { version = "0.30", features = ["socket"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

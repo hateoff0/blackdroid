@@ -17,8 +17,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command as ProcessCommand, ExitCode};
 
 use bdroid_client::Client;
-use bdroid_proto::{DaemonStatus, InstanceList, InstanceState};
-use clap::{Parser, Subcommand};
+use bdroid_proto::{DaemonStatus, DisplayMode, InstanceList, InstanceState, WindowScale};
+use clap::{Parser, Subcommand, ValueEnum};
 use serde::Serialize;
 
 #[derive(Debug, Parser)]
@@ -43,8 +43,48 @@ enum CliCommand {
         #[command(subcommand)]
         command: DaemonCommand,
     },
+    /// Create an instance through bdroidd and bdroid-rootd.
+    Create {
+        name: String,
+        #[arg(long, value_enum, default_value_t = ModeArg::Shell)]
+        mode: ModeArg,
+        #[arg(long, value_enum, default_value_t = ScaleArg::Stretch)]
+        scale: ScaleArg,
+    },
     /// List instances from the daemon registry.
     Ls,
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum ModeArg {
+    Shell,
+    Direct,
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum ScaleArg {
+    Stretch,
+    Fit,
+    Native,
+}
+
+impl From<ModeArg> for DisplayMode {
+    fn from(value: ModeArg) -> Self {
+        match value {
+            ModeArg::Shell => Self::Shell,
+            ModeArg::Direct => Self::Direct,
+        }
+    }
+}
+
+impl From<ScaleArg> for WindowScale {
+    fn from(value: ScaleArg) -> Self {
+        match value {
+            ScaleArg::Stretch => Self::Stretch,
+            ScaleArg::Fit => Self::Fit,
+            ScaleArg::Native => Self::Native,
+        }
+    }
 }
 
 #[derive(Debug, Subcommand)]
@@ -85,6 +125,9 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
         CliCommand::Daemon {
             command: DaemonCommand::Status,
         } => daemon_status(&socket, cli.json),
+        CliCommand::Create { name, mode, scale } => {
+            create_instance(&socket, &name, mode.into(), scale.into(), cli.json)
+        }
         CliCommand::Ls => list_instances(&socket, cli.json),
     }
 }
@@ -149,6 +192,23 @@ fn daemon_status(socket: &Path, json: bool) -> Result<ExitCode, Box<dyn std::err
         println!("version:   {}", status.version);
         println!("protocol:  {}", status.protocol);
         println!("instances: {}", status.instances);
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn create_instance(
+    socket: &Path,
+    name: &str,
+    mode: DisplayMode,
+    scale: WindowScale,
+    json: bool,
+) -> Result<ExitCode, Box<dyn std::error::Error>> {
+    let mut client = Client::connect(socket)?;
+    let result = client.create_instance(name, mode, scale)?;
+    if json {
+        println!("{}", serde_json::to_string_pretty(&result)?);
+    } else {
+        println!("created {}", result.id);
     }
     Ok(ExitCode::SUCCESS)
 }

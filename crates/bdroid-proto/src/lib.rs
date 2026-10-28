@@ -221,6 +221,19 @@ pub struct InstanceList {
     pub instances: Vec<InstanceSummary>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PrepareInstanceParams {
+    pub name: String,
+    pub mode: DisplayMode,
+    pub scale: WindowScale,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PrepareInstanceResult {
+    pub id: String,
+    pub name: String,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DisplayMode {
