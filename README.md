@@ -95,8 +95,9 @@ cargo build -p bdroid-rootd -p bdroidd -p bdroid-cli
 
 ### Delivery order
 
-1. Runtime + patch manager: `stock-multi` for AMD/Intel, `nvidia-multi` for NVIDIA, with
-   capability manifests and image requirements.
+1. Runtime + patch manager and container lifecycle: `stock-multi` for AMD/Intel,
+   `nvidia-multi` for NVIDIA, with capability manifests and image requirements; rootd
+   start/stop plus the user session.
 2. Per-instance ADB: port, keys, install/shell through `bdroidd`.
 3. ARM translators: pinned blobs downloaded on request, applied by `rootd`, `abilist`
    verified.

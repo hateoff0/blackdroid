@@ -53,7 +53,9 @@ the mode itself stays the same validated cfg tuple.
 
 ### Delivery order
 
-1. **Runtime + patch manager** — families, manifests, capabilities, image requirements.
+1. **Runtime + patch manager and container lifecycle** — families, manifests,
+   capabilities, image requirements; `rootd container.start/stop` and the user session make
+   the first useful instance.
 2. **ADB** — a per-instance adb server and port, keys, install/shell; the user daemon owns it.
 3. **ARM translators** — pinned Houdini/NDK blobs, downloaded on request, applied by rootd,
    `abilist` verified.
