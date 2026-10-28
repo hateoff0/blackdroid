@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Doc-harness lint (AGENTS.md `## Appendix: long-form rules`, §2 Evidence rules, §3 Long
+//! Doc lint (AGENTS.md `## Appendix: long-form rules`, §2 Evidence rules, §3 Long
 //! running commands): the agent's working
 //! documents must stay small, and every "verified" must point at a real evidence file.
 //!

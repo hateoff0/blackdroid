@@ -51,7 +51,7 @@ existing runtime/images.
 | Unit | pure logic, schema, validation, state transitions | `cargo test` |
 | Fake process boundary | command construction, JSON-RPC, ADB/translator/rootd ordering | temp dirs, fake `adb`/`lxc-*`/runtime |
 | Contract | installed runtime manifest, patch set, CLI JSON | `cargo xtask ci` + fixtures |
-| Live harness | real Waydroid/LXC/GPU, multi-instance/soak | `../harness` (outside product) |
+| Live host | real Waydroid/LXC/GPU, multi-instance/soak | a disposable host, outside CI |
 | Product E2E | setup → runtime/image → create/start/session/ADB/translator | F gate |
 
 ### Fake fixtures
@@ -81,7 +81,7 @@ No claim without evidence; failures preserve logs.
 
 ### Regression rules
 
-- Every bug fixed gets a test at the lowest layer that can catch it; live bugs get a harness
+- Every bug fixed gets a test at the lowest layer that can catch it; live bugs get a regression
   check or explicit manual evidence.
 - Schema changes need `schema_version`; released-version migrations and `.bak` restore paths
   become mandatory once a released version exists (not at 0.0.0).

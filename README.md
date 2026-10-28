@@ -128,11 +128,11 @@ images = "/var/lib/bdroid/images"
 
 ## 🧩 Capabilities
 
-- **Multi-instance** (S1): a parameterized Waydroid patch-set runs several containers side by side — separate `/data`, network, binder nodes. Proven in the harness for A/B; product lifecycle exists, real runtime install is C2.
+- **Multi-instance** (S1): a parameterized Waydroid patch-set runs several containers side by side — separate `/data`, network, binder nodes. A/B was validated during development; product lifecycle exists, real runtime install is C2.
 - **Runtime bundles** (D1): the exact Waydroid tag + patches, hash-verified, installed under a private prefix; switch and roll back versions. **C1 read-only listing landed; install/use/rollback are next.**
 - **Image catalog** (D3): official A13 system/vendor channels, resumable downloads, sha256 verification. **Not implemented.**
 - **ARM translators** (D7/WS pins): per-instance Houdini/NDK, default off, downloaded on request or local bundle, applied by rootd, `abilist` verified through ADB. **Implemented; real guest validation pending.**
-- **GPU modes** (D18): Mesa on AMD/Intel; NVIDIA via a wrapped upstream setup — A/B proven in the harness; C–G need host assets and per-instance images. **Product image/mode matrix is C4/D.**
+- **GPU modes** (D18): Mesa on AMD/Intel; NVIDIA via a wrapped upstream setup — A/B was validated during development; C–G need host assets and per-instance images. **Product image/mode matrix is C4/D.**
 - **Window & keymaps** (D4/D6): compositor-drawn window, `stretch`/`fit`/`native` scaling, F11, keymap profiles — **not implemented; shell/desktop are after C–F.**
 
 ### Delivery order

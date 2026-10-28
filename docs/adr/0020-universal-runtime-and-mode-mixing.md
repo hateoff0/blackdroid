@@ -80,7 +80,7 @@ guest channel. Shell/desktop precedes neither.
 
 - C–G simultaneous and mixed C–G farms are unrun.
 - Per-instance `images_path` and per-instance vendor images are not implemented in the
-  harness or the daemon.
+  test tools or the daemon.
 - AMD/Intel `stock-multi` has not been run on an NVIDIA-only test host.
 
 ## Alternatives

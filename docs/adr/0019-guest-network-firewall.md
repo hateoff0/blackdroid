@@ -1,7 +1,7 @@
 # 0019 – Guest network: DHCP on the bridge, host firewall integration is the product requirement
 
 - **Status:** accepted (amended 2026-10-28: UFW on nft also needs per-bridge route in/out;
-  see the harness UFW/nft note)
+  see the host firewall notes)
 - **Date:** 2026-10-22
 - **Decisions:** D2 (privilege model), D22 (proof rules); replaces the provisional static
   address applier exported by the S1 experiment (ADR-0018)
