@@ -1,0 +1,18 @@
+[package]
+name = "bdroid-client"
+description = "blackdroid thin JSON-RPC client over the bdroidd Unix socket"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+bdroid-proto = { path = "../bdroid-proto" }
+serde_json = "1"
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

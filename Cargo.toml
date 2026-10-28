@@ -2,16 +2,16 @@
 # blackdroid workspace. Version lives only here (plan 08 §5).
 [workspace]
 resolver = "3"
-members = ["xtask"]
+members = [
+    "xtask",
+    "crates/bdroid-proto",
+    "crates/bdroid-core",
+    "crates/bdroid-client",
+    "crates/bdroidd",
+    "crates/bdroid-cli",
+]
 # Crates land with P1 (plan 01 §3); keep the list in sync with xtask's crate table.
-# - crates/bdroid-proto   protocol types, error kinds, instance schema (no I/O)
-# - crates/bdroid-core    pure logic: Draft/resolver, validation, migrations, catalogs
-# - crates/bdroid-client  async JSON-RPC client over UDS
-# - crates/bdroidd        daemon
-# - crates/bdroid-rootd   root service + admin
-# - crates/bdroid-cli     clap, wizard, formatting
-# - crates/bdroid-shell   smithay compositor + keymap engine
-# - apps/desktop/src-tauri
+# Still to land: crates/bdroid-rootd, crates/bdroid-shell, apps/desktop/src-tauri.
 
 [workspace.package]
 version = "0.0.0"

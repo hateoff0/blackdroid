@@ -1,0 +1,19 @@
+[package]
+name = "bdroid-core"
+description = "blackdroid pure logic: paths, instance names, instance files, validation"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+bdroid-proto = { path = "../bdroid-proto" }
+serde_json = "1"
+toml = "0.8"
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

@@ -1,0 +1,218 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! `bdroid`: thin CLI over `bdroidd`. Each daemon-bound command is one JSON-RPC call.
+
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::todo,
+        clippy::dbg_macro
+    )
+)]
+
+use std::path::{Path, PathBuf};
+use std::process::{Command as ProcessCommand, ExitCode};
+
+use bdroid_client::Client;
+use bdroid_proto::{DaemonStatus, InstanceList, InstanceState};
+use clap::{Parser, Subcommand};
+use serde::Serialize;
+
+#[derive(Debug, Parser)]
+#[command(name = "bdroid", version, about = "blackdroid control CLI")]
+struct Cli {
+    /// Daemon socket (default: $BDROID_SOCKET or the XDG runtime path).
+    #[arg(long, global = true)]
+    socket: Option<PathBuf>,
+    /// Machine-readable output for readers.
+    #[arg(long, global = true)]
+    json: bool,
+    #[command(subcommand)]
+    command: CliCommand,
+}
+
+#[derive(Debug, Subcommand)]
+enum CliCommand {
+    /// Check the host and the daemon without changing anything.
+    Doctor,
+    /// Daemon information.
+    Daemon {
+        #[command(subcommand)]
+        command: DaemonCommand,
+    },
+    /// List instances from the daemon registry.
+    Ls,
+}
+
+#[derive(Debug, Subcommand)]
+enum DaemonCommand {
+    /// Show the daemon version and instance count.
+    Status,
+}
+
+#[derive(Debug, Serialize)]
+struct Check {
+    name: &'static str,
+    ok: bool,
+    detail: String,
+}
+
+#[derive(Debug, Serialize)]
+struct Doctor {
+    ok: bool,
+    socket: String,
+    checks: Vec<Check>,
+}
+
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    match run(cli) {
+        Ok(code) => code,
+        Err(e) => {
+            eprintln!("bdroid: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
+    let socket = cli.socket.unwrap_or_else(bdroid_core::socket_path);
+    match cli.command {
+        CliCommand::Doctor => doctor(&socket, cli.json),
+        CliCommand::Daemon {
+            command: DaemonCommand::Status,
+        } => daemon_status(&socket, cli.json),
+        CliCommand::Ls => list_instances(&socket, cli.json),
+    }
+}
+
+fn doctor(socket: &Path, json: bool) -> Result<ExitCode, Box<dyn std::error::Error>> {
+    let mut checks = Vec::new();
+    checks.push(Check {
+        name: "binder",
+        ok: binder_ready(),
+        detail: "binder module or binderfs mount".to_owned(),
+    });
+    let lxc = ProcessCommand::new("lxc-info").arg("--version").output();
+    checks.push(Check {
+        name: "lxc",
+        ok: lxc.as_ref().is_ok_and(|o| o.status.success()),
+        detail: match lxc {
+            Ok(output) => String::from_utf8_lossy(&output.stdout).trim().to_owned(),
+            Err(e) => e.to_string(),
+        },
+    });
+    let daemon = Client::connect(socket);
+    checks.push(Check {
+        name: "daemon",
+        ok: daemon.is_ok(),
+        detail: match &daemon {
+            Ok(_) => socket.display().to_string(),
+            Err(e) => e.to_string(),
+        },
+    });
+    let report = Doctor {
+        ok: checks.iter().all(|c| c.ok),
+        socket: socket.display().to_string(),
+        checks,
+    };
+    if json {
+        println!("{}", serde_json::to_string_pretty(&report)?);
+    } else {
+        for check in &report.checks {
+            println!(
+                "{}  {:<8} {}",
+                if check.ok { "PASS" } else { "FAIL" },
+                check.name,
+                check.detail
+            );
+        }
+        println!("RESULT: {}", if report.ok { "ok" } else { "failed" });
+    }
+    Ok(if report.ok {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    })
+}
+
+fn daemon_status(socket: &Path, json: bool) -> Result<ExitCode, Box<dyn std::error::Error>> {
+    let mut client = Client::connect(socket)?;
+    let status: DaemonStatus = client.status()?;
+    if json {
+        println!("{}", serde_json::to_string_pretty(&status)?);
+    } else {
+        println!("pid:       {}", status.pid);
+        println!("version:   {}", status.version);
+        println!("protocol:  {}", status.protocol);
+        println!("instances: {}", status.instances);
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn list_instances(socket: &Path, json: bool) -> Result<ExitCode, Box<dyn std::error::Error>> {
+    let mut client = Client::connect(socket)?;
+    let list: InstanceList = client.list_instances()?;
+    if json {
+        println!("{}", serde_json::to_string_pretty(&list)?);
+    } else {
+        for instance in &list.instances {
+            let state = match instance.state {
+                InstanceState::Stopped => "stopped",
+                InstanceState::Starting => "starting",
+                InstanceState::Running => "running",
+                InstanceState::Stopping => "stopping",
+                InstanceState::Frozen => "frozen",
+                InstanceState::Broken => "broken",
+            };
+            let broken = instance.broken.as_deref().unwrap_or("");
+            println!(
+                "{:<32} {:<9} {:<8} {}",
+                instance.id,
+                state,
+                format!("{:?}", instance.display_mode).to_lowercase(),
+                broken
+            );
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn binder_ready() -> bool {
+    if Path::new("/dev/binderfs").exists() || Path::new("/dev/binder").exists() {
+        return true;
+    }
+    if std::fs::read_to_string("/proc/filesystems")
+        .is_ok_and(|text| text.lines().any(|line| line.trim() == "binder"))
+    {
+        return true;
+    }
+    std::fs::read_dir("/dev").is_ok_and(|entries| {
+        entries.flatten().any(|entry| {
+            entry
+                .file_name()
+                .to_str()
+                .is_some_and(|name| name.starts_with("binderfs"))
+        })
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parser_accepts_a_global_socket() {
+        let cli = Cli::try_parse_from(["bdroid", "--socket", "/tmp/x", "ls"]).unwrap();
+        assert_eq!(cli.socket, Some(PathBuf::from("/tmp/x")));
+        assert!(matches!(cli.command, CliCommand::Ls));
+    }
+
+    #[test]
+    fn parser_rejects_unknown_commands() {
+        assert!(Cli::try_parse_from(["bdroid", "frobnicate"]).is_err());
+    }
+}

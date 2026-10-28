@@ -1,0 +1,198 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Thin client for `bdroidd`: one NDJSON request and one response per call.
+
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::todo,
+        clippy::dbg_macro
+    )
+)]
+
+use std::fmt;
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::net::UnixStream;
+use std::path::{Path, PathBuf};
+
+use bdroid_proto::{
+    DaemonStatus, ErrorKind, HelloParams, HelloResult, InstanceList, MAX_MESSAGE_BYTES,
+    PROTOCOL_VERSION, Request, Response, RpcError,
+};
+
+#[derive(Debug)]
+pub enum ClientError {
+    Io(std::io::Error),
+    Json(serde_json::Error),
+    Protocol(String),
+    Rpc(RpcError),
+}
+
+impl fmt::Display for ClientError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Io(e) => write!(f, "{e}"),
+            Self::Json(e) => write!(f, "invalid daemon response: {e}"),
+            Self::Protocol(e) => write!(f, "{e}"),
+            Self::Rpc(e) => write!(f, "{}", e.message),
+        }
+    }
+}
+
+impl std::error::Error for ClientError {}
+
+impl From<std::io::Error> for ClientError {
+    fn from(value: std::io::Error) -> Self {
+        Self::Io(value)
+    }
+}
+
+impl From<RpcError> for ClientError {
+    fn from(value: RpcError) -> Self {
+        Self::Rpc(value)
+    }
+}
+
+pub struct Client {
+    reader: BufReader<UnixStream>,
+    writer: UnixStream,
+    next_id: u64,
+}
+
+impl Client {
+    pub fn connect(path: &Path) -> Result<Self, ClientError> {
+        let stream = UnixStream::connect(path)?;
+        let reader = BufReader::new(stream.try_clone()?);
+        let mut client = Self {
+            reader,
+            writer: stream,
+            next_id: 1,
+        };
+        client.hello()?;
+        Ok(client)
+    }
+
+    pub fn hello(&mut self) -> Result<HelloResult, ClientError> {
+        let params = HelloParams {
+            client: "bdroid-cli".to_owned(),
+            protocol: PROTOCOL_VERSION,
+        };
+        let value = serde_json::to_value(params).map_err(ClientError::Json)?;
+        let response = self.call("hello", Some(value))?;
+        response.into_result().map_err(ClientError::Rpc)
+    }
+
+    pub fn status(&mut self) -> Result<DaemonStatus, ClientError> {
+        let response = self.call("daemon.status", None)?;
+        response.into_result().map_err(ClientError::Rpc)
+    }
+
+    pub fn list_instances(&mut self) -> Result<InstanceList, ClientError> {
+        let response = self.call("instance.list", None)?;
+        response.into_result().map_err(ClientError::Rpc)
+    }
+
+    pub fn socket_path(&self) -> PathBuf {
+        self.writer
+            .peer_addr()
+            .ok()
+            .and_then(|addr| addr.as_pathname().map(Path::to_path_buf))
+            .unwrap_or_default()
+    }
+
+    fn call(
+        &mut self,
+        method: &str,
+        params: Option<serde_json::Value>,
+    ) -> Result<Response, ClientError> {
+        let id = self.next_id;
+        self.next_id = self.next_id.saturating_add(1);
+        let request = Request::new(id, method, params);
+        let mut line = serde_json::to_vec(&request).map_err(ClientError::Json)?;
+        line.push(b'\n');
+        if line.len() > MAX_MESSAGE_BYTES {
+            return Err(ClientError::Protocol(
+                "request exceeds the 1 MiB limit".to_owned(),
+            ));
+        }
+        self.writer.write_all(&line)?;
+        self.writer.flush()?;
+
+        let mut response_line = Vec::new();
+        let read = self.reader.read_until(b'\n', &mut response_line)?;
+        if read == 0 {
+            return Err(ClientError::Protocol("daemon closed the socket".to_owned()));
+        }
+        if response_line.len() > MAX_MESSAGE_BYTES + 1 {
+            return Err(ClientError::Protocol(
+                "response exceeds the 1 MiB limit".to_owned(),
+            ));
+        }
+        let response: Response =
+            serde_json::from_slice(&response_line).map_err(ClientError::Json)?;
+        if response.id != id {
+            return Err(ClientError::Protocol(format!(
+                "response id {} does not match request id {id}",
+                response.id
+            )));
+        }
+        Ok(response)
+    }
+}
+
+impl ClientError {
+    pub fn kind(&self) -> Option<ErrorKind> {
+        match self {
+            Self::Rpc(e) => Some(e.data.kind),
+            _ => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{BufRead, BufReader, Write};
+    use std::os::unix::net::UnixListener;
+    use std::thread;
+
+    #[test]
+    fn handshake_then_status_and_list() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("bdroidd.sock");
+        let listener = UnixListener::bind(&path).unwrap();
+        let server = thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut writer = stream;
+            for (id, method, result) in [
+                (
+                    1,
+                    "hello",
+                    serde_json::json!({"protocol": 1, "daemon_version": "test", "features": []}),
+                ),
+                (
+                    2,
+                    "daemon.status",
+                    serde_json::json!({"pid": 1, "version": "test", "protocol": 1, "instances": 0}),
+                ),
+                (3, "instance.list", serde_json::json!({"instances": []})),
+            ] {
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                let req: Request = serde_json::from_str(&line).unwrap();
+                assert_eq!(req.id, id);
+                assert_eq!(req.method, method);
+                let response = Response::ok(id, result);
+                writeln!(writer, "{}", serde_json::to_string(&response).unwrap()).unwrap();
+            }
+        });
+        let mut client = Client::connect(&path).unwrap();
+        assert_eq!(client.status().unwrap().instances, 0);
+        assert!(client.list_instances().unwrap().instances.is_empty());
+        server.join().unwrap();
+    }
+}

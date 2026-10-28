@@ -21,8 +21,9 @@ and a BlueStacks-style window — no bloatware, no VM, real kernel speed.
 
 </div>
 
-> **Status: P0 bootstrap.** The repository is a green workspace with CI, lints and decision
-> records (ADRs). No user-visible binary exists yet. First CLI release target: `0.1` (P1 core).
+> **Status: P1 first slice.** `bdroidd` and `bdroid` now exist for doctor, daemon status and
+> the instance registry. Privileged lifecycle (`bdroid-rootd`) and create/start/stop are next.
+> First CLI release target: `0.1` (P1 core).
 
 ## 🧭 At a Glance
 
@@ -67,7 +68,17 @@ Today the developer flow is:
 
 1 · **Clone** the repository and `cd blackdroid`.
 2 · **Toolchain**: `rustup` reads `rust-toolchain.toml`; `cargo install cargo-deny`.
-3 · **Verify**: `cargo xtask ci` is green.
+3 · **Build the first daemon/CLI slice**:
+
+```sh
+cargo build -p bdroidd -p bdroid-cli
+./target/debug/bdroidd &
+./target/debug/bdroid doctor
+./target/debug/bdroid daemon status
+./target/debug/bdroid ls
+```
+
+4 · **Verify**: `cargo test --workspace` and the xtask gates are green.
 
 ## 🧩 Capabilities
 

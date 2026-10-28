@@ -1,0 +1,283 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! `bdroidd`: the unprivileged user daemon. It owns the instance directory registry
+//! and serves the JSON-RPC socket; privileged lifecycle operations belong to `bdroid-rootd`.
+
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::todo,
+        clippy::dbg_macro
+    )
+)]
+
+use std::fs;
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::fs::{FileTypeExt, PermissionsExt};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::{Path, PathBuf};
+use std::thread;
+
+use bdroid_core::{
+    ensure_private_dir, home as default_home, list_instances, socket_path as default_socket,
+};
+use bdroid_proto::{
+    DaemonStatus, ErrorKind, HelloParams, HelloResult, InstanceList, JSONRPC_VERSION,
+    MAX_MESSAGE_BYTES, PROTOCOL_VERSION, Request, Response, RpcError,
+};
+
+pub const FEATURES: &[&str] = &["daemon.status", "instance.list"];
+
+#[derive(Debug, Clone)]
+pub struct Server {
+    home: PathBuf,
+    socket: PathBuf,
+    version: String,
+}
+
+impl Server {
+    pub fn new(home: PathBuf, socket: PathBuf) -> Self {
+        Self {
+            home,
+            socket,
+            version: env!("CARGO_PKG_VERSION").to_owned(),
+        }
+    }
+
+    pub fn from_env() -> Self {
+        Self::new(default_home(), default_socket())
+    }
+
+    pub fn home(&self) -> &Path {
+        &self.home
+    }
+
+    pub fn socket(&self) -> &Path {
+        &self.socket
+    }
+
+    pub fn bind(&self) -> std::io::Result<UnixListener> {
+        if let Some(parent) = self.socket.parent() {
+            ensure_private_dir(parent)?;
+        }
+        if self.socket.exists() {
+            let meta = fs::metadata(&self.socket)?;
+            if !meta.file_type().is_socket() {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::AlreadyExists,
+                    format!("{} exists and is not a socket", self.socket.display()),
+                ));
+            }
+            fs::remove_file(&self.socket)?;
+        }
+        let listener = UnixListener::bind(&self.socket)?;
+        fs::set_permissions(&self.socket, fs::Permissions::from_mode(0o600))?;
+        Ok(listener)
+    }
+
+    pub fn serve(&self) -> std::io::Result<()> {
+        let listener = self.bind()?;
+        for stream in listener.incoming() {
+            let stream = match stream {
+                Ok(stream) => stream,
+                Err(e) => {
+                    eprintln!("bdroidd: accept: {e}");
+                    continue;
+                }
+            };
+            let server = self.clone();
+            thread::spawn(move || {
+                if let Err(e) = server.connection(stream) {
+                    eprintln!("bdroidd: connection: {e}");
+                }
+            });
+        }
+        Ok(())
+    }
+
+    fn connection(&self, stream: UnixStream) -> std::io::Result<()> {
+        let mut reader = BufReader::new(stream.try_clone()?);
+        let mut writer = stream;
+        let mut hello_seen = false;
+        loop {
+            let mut line = Vec::new();
+            let read = reader.read_until(b'\n', &mut line)?;
+            if read == 0 {
+                return Ok(());
+            }
+            if line.len() > MAX_MESSAGE_BYTES + 1 {
+                let response = Response::error(
+                    0,
+                    RpcError::new(ErrorKind::InvalidParams, "message exceeds the 1 MiB limit"),
+                );
+                write_response(&mut writer, &response)?;
+                return Ok(());
+            }
+            let response = match serde_json::from_slice::<Request>(&line) {
+                Ok(request) => self.handle(&request, &mut hello_seen),
+                Err(e) => Response::error(
+                    0,
+                    RpcError::new(
+                        ErrorKind::InvalidParams,
+                        format!("invalid JSON-RPC request: {e}"),
+                    ),
+                ),
+            };
+            write_response(&mut writer, &response)?;
+        }
+    }
+
+    pub fn handle(&self, request: &Request, hello_seen: &mut bool) -> Response {
+        let id = request.id;
+        if request.jsonrpc != JSONRPC_VERSION {
+            return Response::error(
+                id,
+                RpcError::new(ErrorKind::InvalidParams, "jsonrpc must be \"2.0\""),
+            );
+        }
+        if !*hello_seen && request.method != "hello" {
+            return Response::error(
+                id,
+                RpcError::new(ErrorKind::ProtoMismatch, "the first command must be hello"),
+            );
+        }
+        match request.method.as_str() {
+            "hello" => {
+                let params: HelloParams = match request.params() {
+                    Ok(params) => params,
+                    Err(e) => return Response::error(id, e),
+                };
+                if params.protocol != PROTOCOL_VERSION {
+                    return Response::error(
+                        id,
+                        RpcError::new(
+                            ErrorKind::ProtoMismatch,
+                            format!(
+                                "client protocol {} does not match daemon protocol {PROTOCOL_VERSION}",
+                                params.protocol
+                            ),
+                        )
+                        .with_hint("restart the client with the daemon version"),
+                    );
+                }
+                *hello_seen = true;
+                let result = HelloResult {
+                    protocol: PROTOCOL_VERSION,
+                    daemon_version: self.version.clone(),
+                    features: FEATURES.iter().map(|f| (*f).to_owned()).collect(),
+                };
+                ok(id, result)
+            }
+            "daemon.status" => {
+                let count = match list_instances(&self.home) {
+                    Ok(list) => list.instances.len(),
+                    Err(e) => {
+                        return Response::error(
+                            id,
+                            RpcError::new(ErrorKind::Internal, e.to_string()),
+                        );
+                    }
+                };
+                let status = DaemonStatus {
+                    pid: std::process::id(),
+                    version: self.version.clone(),
+                    protocol: PROTOCOL_VERSION,
+                    instances: count,
+                };
+                ok(id, status)
+            }
+            "instance.list" => match list_instances(&self.home) {
+                Ok(list) => ok(
+                    id,
+                    InstanceList {
+                        instances: list.instances,
+                    },
+                ),
+                Err(e) => Response::error(id, RpcError::new(ErrorKind::Internal, e.to_string())),
+            },
+            other => Response::error(
+                id,
+                RpcError::new(ErrorKind::NotFound, format!("unknown method {other:?}")),
+            ),
+        }
+    }
+}
+
+fn ok<T: serde::Serialize>(id: u64, value: T) -> Response {
+    match serde_json::to_value(value) {
+        Ok(value) => Response::ok(id, value),
+        Err(e) => Response::error(id, RpcError::new(ErrorKind::Internal, e.to_string())),
+    }
+}
+
+fn write_response(stream: &mut UnixStream, response: &Response) -> std::io::Result<()> {
+    let mut line = serde_json::to_vec(response).map_err(std::io::Error::other)?;
+    line.push(b'\n');
+    stream.write_all(&line)?;
+    stream.flush()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn server() -> (Server, tempfile::TempDir) {
+        let dir = tempfile::tempdir().unwrap();
+        let server = Server::new(dir.path().join("home"), dir.path().join("run/bdroidd.sock"));
+        (server, dir)
+    }
+
+    fn hello(server: &Server, seen: &mut bool) -> Response {
+        let request = Request::new(
+            1,
+            "hello",
+            Some(serde_json::json!({"client": "test", "protocol": PROTOCOL_VERSION})),
+        );
+        server.handle(&request, seen)
+    }
+
+    #[test]
+    fn hello_is_required_and_negotiates() {
+        let (server, _dir) = server();
+        let mut seen = false;
+        let response = server.handle(&Request::new(1, "instance.list", None), &mut seen);
+        assert_eq!(response.error.unwrap().data.kind, ErrorKind::ProtoMismatch);
+        let response = hello(&server, &mut seen);
+        assert!(seen);
+        let result: HelloResult = response.into_result().unwrap();
+        assert_eq!(result.protocol, PROTOCOL_VERSION);
+        assert!(result.features.contains(&"instance.list".to_owned()));
+    }
+
+    #[test]
+    fn status_and_empty_list_work() {
+        let (server, _dir) = server();
+        let mut seen = false;
+        hello(&server, &mut seen);
+        let status = server.handle(&Request::new(2, "daemon.status", None), &mut seen);
+        let status: DaemonStatus = status.into_result().unwrap();
+        assert_eq!(status.instances, 0);
+        let list = server.handle(&Request::new(3, "instance.list", None), &mut seen);
+        let list: InstanceList = list.into_result().unwrap();
+        assert!(list.instances.is_empty());
+    }
+
+    #[test]
+    fn instance_registry_is_read_from_disk() {
+        let (server, _dir) = server();
+        let id = "gaming";
+        let dir = bdroid_core::instance_dir(server.home(), id);
+        std::fs::create_dir_all(&dir).unwrap();
+        let cfg = bdroid_core::default_config(&bdroid_core::InstanceName::new(id).unwrap());
+        std::fs::write(dir.join("instance.toml"), toml::to_string(&cfg).unwrap()).unwrap();
+        let mut seen = false;
+        hello(&server, &mut seen);
+        let response = server.handle(&Request::new(2, "instance.list", None), &mut seen);
+        let list: InstanceList = response.into_result().unwrap();
+        assert_eq!(list.instances.len(), 1);
+        assert_eq!(list.instances[0].id, id);
+    }
+}

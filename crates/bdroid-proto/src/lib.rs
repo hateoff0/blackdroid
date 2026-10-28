@@ -1,0 +1,319 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Protocol types for the `bdroidd` socket. No I/O and no process spawning live here.
+
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::todo,
+        clippy::dbg_macro
+    )
+)]
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+pub const PROTOCOL_VERSION: u32 = 1;
+pub const JSONRPC_VERSION: &str = "2.0";
+pub const MAX_MESSAGE_BYTES: usize = 1024 * 1024;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ErrorKind {
+    InvalidParams,
+    NotFound,
+    Exists,
+    State,
+    Precondition,
+    AuthDenied,
+    Cancelled,
+    RootdUnavailable,
+    DaemonUnavailable,
+    ProtoMismatch,
+    StartFailed,
+    Internal,
+}
+
+impl ErrorKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::InvalidParams => "E_INVALID_PARAMS",
+            Self::NotFound => "E_NOT_FOUND",
+            Self::Exists => "E_EXISTS",
+            Self::State => "E_STATE",
+            Self::Precondition => "E_PRECONDITION",
+            Self::AuthDenied => "E_AUTH_DENIED",
+            Self::Cancelled => "E_CANCELLED",
+            Self::RootdUnavailable => "E_ROOTD_UNAVAILABLE",
+            Self::DaemonUnavailable => "E_DAEMON_UNAVAILABLE",
+            Self::ProtoMismatch => "E_PROTO_MISMATCH",
+            Self::StartFailed => "E_START_FAILED",
+            Self::Internal => "E_INTERNAL",
+        }
+    }
+
+    /// JSON-RPC reserved codes for transport-level problems; the product kind travels in
+    /// `data.kind`, so the numeric code is only the category.
+    pub fn code(self) -> i32 {
+        match self {
+            Self::InvalidParams => -32602,
+            Self::DaemonUnavailable | Self::RootdUnavailable => -32001,
+            Self::ProtoMismatch => -32002,
+            Self::NotFound => -32004,
+            Self::Exists => -32005,
+            Self::State => -32006,
+            Self::Precondition => -32007,
+            Self::AuthDenied => -32008,
+            Self::Cancelled => -32009,
+            Self::StartFailed => -32010,
+            Self::Internal => -32603,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RpcError {
+    pub code: i32,
+    pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hint: Option<String>,
+    pub data: ErrorData,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ErrorData {
+    pub kind: ErrorKind,
+}
+
+impl RpcError {
+    pub fn new(kind: ErrorKind, message: impl Into<String>) -> Self {
+        Self {
+            code: kind.code(),
+            message: message.into(),
+            hint: None,
+            data: ErrorData { kind },
+        }
+    }
+
+    pub fn with_hint(mut self, hint: impl Into<String>) -> Self {
+        self.hint = Some(hint.into());
+        self
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Request {
+    pub jsonrpc: String,
+    pub id: u64,
+    pub method: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub params: Option<Value>,
+}
+
+impl Request {
+    pub fn new(id: u64, method: impl Into<String>, params: Option<Value>) -> Self {
+        Self {
+            jsonrpc: JSONRPC_VERSION.to_owned(),
+            id,
+            method: method.into(),
+            params,
+        }
+    }
+
+    pub fn params<T: for<'de> Deserialize<'de>>(&self) -> Result<T, RpcError> {
+        let value = self.params.clone().unwrap_or(Value::Null);
+        serde_json::from_value(value)
+            .map_err(|e| RpcError::new(ErrorKind::InvalidParams, e.to_string()))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Response {
+    pub jsonrpc: String,
+    pub id: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<RpcError>,
+}
+
+impl Response {
+    pub fn ok(id: u64, result: Value) -> Self {
+        Self {
+            jsonrpc: JSONRPC_VERSION.to_owned(),
+            id,
+            result: Some(result),
+            error: None,
+        }
+    }
+
+    pub fn error(id: u64, error: RpcError) -> Self {
+        Self {
+            jsonrpc: JSONRPC_VERSION.to_owned(),
+            id,
+            result: None,
+            error: Some(error),
+        }
+    }
+
+    pub fn into_result<T: for<'de> Deserialize<'de>>(self) -> Result<T, RpcError> {
+        if let Some(error) = self.error {
+            return Err(error);
+        }
+        let value = self.result.ok_or_else(|| {
+            RpcError::new(
+                ErrorKind::Internal,
+                "daemon returned neither result nor error",
+            )
+        })?;
+        serde_json::from_value(value)
+            .map_err(|e| RpcError::new(ErrorKind::Internal, format!("invalid result: {e}")))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HelloParams {
+    pub client: String,
+    pub protocol: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HelloResult {
+    pub protocol: u32,
+    pub daemon_version: String,
+    pub features: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DaemonStatus {
+    pub pid: u32,
+    pub version: String,
+    pub protocol: u32,
+    pub instances: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InstanceState {
+    Stopped,
+    Starting,
+    Running,
+    Stopping,
+    Frozen,
+    Broken,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InstanceSummary {
+    pub id: String,
+    pub name: String,
+    pub state: InstanceState,
+    pub display_mode: DisplayMode,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub broken: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InstanceList {
+    pub instances: Vec<InstanceSummary>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DisplayMode {
+    Shell,
+    Direct,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WindowScale {
+    Stretch,
+    Fit,
+    Native,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InstanceConfig {
+    pub schema_version: u32,
+    pub instance: InstanceSection,
+    pub display: DisplaySection,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InstanceSection {
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DisplaySection {
+    pub mode: DisplayMode,
+    pub scale: WindowScale,
+}
+
+impl InstanceConfig {
+    pub fn new(name: impl Into<String>) -> Self {
+        Self {
+            schema_version: 1,
+            instance: InstanceSection { name: name.into() },
+            display: DisplaySection {
+                mode: DisplayMode::Shell,
+                scale: WindowScale::Stretch,
+            },
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn request_round_trips_with_params() {
+        let req = Request::new(
+            7,
+            "hello",
+            Some(serde_json::json!({"client":"test","protocol":1})),
+        );
+        let text = serde_json::to_string(&req).unwrap();
+        let parsed: Request = serde_json::from_str(&text).unwrap();
+        assert_eq!(parsed, req);
+        let params: HelloParams = parsed.params().unwrap();
+        assert_eq!(params.protocol, PROTOCOL_VERSION);
+    }
+
+    #[test]
+    fn error_keeps_the_stable_kind() {
+        let err = RpcError::new(ErrorKind::NotFound, "no such instance");
+        let value = serde_json::to_value(&err).unwrap();
+        assert_eq!(value["data"]["kind"], "not_found");
+        assert_eq!(value["code"], -32004);
+        assert_eq!(err.data.kind.as_str(), "E_NOT_FOUND");
+    }
+
+    #[test]
+    fn instance_schema_defaults_to_stretch() {
+        let cfg = InstanceConfig::new("gaming");
+        assert_eq!(cfg.display.mode, DisplayMode::Shell);
+        assert_eq!(cfg.display.scale, WindowScale::Stretch);
+        let text = toml_like(&cfg);
+        assert!(text.contains("schema_version = 1"));
+        assert!(text.contains("scale = \"stretch\""));
+    }
+
+    fn toml_like(cfg: &InstanceConfig) -> String {
+        // The daemon owns TOML via bdroid-core; this keeps proto's test dependency-free.
+        format!(
+            "schema_version = {}\nscale = \"{}\"",
+            cfg.schema_version,
+            match cfg.display.scale {
+                WindowScale::Stretch => "stretch",
+                WindowScale::Fit => "fit",
+                WindowScale::Native => "native",
+            }
+        )
+    }
+}
