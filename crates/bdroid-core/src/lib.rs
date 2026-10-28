@@ -33,6 +33,7 @@ pub enum CoreError {
     Io(io::Error),
     Toml(String),
     Config(String),
+    NotFound(String),
 }
 
 impl fmt::Display for CoreError {
@@ -41,6 +42,7 @@ impl fmt::Display for CoreError {
             Self::Io(e) => write!(f, "{e}"),
             Self::Toml(e) => write!(f, "invalid instance.toml: {e}"),
             Self::Config(e) => write!(f, "invalid instance: {e}"),
+            Self::NotFound(e) => write!(f, "not found: {e}"),
         }
     }
 }

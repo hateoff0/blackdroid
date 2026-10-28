@@ -924,6 +924,196 @@ fn write_response(stream: &mut UnixStream, response: &Response) -> std::io::Resu
     stream.flush()
 }
 
+pub fn install_runtime(bundle: &Path, runtimes: &Path) -> Result<(), bdroid_core::CoreError> {
+    let source = fs::canonicalize(bundle)?;
+    if !source.is_dir() {
+        return Err(bdroid_core::CoreError::Config(
+            "runtime bundle is not a directory".to_owned(),
+        ));
+    }
+    let manifest_text = fs::read_to_string(source.join("runtime.toml"))?;
+    let manifest: bdroid_core::RuntimeManifest =
+        toml::from_str(&manifest_text).map_err(|e| bdroid_core::CoreError::Toml(e.to_string()))?;
+    bdroid_core::validate_runtime_manifest(&manifest, &manifest.id)?;
+    validate_runtime_files(&source, &manifest)?;
+    fs::create_dir_all(runtimes)?;
+    let target = runtimes.join(&manifest.id);
+    if target.exists() {
+        return Err(bdroid_core::CoreError::Config(format!(
+            "runtime {} is already installed",
+            manifest.id
+        )));
+    }
+    let staging_root = runtimes.join(".staging");
+    fs::create_dir_all(&staging_root)?;
+    let staging = staging_root.join(format!("{}-{}", manifest.id, std::process::id()));
+    let _ = fs::remove_dir_all(&staging);
+    let result = (|| {
+        copy_runtime_tree(&source, &staging)?;
+        if !staging.join(&manifest.entry).is_file() {
+            return Err(bdroid_core::CoreError::Config(format!(
+                "runtime entry {} is missing",
+                manifest.entry
+            )));
+        }
+        fs::rename(&staging, &target)?;
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = fs::remove_dir_all(&staging);
+    }
+    result
+}
+
+fn validate_runtime_files(
+    source: &Path,
+    manifest: &bdroid_core::RuntimeManifest,
+) -> Result<(), bdroid_core::CoreError> {
+    use sha2::Digest;
+    let sums_path = source.join("SHA256SUMS");
+    let sums = fs::read(&sums_path)?;
+    let actual_bundle = format!("{:x}", sha2::Sha256::digest(&sums));
+    if actual_bundle != manifest.bundle_sha256 {
+        return Err(bdroid_core::CoreError::Config(format!(
+            "bundle hash mismatch: expected {}, got {actual_bundle}",
+            manifest.bundle_sha256
+        )));
+    }
+    let text = String::from_utf8(sums)
+        .map_err(|e| bdroid_core::CoreError::Config(format!("SHA256SUMS is not UTF-8: {e}")))?;
+    let mut listed = std::collections::BTreeSet::new();
+    for line in text.lines() {
+        let mut parts = line.split_whitespace();
+        let expected = parts
+            .next()
+            .ok_or_else(|| bdroid_core::CoreError::Config("malformed SHA256SUMS".to_owned()))?;
+        let relative = parts
+            .next()
+            .ok_or_else(|| bdroid_core::CoreError::Config("malformed SHA256SUMS".to_owned()))?;
+        let path = Path::new(relative);
+        if path.is_absolute() || path.components().any(|c| c.as_os_str() == "..") {
+            return Err(bdroid_core::CoreError::Config(format!(
+                "SHA256SUMS path {relative:?} escapes the bundle"
+            )));
+        }
+        let file = source.join(path);
+        let meta = fs::symlink_metadata(&file)?;
+        if meta.file_type().is_symlink() || !meta.is_file() {
+            return Err(bdroid_core::CoreError::Config(format!(
+                "runtime file {relative:?} is missing or not a regular file"
+            )));
+        }
+        let actual = format!("{:x}", sha2::Sha256::digest(fs::read(&file)?));
+        if actual != expected {
+            return Err(bdroid_core::CoreError::Config(format!(
+                "hash mismatch for {relative}: expected {expected}, got {actual}"
+            )));
+        }
+        listed.insert(relative.to_owned());
+    }
+    for entry in walk_files(source)? {
+        let relative = entry
+            .strip_prefix(source)
+            .map_err(|_| bdroid_core::CoreError::Config("bundle path escaped".to_owned()))?
+            .display()
+            .to_string();
+        if relative == "SHA256SUMS" || relative == "runtime.toml" {
+            continue;
+        }
+        if !listed.contains(&relative) {
+            return Err(bdroid_core::CoreError::Config(format!(
+                "SHA256SUMS does not cover {relative}"
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn walk_files(root: &Path) -> Result<Vec<PathBuf>, bdroid_core::CoreError> {
+    let mut files = Vec::new();
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        for entry in fs::read_dir(&dir)? {
+            let entry = entry?;
+            let meta = fs::symlink_metadata(entry.path())?;
+            if meta.file_type().is_symlink() {
+                return Err(bdroid_core::CoreError::Config(format!(
+                    "runtime bundle contains a symlink: {}",
+                    entry.path().display()
+                )));
+            }
+            if meta.is_dir() {
+                stack.push(entry.path());
+            } else {
+                files.push(entry.path());
+            }
+        }
+    }
+    files.sort();
+    Ok(files)
+}
+
+fn copy_runtime_tree(source: &Path, destination: &Path) -> Result<(), bdroid_core::CoreError> {
+    fs::create_dir_all(destination)?;
+    for entry in fs::read_dir(source)? {
+        let entry = entry?;
+        let meta = fs::symlink_metadata(entry.path())?;
+        let target = destination.join(entry.file_name());
+        if meta.file_type().is_symlink() {
+            return Err(bdroid_core::CoreError::Config(
+                "runtime bundle contains a symlink".to_owned(),
+            ));
+        }
+        if meta.is_dir() {
+            copy_runtime_tree(&entry.path(), &target)?;
+        } else {
+            fs::copy(entry.path(), &target)?;
+        }
+    }
+    Ok(())
+}
+
+pub fn remove_runtime(
+    id: &str,
+    runtimes: &Path,
+    home: &Path,
+) -> Result<(), bdroid_core::CoreError> {
+    if id.is_empty() || id == "." || id == ".." || id.contains('/') || id.contains('\\') {
+        return Err(bdroid_core::CoreError::Config(format!(
+            "invalid runtime id {id:?}"
+        )));
+    }
+    let target = runtimes.join(id);
+    if !target.is_dir() {
+        return Err(bdroid_core::CoreError::NotFound(format!(
+            "runtime {id} is not installed"
+        )));
+    }
+    let target = fs::canonicalize(&target)?;
+    let instances = home.join("instances");
+    if let Ok(entries) = fs::read_dir(&instances) {
+        for entry in entries.flatten() {
+            let Some(instance_id) = entry.file_name().to_str().map(str::to_owned) else {
+                continue;
+            };
+            let Ok(record) = bdroid_core::load_instance(home, &instance_id) else {
+                continue;
+            };
+            if let Some(runtime) = record.config.runtime {
+                let path = fs::canonicalize(&runtime.waydroid)
+                    .unwrap_or_else(|_| PathBuf::from(runtime.waydroid));
+                if path.starts_with(&target) {
+                    return Err(bdroid_core::CoreError::Config(format!(
+                        "runtime {id} is in use by {instance_id}"
+                    )));
+                }
+            }
+        }
+    }
+    fs::remove_dir_all(&target)?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1122,6 +1312,108 @@ mod tests {
         );
         let cfg_text = std::fs::read_to_string(home.join("gaming/waydroid.cfg")).unwrap();
         assert!(!cfg_text.contains("ro.product.cpu.abilist"));
+    }
+
+    fn write_bundle(root: &Path, tamper: bool) -> PathBuf {
+        use sha2::Digest;
+        let bundle = root.join("bundle");
+        std::fs::create_dir_all(bundle.join("waydroid")).unwrap();
+        std::fs::write(bundle.join("waydroid/waydroid.py"), "print('ok')\n").unwrap();
+        let payload = std::fs::read(bundle.join("waydroid/waydroid.py")).unwrap();
+        let digest = format!("{:x}", sha2::Sha256::digest(&payload));
+        std::fs::write(
+            bundle.join("SHA256SUMS"),
+            format!("{digest}  waydroid/waydroid.py\n"),
+        )
+        .unwrap();
+        let sums = std::fs::read(bundle.join("SHA256SUMS")).unwrap();
+        let bundle_hash = format!("{:x}", sha2::Sha256::digest(&sums));
+        let manifest = format!(
+            r#"schema_version = 1
+id = "test-runtime"
+family = "nvidia"
+waydroid_version = "1.6.3"
+base = "a33a5c0"
+entry = "waydroid/waydroid.py"
+python = "/usr/bin/python3"
+bundle_sha256 = "{bundle_hash}"
+capabilities = ["multi-instance"]
+modes = ["A"]
+[patch_set]
+name = "test"
+patches = 27
+tree = "cec29ae"
+sha256 = "abc"
+[wdn]
+version = "0.2.0-rc10"
+precondition_sha256 = "def"
+[images]
+system = "official-a13"
+vendor = "nvidia-a13"
+"#
+        );
+        std::fs::write(bundle.join("runtime.toml"), manifest).unwrap();
+        if tamper {
+            std::fs::write(bundle.join("waydroid/waydroid.py"), "print('tampered')\n").unwrap();
+        }
+        bundle
+    }
+
+    #[test]
+    fn installs_and_removes_an_unreferenced_runtime() {
+        let dir = tempfile::tempdir().unwrap();
+        let bundle = write_bundle(dir.path(), false);
+        let runtimes = dir.path().join("runtimes");
+        let home = dir.path().join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        install_runtime(&bundle, &runtimes).unwrap();
+        assert!(runtimes.join("test-runtime/waydroid/waydroid.py").is_file());
+        assert!(
+            !runtimes
+                .join(".staging")
+                .read_dir()
+                .map(|mut d| d.next().is_some())
+                .unwrap_or(false)
+        );
+        remove_runtime("test-runtime", &runtimes, &home).unwrap();
+        assert!(!runtimes.join("test-runtime").exists());
+    }
+
+    #[test]
+    fn refuses_a_tampered_runtime_and_leaves_no_partial_install() {
+        let dir = tempfile::tempdir().unwrap();
+        let bundle = write_bundle(dir.path(), true);
+        let runtimes = dir.path().join("runtimes");
+        let error = install_runtime(&bundle, &runtimes).unwrap_err();
+        assert!(error.to_string().contains("hash mismatch"));
+        assert!(!runtimes.join("test-runtime").exists());
+    }
+
+    #[test]
+    fn refuses_to_remove_a_referenced_runtime() {
+        let dir = tempfile::tempdir().unwrap();
+        let bundle = write_bundle(dir.path(), false);
+        let runtimes = dir.path().join("runtimes");
+        let home = dir.path().join("home");
+        std::fs::create_dir_all(home.join("instances/gaming")).unwrap();
+        install_runtime(&bundle, &runtimes).unwrap();
+        let mut cfg =
+            bdroid_core::default_config(&bdroid_core::InstanceName::new("gaming").unwrap());
+        cfg.runtime = Some(bdroid_proto::RuntimeSection {
+            python: "/usr/bin/python3".to_owned(),
+            waydroid: runtimes
+                .join("test-runtime/waydroid/waydroid.py")
+                .display()
+                .to_string(),
+        });
+        std::fs::write(
+            home.join("instances/gaming/instance.toml"),
+            toml::to_string(&cfg).unwrap(),
+        )
+        .unwrap();
+        let error = remove_runtime("test-runtime", &runtimes, &home).unwrap_err();
+        assert!(error.to_string().contains("in use"));
+        assert!(runtimes.join("test-runtime").exists());
     }
 
     #[test]

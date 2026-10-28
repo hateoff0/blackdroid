@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! `bdroid-rootd`: run the narrow privileged service in the foreground.
+//! `bdroid-rootd`: run the narrow privileged service, or one admin operation.
 
 #![cfg_attr(
     not(test),
@@ -16,27 +16,36 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use bdroid_rootd::{
-    ALLOWLIST, DEFAULT_HOME, DEFAULT_SOCKET, RootdServer, load_allowlist, load_runtime,
+    ALLOWLIST, DEFAULT_HOME, DEFAULT_RUNTIMES, DEFAULT_SOCKET, RootdServer, install_runtime,
+    load_allowlist, load_runtime, remove_runtime,
 };
 
 fn main() -> ExitCode {
+    let argv: Vec<String> = std::env::args().skip(1).collect();
+    if argv.first().is_some_and(|arg| arg == "admin") {
+        return admin(&argv[1..]);
+    }
+    service(argv)
+}
+
+fn service(argv: Vec<String>) -> ExitCode {
     let mut home = PathBuf::from(DEFAULT_HOME);
+    let mut runtimes = PathBuf::from(DEFAULT_RUNTIMES);
     let mut socket = PathBuf::from(DEFAULT_SOCKET);
     let mut config = PathBuf::from(ALLOWLIST);
-    let mut runtimes_dir = None;
-    let mut args = std::env::args().skip(1);
+    let mut args = argv.into_iter();
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--home" => match args.next() {
                 Some(value) => home = PathBuf::from(value),
                 None => return usage(),
             },
-            "--socket" => match args.next() {
-                Some(value) => socket = PathBuf::from(value),
+            "--runtimes-dir" => match args.next() {
+                Some(value) => runtimes = PathBuf::from(value),
                 None => return usage(),
             },
-            "--runtimes-dir" => match args.next() {
-                Some(value) => runtimes_dir = Some(PathBuf::from(value)),
+            "--socket" => match args.next() {
+                Some(value) => socket = PathBuf::from(value),
                 None => return usage(),
             },
             "--config" => match args.next() {
@@ -45,7 +54,9 @@ fn main() -> ExitCode {
             },
             "-h" | "--help" => {
                 println!(
-                    "bdroid-rootd [--home DIR] [--runtimes-dir DIR] [--socket PATH] [--config PATH]"
+                    "bdroid-rootd [--home DIR] [--runtimes-dir DIR] [--socket PATH] [--config PATH]\n\
+                     bdroid-rootd admin runtime.install <bundle>\n\
+                     bdroid-rootd admin runtime.remove <id>"
                 );
                 return ExitCode::SUCCESS;
             }
@@ -78,10 +89,8 @@ fn main() -> ExitCode {
             config.display()
         );
     }
-    let mut server = RootdServer::with_runtime(home, socket, allow, runtime);
-    if let Some(dir) = runtimes_dir {
-        server = server.with_runtimes_dir(dir);
-    }
+    let server =
+        RootdServer::with_runtime(home, socket, allow, runtime).with_runtimes_dir(runtimes);
     eprintln!(
         "bdroid-rootd {} listening on {}",
         env!("CARGO_PKG_VERSION"),
@@ -94,6 +103,69 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+fn admin(argv: &[String]) -> ExitCode {
+    if !nix::unistd::geteuid().is_root() {
+        eprintln!("bdroid-rootd: admin operations require root (pkexec or sudo)");
+        return ExitCode::from(3);
+    }
+    let Some(command) = argv.first() else {
+        return admin_usage();
+    };
+    let mut home = PathBuf::from(DEFAULT_HOME);
+    let mut runtimes = PathBuf::from(DEFAULT_RUNTIMES);
+    let mut argument: Option<PathBuf> = None;
+    let mut args = argv.iter().skip(1);
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--home" => match args.next() {
+                Some(value) => home = PathBuf::from(value),
+                None => return admin_usage(),
+            },
+            "--runtimes-dir" => match args.next() {
+                Some(value) => runtimes = PathBuf::from(value),
+                None => return admin_usage(),
+            },
+            value => {
+                if argument.is_some() {
+                    return admin_usage();
+                }
+                argument = Some(PathBuf::from(value));
+            }
+        }
+    }
+    let Some(argument) = argument else {
+        return admin_usage();
+    };
+    let result = match command.as_str() {
+        "runtime.install" => install_runtime(&argument, &runtimes),
+        "runtime.remove" => {
+            let Some(id) = argument.file_name().and_then(|name| name.to_str()) else {
+                return admin_usage();
+            };
+            remove_runtime(id, &runtimes, &home)
+        }
+        _ => return admin_usage(),
+    };
+    match result {
+        Ok(()) => {
+            println!("{command}: ok");
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("bdroid-rootd: {command}: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn admin_usage() -> ExitCode {
+    eprintln!(
+        "bdroid-rootd admin runtime.install <bundle> [--runtimes-dir DIR] [--home DIR]\n\
+         bdroid-rootd admin runtime.remove <id> [--runtimes-dir DIR] [--home DIR]"
+    );
+    ExitCode::from(2)
 }
 
 fn usage() -> ExitCode {
