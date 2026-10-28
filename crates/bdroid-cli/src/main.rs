@@ -17,7 +17,10 @@ use std::path::{Path, PathBuf};
 use std::process::{Command as ProcessCommand, ExitCode};
 
 use bdroid_client::Client;
-use bdroid_proto::{DaemonStatus, DisplayMode, InstanceList, InstanceState, WindowScale};
+use bdroid_proto::{
+    ArmTranslator, DaemonStatus, DisplayMode, InstanceList, InstanceState, TranslatorInstallParams,
+    TranslatorResult, WindowScale,
+};
 use clap::{Parser, Subcommand, ValueEnum};
 use serde::Serialize;
 
@@ -61,6 +64,11 @@ enum CliCommand {
     Adb {
         #[command(subcommand)]
         command: AdbCommand,
+    },
+    /// ARM translator installation.
+    Translator {
+        #[command(subcommand)]
+        command: TranslatorCommand,
     },
     /// List instances from the daemon registry.
     Ls,
@@ -125,6 +133,39 @@ enum AdbCommand {
 }
 
 #[derive(Debug, Subcommand)]
+enum TranslatorCommand {
+    Install {
+        name: String,
+        #[arg(long, value_enum, default_value_t = TranslatorArg::Libndk)]
+        translator: TranslatorArg,
+        /// Local extracted translator payload under ~/.local/share/bdroid/translators.
+        #[arg(long)]
+        source: Option<PathBuf>,
+    },
+    Remove {
+        name: String,
+    },
+    Verify {
+        name: String,
+    },
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum TranslatorArg {
+    Libndk,
+    Libhoudini,
+}
+
+impl From<TranslatorArg> for ArmTranslator {
+    fn from(value: TranslatorArg) -> Self {
+        match value {
+            TranslatorArg::Libndk => Self::Libndk,
+            TranslatorArg::Libhoudini => Self::Libhoudini,
+        }
+    }
+}
+
+#[derive(Debug, Subcommand)]
 enum DaemonCommand {
     /// Show the daemon version and instance count.
     Status,
@@ -186,6 +227,20 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
         CliCommand::Adb {
             command: AdbCommand::Shell { name, args },
         } => adb_shell(&socket, &name, args),
+        CliCommand::Translator {
+            command:
+                TranslatorCommand::Install {
+                    name,
+                    translator,
+                    source,
+                },
+        } => translator_install(&socket, &name, translator.into(), source, cli.json),
+        CliCommand::Translator {
+            command: TranslatorCommand::Remove { name },
+        } => translator_remove(&socket, &name, cli.json),
+        CliCommand::Translator {
+            command: TranslatorCommand::Verify { name },
+        } => translator_verify(&socket, &name),
         CliCommand::Ls => list_instances(&socket, cli.json),
     }
 }
@@ -290,6 +345,78 @@ fn adb_op(
         println!("{}", serde_json::to_string_pretty(&result)?);
     } else {
         println!("{} adb port {} {}", result.id, result.port, result.state);
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn print_translator(result: TranslatorResult) {
+    println!(
+        "{} translator {} {}",
+        result.id,
+        translator_name(result.translator),
+        result.state
+    );
+}
+
+fn translator_name(translator: ArmTranslator) -> &'static str {
+    match translator {
+        ArmTranslator::None => "none",
+        ArmTranslator::Libndk => "libndk",
+        ArmTranslator::Libhoudini => "libhoudini",
+    }
+}
+
+fn translator_install(
+    socket: &Path,
+    name: &str,
+    translator: ArmTranslator,
+    source: Option<PathBuf>,
+    json: bool,
+) -> Result<ExitCode, Box<dyn std::error::Error>> {
+    let params = TranslatorInstallParams {
+        name: name.to_owned(),
+        translator,
+        source: source.map(|path| path.display().to_string()),
+        source_home: String::new(),
+    };
+    let mut client = Client::connect(socket)?;
+    let result = client.translator_apply(params)?;
+    if json {
+        println!("{}", serde_json::to_string_pretty(&result)?);
+    } else {
+        print_translator(result);
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn translator_verify(socket: &Path, name: &str) -> Result<ExitCode, Box<dyn std::error::Error>> {
+    let mut client = Client::connect(socket)?;
+    let result = client.adb_shell(
+        name,
+        vec!["getprop".to_owned(), "ro.product.cpu.abilist".to_owned()],
+    )?;
+    let abilist = result.output.trim();
+    let ok = abilist.split(',').any(|abi| abi == "arm64-v8a")
+        && abilist.split(',').any(|abi| abi == "armeabi-v7a");
+    println!("{name} abilist: {abilist}");
+    Ok(if ok {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    })
+}
+
+fn translator_remove(
+    socket: &Path,
+    name: &str,
+    json: bool,
+) -> Result<ExitCode, Box<dyn std::error::Error>> {
+    let mut client = Client::connect(socket)?;
+    let result = client.translator_remove(name)?;
+    if json {
+        println!("{}", serde_json::to_string_pretty(&result)?);
+    } else {
+        print_translator(result);
     }
     Ok(ExitCode::SUCCESS)
 }

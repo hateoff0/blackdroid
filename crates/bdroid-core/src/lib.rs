@@ -219,6 +219,7 @@ pub fn default_config(name: &InstanceName) -> InstanceConfig {
             scale: WindowScale::Stretch,
         },
         adb: bdroid_proto::AdbSection::default(),
+        translator: bdroid_proto::ArmTranslator::None,
         runtime: None,
     }
 }

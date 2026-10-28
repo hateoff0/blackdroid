@@ -24,7 +24,8 @@ use bdroid_proto::{
     AdbInstallParams, AdbOpParams, AdbOutput, AdbPackageParams, AdbResult, AdbShellParams,
     DaemonStatus, DisplayMode, ErrorKind, HelloParams, HelloResult, InstanceList, InstanceOpParams,
     InstanceOpResult, InstanceStatus, MAX_MESSAGE_BYTES, PROTOCOL_VERSION, PrepareInstanceParams,
-    PrepareInstanceResult, Request, Response, RpcError, WindowScale,
+    PrepareInstanceResult, Request, Response, RpcError, TranslatorInstallParams,
+    TranslatorRemoveParams, TranslatorResult, WindowScale,
 };
 
 #[derive(Debug)]
@@ -164,6 +165,24 @@ impl Client {
             package: package.to_owned(),
         };
         self.adb_call("adb.uninstall", params)
+    }
+
+    pub fn translator_apply(
+        &mut self,
+        params: TranslatorInstallParams,
+    ) -> Result<TranslatorResult, ClientError> {
+        let value = serde_json::to_value(params).map_err(ClientError::Json)?;
+        let response = self.call("translator.apply", Some(value))?;
+        response.into_result().map_err(ClientError::Rpc)
+    }
+
+    pub fn translator_remove(&mut self, name: &str) -> Result<TranslatorResult, ClientError> {
+        let params = TranslatorRemoveParams {
+            name: name.to_owned(),
+        };
+        let value = serde_json::to_value(params).map_err(ClientError::Json)?;
+        let response = self.call("translator.remove", Some(value))?;
+        response.into_result().map_err(ClientError::Rpc)
     }
 
     pub fn adb_shell(&mut self, name: &str, args: Vec<String>) -> Result<AdbOutput, ClientError> {

@@ -269,6 +269,15 @@ pub enum WindowScale {
     Native,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ArmTranslator {
+    #[default]
+    None,
+    Libndk,
+    Libhoudini,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InstanceConfig {
     pub schema_version: u32,
@@ -276,6 +285,8 @@ pub struct InstanceConfig {
     pub display: DisplaySection,
     #[serde(default)]
     pub adb: AdbSection,
+    #[serde(default)]
+    pub translator: ArmTranslator,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub runtime: Option<RuntimeSection>,
 }
@@ -338,6 +349,26 @@ pub struct AdbOutput {
     pub output: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TranslatorInstallParams {
+    pub name: String,
+    pub translator: ArmTranslator,
+    pub source: Option<String>,
+    pub source_home: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TranslatorRemoveParams {
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TranslatorResult {
+    pub id: String,
+    pub translator: ArmTranslator,
+    pub state: String,
+}
+
 impl InstanceConfig {
     pub fn new(name: impl Into<String>) -> Self {
         Self {
@@ -348,6 +379,7 @@ impl InstanceConfig {
                 scale: WindowScale::Stretch,
             },
             adb: AdbSection::default(),
+            translator: ArmTranslator::None,
             runtime: None,
         }
     }
