@@ -178,8 +178,18 @@ impl From<TranslatorArg> for ArmTranslator {
 #[derive(Debug, Subcommand)]
 enum ImageCommand {
     List,
-    Install { bundle: PathBuf },
-    Remove { id: String },
+    Install {
+        bundle: PathBuf,
+    },
+    Remove {
+        id: String,
+    },
+    Use {
+        name: String,
+        system: String,
+        #[arg(long)]
+        vendor: Option<String>,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -291,6 +301,14 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
         CliCommand::Image {
             command: ImageCommand::Remove { id },
         } => admin_operation("image.remove", &id),
+        CliCommand::Image {
+            command:
+                ImageCommand::Use {
+                    name,
+                    system,
+                    vendor,
+                },
+        } => use_image(&socket, &name, &system, vendor, cli.json),
         CliCommand::Ls => list_instances(&socket, cli.json),
     }
 }
@@ -452,6 +470,30 @@ fn admin_operation(command: &str, argument: &str) -> Result<ExitCode, Box<dyn st
     } else {
         ExitCode::FAILURE
     })
+}
+
+fn use_image(
+    socket: &Path,
+    name: &str,
+    system: &str,
+    vendor: Option<String>,
+    json: bool,
+) -> Result<ExitCode, Box<dyn std::error::Error>> {
+    let mut client = Client::connect(socket)?;
+    let result = client.use_image(bdroid_proto::ImageUseParams {
+        name: name.to_owned(),
+        system: system.to_owned(),
+        vendor,
+    })?;
+    if json {
+        println!("{}", serde_json::to_string_pretty(&result)?);
+    } else {
+        println!(
+            "{} images {} / {}",
+            result.name, result.image_system, result.image_vendor
+        );
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 fn list_images(socket: &Path, json: bool) -> Result<ExitCode, Box<dyn std::error::Error>> {

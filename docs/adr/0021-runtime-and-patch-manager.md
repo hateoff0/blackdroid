@@ -255,8 +255,8 @@ daemon/CLI `bdroid runtime list`, broken entries. C2 admin landed in rootd:
 removal refusal. C3 binding/use/rollback landed in rootd/CLI: schema 2 `runtime_id`,
 per-instance runtime resolution for container/session, legacy previous derivation. Still next:
 pkexec/CLI install UX is wrapped (`bdroid runtime install/remove`), host checks (C2),
-default-runtime preference (C3), image download/binding (C4), desktop (C5). Image
-registry/list and local bundle install/remove are implemented. No released-user migration exists
+default-runtime preference (C3), image download and live binding validation (C4), desktop (C5). Image
+registry/list, local bundle install/remove and per-instance image binding are implemented. No released-user migration exists
 at 0.0.0; development schema 1 can be recreated or converted. The existing `rootd.toml [runtime]` and
 `instance.toml [runtime]` remain the development bootstrap until C3. See
 [`../status.md`](../status.md).

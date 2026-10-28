@@ -29,12 +29,13 @@ use bdroid_core::{
     list_runtime_manifests,
 };
 use bdroid_proto::{
-    ArmTranslator, DaemonStatus, ErrorKind, HelloParams, HelloResult, ImageInfo, ImageList,
-    InstanceList, InstanceOpParams, InstanceOpResult, InstanceState, InstanceStatus,
-    JSONRPC_VERSION, MAX_MESSAGE_BYTES, PROTOCOL_VERSION, PrepareInstanceParams,
-    PrepareInstanceResult, Request, Response, RpcError, RuntimeBindingResult, RuntimeFamily,
-    RuntimeInfo, RuntimeList, RuntimeRollbackParams, RuntimeSection, RuntimeUseParams,
-    TranslatorInstallParams, TranslatorRemoveParams, TranslatorResult,
+    ArmTranslator, DaemonStatus, ErrorKind, HelloParams, HelloResult, ImageBindingResult,
+    ImageInfo, ImageList, ImageUseParams, InstanceList, InstanceOpParams, InstanceOpResult,
+    InstanceState, InstanceStatus, JSONRPC_VERSION, MAX_MESSAGE_BYTES, PROTOCOL_VERSION,
+    PrepareInstanceParams, PrepareInstanceResult, Request, Response, RpcError,
+    RuntimeBindingResult, RuntimeFamily, RuntimeInfo, RuntimeList, RuntimeRollbackParams,
+    RuntimeSection, RuntimeUseParams, TranslatorInstallParams, TranslatorRemoveParams,
+    TranslatorResult,
 };
 use nix::sys::socket::{getsockopt, sockopt::PeerCredentials};
 use serde::{Deserialize, Serialize};
@@ -46,6 +47,7 @@ pub const FEATURES: &[&str] = &[
     "instance.list",
     "instance.prepare",
     "image.list",
+    "image.use",
     "instance.runtime",
     "runtime.list",
     "translator.apply",
@@ -371,6 +373,15 @@ impl RootdServer {
                     }
                 }
             }
+            "image.use" => match request.params::<ImageUseParams>() {
+                Ok(params) => match self.use_image(&params) {
+                    Ok(result) => ok(id, result),
+                    Err(e) => {
+                        Response::error(id, RpcError::new(ErrorKind::Precondition, e.to_string()))
+                    }
+                },
+                Err(e) => Response::error(id, e),
+            },
             "image.list" => match self.images() {
                 Ok(list) => ok(id, list),
                 Err(e) => Response::error(id, RpcError::new(ErrorKind::Internal, e.to_string())),
@@ -617,6 +628,76 @@ impl RootdServer {
             )));
         }
         Ok(())
+    }
+
+    fn use_image(
+        &self,
+        params: &ImageUseParams,
+    ) -> Result<ImageBindingResult, bdroid_core::CoreError> {
+        let name = InstanceName::new(&params.name)?;
+        let status = self.status(name.as_str())?;
+        if status.state != InstanceState::Stopped {
+            return Err(bdroid_core::CoreError::Config(format!(
+                "instance {} must be stopped before an image change",
+                name.as_str()
+            )));
+        }
+        let vendor = params
+            .vendor
+            .clone()
+            .unwrap_or_else(|| params.system.clone());
+        for id in [&params.system, &vendor] {
+            bdroid_core::load_image_manifest(&self.images_dir, id)?;
+            for image in ["system.img", "vendor.img"] {
+                let path = self.images_dir.join(id).join(image);
+                let meta = fs::symlink_metadata(&path)?;
+                if meta.file_type().is_symlink() || !meta.is_file() {
+                    return Err(bdroid_core::CoreError::Config(format!(
+                        "image {id} has no regular {image}"
+                    )));
+                }
+            }
+        }
+        let mut record = bdroid_core::load_instance(&self.home, name.as_str())?;
+        self.apply_image_view(name.as_str(), &params.system, &vendor)?;
+        record.config.image_system = Some(params.system.clone());
+        record.config.image_vendor = Some(vendor.clone());
+        let text = toml::to_string(&record.config)
+            .map_err(|e| bdroid_core::CoreError::Toml(e.to_string()))?;
+        let path = bdroid_core::instance_file(&self.home, name.as_str());
+        let temporary = path.with_extension("toml.tmp");
+        fs::write(&temporary, text)?;
+        fs::rename(&temporary, &path)?;
+        Ok(ImageBindingResult {
+            name: name.as_str().to_owned(),
+            image_system: params.system.clone(),
+            image_vendor: vendor,
+        })
+    }
+
+    fn apply_image_view(
+        &self,
+        name: &str,
+        system: &str,
+        vendor: &str,
+    ) -> Result<(), bdroid_core::CoreError> {
+        let dir = instance_dir(&self.home, name);
+        let cfg = dir.join("waydroid.cfg");
+        if !cfg.is_file() {
+            return Err(bdroid_core::CoreError::Config(format!(
+                "instance {name} has no waydroid.cfg; recreate it"
+            )));
+        }
+        let view = dir.join(".bdroid-images");
+        let staging = dir.join(".bdroid-images.tmp");
+        let _ = fs::remove_dir_all(&staging);
+        fs::create_dir_all(&staging)?;
+        for (file, id) in [("system.img", system), ("vendor.img", vendor)] {
+            std::os::unix::fs::symlink(self.images_dir.join(id).join(file), staging.join(file))?;
+        }
+        let _ = fs::remove_dir_all(&view);
+        fs::rename(&staging, &view)?;
+        set_cfg_value(&cfg, "waydroid", "images_path", &view.display().to_string())
     }
 
     fn images(&self) -> Result<ImageList, bdroid_core::CoreError> {
@@ -1110,6 +1191,47 @@ fn read_translator_props(
         props.push((*key, value.to_owned()));
     }
     Ok(props)
+}
+
+fn set_cfg_value(
+    path: &Path,
+    section: &str,
+    key: &str,
+    value: &str,
+) -> Result<(), bdroid_core::CoreError> {
+    let text = fs::read_to_string(path)?;
+    let mut lines: Vec<String> = Vec::new();
+    let mut in_section = false;
+    let mut done = false;
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('[') {
+            if in_section && !done {
+                lines.push(format!("{key} = {value}"));
+                done = true;
+            }
+            in_section = trimmed == format!("[{section}]");
+        }
+        if in_section && !done && trimmed.starts_with(&format!("{key} =")) {
+            lines.push(format!("{key} = {value}"));
+            done = true;
+            continue;
+        }
+        if in_section && !done && trimmed.starts_with(&format!("{key}=")) {
+            lines.push(format!("{key} = {value}"));
+            done = true;
+            continue;
+        }
+        lines.push(line.to_owned());
+    }
+    if in_section && !done {
+        lines.push(format!("{key} = {value}"));
+    } else if !done {
+        lines.push(format!("[{section}]"));
+        lines.push(format!("{key} = {value}"));
+    }
+    fs::write(path, format!("{}\n", lines.join("\n")))?;
+    Ok(())
 }
 
 fn update_cfg_properties(
@@ -1831,6 +1953,41 @@ vendor = "nvidia-a13"
         let error = remove_runtime("test-runtime", &runtimes, &home).unwrap_err();
         assert!(error.to_string().contains("in use"));
         assert!(runtimes.join("test-runtime").exists());
+    }
+
+    #[test]
+    fn image_view_links_the_bound_images_and_updates_the_cfg() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        let images = dir.path().join("images");
+        for (id, system, vendor) in [
+            ("system-a", b"s".as_slice(), b"v".as_slice()),
+            ("vendor-b", b"v2".as_slice(), b"v2".as_slice()),
+        ] {
+            let image = images.join(id);
+            std::fs::create_dir_all(&image).unwrap();
+            std::fs::write(image.join("system.img"), system).unwrap();
+            std::fs::write(image.join("vendor.img"), vendor).unwrap();
+        }
+        let instance = home.join("instances/gaming");
+        std::fs::create_dir_all(&instance).unwrap();
+        std::fs::write(instance.join("waydroid.cfg"), "[waydroid]\narch = x86_64\n").unwrap();
+        let server = RootdServer::new(home.clone(), dir.path().join("run/rootd.sock"), vec![1000])
+            .with_images_dir(images);
+        server
+            .apply_image_view("gaming", "system-a", "vendor-b")
+            .unwrap();
+        let view = instance.join(".bdroid-images");
+        assert_eq!(
+            std::fs::read_link(view.join("system.img")).unwrap(),
+            dir.path().join("images/system-a/system.img")
+        );
+        assert_eq!(
+            std::fs::read_link(view.join("vendor.img")).unwrap(),
+            dir.path().join("images/vendor-b/vendor.img")
+        );
+        let cfg = std::fs::read_to_string(instance.join("waydroid.cfg")).unwrap();
+        assert!(cfg.contains(&format!("images_path = {}", view.display())));
     }
 
     #[test]

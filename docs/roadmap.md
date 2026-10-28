@@ -96,13 +96,13 @@ Acceptance:
 - dev-bootstrap conversion and rollback evidence (not a released-user migration).
 
 Depends on: C2. Risks: rootd/daemon ownership of instance state. Remaining acceptance:
-running-switch refusal, default selection, image binding.
+running-switch refusal, default selection, image binding through the CLI.
 
 ### C4 — image sets and capability resolution
 
-**Status:** image registry/list and local bundle install/remove implemented (manifest, hash,
-size, atomic staging, in-use refusal). Still pending: network download/resume, per-instance
-image binding, capability resolution, mixed A/B + C–G.
+**Status:** image registry/list, local bundle install/remove, and per-instance binding
+(`image use`, `.bdroid-images` view, cfg `images_path`) implemented. Still pending: network
+download/resume, capability resolution, live Waydroid validation, mixed A/B + C–G.
 
 **Goal.** Pick the right system/vendor pair per instance, so modes stop sharing one vendor
 image.
@@ -123,7 +123,7 @@ Acceptance:
 - missing/wrong image → `E_PRECONDITION` + remedy; no substitution;
 - tampered image refused; disk checks; unused remove.
 
-Depends on: C3. Risks: image size/download, per-instance `images_path` integration, NVIDIA
+Depends on: C3. Risks: image size/download, live `images_path` integration, NVIDIA
 vendor image provenance.
 
 ### D — C–G GPU modes

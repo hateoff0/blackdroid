@@ -79,8 +79,8 @@ guest channel. Shell/desktop precedes neither.
 ## Not verified
 
 - C–G simultaneous and mixed C–G farms are unrun.
-- Per-instance `images_path` and per-instance vendor images are not implemented in the
-  test tools or the daemon.
+- Per-instance `images_path` and image binding exist in the daemon; live Waydroid validation
+  and mixed A/B + C–G are unrun.
 - AMD/Intel `stock-multi` has not been run on an NVIDIA-only test host.
 
 ## Alternatives

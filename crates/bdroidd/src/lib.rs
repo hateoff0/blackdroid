@@ -32,17 +32,19 @@ use bdroid_core::{
 };
 use bdroid_proto::{
     AdbInstallParams, AdbOpParams, AdbOutput, AdbPackageParams, AdbResult, AdbShellParams,
-    ArmTranslator, DaemonStatus, ErrorKind, HelloParams, HelloResult, ImageList, InstanceList,
-    InstanceOpParams, InstanceOpResult, InstanceState, InstanceStatus, JSONRPC_VERSION,
-    MAX_MESSAGE_BYTES, PROTOCOL_VERSION, PrepareInstanceParams, PrepareInstanceResult, Request,
-    Response, RpcError, RuntimeBindingResult, RuntimeList, RuntimeRollbackParams, RuntimeUseParams,
-    TranslatorInstallParams, TranslatorRemoveParams, TranslatorResult,
+    ArmTranslator, DaemonStatus, ErrorKind, HelloParams, HelloResult, ImageBindingResult,
+    ImageList, ImageUseParams, InstanceList, InstanceOpParams, InstanceOpResult, InstanceState,
+    InstanceStatus, JSONRPC_VERSION, MAX_MESSAGE_BYTES, PROTOCOL_VERSION, PrepareInstanceParams,
+    PrepareInstanceResult, Request, Response, RpcError, RuntimeBindingResult, RuntimeList,
+    RuntimeRollbackParams, RuntimeUseParams, TranslatorInstallParams, TranslatorRemoveParams,
+    TranslatorResult,
 };
 
 pub const FEATURES: &[&str] = &[
     "daemon.status",
     "instance.create",
     "image.list",
+    "image.use",
     "instance.list",
     "runtime.list",
     "runtime.rollback",
@@ -272,6 +274,16 @@ impl Server {
                 }
                 Err(e) => Response::error(id, e),
             },
+            "image.use" => {
+                let params: ImageUseParams = match request.params() {
+                    Ok(params) => params,
+                    Err(e) => return Response::error(id, e),
+                };
+                match self.use_image(params) {
+                    Ok(result) => ok(id, result),
+                    Err(e) => Response::error(id, e),
+                }
+            }
             "image.list" => match self.images() {
                 Ok(list) => ok(id, list),
                 Err(e) => Response::error(id, e),
@@ -502,6 +514,13 @@ impl Server {
             }
             std::thread::sleep(Duration::from_secs(1));
         }
+    }
+
+    fn use_image(&self, params: ImageUseParams) -> Result<ImageBindingResult, RpcError> {
+        let mut client = self.rootd()?;
+        client
+            .use_image(params)
+            .map_err(|e| RpcError::new(ErrorKind::Precondition, e.to_string()))
     }
 
     fn images(&self) -> Result<ImageList, RpcError> {
