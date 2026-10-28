@@ -93,6 +93,18 @@ cargo build -p bdroid-rootd -p bdroidd -p bdroid-cli
   driver-change detection (`gpu refresh`).
 - **Window & keymaps** (D4/D6): compositor-drawn window, `stretch`/`fit`/`native` scaling (free aspect or letterbox), F11, keymap profiles (`tap`, `dpad`, `aim`, `fire`) injecting `wl_touch`.
 
+### Delivery order
+
+1. Runtime + patch manager: `stock-multi` for AMD/Intel, `nvidia-multi` for NVIDIA, with
+   capability manifests and image requirements.
+2. Per-instance ADB: port, keys, install/shell through `bdroidd`.
+3. ARM translators: pinned blobs downloaded on request, applied by `rootd`, `abilist`
+   verified.
+4. `bdroid-shell` and the desktop UI.
+
+The shell and desktop do not block ADB or translator work. Mixed A/B + C–G on one farm is
+gated on per-instance vendor image sets, not on the multi-instance patch (ADR-0006).
+
 ## 🖥️ Host Requirements
 
 **Required**
