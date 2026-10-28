@@ -17,7 +17,8 @@ bdroid runtime status|patches ID            # planned
 bdroid runtime install BUNDLE               # pkexec admin (implemented)
 bdroid runtime remove                      # pkexec admin (implemented)
 bdroid runtime default|use|rollback        # use/rollback implemented; default planned
-bdroid image list|install|remove            # planned
+bdroid image list                          # implemented (read-only)
+bdroid image install|remove                 # planned
 bdroid show-full-ui NAME                    # planned
 ```
 

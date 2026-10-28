@@ -428,6 +428,27 @@ pub struct RuntimeList {
     pub runtimes: Vec<RuntimeInfo>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImageInfo {
+    pub id: String,
+    pub android: String,
+    pub variant: String,
+    pub channel: String,
+    pub system_sha256: String,
+    pub vendor_sha256: String,
+    #[serde(default)]
+    pub system_size: u64,
+    #[serde(default)]
+    pub vendor_size: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub broken: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImageList {
+    pub images: Vec<ImageInfo>,
+}
+
 impl InstanceConfig {
     pub fn new(name: impl Into<String>) -> Self {
         Self {

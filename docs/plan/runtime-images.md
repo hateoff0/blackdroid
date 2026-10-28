@@ -57,8 +57,9 @@ remove only after a stopped-state check and ownership check.
 ## Binding (C3)
 
 Instance records `runtime_id`; resolution is requested → default → host recommendation.
-Implemented: rootd per-instance resolution, `runtime use/rollback`, previous ID; default and
-full migration are pending.
+Implemented: rootd per-instance resolution, `runtime use/rollback`, previous ID; default is
+pending. No released-user migration: 0.0.0 development schema 1 can be recreated or converted
+with `runtime use`.
 Family/mode/image validation happens before rootd. Switching requires stopped; previous
 binding is recorded for rollback. No `current` symlink.
 
@@ -76,8 +77,9 @@ images/<id>/
   - C–G: official vendor image;
   - M: official.
 - Per-instance `image_system`/`image_vendor`; mixed A/B + C–G uses separate vendor images.
-- Downloader in `bdroidd` only: HTTPS, resume, size limit, sha256, disk-space check; admin
-  `image.install`; rootd never has network.
+- Implemented: read-only `image.toml` registry and `bdroid image list`.
+- Still pending: downloader in `bdroidd` (HTTPS, resume, size limit, sha256, disk-space
+  check); admin `image.install`; rootd never has network.
 - Remove unused image; in-use or runtime-required image refused.
 
 ## Capability resolution

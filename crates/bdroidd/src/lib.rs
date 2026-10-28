@@ -32,7 +32,7 @@ use bdroid_core::{
 };
 use bdroid_proto::{
     AdbInstallParams, AdbOpParams, AdbOutput, AdbPackageParams, AdbResult, AdbShellParams,
-    ArmTranslator, DaemonStatus, ErrorKind, HelloParams, HelloResult, InstanceList,
+    ArmTranslator, DaemonStatus, ErrorKind, HelloParams, HelloResult, ImageList, InstanceList,
     InstanceOpParams, InstanceOpResult, InstanceState, InstanceStatus, JSONRPC_VERSION,
     MAX_MESSAGE_BYTES, PROTOCOL_VERSION, PrepareInstanceParams, PrepareInstanceResult, Request,
     Response, RpcError, RuntimeBindingResult, RuntimeList, RuntimeRollbackParams, RuntimeUseParams,
@@ -42,6 +42,7 @@ use bdroid_proto::{
 pub const FEATURES: &[&str] = &[
     "daemon.status",
     "instance.create",
+    "image.list",
     "instance.list",
     "runtime.list",
     "runtime.rollback",
@@ -271,6 +272,10 @@ impl Server {
                 }
                 Err(e) => Response::error(id, e),
             },
+            "image.list" => match self.images() {
+                Ok(list) => ok(id, list),
+                Err(e) => Response::error(id, e),
+            },
             "runtime.use" => {
                 let params: RuntimeUseParams = match request.params() {
                     Ok(params) => params,
@@ -497,6 +502,13 @@ impl Server {
             }
             std::thread::sleep(Duration::from_secs(1));
         }
+    }
+
+    fn images(&self) -> Result<ImageList, RpcError> {
+        let mut client = self.rootd()?;
+        client
+            .list_images()
+            .map_err(|e| RpcError::new(ErrorKind::RootdUnavailable, e.to_string()))
     }
 
     fn use_runtime(&self, name: &str, runtime_id: &str) -> Result<RuntimeBindingResult, RpcError> {

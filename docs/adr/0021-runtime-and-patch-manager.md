@@ -229,7 +229,9 @@ Readers accept `--json`. Errors use stable kinds plus a one-line hint. Install s
 ### 10. Migration and compatibility
 
 - `runtime.toml` and `instance.toml` carry `schema_version`; unknown versions are refused.
-- Schema 1 instance migration is one-way; keep a `.bak`.
+- There is no released-user schema migration at 0.0.0. Schema 1 is a development bootstrap;
+  delete/recreate an instance or convert it with `runtime use`. Once a released version exists,
+  schema changes need one-way migrations and a `.bak`.
 - Patch sets are immutable provenance; rebasing upstream produces a new runtime ID, never an
   in-place patch.
 - The current development `[runtime]` in `rootd.toml` remains only as a bootstrap setting for
@@ -241,7 +243,7 @@ Readers accept `--json`. Errors use stable kinds plus a one-line hint. Install s
 |---|---|---|
 | C1 | manifest, registry, `runtime list/status`, read-only | CLI lists a hand-installed bundle; broken manifest is reported, not fatal |
 | C2 | admin `runtime install/remove`, hash/atomicity | tampered bundle refused; no partial dir; remove-unused |
-| C3 | instance `runtime_id`/image binding, use/rollback, migration | stopped switch, running refusal, rollback, broken binding |
+| C3 | instance `runtime_id`/image binding, use/rollback, dev-bootstrap conversion | stopped switch, running refusal, rollback, broken binding |
 | C4 | image sets and capability resolution (D) | A/B NVIDIA, C–G official, mixed per-instance image |
 | C5 | desktop runtime manager and wizard | same states/actions as CLI; no silent update |
 
@@ -253,7 +255,9 @@ daemon/CLI `bdroid runtime list`, broken entries. C2 admin landed in rootd:
 removal refusal. C3 binding/use/rollback landed in rootd/CLI: schema 2 `runtime_id`,
 per-instance runtime resolution for container/session, legacy previous derivation. Still next:
 pkexec/CLI install UX is wrapped (`bdroid runtime install/remove`), host checks (C2),
-default-runtime preference and full migration (C3), images (C4), desktop (C5). The existing `rootd.toml [runtime]` and
+default-runtime preference (C3), image download/install/binding (C4), desktop (C5). Image
+registry/list is read-only implemented. No released-user migration exists
+at 0.0.0; development schema 1 can be recreated or converted. The existing `rootd.toml [runtime]` and
 `instance.toml [runtime]` remain the development bootstrap until C3. See
 [`../status.md`](../status.md).
 

@@ -75,6 +75,11 @@ enum CliCommand {
         #[command(subcommand)]
         command: RuntimeCommand,
     },
+    /// Installed image sets.
+    Image {
+        #[command(subcommand)]
+        command: ImageCommand,
+    },
     /// List instances from the daemon registry.
     Ls,
 }
@@ -168,6 +173,11 @@ impl From<TranslatorArg> for ArmTranslator {
             TranslatorArg::Libhoudini => Self::Libhoudini,
         }
     }
+}
+
+#[derive(Debug, Subcommand)]
+enum ImageCommand {
+    List,
 }
 
 #[derive(Debug, Subcommand)]
@@ -270,6 +280,9 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
         CliCommand::Runtime {
             command: RuntimeCommand::Rollback { name },
         } => rollback_runtime(&socket, &name, cli.json),
+        CliCommand::Image {
+            command: ImageCommand::List,
+        } => list_images(&socket, cli.json),
         CliCommand::Ls => list_instances(&socket, cli.json),
     }
 }
@@ -431,6 +444,27 @@ fn admin_runtime(command: &str, argument: &str) -> Result<ExitCode, Box<dyn std:
     } else {
         ExitCode::FAILURE
     })
+}
+
+fn list_images(socket: &Path, json: bool) -> Result<ExitCode, Box<dyn std::error::Error>> {
+    let mut client = Client::connect(socket)?;
+    let list = client.list_images()?;
+    if json {
+        println!("{}", serde_json::to_string_pretty(&list)?);
+    } else {
+        println!(
+            "{:<30} {:<8} {:<8} {:<10} STATUS",
+            "ID", "ANDROID", "VARIANT", "CHANNEL"
+        );
+        for image in &list.images {
+            let status = image.broken.as_deref().unwrap_or("installed");
+            println!(
+                "{:<30} {:<8} {:<8} {:<10} {}",
+                image.id, image.android, image.variant, image.channel, status
+            );
+        }
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 fn print_binding(result: bdroid_proto::RuntimeBindingResult) {

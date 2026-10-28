@@ -17,9 +17,10 @@ adb.port = 5555
 translator = "none"          # none | libndk | libhoudini
 ```
 
-Current schema 1 has an absolute `[runtime]` block and no image IDs. Migration is one-way,
-keeps `.bak`; a path that resolves into an installed bundle becomes a binding, otherwise the
-instance is `Broken` with “reinstall the runtime or recreate the instance”.
+Current schema 1 has an absolute `[runtime]` block and no image IDs. It is the development
+bootstrap, not released user data: 0.0.0 has no users. A developer can delete/recreate an
+instance, or convert one with `runtime use`; no migration of every legacy instance is promised.
+Schema versions and migrations matter once a released version exists.
 
 ## Lifecycle
 

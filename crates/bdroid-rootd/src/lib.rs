@@ -25,15 +25,16 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 
 use bdroid_core::{
-    InstanceName, default_config, instance_dir, list_instances, list_runtime_manifests,
+    InstanceName, default_config, instance_dir, list_image_manifests, list_instances,
+    list_runtime_manifests,
 };
 use bdroid_proto::{
-    ArmTranslator, DaemonStatus, ErrorKind, HelloParams, HelloResult, InstanceList,
-    InstanceOpParams, InstanceOpResult, InstanceState, InstanceStatus, JSONRPC_VERSION,
-    MAX_MESSAGE_BYTES, PROTOCOL_VERSION, PrepareInstanceParams, PrepareInstanceResult, Request,
-    Response, RpcError, RuntimeBindingResult, RuntimeFamily, RuntimeInfo, RuntimeList,
-    RuntimeRollbackParams, RuntimeSection, RuntimeUseParams, TranslatorInstallParams,
-    TranslatorRemoveParams, TranslatorResult,
+    ArmTranslator, DaemonStatus, ErrorKind, HelloParams, HelloResult, ImageInfo, ImageList,
+    InstanceList, InstanceOpParams, InstanceOpResult, InstanceState, InstanceStatus,
+    JSONRPC_VERSION, MAX_MESSAGE_BYTES, PROTOCOL_VERSION, PrepareInstanceParams,
+    PrepareInstanceResult, Request, Response, RpcError, RuntimeBindingResult, RuntimeFamily,
+    RuntimeInfo, RuntimeList, RuntimeRollbackParams, RuntimeSection, RuntimeUseParams,
+    TranslatorInstallParams, TranslatorRemoveParams, TranslatorResult,
 };
 use nix::sys::socket::{getsockopt, sockopt::PeerCredentials};
 use serde::{Deserialize, Serialize};
@@ -44,6 +45,7 @@ pub const FEATURES: &[&str] = &[
     "daemon.status",
     "instance.list",
     "instance.prepare",
+    "image.list",
     "instance.runtime",
     "runtime.list",
     "translator.apply",
@@ -71,6 +73,7 @@ struct TranslatorMarker {
 }
 pub const DEFAULT_HOME: &str = "/var/lib/bdroid";
 pub const DEFAULT_RUNTIMES: &str = "/var/lib/bdroid/runtimes";
+pub const DEFAULT_IMAGES: &str = "/var/lib/bdroid/images";
 pub const DEFAULT_SOCKET: &str = "/run/bdroid/rootd.sock";
 pub const ALLOWLIST: &str = "/etc/bdroid/rootd.toml";
 
@@ -140,6 +143,7 @@ pub struct RootdServer {
     allow: Vec<u32>,
     runtime: Option<Runtime>,
     runtimes_dir: PathBuf,
+    images_dir: PathBuf,
     port_lock: Arc<Mutex<()>>,
     version: String,
 }
@@ -161,6 +165,7 @@ impl RootdServer {
             allow,
             runtime,
             runtimes_dir: PathBuf::from(DEFAULT_RUNTIMES),
+            images_dir: PathBuf::from(DEFAULT_IMAGES),
             port_lock: Arc::new(Mutex::new(())),
             version: env!("CARGO_PKG_VERSION").to_owned(),
         }
@@ -185,6 +190,11 @@ impl RootdServer {
 
     pub fn with_runtimes_dir(mut self, dir: PathBuf) -> Self {
         self.runtimes_dir = dir;
+        self
+    }
+
+    pub fn with_images_dir(mut self, dir: PathBuf) -> Self {
+        self.images_dir = dir;
         self
     }
 
@@ -361,6 +371,10 @@ impl RootdServer {
                     }
                 }
             }
+            "image.list" => match self.images() {
+                Ok(list) => ok(id, list),
+                Err(e) => Response::error(id, RpcError::new(ErrorKind::Internal, e.to_string())),
+            },
             "instance.runtime" => {
                 let params: InstanceOpParams = match request.params() {
                     Ok(params) => params,
@@ -603,6 +617,38 @@ impl RootdServer {
             )));
         }
         Ok(())
+    }
+
+    fn images(&self) -> Result<ImageList, bdroid_core::CoreError> {
+        let manifests = list_image_manifests(&self.images_dir)?;
+        let mut images = Vec::new();
+        for (id, result) in manifests {
+            match result {
+                Ok(manifest) => images.push(ImageInfo {
+                    id: manifest.id,
+                    android: manifest.android,
+                    variant: manifest.variant,
+                    channel: manifest.channel,
+                    system_sha256: manifest.system_sha256,
+                    vendor_sha256: manifest.vendor_sha256,
+                    system_size: manifest.system_size,
+                    vendor_size: manifest.vendor_size,
+                    broken: None,
+                }),
+                Err(e) => images.push(ImageInfo {
+                    id,
+                    android: String::new(),
+                    variant: String::new(),
+                    channel: String::new(),
+                    system_sha256: String::new(),
+                    vendor_sha256: String::new(),
+                    system_size: 0,
+                    vendor_size: 0,
+                    broken: Some(e),
+                }),
+            }
+        }
+        Ok(ImageList { images })
     }
 
     fn instance_runtime(&self, name: &str) -> Result<RuntimeSection, bdroid_core::CoreError> {
@@ -1666,6 +1712,54 @@ vendor = "nvidia-a13"
         let error = remove_runtime("test-runtime", &runtimes, &home).unwrap_err();
         assert!(error.to_string().contains("in use"));
         assert!(runtimes.join("test-runtime").exists());
+    }
+
+    #[test]
+    fn lists_image_manifests_and_broken_entries() {
+        let dir = tempfile::tempdir().unwrap();
+        let images = dir.path().join("images");
+        let good = images.join("official-a13");
+        std::fs::create_dir_all(&good).unwrap();
+        std::fs::write(
+            good.join("image.toml"),
+            r#"schema_version = 1
+id = "official-a13"
+android = "13"
+variant = "VANILLA"
+channel = "official"
+system_sha256 = "aaa"
+vendor_sha256 = "bbb"
+system_size = 100
+vendor_size = 200
+"#,
+        )
+        .unwrap();
+        std::fs::create_dir_all(images.join("broken")).unwrap();
+        std::fs::write(images.join("broken/image.toml"), "schema_version = 1\n").unwrap();
+        let server = RootdServer::new(
+            dir.path().join("home"),
+            dir.path().join("run/rootd.sock"),
+            vec![1000],
+        )
+        .with_images_dir(images);
+        let mut seen = false;
+        hello(&server, &mut seen);
+        let response = server.handle(&Request::new(2, "image.list", None), 1000, &mut seen);
+        let list: ImageList = response.into_result().unwrap();
+        assert_eq!(list.images.len(), 2);
+        let good = list
+            .images
+            .iter()
+            .find(|image| image.id == "official-a13")
+            .unwrap();
+        assert_eq!(good.android, "13");
+        assert!(good.broken.is_none());
+        let broken = list
+            .images
+            .iter()
+            .find(|image| image.id == "broken")
+            .unwrap();
+        assert!(broken.broken.is_some());
     }
 
     #[test]

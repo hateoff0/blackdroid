@@ -68,8 +68,9 @@ Depends on: C1. Risks: bundle format churn, Python entry resolution, rootd secur
 
 **Status:** runtime binding/use/rollback implemented in rootd and CLI; schema 2 supports
 `runtime_id`/`previous_runtime_id`; rootd resolves a per-instance bundle for container/session.
-Still pending: default-runtime preference, image IDs (C4), automatic migration of every legacy
-instance on load, and full running-switch negative tests.
+Still pending: default-runtime preference, image IDs (C4), and running-switch negative tests.
+There is no released-user migration: 0.0.0 has no users. Schema 1 is the development bootstrap;
+a developer may delete/recreate it rather than migrate every instance.
 
 **Goal.** A runtime is a property of an instance, not of the daemon process.
 
@@ -77,8 +78,8 @@ Work:
 
 - `instance.toml` schema 2: `runtime_id`, `image_system`, `image_vendor`; remove absolute
   `[runtime]` from the happy path;
-- migration: schema 1 path that resolves under `runtimes/<id>` → binding; otherwise Broken
-  with a remedy; keep `.bak`;
+- development bootstrap: schema 1 path that resolves under `runtimes/<id>` can be converted
+  by `runtime use`; no released-user migration is promised at 0.0.0;
 - resolver in `bdroid-core`: requested → default → host recommendation; family/mode/image
   validation before rootd;
 - `instance.prepare` and `container.start` read the binding, set `WAYDOID_ROOT`, and never use
@@ -92,12 +93,16 @@ Acceptance:
 - new instance with runtime A; stop → switch to B → start; rollback A;
 - running switch refused, state unchanged;
 - unknown runtime/image → Broken, not repaired;
-- schema 1 migration and rollback evidence.
+- dev-bootstrap conversion and rollback evidence (not a released-user migration).
 
-Depends on: C2. Risks: schema migration, rootd/daemon ownership of instance state. Remaining
-acceptance: running-switch refusal, default selection, image binding.
+Depends on: C2. Risks: rootd/daemon ownership of instance state. Remaining acceptance:
+running-switch refusal, default selection, image binding.
 
 ### C4 — image sets and capability resolution
+
+**Status:** read-only image registry and `bdroid image list` implemented (manifest validation,
+broken entries). Still pending: download/install/remove, per-instance image binding, capability
+resolution, mixed A/B + C–G.
 
 **Goal.** Pick the right system/vendor pair per instance, so modes stop sharing one vendor
 image.
@@ -196,7 +201,8 @@ real hardware, not fake.
 
 Every phase:
 
-- schema changes carry `schema_version` and migration tests;
+- schema changes carry `schema_version`; released-version migrations are required only once a
+  released version exists; 0.0.0 development data may be recreated;
 - no new source of truth; protocol DTOs in `bdroid-proto`, schemas documented;
 - `cargo xtask ci` green; budgets respected; one runnable check per non-trivial branch;
 - rootd changes need explicit security review: allowlist, path confinement, no network,
