@@ -1696,6 +1696,7 @@ pub struct SetupPaths {
     pub user_unit: PathBuf,
     pub rootd_binary: PathBuf,
     pub daemon_binary: PathBuf,
+    pub install_dir: PathBuf,
 }
 
 impl Default for SetupPaths {
@@ -1708,6 +1709,7 @@ impl Default for SetupPaths {
             user_unit: PathBuf::from("/etc/systemd/user/bdroidd.service"),
             rootd_binary: PathBuf::from("/usr/bin/bdroid-rootd"),
             daemon_binary: PathBuf::from("/usr/bin/bdroidd"),
+            install_dir: PathBuf::from("/usr/libexec/bdroid"),
         }
     }
 }
@@ -1789,6 +1791,14 @@ pub fn uninstall(paths: &SetupPaths, purge: bool) -> Result<Vec<String>, bdroid_
         actions.push(format!("removed {}", config.display()));
     }
     let _ = fs::remove_file(paths.run.join("rootd.sock"));
+    for name in ["bdroid-rootd", "bdroidd"] {
+        let binary = paths.install_dir.join(name);
+        if binary.exists() {
+            fs::remove_file(&binary)?;
+            actions.push(format!("removed {}", binary.display()));
+        }
+    }
+    let _ = fs::remove_dir(&paths.install_dir);
     if purge && paths.data.exists() {
         fs::remove_dir_all(&paths.data)?;
         actions.push(format!("purged {}", paths.data.display()));
@@ -2053,6 +2063,7 @@ vendor = "nvidia-a13"
             user_unit: dir.path().join("etc/systemd/user/bdroidd.service"),
             rootd_binary: PathBuf::from("/usr/bin/bdroid-rootd"),
             daemon_binary: PathBuf::from("/usr/bin/bdroidd"),
+            install_dir: PathBuf::from("/usr/libexec/bdroid"),
         };
         setup(1000, &paths).unwrap();
         setup(1001, &paths).unwrap();
