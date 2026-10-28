@@ -81,9 +81,14 @@ images/<id>/
   requirements are checked on bind and start; missing view/files fail with a remedy.
 - Implemented: `image.toml` registry, `bdroid image list`, and local admin
   `image.install/remove` (hash/size, atomic staging, in-use refusal).
-- Downloader in `bdroidd`: `https://` or `file://` base, `curl` with resume, size limit and
-  sha256; CLI `image install --url`. Still pending: disk-space preflight and live validation;
-  rootd never has network.
+- Official OTA catalog: `https://ota.waydro.id/{system,vendor}`, system zip from
+  `system/lineage/waydroid_<arch>/<VANILLA|GAPPS>.json`, vendor zip from
+  `vendor/waydroid_<arch>/<MAINLINE|HALIUM>.json`; verify zip + assembled image hashes.
+- CLI `image list` shows the official catalog and installed state; `image download
+  --android-version 13 --variant gapps` downloads and installs; `--installed` is offline.
+- Private downloader: `https://` or `file://` base, `curl` with resume, size limit and sha256;
+  CLI `image install --url`. Still pending: disk-space preflight and live validation; rootd
+  never has network.
 - Remove unused image; in-use or runtime-required image refused.
 
 ## Capability resolution

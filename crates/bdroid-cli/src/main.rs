@@ -177,11 +177,39 @@ impl From<TranslatorArg> for ArmTranslator {
 
 #[derive(Debug, Subcommand)]
 enum ImageCommand {
-    List,
+    List {
+        #[arg(long, help = "Show only installed images")]
+        installed: bool,
+        #[arg(long)]
+        android_version: Option<String>,
+        #[arg(long)]
+        variant: Option<String>,
+        #[arg(long)]
+        arch: Option<String>,
+    },
+    Download {
+        #[arg(long, default_value = "13")]
+        android_version: String,
+        #[arg(long, default_value = "vanilla")]
+        variant: String,
+        #[arg(long, default_value = "MAINLINE")]
+        vendor: String,
+        #[arg(long)]
+        arch: Option<String>,
+    },
     Install {
         bundle: Option<PathBuf>,
         #[arg(long)]
         url: Option<String>,
+        /// Download the latest official Waydroid system and vendor images.
+        #[arg(long)]
+        official: bool,
+        #[arg(long, default_value = "VANILLA")]
+        system_type: String,
+        #[arg(long, default_value = "MAINLINE")]
+        vendor_type: String,
+        #[arg(long)]
+        arch: Option<String>,
     },
     Remove {
         id: String,
@@ -295,11 +323,45 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
             command: RuntimeCommand::Rollback { name },
         } => rollback_runtime(&socket, &name, cli.json),
         CliCommand::Image {
-            command: ImageCommand::List,
-        } => list_images(&socket, cli.json),
+            command:
+                ImageCommand::List {
+                    installed,
+                    android_version,
+                    variant,
+                    arch,
+                },
+        } => list_image_catalog(&socket, installed, android_version, variant, arch, cli.json),
         CliCommand::Image {
-            command: ImageCommand::Install { bundle, url },
-        } => install_image(&socket, bundle, url, cli.json),
+            command:
+                ImageCommand::Download {
+                    android_version,
+                    variant,
+                    vendor,
+                    arch,
+                },
+        } => download_official_image(&socket, &android_version, &variant, &vendor, arch, cli.json),
+        CliCommand::Image {
+            command:
+                ImageCommand::Install {
+                    bundle,
+                    url,
+                    official,
+                    system_type,
+                    vendor_type,
+                    arch,
+                },
+        } => install_image(
+            &socket,
+            ImageInstallOptions {
+                bundle,
+                url,
+                official,
+                system_type,
+                vendor_type,
+                arch,
+            },
+            cli.json,
+        ),
         CliCommand::Image {
             command: ImageCommand::Remove { id },
         } => admin_operation("image.remove", &id),
@@ -474,30 +536,82 @@ fn admin_operation(command: &str, argument: &str) -> Result<ExitCode, Box<dyn st
     })
 }
 
-fn install_image(
+fn download_official_image(
     socket: &Path,
-    bundle: Option<PathBuf>,
-    url: Option<String>,
+    android_version: &str,
+    variant: &str,
+    vendor: &str,
+    arch: Option<String>,
     json: bool,
 ) -> Result<ExitCode, Box<dyn std::error::Error>> {
-    let bundle = match (bundle, url) {
-        (Some(bundle), None) => bundle,
-        (None, Some(url)) => {
-            let mut client = Client::connect(socket)?;
-            let result = client.download_image(bdroid_proto::ImageDownloadParams { url })?;
-            if json {
-                println!("{}", serde_json::to_string_pretty(&result)?);
-            } else {
-                println!("downloaded {} to {}", result.id, result.bundle);
-            }
-            PathBuf::from(result.bundle)
-        }
-        (Some(_), Some(_)) => {
-            return Err("pass either a bundle path or --url, not both".into());
-        }
-        (None, None) => return Err("pass a bundle path or --url".into()),
+    let system_type = match variant.to_ascii_lowercase().as_str() {
+        "vanilla" => "VANILLA",
+        "gapps" => "GAPPS",
+        other => return Err(format!("variant must be vanilla or gapps, not {other}").into()),
     };
-    admin_operation("image.install", &bundle.display().to_string())
+    let mut client = Client::connect(socket)?;
+    let result = client.download_official_image(bdroid_proto::ImageDownloadOfficialParams {
+        android_version: Some(android_version.to_owned()),
+        arch,
+        system_type: Some(system_type.to_owned()),
+        vendor_type: Some(vendor.to_owned()),
+    })?;
+    if json {
+        println!("{}", serde_json::to_string_pretty(&result)?);
+    } else {
+        println!("downloaded {} to {}", result.id, result.bundle);
+    }
+    admin_operation("image.install", &result.bundle)
+}
+
+struct ImageInstallOptions {
+    bundle: Option<PathBuf>,
+    url: Option<String>,
+    official: bool,
+    system_type: String,
+    vendor_type: String,
+    arch: Option<String>,
+}
+
+fn install_image(
+    socket: &Path,
+    options: ImageInstallOptions,
+    json: bool,
+) -> Result<ExitCode, Box<dyn std::error::Error>> {
+    let ImageInstallOptions {
+        bundle,
+        url,
+        official,
+        system_type,
+        vendor_type,
+        arch,
+    } = options;
+    if official && (bundle.is_some() || url.is_some()) {
+        return Err("pass --official, a bundle path, or --url, not several".into());
+    }
+    let result = if let Some(url) = url {
+        let mut client = Client::connect(socket)?;
+        client.download_image(bdroid_proto::ImageDownloadParams { url })?
+    } else if official {
+        let mut client = Client::connect(socket)?;
+        client.download_official_image(bdroid_proto::ImageDownloadOfficialParams {
+            android_version: None,
+            arch,
+            system_type: Some(system_type),
+            vendor_type: Some(vendor_type),
+        })?
+    } else if let Some(bundle) = bundle {
+        let path = bundle.display().to_string();
+        return admin_operation("image.install", &path);
+    } else {
+        return Err("pass --official, a bundle path, or --url".into());
+    };
+    if json {
+        println!("{}", serde_json::to_string_pretty(&result)?);
+    } else {
+        println!("downloaded {} to {}", result.id, result.bundle);
+    }
+    admin_operation("image.install", &result.bundle)
 }
 
 fn use_image(
@@ -524,21 +638,97 @@ fn use_image(
     Ok(ExitCode::SUCCESS)
 }
 
-fn list_images(socket: &Path, json: bool) -> Result<ExitCode, Box<dyn std::error::Error>> {
+fn list_image_catalog(
+    socket: &Path,
+    installed: bool,
+    android_version: Option<String>,
+    variant: Option<String>,
+    arch: Option<String>,
+    json: bool,
+) -> Result<ExitCode, Box<dyn std::error::Error>> {
     let mut client = Client::connect(socket)?;
-    let list = client.list_images()?;
+    if installed {
+        return print_installed_images(&client.list_images()?, json);
+    }
+    let installed_ids: Vec<String> = client
+        .list_images()
+        .map(|list| list.images.into_iter().map(|image| image.id).collect())
+        .unwrap_or_default();
+    let catalog = client.list_official_images(bdroid_proto::ImageCatalogParams {
+        android_version,
+        arch,
+    })?;
+    let wanted = variant.map(|value| value.to_ascii_uppercase());
+    let mut rows = Vec::new();
+    for entry in &catalog.images {
+        if wanted
+            .as_deref()
+            .is_some_and(|wanted| wanted != entry.variant)
+        {
+            continue;
+        }
+        let status = if installed_ids.iter().any(|id| id == &entry.id) {
+            "installed"
+        } else if entry.cached {
+            "downloaded"
+        } else {
+            "available"
+        };
+        rows.push(serde_json::json!({
+            "id": entry.id,
+            "android": entry.android,
+            "variant": entry.variant,
+            "channel": entry.channel,
+            "size": entry.size,
+            "status": status,
+        }));
+    }
     if json {
-        println!("{}", serde_json::to_string_pretty(&list)?);
-    } else {
         println!(
-            "{:<30} {:<8} {:<8} {:<10} STATUS",
-            "ID", "ANDROID", "VARIANT", "CHANNEL"
+            "{}",
+            serde_json::to_string_pretty(&serde_json::json!({
+                "source": catalog.source,
+                "images": rows,
+            }))?
         );
+    } else {
+        println!("source: {}", catalog.source);
+        println!(
+            "{:<58} {:<8} {:<8} {:>10} STATUS",
+            "ID", "ANDROID", "VARIANT", "SIZE"
+        );
+        for row in &rows {
+            println!(
+                "{:<58} {:<8} {:<8} {:>10} {}",
+                row["id"].as_str().unwrap_or_default(),
+                row["android"].as_str().unwrap_or_default(),
+                row["variant"].as_str().unwrap_or_default(),
+                human_size(row["size"].as_u64().unwrap_or_default()),
+                row["status"].as_str().unwrap_or_default()
+            );
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn human_size(bytes: u64) -> String {
+    let gib = bytes as f64 / 1024.0 / 1024.0 / 1024.0;
+    format!("{gib:.1} GiB")
+}
+
+fn print_installed_images(
+    list: &bdroid_proto::ImageList,
+    json: bool,
+) -> Result<ExitCode, Box<dyn std::error::Error>> {
+    if json {
+        println!("{}", serde_json::to_string_pretty(list)?);
+    } else {
+        println!("{:<58} {:<8} {:<8} STATUS", "ID", "ANDROID", "VARIANT");
         for image in &list.images {
             let status = image.broken.as_deref().unwrap_or("installed");
             println!(
-                "{:<30} {:<8} {:<8} {:<10} {}",
-                image.id, image.android, image.variant, image.channel, status
+                "{:<58} {:<8} {:<8} {}",
+                image.id, image.android, image.variant, status
             );
         }
     }

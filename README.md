@@ -24,8 +24,8 @@ and a BlueStacks-style window — no bloatware, no VM, real kernel speed.
 > **Status: P1 first slice.** `bdroidd`, `bdroid-rootd` and `bdroid` exist: doctor, daemon
 > status, create/list, container start/stop, boot-waiting session, live state, per-instance
 > ADB, on-demand ARM translators, runtime install/remove/list, per-instance runtime
-> use/rollback, local or URL image install, and per-instance image use. Setup and the shell
-> are not implemented yet. The
+> use/rollback, official image catalog/list/download, local bundle install, and per-instance
+> image use. Setup and the shell are not implemented yet. The
 > exact map is [`docs/status.md`](docs/status.md); the plan is
 > [`docs/roadmap.md`](docs/roadmap.md). First CLI release target: `0.1` (P1 core).
 
@@ -70,7 +70,7 @@ gaming    running   shell    5555
 bdroid stop gaming
 ```
 
-Planned: image download, `bdroid create --quick` presets, `bdroid setup`,
+Planned: `bdroid create --quick` presets, `bdroid setup`,
 `bdroid delete`, `bdroid show-full-ui`, `bdroid gpu`.
 
 ## 🚀 Quick Start
@@ -99,8 +99,11 @@ cargo build -p bdroid-rootd -p bdroidd -p bdroid-cli
 ./target/debug/bdroid translator verify gaming
 ./target/debug/bdroid translator remove gaming
 ./target/debug/bdroid runtime list
-./target/debug/bdroid image list
-# image bundles install via pkexec too:
+./target/debug/bdroid image list                 # official catalog + installed state
+./target/debug/bdroid image list --installed     # offline/rootd view
+# official system+vendor, verified and installed through pkexec:
+#   bdroid image download --android-version 13 --variant gapps
+# local/private bundle or a plain base URL:
 #   bdroid image install ./image-bundle
 #   bdroid image install --url https://host/images/official-a13
 #   bdroid image use gaming <image> [--vendor <id>]

@@ -33,6 +33,7 @@ use bdroid_core::{
 use bdroid_proto::{
     AdbInstallParams, AdbOpParams, AdbOutput, AdbPackageParams, AdbResult, AdbShellParams,
     ArmTranslator, DaemonStatus, ErrorKind, HelloParams, HelloResult, ImageBindingResult,
+    ImageCatalog, ImageCatalogEntry, ImageCatalogParams, ImageDownloadOfficialParams,
     ImageDownloadParams, ImageDownloadResult, ImageList, ImageUseParams, InstanceList,
     InstanceOpParams, InstanceOpResult, InstanceState, InstanceStatus, JSONRPC_VERSION,
     MAX_MESSAGE_BYTES, PROTOCOL_VERSION, PrepareInstanceParams, PrepareInstanceResult, Request,
@@ -43,7 +44,9 @@ use bdroid_proto::{
 pub const FEATURES: &[&str] = &[
     "daemon.status",
     "instance.create",
+    "image.catalog",
     "image.download",
+    "image.download_official",
     "image.list",
     "image.use",
     "instance.list",
@@ -275,6 +278,26 @@ impl Server {
                 }
                 Err(e) => Response::error(id, e),
             },
+            "image.catalog" => {
+                let params: ImageCatalogParams = match request.params() {
+                    Ok(params) => params,
+                    Err(e) => return Response::error(id, e),
+                };
+                match self.official_catalog(params) {
+                    Ok(result) => ok(id, result),
+                    Err(e) => Response::error(id, e),
+                }
+            }
+            "image.download_official" => {
+                let params: ImageDownloadOfficialParams = match request.params() {
+                    Ok(params) => params,
+                    Err(e) => return Response::error(id, e),
+                };
+                match self.download_official_image(params) {
+                    Ok(result) => ok(id, result),
+                    Err(e) => Response::error(id, e),
+                }
+            }
             "image.download" => {
                 let params: ImageDownloadParams = match request.params() {
                     Ok(params) => params,
@@ -570,48 +593,7 @@ impl Server {
                 ("vendor.img", &manifest.vendor_sha256, manifest.vendor_size),
             ] {
                 let path = staging.join(name);
-                let mut args = vec![
-                    "-fL".to_owned(),
-                    "--silent".to_owned(),
-                    "--show-error".to_owned(),
-                    "--max-time".to_owned(),
-                    "1800".to_owned(),
-                    "--retry".to_owned(),
-                    "2".to_owned(),
-                    "--retry-delay".to_owned(),
-                    "2".to_owned(),
-                ];
-                if base.starts_with("https://") {
-                    args.push("-C".to_owned());
-                    args.push("-".to_owned());
-                }
-                if size != 0 {
-                    args.push("--max-filesize".to_owned());
-                    args.push(size.to_string());
-                }
-                args.push("-o".to_owned());
-                args.push(path.display().to_string());
-                args.push(format!("{base}/{name}"));
-                let output = Command::new("curl").args(&args).output().map_err(|e| {
-                    RpcError::new(ErrorKind::Precondition, format!("cannot run curl: {e}"))
-                })?;
-                if !output.status.success() {
-                    return Err(RpcError::new(
-                        ErrorKind::Precondition,
-                        format!(
-                            "image download failed: {}",
-                            String::from_utf8_lossy(&output.stderr).trim()
-                        ),
-                    ));
-                }
-                let meta = std::fs::metadata(&path)
-                    .map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string()))?;
-                if size != 0 && meta.len() != size {
-                    return Err(RpcError::new(
-                        ErrorKind::Precondition,
-                        format!("{name} has size {}, expected {size}", meta.len()),
-                    ));
-                }
+                download_to(&format!("{base}/{name}"), &path, size)?;
                 let actual = hash_file(&path)?;
                 if actual != *expected {
                     return Err(RpcError::new(
@@ -633,6 +615,175 @@ impl Server {
             let _ = std::fs::remove_dir_all(&staging);
         }
         result?;
+        Ok(ImageDownloadResult {
+            id: manifest.id.clone(),
+            bundle: cache.join(&manifest.id).display().to_string(),
+        })
+    }
+
+    fn official_catalog(&self, params: ImageCatalogParams) -> Result<ImageCatalog, RpcError> {
+        let arch = params.arch.unwrap_or_else(|| match std::env::consts::ARCH {
+            "x86_64" => "x86_64".to_owned(),
+            "aarch64" => "arm64".to_owned(),
+            "arm" => "arm".to_owned(),
+            other => other.to_owned(),
+        });
+        let base =
+            std::env::var("BDROID_OTA_BASE").unwrap_or_else(|_| "https://ota.waydro.id".to_owned());
+        let vendor_entry = latest_ota(
+            &format!("{base}/vendor/waydroid_{arch}/MAINLINE.json"),
+            None,
+        )?;
+        let mut images = Vec::new();
+        for system_type in ["VANILLA", "GAPPS"] {
+            let system_entry = latest_ota(
+                &format!("{base}/system/lineage/waydroid_{arch}/{system_type}.json"),
+                params.android_version.as_deref(),
+            )?;
+            let id = official_id(&arch, system_type, "MAINLINE", &system_entry, &vendor_entry);
+            images.push(ImageCatalogEntry {
+                id: id.clone(),
+                android: android_major(&system_entry.version)
+                    .unwrap_or(&system_entry.version)
+                    .to_owned(),
+                variant: system_entry.romtype.clone(),
+                channel: "official".to_owned(),
+                size: system_entry.size + vendor_entry.size,
+                cached: self.home.join("cache/images").join(id).is_dir(),
+            });
+        }
+        Ok(ImageCatalog {
+            source: format!("{base} ({arch})"),
+            images,
+        })
+    }
+
+    fn download_official_image(
+        &self,
+        params: ImageDownloadOfficialParams,
+    ) -> Result<ImageDownloadResult, RpcError> {
+        let arch = params.arch.unwrap_or_else(|| match std::env::consts::ARCH {
+            "x86_64" => "x86_64".to_owned(),
+            "aarch64" => "arm64".to_owned(),
+            "arm" => "arm".to_owned(),
+            other => other.to_owned(),
+        });
+        let system_type = params.system_type.unwrap_or_else(|| "VANILLA".to_owned());
+        let vendor_type = params.vendor_type.unwrap_or_else(|| "MAINLINE".to_owned());
+        let base =
+            std::env::var("BDROID_OTA_BASE").unwrap_or_else(|_| "https://ota.waydro.id".to_owned());
+        let system_entry = latest_ota(
+            &format!("{base}/system/lineage/waydroid_{arch}/{system_type}.json"),
+            params.android_version.as_deref(),
+        )?;
+        let vendor_entry = latest_ota(
+            &format!("{base}/vendor/waydroid_{arch}/{vendor_type}.json"),
+            None,
+        )?;
+        let id = official_id(
+            &arch,
+            &system_type,
+            &vendor_type,
+            &system_entry,
+            &vendor_entry,
+        );
+        let cache = self.home.join("cache/images");
+        ensure_private_dir(&cache)
+            .map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string()))?;
+        let staging = cache
+            .join(".staging")
+            .join(format!("{id}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&staging);
+        std::fs::create_dir_all(&staging)
+            .map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string()))?;
+        let result = (|| -> Result<bdroid_core::ImageManifest, RpcError> {
+            for (entry, name) in [(&system_entry, "system"), (&vendor_entry, "vendor")] {
+                let archive = staging.join(format!("{name}.zip"));
+                download_to(&entry.url, &archive, entry.size)?;
+                let actual = hash_file(&archive)?;
+                if actual != entry.id {
+                    return Err(RpcError::new(
+                        ErrorKind::Precondition,
+                        format!(
+                            "{name} archive hash mismatch: expected {}, got {actual}",
+                            entry.id
+                        ),
+                    ));
+                }
+                let extract = staging.join(format!("{name}-extract"));
+                std::fs::create_dir_all(&extract)
+                    .map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string()))?;
+                let file = format!("{name}.img");
+                let output = Command::new("unzip")
+                    .args(["-q", "-o", "-j"])
+                    .arg(&archive)
+                    .arg(&file)
+                    .args(["-d"])
+                    .arg(&extract)
+                    .output()
+                    .map_err(|e| {
+                        RpcError::new(ErrorKind::Precondition, format!("cannot run unzip: {e}"))
+                    })?;
+                if !output.status.success() {
+                    return Err(RpcError::new(
+                        ErrorKind::Precondition,
+                        format!(
+                            "cannot extract {file}: {}",
+                            String::from_utf8_lossy(&output.stderr).trim()
+                        ),
+                    ));
+                }
+                let extracted = extract.join(&file);
+                if !extracted.is_file() {
+                    return Err(RpcError::new(
+                        ErrorKind::Precondition,
+                        format!("{file} is missing from the official archive"),
+                    ));
+                }
+                std::fs::rename(&extracted, staging.join(&file))
+                    .map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string()))?;
+                let _ = std::fs::remove_file(&archive);
+                let _ = std::fs::remove_dir_all(&extract);
+            }
+            let system_sha = hash_file(&staging.join("system.img"))?;
+            let vendor_sha = hash_file(&staging.join("vendor.img"))?;
+            let manifest = bdroid_core::ImageManifest {
+                schema_version: bdroid_core::IMAGE_SCHEMA_VERSION,
+                id: id.clone(),
+                android: system_entry.version.clone(),
+                variant: system_entry.romtype.clone(),
+                channel: "official".to_owned(),
+                system_sha256: system_sha,
+                vendor_sha256: vendor_sha,
+                system_size: std::fs::metadata(staging.join("system.img"))
+                    .map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string()))?
+                    .len(),
+                vendor_size: std::fs::metadata(staging.join("vendor.img"))
+                    .map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string()))?
+                    .len(),
+            };
+            std::fs::write(
+                staging.join("image.toml"),
+                toml::to_string(&manifest)
+                    .map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string()))?,
+            )
+            .map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string()))?;
+            let target = cache.join(&manifest.id);
+            if target.exists() {
+                std::fs::remove_dir_all(&target)
+                    .map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string()))?;
+            }
+            std::fs::rename(&staging, &target)
+                .map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string()))?;
+            Ok(manifest)
+        })();
+        let manifest = match result {
+            Ok(manifest) => manifest,
+            Err(e) => {
+                let _ = std::fs::remove_dir_all(&staging);
+                return Err(e);
+            }
+        };
         Ok(ImageDownloadResult {
             id: manifest.id.clone(),
             bundle: cache.join(&manifest.id).display().to_string(),
@@ -1005,6 +1156,123 @@ fn flatten_prebuilts(root: &Path) -> Result<(), String> {
             std::fs::rename(entry.path(), dest).map_err(|e| e.to_string())?;
         }
         std::fs::remove_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[derive(serde::Deserialize)]
+struct OtaEntry {
+    datetime: i64,
+    filename: String,
+    id: String,
+    size: u64,
+    url: String,
+    version: String,
+    romtype: String,
+}
+
+#[derive(serde::Deserialize)]
+struct OtaResponse {
+    response: Vec<OtaEntry>,
+}
+
+fn official_id(
+    arch: &str,
+    system_type: &str,
+    vendor_type: &str,
+    system: &OtaEntry,
+    vendor: &OtaEntry,
+) -> String {
+    let short = |hash: &str| hash.chars().take(12).collect::<String>();
+    format!(
+        "official-{arch}-{system_type}-{vendor_type}-{}-{}",
+        short(&system.id),
+        short(&vendor.id)
+    )
+}
+
+fn android_major(lineage: &str) -> Option<&'static str> {
+    match lineage.split('.').next()? {
+        "20" => Some("13"),
+        "19" => Some("12"),
+        "18" => Some("11"),
+        _ => None,
+    }
+}
+
+fn latest_ota(url: &str, android_version: Option<&str>) -> Result<OtaEntry, RpcError> {
+    let text = curl_text(url)?;
+    let response: OtaResponse = serde_json::from_str(&text)
+        .map_err(|e| RpcError::new(ErrorKind::Precondition, format!("invalid OTA JSON: {e}")))?;
+    let entry = response
+        .response
+        .into_iter()
+        .filter(|entry| {
+            android_version.is_none_or(|wanted| android_major(&entry.version) == Some(wanted))
+        })
+        .max_by_key(|entry| entry.datetime)
+        .ok_or_else(|| {
+            RpcError::new(
+                ErrorKind::NotFound,
+                format!(
+                    "no Android {} image at {url}",
+                    android_version.unwrap_or("matching")
+                ),
+            )
+        })?;
+    if entry.filename.is_empty() || entry.url.is_empty() || entry.id.is_empty() {
+        return Err(RpcError::new(
+            ErrorKind::Precondition,
+            "incomplete OTA entry",
+        ));
+    }
+    Ok(entry)
+}
+
+fn download_to(url: &str, path: &Path, size: u64) -> Result<(), RpcError> {
+    let mut args = vec![
+        "-fL".to_owned(),
+        "--silent".to_owned(),
+        "--show-error".to_owned(),
+        "--max-time".to_owned(),
+        "3600".to_owned(),
+        "--retry".to_owned(),
+        "2".to_owned(),
+        "--retry-delay".to_owned(),
+        "2".to_owned(),
+    ];
+    if url.starts_with("https://") {
+        args.push("-C".to_owned());
+        args.push("-".to_owned());
+    }
+    if size != 0 {
+        args.push("--max-filesize".to_owned());
+        args.push(size.to_string());
+    }
+    args.push("-o".to_owned());
+    args.push(path.display().to_string());
+    args.push(url.to_owned());
+    let output = Command::new("curl")
+        .args(&args)
+        .output()
+        .map_err(|e| RpcError::new(ErrorKind::Precondition, format!("cannot run curl: {e}")))?;
+    if !output.status.success() {
+        return Err(RpcError::new(
+            ErrorKind::Precondition,
+            format!(
+                "image download failed: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            ),
+        ));
+    }
+    let actual = std::fs::metadata(path)
+        .map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string()))?
+        .len();
+    if size != 0 && actual != size {
+        return Err(RpcError::new(
+            ErrorKind::Precondition,
+            format!("downloaded size {actual}, expected {size}"),
+        ));
     }
     Ok(())
 }
