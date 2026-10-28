@@ -8,7 +8,7 @@
 
 | Area | What works | Where |
 |---|---|---|
-| CLI | `doctor`, `daemon status`, `create`, `start`, `session`, `stop`, `ls`, `adb …`, `translator …`, `runtime …`, `image list/use` | `crates/bdroid-cli` |
+| CLI | `doctor`, `daemon status`, `create`, `start`, `session`, `stop`, `ls`, `adb …`, `translator …`, `runtime …`, `image list/install/use` | `crates/bdroid-cli` |
 | Daemon | JSON-RPC/NDJSON over UDS, hello-first, instance list, live state, runtime/image selection, ADB, translator | `crates/bdroidd` |
 | Root service | uid allowlist (`SO_PEERCRED`), `instance.prepare`, `container.start/stop/status`, runtime/image selection, translator apply/remove, ADB port allocation | `crates/bdroid-rootd` |
 | Protocol | JSON-RPC envelope, stable error kinds, instance/runtime/translator/ADB DTOs | `crates/bdroid-proto` |
@@ -18,11 +18,11 @@
 | Translators | default `none`; on-demand libndk/libhoudini download or local source; apply/remove to overlay; props; `abilist` verify through ADB | rootd + daemon + CLI |
 | Boot state | `sys.boot_completed=1` through `lxc-attach`, daemon state overlay, session waits up to 600 s | rootd + daemon |
 | Runtime registry | read-only list; admin one-shot install/remove with `SHA256SUMS` and atomic staging | rootd + daemon + CLI |
-| Image registry | `image list`; manifest validation and broken entries; local admin install/remove with hash/size/atomicity/in-use refusal; `image use` writes per-instance view + `images_path` | rootd + daemon + CLI; no downloader/live validation |
+| Image registry | `image list`; manifest validation/broken entries; local or URL download + admin install/remove; hash/size/atomicity/in-use refusal; `image use` view + `images_path` | rootd + daemon + CLI; live validation pending |
 
 Verified by `cargo xtask ci` and fake-runtime CLI acceptance runs (rootd → daemon → CLI):
 create, start, session, ADB connect/install/shell, translator install/verify/remove, runtime
-list/use/rollback, stop. Fake `lxc-*`, `adb`, runtime and lease were used; this is not hardware
+list/use/rollback, image list/use, URL image download, stop. Fake `lxc-*`, `adb`, runtime and lease were used; this is not hardware
 proof.
 
 ## Partial / development shape
@@ -30,7 +30,7 @@ proof.
 | Area | Current state | Gap |
 |---|---|---|
 | Runtime manager | C1 registry/list; C2 rootd admin install/remove + CLI pkexec wrapper; C3 schema 2 `runtime_id` + CLI `runtime use/rollback`, per-instance rootd resolution, legacy previous derivation | default runtime selection, host preflight on install |
-| Images | C4 registry/list, local bundle install/remove, manifest/hash validation, in-use refusal; per-instance `image_system`/`image_vendor`, `.bdroid-images` symlink view, cfg `images_path`, runtime-requirement and start-time validation | network download, live Waydroid validation, mixed A/B+C–G |
+| Images | C4 registry/list, local/URL install, remove, manifest/hash validation, in-use refusal; per-instance images, symlink view, cfg `images_path`, runtime-requirement and start-time validation | live Waydroid validation, mixed A/B+C–G, download disk preflight |
 | Rootd runtime | per-instance `runtime_id` with global `[runtime]` fallback; per-instance image view when bound | default runtime and live image validation |
 | Instances | schema 2 supports `runtime_id`/previous and image IDs; schema 1 absolute-runtime data is development-only and still loads | no user migration is promised at 0.0.0; defaults are C4 |
 | Setup | none | units, allowlist/setup, UFW/LXC/binder checks, uninstall |
@@ -42,7 +42,7 @@ proof.
 
 ## Not implemented
 
-- Image download/resume, capability resolution, and mixed A/B + C–G.
+- Capability resolution and mixed A/B + C–G.
 - C–G GPU modes on a product instance; mixed A/B + C–G with per-instance vendor images.
 - `bdroid setup`, `install.sh`, `uninstall`, systemd units, unprivileged first-run.
 - `bdroid-shell`, desktop UI, keymaps, F11 window, scaling modes in the shell.

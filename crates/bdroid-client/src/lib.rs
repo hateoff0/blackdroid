@@ -22,12 +22,12 @@ use serde::de::DeserializeOwned;
 
 use bdroid_proto::{
     AdbInstallParams, AdbOpParams, AdbOutput, AdbPackageParams, AdbResult, AdbShellParams,
-    DaemonStatus, DisplayMode, ErrorKind, HelloParams, HelloResult, ImageBindingResult, ImageList,
-    ImageUseParams, InstanceList, InstanceOpParams, InstanceOpResult, InstanceStatus,
-    MAX_MESSAGE_BYTES, PROTOCOL_VERSION, PrepareInstanceParams, PrepareInstanceResult, Request,
-    Response, RpcError, RuntimeBindingResult, RuntimeList, RuntimeRollbackParams, RuntimeSection,
-    RuntimeUseParams, TranslatorInstallParams, TranslatorRemoveParams, TranslatorResult,
-    WindowScale,
+    DaemonStatus, DisplayMode, ErrorKind, HelloParams, HelloResult, ImageBindingResult,
+    ImageDownloadParams, ImageDownloadResult, ImageList, ImageUseParams, InstanceList,
+    InstanceOpParams, InstanceOpResult, InstanceStatus, MAX_MESSAGE_BYTES, PROTOCOL_VERSION,
+    PrepareInstanceParams, PrepareInstanceResult, Request, Response, RpcError,
+    RuntimeBindingResult, RuntimeList, RuntimeRollbackParams, RuntimeSection, RuntimeUseParams,
+    TranslatorInstallParams, TranslatorRemoveParams, TranslatorResult, WindowScale,
 };
 
 #[derive(Debug)]
@@ -126,6 +126,15 @@ impl Client {
 
     pub fn stop_container(&mut self, name: &str) -> Result<InstanceOpResult, ClientError> {
         self.instance_op("container.stop", name)
+    }
+
+    pub fn download_image(
+        &mut self,
+        params: ImageDownloadParams,
+    ) -> Result<ImageDownloadResult, ClientError> {
+        let value = serde_json::to_value(params).map_err(ClientError::Json)?;
+        let response = self.call("image.download", Some(value))?;
+        response.into_result().map_err(ClientError::Rpc)
     }
 
     pub fn use_image(&mut self, params: ImageUseParams) -> Result<ImageBindingResult, ClientError> {

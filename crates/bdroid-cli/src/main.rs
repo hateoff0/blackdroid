@@ -179,7 +179,9 @@ impl From<TranslatorArg> for ArmTranslator {
 enum ImageCommand {
     List,
     Install {
-        bundle: PathBuf,
+        bundle: Option<PathBuf>,
+        #[arg(long)]
+        url: Option<String>,
     },
     Remove {
         id: String,
@@ -296,8 +298,8 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
             command: ImageCommand::List,
         } => list_images(&socket, cli.json),
         CliCommand::Image {
-            command: ImageCommand::Install { bundle },
-        } => admin_operation("image.install", &bundle.display().to_string()),
+            command: ImageCommand::Install { bundle, url },
+        } => install_image(&socket, bundle, url, cli.json),
         CliCommand::Image {
             command: ImageCommand::Remove { id },
         } => admin_operation("image.remove", &id),
@@ -470,6 +472,32 @@ fn admin_operation(command: &str, argument: &str) -> Result<ExitCode, Box<dyn st
     } else {
         ExitCode::FAILURE
     })
+}
+
+fn install_image(
+    socket: &Path,
+    bundle: Option<PathBuf>,
+    url: Option<String>,
+    json: bool,
+) -> Result<ExitCode, Box<dyn std::error::Error>> {
+    let bundle = match (bundle, url) {
+        (Some(bundle), None) => bundle,
+        (None, Some(url)) => {
+            let mut client = Client::connect(socket)?;
+            let result = client.download_image(bdroid_proto::ImageDownloadParams { url })?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&result)?);
+            } else {
+                println!("downloaded {} to {}", result.id, result.bundle);
+            }
+            PathBuf::from(result.bundle)
+        }
+        (Some(_), Some(_)) => {
+            return Err("pass either a bundle path or --url, not both".into());
+        }
+        (None, None) => return Err("pass a bundle path or --url".into()),
+    };
+    admin_operation("image.install", &bundle.display().to_string())
 }
 
 fn use_image(

@@ -33,16 +33,17 @@ use bdroid_core::{
 use bdroid_proto::{
     AdbInstallParams, AdbOpParams, AdbOutput, AdbPackageParams, AdbResult, AdbShellParams,
     ArmTranslator, DaemonStatus, ErrorKind, HelloParams, HelloResult, ImageBindingResult,
-    ImageList, ImageUseParams, InstanceList, InstanceOpParams, InstanceOpResult, InstanceState,
-    InstanceStatus, JSONRPC_VERSION, MAX_MESSAGE_BYTES, PROTOCOL_VERSION, PrepareInstanceParams,
-    PrepareInstanceResult, Request, Response, RpcError, RuntimeBindingResult, RuntimeList,
-    RuntimeRollbackParams, RuntimeUseParams, TranslatorInstallParams, TranslatorRemoveParams,
-    TranslatorResult,
+    ImageDownloadParams, ImageDownloadResult, ImageList, ImageUseParams, InstanceList,
+    InstanceOpParams, InstanceOpResult, InstanceState, InstanceStatus, JSONRPC_VERSION,
+    MAX_MESSAGE_BYTES, PROTOCOL_VERSION, PrepareInstanceParams, PrepareInstanceResult, Request,
+    Response, RpcError, RuntimeBindingResult, RuntimeList, RuntimeRollbackParams, RuntimeUseParams,
+    TranslatorInstallParams, TranslatorRemoveParams, TranslatorResult,
 };
 
 pub const FEATURES: &[&str] = &[
     "daemon.status",
     "instance.create",
+    "image.download",
     "image.list",
     "image.use",
     "instance.list",
@@ -274,6 +275,16 @@ impl Server {
                 }
                 Err(e) => Response::error(id, e),
             },
+            "image.download" => {
+                let params: ImageDownloadParams = match request.params() {
+                    Ok(params) => params,
+                    Err(e) => return Response::error(id, e),
+                };
+                match self.download_image(params) {
+                    Ok(result) => ok(id, result),
+                    Err(e) => Response::error(id, e),
+                }
+            }
             "image.use" => {
                 let params: ImageUseParams = match request.params() {
                     Ok(params) => params,
@@ -514,6 +525,118 @@ impl Server {
             }
             std::thread::sleep(Duration::from_secs(1));
         }
+    }
+
+    fn download_image(&self, params: ImageDownloadParams) -> Result<ImageDownloadResult, RpcError> {
+        let base = params.url.trim_end_matches('/');
+        if !(base.starts_with("https://") || base.starts_with("file://")) {
+            return Err(RpcError::new(
+                ErrorKind::InvalidParams,
+                "image URL must be https:// or file://",
+            ));
+        }
+        let cache = self.home.join("cache/images");
+        ensure_private_dir(&cache)
+            .map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string()))?;
+        let text = curl_text(&format!("{base}/image.toml"))?;
+        let manifest: bdroid_core::ImageManifest = toml::from_str(&text)
+            .map_err(|e| RpcError::new(ErrorKind::Precondition, e.to_string()))?;
+        if manifest.schema_version != bdroid_core::IMAGE_SCHEMA_VERSION {
+            return Err(RpcError::new(
+                ErrorKind::Precondition,
+                "unsupported image schema",
+            ));
+        }
+        if manifest.id.is_empty()
+            || manifest.id == "."
+            || manifest.id == ".."
+            || manifest.id.contains('/')
+            || manifest.id.contains('\\')
+        {
+            return Err(RpcError::new(ErrorKind::Precondition, "invalid image id"));
+        }
+        let staging =
+            cache
+                .join(".staging")
+                .join(format!("{}-{}", manifest.id, std::process::id()));
+        let _ = std::fs::remove_dir_all(&staging);
+        std::fs::create_dir_all(&staging)
+            .map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string()))?;
+        let result = (|| -> Result<(), RpcError> {
+            std::fs::write(staging.join("image.toml"), &text)
+                .map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string()))?;
+            for (name, expected, size) in [
+                ("system.img", &manifest.system_sha256, manifest.system_size),
+                ("vendor.img", &manifest.vendor_sha256, manifest.vendor_size),
+            ] {
+                let path = staging.join(name);
+                let mut args = vec![
+                    "-fL".to_owned(),
+                    "--silent".to_owned(),
+                    "--show-error".to_owned(),
+                    "--max-time".to_owned(),
+                    "1800".to_owned(),
+                    "--retry".to_owned(),
+                    "2".to_owned(),
+                    "--retry-delay".to_owned(),
+                    "2".to_owned(),
+                ];
+                if base.starts_with("https://") {
+                    args.push("-C".to_owned());
+                    args.push("-".to_owned());
+                }
+                if size != 0 {
+                    args.push("--max-filesize".to_owned());
+                    args.push(size.to_string());
+                }
+                args.push("-o".to_owned());
+                args.push(path.display().to_string());
+                args.push(format!("{base}/{name}"));
+                let output = Command::new("curl").args(&args).output().map_err(|e| {
+                    RpcError::new(ErrorKind::Precondition, format!("cannot run curl: {e}"))
+                })?;
+                if !output.status.success() {
+                    return Err(RpcError::new(
+                        ErrorKind::Precondition,
+                        format!(
+                            "image download failed: {}",
+                            String::from_utf8_lossy(&output.stderr).trim()
+                        ),
+                    ));
+                }
+                let meta = std::fs::metadata(&path)
+                    .map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string()))?;
+                if size != 0 && meta.len() != size {
+                    return Err(RpcError::new(
+                        ErrorKind::Precondition,
+                        format!("{name} has size {}, expected {size}", meta.len()),
+                    ));
+                }
+                let actual = hash_file(&path)?;
+                if actual != *expected {
+                    return Err(RpcError::new(
+                        ErrorKind::Precondition,
+                        format!("hash mismatch for {name}: expected {expected}, got {actual}"),
+                    ));
+                }
+            }
+            let target = cache.join(&manifest.id);
+            if target.exists() {
+                std::fs::remove_dir_all(&target)
+                    .map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string()))?;
+            }
+            std::fs::rename(&staging, &target)
+                .map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string()))?;
+            Ok(())
+        })();
+        if result.is_err() {
+            let _ = std::fs::remove_dir_all(&staging);
+        }
+        result?;
+        Ok(ImageDownloadResult {
+            id: manifest.id.clone(),
+            bundle: cache.join(&manifest.id).display().to_string(),
+        })
     }
 
     fn use_image(&self, params: ImageUseParams) -> Result<ImageBindingResult, RpcError> {
@@ -886,6 +1009,54 @@ fn flatten_prebuilts(root: &Path) -> Result<(), String> {
     Ok(())
 }
 
+fn curl_text(url: &str) -> Result<String, RpcError> {
+    let output = Command::new("curl")
+        .args([
+            "-fL",
+            "--silent",
+            "--show-error",
+            "--max-time",
+            "60",
+            "--max-filesize",
+            "1048576",
+        ])
+        .arg(url)
+        .output()
+        .map_err(|e| RpcError::new(ErrorKind::Precondition, format!("cannot run curl: {e}")))?;
+    if !output.status.success() {
+        return Err(RpcError::new(
+            ErrorKind::Precondition,
+            format!(
+                "image manifest download failed: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            ),
+        ));
+    }
+    String::from_utf8(output.stdout).map_err(|e| {
+        RpcError::new(
+            ErrorKind::Precondition,
+            format!("image manifest is not UTF-8: {e}"),
+        )
+    })
+}
+
+fn hash_file(path: &Path) -> Result<String, RpcError> {
+    use sha2::Digest;
+    let mut file =
+        std::fs::File::open(path).map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string()))?;
+    let mut hasher = sha2::Sha256::new();
+    let mut buffer = [0_u8; 64 * 1024];
+    loop {
+        let read = std::io::Read::read(&mut file, &mut buffer)
+            .map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string()))?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+    }
+    Ok(format!("{:x}", hasher.finalize()))
+}
+
 fn ok<T: serde::Serialize>(id: u64, value: T) -> Response {
     match serde_json::to_value(value) {
         Ok(value) => Response::ok(id, value),
@@ -1038,6 +1209,45 @@ mod tests {
         assert!(text.contains("-P 5555 install -r /tmp/app.apk"));
         assert!(text.contains("-P 5555 uninstall com.example"));
         assert!(text.contains("-P 5555 shell getprop sys.boot_completed"));
+    }
+
+    #[test]
+    fn downloads_an_image_bundle_and_verifies_hashes() {
+        use sha2::Digest;
+        let (server, dir) = server();
+        let source = dir.path().join("source");
+        std::fs::create_dir_all(&source).unwrap();
+        std::fs::write(source.join("system.img"), b"system").unwrap();
+        std::fs::write(source.join("vendor.img"), b"vendor").unwrap();
+        let system = format!("{:x}", sha2::Sha256::digest(b"system"));
+        let vendor = format!("{:x}", sha2::Sha256::digest(b"vendor"));
+        std::fs::write(
+            source.join("image.toml"),
+            format!(
+                r#"schema_version = 1
+id = "official-a13"
+android = "13"
+variant = "VANILLA"
+channel = "official"
+system_sha256 = "{system}"
+vendor_sha256 = "{vendor}"
+system_size = 6
+vendor_size = 6
+"#
+            ),
+        )
+        .unwrap();
+        let result = server
+            .download_image(ImageDownloadParams {
+                url: format!("file://{}", source.display()),
+            })
+            .unwrap();
+        assert_eq!(result.id, "official-a13");
+        assert!(
+            std::path::Path::new(&result.bundle)
+                .join("system.img")
+                .is_file()
+        );
     }
 
     #[test]

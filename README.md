@@ -24,8 +24,8 @@ and a BlueStacks-style window — no bloatware, no VM, real kernel speed.
 > **Status: P1 first slice.** `bdroidd`, `bdroid-rootd` and `bdroid` exist: doctor, daemon
 > status, create/list, container start/stop, boot-waiting session, live state, per-instance
 > ADB, on-demand ARM translators, runtime install/remove/list, per-instance runtime
-> use/rollback, image install/remove from a local bundle, and per-instance image use. Image
-> download, setup and the shell are not implemented yet. The
+> use/rollback, local or URL image install, and per-instance image use. Setup and the shell
+> are not implemented yet. The
 > exact map is [`docs/status.md`](docs/status.md); the plan is
 > [`docs/roadmap.md`](docs/roadmap.md). First CLI release target: `0.1` (P1 core).
 
@@ -102,6 +102,7 @@ cargo build -p bdroid-rootd -p bdroidd -p bdroid-cli
 ./target/debug/bdroid image list
 # image bundles install via pkexec too:
 #   bdroid image install ./image-bundle
+#   bdroid image install --url https://host/images/official-a13
 #   bdroid image use gaming <image> [--vendor <id>]
 #   bdroid image remove <id>
 # admin runtime install/remove goes through pkexec:

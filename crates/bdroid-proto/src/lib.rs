@@ -458,6 +458,17 @@ pub struct ImageUseParams {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImageDownloadParams {
+    pub url: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImageDownloadResult {
+    pub id: String,
+    pub bundle: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ImageBindingResult {
     pub name: String,
     pub image_system: String,

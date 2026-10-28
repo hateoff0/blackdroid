@@ -21,6 +21,8 @@ bdroid-core = { version = "0.0.0", path = "../bdroid-core" }
 bdroid-proto = { version = "0.0.0", path = "../bdroid-proto" }
 serde = "1"
 serde_json = "1"
+sha2 = "0.10"
+toml = "0.8"
 
 [lints]
 workspace = true

@@ -18,7 +18,7 @@ bdroid runtime install BUNDLE               # pkexec admin (implemented)
 bdroid runtime remove                      # pkexec admin (implemented)
 bdroid runtime default|use|rollback        # use/rollback implemented; default planned
 bdroid image list                          # implemented (read-only)
-bdroid image install|remove                 # local admin (implemented); network download planned
+bdroid image install|remove                 # local/URL admin; URL downloads via daemon
 bdroid show-full-ui NAME                    # planned
 ```
 

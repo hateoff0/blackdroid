@@ -1514,7 +1514,6 @@ fn copy_runtime_tree(source: &Path, destination: &Path) -> Result<(), bdroid_cor
 }
 
 pub fn install_image(bundle: &Path, images: &Path) -> Result<(), bdroid_core::CoreError> {
-    use sha2::Digest;
     let source = fs::canonicalize(bundle)?;
     if !source.is_dir() {
         return Err(bdroid_core::CoreError::Config(
@@ -1563,7 +1562,7 @@ pub fn install_image(bundle: &Path, images: &Path) -> Result<(), bdroid_core::Co
                 meta.len()
             )));
         }
-        let actual = format!("{:x}", sha2::Sha256::digest(fs::read(&path)?));
+        let actual = sha256_file(&path)?;
         if actual != *expected {
             return Err(bdroid_core::CoreError::Config(format!(
                 "hash mismatch for {name}: expected {expected}, got {actual}"
@@ -1591,6 +1590,21 @@ pub fn install_image(bundle: &Path, images: &Path) -> Result<(), bdroid_core::Co
         let _ = fs::remove_dir_all(&staging);
     }
     result
+}
+
+fn sha256_file(path: &Path) -> Result<String, bdroid_core::CoreError> {
+    use sha2::Digest;
+    let mut file = fs::File::open(path)?;
+    let mut hasher = sha2::Sha256::new();
+    let mut buffer = [0_u8; 64 * 1024];
+    loop {
+        let read = std::io::Read::read(&mut file, &mut buffer)?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+    }
+    Ok(format!("{:x}", hasher.finalize()))
 }
 
 fn image_manifest_for(path: &Path) -> Result<bdroid_core::ImageManifest, bdroid_core::CoreError> {
