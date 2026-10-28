@@ -18,11 +18,13 @@ use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 
+use serde::de::DeserializeOwned;
+
 use bdroid_proto::{
-    AdbOpParams, AdbResult, DaemonStatus, DisplayMode, ErrorKind, HelloParams, HelloResult,
-    InstanceList, InstanceOpParams, InstanceOpResult, InstanceStatus, MAX_MESSAGE_BYTES,
-    PROTOCOL_VERSION, PrepareInstanceParams, PrepareInstanceResult, Request, Response, RpcError,
-    WindowScale,
+    AdbInstallParams, AdbOpParams, AdbOutput, AdbPackageParams, AdbResult, AdbShellParams,
+    DaemonStatus, DisplayMode, ErrorKind, HelloParams, HelloResult, InstanceList, InstanceOpParams,
+    InstanceOpResult, InstanceStatus, MAX_MESSAGE_BYTES, PROTOCOL_VERSION, PrepareInstanceParams,
+    PrepareInstanceResult, Request, Response, RpcError, WindowScale,
 };
 
 #[derive(Debug)]
@@ -142,6 +144,46 @@ impl Client {
 
     pub fn adb_stop(&mut self, name: &str) -> Result<AdbResult, ClientError> {
         self.adb_op("adb.stop", name)
+    }
+
+    pub fn adb_connect(&mut self, name: &str) -> Result<AdbResult, ClientError> {
+        self.adb_op("adb.connect", name)
+    }
+
+    pub fn adb_install(&mut self, name: &str, apk: &str) -> Result<AdbResult, ClientError> {
+        let params = AdbInstallParams {
+            name: name.to_owned(),
+            apk: apk.to_owned(),
+        };
+        self.adb_call("adb.install", params)
+    }
+
+    pub fn adb_uninstall(&mut self, name: &str, package: &str) -> Result<AdbResult, ClientError> {
+        let params = AdbPackageParams {
+            name: name.to_owned(),
+            package: package.to_owned(),
+        };
+        self.adb_call("adb.uninstall", params)
+    }
+
+    pub fn adb_shell(&mut self, name: &str, args: Vec<String>) -> Result<AdbOutput, ClientError> {
+        let params = AdbShellParams {
+            name: name.to_owned(),
+            args,
+        };
+        let value = serde_json::to_value(params).map_err(ClientError::Json)?;
+        let response = self.call("adb.shell", Some(value))?;
+        response.into_result().map_err(ClientError::Rpc)
+    }
+
+    fn adb_call<T: serde::Serialize, R: DeserializeOwned>(
+        &mut self,
+        method: &str,
+        params: T,
+    ) -> Result<R, ClientError> {
+        let value = serde_json::to_value(params).map_err(ClientError::Json)?;
+        let response = self.call(method, Some(value))?;
+        response.into_result().map_err(ClientError::Rpc)
     }
 
     fn adb_op(&mut self, method: &str, name: &str) -> Result<AdbResult, ClientError> {

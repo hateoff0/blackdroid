@@ -31,10 +31,10 @@ use bdroid_core::{
     socket_path as default_socket,
 };
 use bdroid_proto::{
-    AdbOpParams, AdbResult, DaemonStatus, ErrorKind, HelloParams, HelloResult, InstanceList,
-    InstanceOpParams, InstanceOpResult, InstanceState, InstanceStatus, JSONRPC_VERSION,
-    MAX_MESSAGE_BYTES, PROTOCOL_VERSION, PrepareInstanceParams, PrepareInstanceResult, Request,
-    Response, RpcError,
+    AdbInstallParams, AdbOpParams, AdbOutput, AdbPackageParams, AdbResult, AdbShellParams,
+    DaemonStatus, ErrorKind, HelloParams, HelloResult, InstanceList, InstanceOpParams,
+    InstanceOpResult, InstanceState, InstanceStatus, JSONRPC_VERSION, MAX_MESSAGE_BYTES,
+    PROTOCOL_VERSION, PrepareInstanceParams, PrepareInstanceResult, Request, Response, RpcError,
 };
 
 pub const FEATURES: &[&str] = &[
@@ -53,6 +53,8 @@ pub struct Server {
     root_home: PathBuf,
     socket: PathBuf,
     rootd_socket: PathBuf,
+    lease_dir: PathBuf,
+    adb_bin: PathBuf,
     states: Arc<Mutex<HashMap<String, InstanceState>>>,
     version: String,
 }
@@ -73,6 +75,8 @@ impl Server {
             root_home,
             socket,
             rootd_socket,
+            lease_dir: PathBuf::from("/var/lib/misc"),
+            adb_bin: PathBuf::from("adb"),
             states: Arc::new(Mutex::new(HashMap::new())),
             version: env!("CARGO_PKG_VERSION").to_owned(),
         }
@@ -101,6 +105,16 @@ impl Server {
 
     pub fn root_home(&self) -> &Path {
         &self.root_home
+    }
+
+    pub fn with_lease_dir(mut self, dir: PathBuf) -> Self {
+        self.lease_dir = dir;
+        self
+    }
+
+    pub fn with_adb_bin(mut self, bin: PathBuf) -> Self {
+        self.adb_bin = bin;
+        self
     }
 
     fn state(&self, name: &str) -> Option<InstanceState> {
@@ -252,6 +266,46 @@ impl Server {
                 }
                 Err(e) => Response::error(id, e),
             },
+            "adb.connect" => {
+                let params: AdbOpParams = match request.params() {
+                    Ok(params) => params,
+                    Err(e) => return Response::error(id, e),
+                };
+                match self.adb_connect(&params.name) {
+                    Ok(result) => ok(id, result),
+                    Err(e) => Response::error(id, e),
+                }
+            }
+            "adb.install" => {
+                let params: AdbInstallParams = match request.params() {
+                    Ok(params) => params,
+                    Err(e) => return Response::error(id, e),
+                };
+                match self.adb_package(&params.name, "install", &params.apk) {
+                    Ok(result) => ok(id, result),
+                    Err(e) => Response::error(id, e),
+                }
+            }
+            "adb.uninstall" => {
+                let params: AdbPackageParams = match request.params() {
+                    Ok(params) => params,
+                    Err(e) => return Response::error(id, e),
+                };
+                match self.adb_package(&params.name, "uninstall", &params.package) {
+                    Ok(result) => ok(id, result),
+                    Err(e) => Response::error(id, e),
+                }
+            }
+            "adb.shell" => {
+                let params: AdbShellParams = match request.params() {
+                    Ok(params) => params,
+                    Err(e) => return Response::error(id, e),
+                };
+                match self.adb_shell(&params.name, &params.args) {
+                    Ok(result) => ok(id, result),
+                    Err(e) => Response::error(id, e),
+                }
+            }
             "adb.start" | "adb.stop" => {
                 let params: AdbOpParams = match request.params() {
                     Ok(params) => params,
@@ -395,7 +449,7 @@ impl Server {
         }
     }
 
-    fn adb_op(&self, name: &str, start: bool) -> Result<AdbResult, RpcError> {
+    fn adb_port(&self, name: &str) -> Result<u16, RpcError> {
         let record = load_instance(self.root_home(), name)
             .map_err(|e| RpcError::new(ErrorKind::NotFound, e.to_string()))?;
         let port = record.config.adb.port;
@@ -405,26 +459,95 @@ impl Server {
                 "instance has no adb port; recreate or re-prepare it",
             ));
         }
-        let action = if start { "start-server" } else { "kill-server" };
-        let output = Command::new("adb")
+        Ok(port)
+    }
+
+    fn adb_output(&self, port: u16, args: &[&str]) -> Result<String, RpcError> {
+        let output = Command::new(&self.adb_bin)
             .arg("-P")
             .arg(port.to_string())
-            .arg(action)
+            .args(args)
             .output()
             .map_err(|e| RpcError::new(ErrorKind::StartFailed, e.to_string()))?;
         if !output.status.success() {
             return Err(RpcError::new(
                 ErrorKind::StartFailed,
                 format!(
-                    "adb {action} failed: {}",
+                    "adb {} failed: {}",
+                    args.join(" "),
                     String::from_utf8_lossy(&output.stderr).trim()
                 ),
             ));
         }
+        Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+    }
+
+    fn lease_ip(&self, name: &str) -> Option<String> {
+        let path = self
+            .lease_dir
+            .join(format!("dnsmasq.waydroid-{name}.leases"));
+        let text = std::fs::read_to_string(path).ok()?;
+        text.lines()
+            .rev()
+            .find_map(|line| line.split_whitespace().nth(2).map(str::to_owned))
+    }
+
+    fn adb_op(&self, name: &str, start: bool) -> Result<AdbResult, RpcError> {
+        let port = self.adb_port(name)?;
+        let action = if start { "start-server" } else { "kill-server" };
+        self.adb_output(port, &[action])?;
         Ok(AdbResult {
             id: name.to_owned(),
             port,
             state: if start { "started" } else { "stopped" }.to_owned(),
+        })
+    }
+
+    fn adb_connect(&self, name: &str) -> Result<AdbResult, RpcError> {
+        let port = self.adb_port(name)?;
+        let ip = self.lease_ip(name).ok_or_else(|| {
+            RpcError::new(
+                ErrorKind::Precondition,
+                "no DHCP lease for this instance; start it and wait for boot",
+            )
+        })?;
+        self.adb_output(port, &["start-server"])?;
+        self.adb_output(port, &["connect", &format!("{ip}:5555")])?;
+        Ok(AdbResult {
+            id: name.to_owned(),
+            port,
+            state: format!("connected {ip}:5555"),
+        })
+    }
+
+    fn adb_package(&self, name: &str, action: &str, value: &str) -> Result<AdbResult, RpcError> {
+        let port = self.adb_port(name)?;
+        let args: Vec<&str> = if action == "install" {
+            vec!["install", "-r", value]
+        } else {
+            vec!["uninstall", value]
+        };
+        self.adb_output(port, &args)?;
+        Ok(AdbResult {
+            id: name.to_owned(),
+            port,
+            state: if action == "install" {
+                "installed".to_owned()
+            } else {
+                "uninstalled".to_owned()
+            },
+        })
+    }
+
+    fn adb_shell(&self, name: &str, args: &[String]) -> Result<AdbOutput, RpcError> {
+        let port = self.adb_port(name)?;
+        let mut full = vec!["shell".to_owned()];
+        full.extend(args.iter().cloned());
+        let refs: Vec<&str> = full.iter().map(String::as_str).collect();
+        let output = self.adb_output(port, &refs)?;
+        Ok(AdbOutput {
+            id: name.to_owned(),
+            output,
         })
     }
 
@@ -520,6 +643,97 @@ mod tests {
         let list = server.handle(&Request::new(3, "instance.list", None), &mut seen);
         let list: InstanceList = list.into_result().unwrap();
         assert!(list.instances.is_empty());
+    }
+
+    #[test]
+    fn adb_connect_install_uninstall_and_shell_use_the_instance_port() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let user_home = dir.path().join("user");
+        let root_home = dir.path().join("root");
+        let instances = root_home.join("instances/gaming");
+        std::fs::create_dir_all(&instances).unwrap();
+        let mut cfg =
+            bdroid_core::default_config(&bdroid_core::InstanceName::new("gaming").unwrap());
+        cfg.adb.port = 5555;
+        std::fs::write(
+            instances.join("instance.toml"),
+            toml::to_string(&cfg).unwrap(),
+        )
+        .unwrap();
+        let leases = dir.path().join("leases");
+        std::fs::create_dir_all(&leases).unwrap();
+        std::fs::write(
+            leases.join("dnsmasq.waydroid-gaming.leases"),
+            "0 02:00:00:00:00:01 192.168.245.50 gaming *\n",
+        )
+        .unwrap();
+        let log = dir.path().join("adb.log");
+        let adb = dir.path().join("adb");
+        std::fs::write(
+            &adb,
+            format!(
+                "#!/bin/sh\nprintf '%s\\n' \"$*\" >> {}\ncase \"$*\" in *shell*) echo shell-ok;; esac\n",
+                log.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&adb, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let server = Server::with_root_home(
+            user_home,
+            root_home,
+            dir.path().join("run/bd.sock"),
+            dir.path().join("run/rootd.sock"),
+        )
+        .with_lease_dir(leases)
+        .with_adb_bin(adb);
+        let mut seen = false;
+        hello(&server, &mut seen);
+        let connect = server.handle(
+            &Request::new(
+                2,
+                "adb.connect",
+                Some(serde_json::json!({"name": "gaming"})),
+            ),
+            &mut seen,
+        );
+        let connect: AdbResult = connect.into_result().unwrap();
+        assert_eq!(connect.state, "connected 192.168.245.50:5555");
+        let install = server.handle(
+            &Request::new(
+                3,
+                "adb.install",
+                Some(serde_json::json!({"name": "gaming", "apk": "/tmp/app.apk"})),
+            ),
+            &mut seen,
+        );
+        let install: AdbResult = install.into_result().unwrap();
+        assert_eq!(install.state, "installed");
+        let uninstall = server.handle(
+            &Request::new(
+                4,
+                "adb.uninstall",
+                Some(serde_json::json!({"name": "gaming", "package": "com.example"})),
+            ),
+            &mut seen,
+        );
+        let uninstall: AdbResult = uninstall.into_result().unwrap();
+        assert_eq!(uninstall.state, "uninstalled");
+        let shell = server.handle(
+            &Request::new(
+                5,
+                "adb.shell",
+                Some(serde_json::json!({"name": "gaming", "args": ["getprop", "sys.boot_completed"]})),
+            ),
+            &mut seen,
+        );
+        let shell: AdbOutput = shell.into_result().unwrap();
+        assert_eq!(shell.output, "shell-ok");
+        let text = std::fs::read_to_string(log).unwrap();
+        assert!(text.contains("-P 5555 connect 192.168.245.50:5555"));
+        assert!(text.contains("-P 5555 install -r /tmp/app.apk"));
+        assert!(text.contains("-P 5555 uninstall com.example"));
+        assert!(text.contains("-P 5555 shell getprop sys.boot_completed"));
     }
 
     #[test]

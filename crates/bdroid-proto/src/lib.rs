@@ -314,6 +314,30 @@ pub struct AdbResult {
     pub state: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AdbInstallParams {
+    pub name: String,
+    pub apk: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AdbPackageParams {
+    pub name: String,
+    pub package: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AdbShellParams {
+    pub name: String,
+    pub args: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AdbOutput {
+    pub id: String,
+    pub output: String,
+}
+
 impl InstanceConfig {
     pub fn new(name: impl Into<String>) -> Self {
         Self {

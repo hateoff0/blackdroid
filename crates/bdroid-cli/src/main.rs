@@ -100,8 +100,28 @@ impl From<ScaleArg> for WindowScale {
 
 #[derive(Debug, Subcommand)]
 enum AdbCommand {
-    Start { name: String },
-    Stop { name: String },
+    Start {
+        name: String,
+    },
+    Stop {
+        name: String,
+    },
+    Connect {
+        name: String,
+    },
+    Install {
+        name: String,
+        apk: String,
+    },
+    Uninstall {
+        name: String,
+        package: String,
+    },
+    Shell {
+        name: String,
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -154,6 +174,18 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
         CliCommand::Adb {
             command: AdbCommand::Stop { name },
         } => adb_op(&socket, &name, false, cli.json),
+        CliCommand::Adb {
+            command: AdbCommand::Connect { name },
+        } => adb_connect(&socket, &name, cli.json),
+        CliCommand::Adb {
+            command: AdbCommand::Install { name, apk },
+        } => adb_package(&socket, &name, &apk, true, cli.json),
+        CliCommand::Adb {
+            command: AdbCommand::Uninstall { name, package },
+        } => adb_package(&socket, &name, &package, false, cli.json),
+        CliCommand::Adb {
+            command: AdbCommand::Shell { name, args },
+        } => adb_shell(&socket, &name, args),
         CliCommand::Ls => list_instances(&socket, cli.json),
     }
 }
@@ -258,6 +290,56 @@ fn adb_op(
         println!("{}", serde_json::to_string_pretty(&result)?);
     } else {
         println!("{} adb port {} {}", result.id, result.port, result.state);
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn adb_connect(
+    socket: &Path,
+    name: &str,
+    json: bool,
+) -> Result<ExitCode, Box<dyn std::error::Error>> {
+    let mut client = Client::connect(socket)?;
+    let result = client.adb_connect(name)?;
+    if json {
+        println!("{}", serde_json::to_string_pretty(&result)?);
+    } else {
+        println!("{} adb port {} {}", result.id, result.port, result.state);
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn adb_package(
+    socket: &Path,
+    name: &str,
+    value: &str,
+    install: bool,
+    json: bool,
+) -> Result<ExitCode, Box<dyn std::error::Error>> {
+    let mut client = Client::connect(socket)?;
+    let result = if install {
+        client.adb_install(name, value)?
+    } else {
+        client.adb_uninstall(name, value)?
+    };
+    if json {
+        println!("{}", serde_json::to_string_pretty(&result)?);
+    } else {
+        println!("{} adb port {} {}", result.id, result.port, result.state);
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn adb_shell(
+    socket: &Path,
+    name: &str,
+    args: Vec<String>,
+) -> Result<ExitCode, Box<dyn std::error::Error>> {
+    let mut client = Client::connect(socket)?;
+    let result = client.adb_shell(name, args)?;
+    print!("{}", result.output);
+    if !result.output.ends_with('\n') {
+        println!();
     }
     Ok(ExitCode::SUCCESS)
 }

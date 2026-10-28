@@ -75,6 +75,7 @@ name = "bdroid-client"
 version = "0.0.0"
 dependencies = [
  "bdroid-proto",
+ "serde",
  "serde_json",
  "tempfile",
 ]

@@ -23,7 +23,7 @@ and a BlueStacks-style window — no bloatware, no VM, real kernel speed.
 
 > **Status: P1 first slice.** `bdroidd`, `bdroid-rootd` and `bdroid` exist: doctor, daemon
 > status, create/list, container start/stop, a session that waits for Android boot, live
-> instance state and a per-instance ADB server port. ADB connect/install and translators are
+> instance state, and per-instance ADB connect/install/uninstall/shell. ARM translators are
 > next. First CLI release target: `0.1` (P1 core).
 
 ## 🧭 At a Glance
@@ -81,6 +81,9 @@ cargo build -p bdroid-rootd -p bdroidd -p bdroid-cli
 ./target/debug/bdroid start gaming
 ./target/debug/bdroid session gaming
 ./target/debug/bdroid adb start gaming
+./target/debug/bdroid adb connect gaming
+./target/debug/bdroid adb install gaming app.apk
+./target/debug/bdroid adb shell gaming getprop sys.boot_completed
 ./target/debug/bdroid ls
 ./target/debug/bdroid stop gaming
 ```
