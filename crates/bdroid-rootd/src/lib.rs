@@ -27,8 +27,8 @@ use std::thread;
 use bdroid_core::{InstanceName, default_config, instance_dir, list_instances};
 use bdroid_proto::{
     DaemonStatus, ErrorKind, HelloParams, HelloResult, InstanceList, InstanceOpParams,
-    InstanceOpResult, JSONRPC_VERSION, MAX_MESSAGE_BYTES, PROTOCOL_VERSION, PrepareInstanceParams,
-    PrepareInstanceResult, Request, Response, RpcError,
+    InstanceOpResult, InstanceState, InstanceStatus, JSONRPC_VERSION, MAX_MESSAGE_BYTES,
+    PROTOCOL_VERSION, PrepareInstanceParams, PrepareInstanceResult, Request, Response, RpcError,
 };
 use nix::sys::socket::{getsockopt, sockopt::PeerCredentials};
 use serde::Deserialize;
@@ -320,6 +320,16 @@ impl RootdServer {
                     }
                 }
             }
+            "container.status" => {
+                let params: InstanceOpParams = match request.params() {
+                    Ok(params) => params,
+                    Err(e) => return Response::error(id, e),
+                };
+                match self.status(&params.name) {
+                    Ok(result) => ok(id, result),
+                    Err(e) => Response::error(id, RpcError::new(ErrorKind::State, e.to_string())),
+                }
+            }
             "container.stop" => {
                 let params: InstanceOpParams = match request.params() {
                     Ok(params) => params,
@@ -445,6 +455,59 @@ impl RootdServer {
             )));
         }
         Ok(())
+    }
+
+    fn status(&self, name: &str) -> Result<InstanceStatus, bdroid_core::CoreError> {
+        let name = InstanceName::new(name)?;
+        bdroid_core::load_instance(&self.home, name.as_str())?;
+        let lxc_dir = self.home.join(name.as_str()).join("lxc");
+        let container = format!("waydroid-{}", name.as_str());
+        let info = Command::new("lxc-info")
+            .arg("-P")
+            .arg(&lxc_dir)
+            .arg("-n")
+            .arg(&container)
+            .arg("-sH")
+            .output()
+            .map_err(bdroid_core::CoreError::Io)?;
+        let state_text = String::from_utf8_lossy(&info.stdout).trim().to_owned();
+        if state_text != "RUNNING" {
+            let state = match state_text.as_str() {
+                "FROZEN" => InstanceState::Frozen,
+                "STARTING" => InstanceState::Starting,
+                "STOPPING" | "ABORTING" => InstanceState::Stopping,
+                _ => InstanceState::Stopped,
+            };
+            return Ok(InstanceStatus {
+                id: name.as_str().to_owned(),
+                state,
+                boot_completed: false,
+            });
+        }
+        let boot = Command::new("timeout")
+            .arg("8")
+            .arg("lxc-attach")
+            .arg("-P")
+            .arg(&lxc_dir)
+            .arg("-n")
+            .arg(&container)
+            .arg("--")
+            .arg("/system/bin/getprop")
+            .arg("sys.boot_completed")
+            .output();
+        let boot_completed = boot
+            .ok()
+            .filter(|output| output.status.success())
+            .is_some_and(|output| String::from_utf8_lossy(&output.stdout).trim() == "1");
+        Ok(InstanceStatus {
+            id: name.as_str().to_owned(),
+            state: if boot_completed {
+                InstanceState::Running
+            } else {
+                InstanceState::Starting
+            },
+            boot_completed,
+        })
     }
 
     fn container(

@@ -14,13 +14,16 @@
     )
 )]
 
+use std::collections::HashMap;
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::{FileTypeExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex};
 use std::thread;
+use std::time::{Duration, Instant};
 
 use bdroid_client::Client;
 use bdroid_core::{
@@ -29,8 +32,9 @@ use bdroid_core::{
 };
 use bdroid_proto::{
     AdbOpParams, AdbResult, DaemonStatus, ErrorKind, HelloParams, HelloResult, InstanceList,
-    InstanceOpParams, InstanceOpResult, JSONRPC_VERSION, MAX_MESSAGE_BYTES, PROTOCOL_VERSION,
-    PrepareInstanceParams, PrepareInstanceResult, Request, Response, RpcError,
+    InstanceOpParams, InstanceOpResult, InstanceState, InstanceStatus, JSONRPC_VERSION,
+    MAX_MESSAGE_BYTES, PROTOCOL_VERSION, PrepareInstanceParams, PrepareInstanceResult, Request,
+    Response, RpcError,
 };
 
 pub const FEATURES: &[&str] = &[
@@ -49,6 +53,7 @@ pub struct Server {
     root_home: PathBuf,
     socket: PathBuf,
     rootd_socket: PathBuf,
+    states: Arc<Mutex<HashMap<String, InstanceState>>>,
     version: String,
 }
 
@@ -68,6 +73,7 @@ impl Server {
             root_home,
             socket,
             rootd_socket,
+            states: Arc::new(Mutex::new(HashMap::new())),
             version: env!("CARGO_PKG_VERSION").to_owned(),
         }
     }
@@ -95,6 +101,19 @@ impl Server {
 
     pub fn root_home(&self) -> &Path {
         &self.root_home
+    }
+
+    fn state(&self, name: &str) -> Option<InstanceState> {
+        self.states
+            .lock()
+            .ok()
+            .and_then(|states| states.get(name).copied())
+    }
+
+    fn set_state(&self, name: &str, state: InstanceState) {
+        if let Ok(mut states) = self.states.lock() {
+            states.insert(name.to_owned(), state);
+        }
     }
 
     pub fn bind(&self) -> std::io::Result<UnixListener> {
@@ -223,12 +242,14 @@ impl Server {
                 ok(id, status)
             }
             "instance.list" => match self.instances() {
-                Ok(list) => ok(
-                    id,
-                    InstanceList {
-                        instances: list.instances,
-                    },
-                ),
+                Ok(mut list) => {
+                    for instance in &mut list.instances {
+                        if let Some(state) = self.state(&instance.id) {
+                            instance.state = state;
+                        }
+                    }
+                    ok(id, list)
+                }
                 Err(e) => Response::error(id, e),
             },
             "adb.start" | "adb.stop" => {
@@ -269,7 +290,10 @@ impl Server {
                     Err(e) => return Response::error(id, e),
                 };
                 match self.prepare_instance(params) {
-                    Ok(result) => ok(id, result),
+                    Ok(result) => {
+                        self.set_state(&result.id, InstanceState::Stopped);
+                        ok(id, result)
+                    }
                     Err(e) => Response::error(id, e),
                 }
             }
@@ -341,10 +365,34 @@ impl Server {
             .stderr(Stdio::null())
             .spawn()
             .map_err(|e| RpcError::new(ErrorKind::StartFailed, e.to_string()))?;
-        Ok(InstanceOpResult {
-            id: name.as_str().to_owned(),
-            state: format!("session starting pid {}", child.id()),
-        })
+        self.set_state(name.as_str(), InstanceState::Starting);
+        let deadline = Instant::now() + Duration::from_secs(600);
+        loop {
+            let status = self.container_status(name.as_str())?;
+            match status.state {
+                InstanceState::Running if status.boot_completed => {
+                    self.set_state(name.as_str(), InstanceState::Running);
+                    return Ok(InstanceOpResult {
+                        id: name.as_str().to_owned(),
+                        state: format!("running pid {}", child.id()),
+                    });
+                }
+                InstanceState::Stopped | InstanceState::Frozen | InstanceState::Broken => {
+                    return Err(RpcError::new(
+                        ErrorKind::StartFailed,
+                        format!("session {} is {}", name.as_str(), status.id),
+                    ));
+                }
+                _ => {}
+            }
+            if Instant::now() >= deadline {
+                return Err(RpcError::new(
+                    ErrorKind::StartFailed,
+                    format!("{} did not boot within 600s", name.as_str()),
+                ));
+            }
+            std::thread::sleep(Duration::from_secs(1));
+        }
     }
 
     fn adb_op(&self, name: &str, start: bool) -> Result<AdbResult, RpcError> {
@@ -382,15 +430,32 @@ impl Server {
 
     fn container_op(&self, name: &str, start: bool) -> Result<InstanceOpResult, RpcError> {
         let mut client = self.rootd()?;
+        self.set_state(
+            name,
+            if start {
+                InstanceState::Starting
+            } else {
+                InstanceState::Stopping
+            },
+        );
         if start {
             client
                 .start_container(name)
                 .map_err(|e| RpcError::new(ErrorKind::StartFailed, e.to_string()))
         } else {
-            client
+            let result = client
                 .stop_container(name)
-                .map_err(|e| RpcError::new(ErrorKind::State, e.to_string()))
+                .map_err(|e| RpcError::new(ErrorKind::State, e.to_string()))?;
+            self.set_state(name, InstanceState::Stopped);
+            Ok(result)
         }
+    }
+
+    fn container_status(&self, name: &str) -> Result<InstanceStatus, RpcError> {
+        let mut client = self.rootd()?;
+        client
+            .container_status(name)
+            .map_err(|e| RpcError::new(ErrorKind::RootdUnavailable, e.to_string()))
     }
 }
 

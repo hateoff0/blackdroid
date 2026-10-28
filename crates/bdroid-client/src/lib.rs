@@ -20,8 +20,9 @@ use std::path::{Path, PathBuf};
 
 use bdroid_proto::{
     AdbOpParams, AdbResult, DaemonStatus, DisplayMode, ErrorKind, HelloParams, HelloResult,
-    InstanceList, InstanceOpParams, InstanceOpResult, MAX_MESSAGE_BYTES, PROTOCOL_VERSION,
-    PrepareInstanceParams, PrepareInstanceResult, Request, Response, RpcError, WindowScale,
+    InstanceList, InstanceOpParams, InstanceOpResult, InstanceStatus, MAX_MESSAGE_BYTES,
+    PROTOCOL_VERSION, PrepareInstanceParams, PrepareInstanceResult, Request, Response, RpcError,
+    WindowScale,
 };
 
 #[derive(Debug)]
@@ -124,6 +125,15 @@ impl Client {
 
     pub fn start_session(&mut self, name: &str) -> Result<InstanceOpResult, ClientError> {
         self.instance_op("session.start", name)
+    }
+
+    pub fn container_status(&mut self, name: &str) -> Result<InstanceStatus, ClientError> {
+        let params = InstanceOpParams {
+            name: name.to_owned(),
+        };
+        let value = serde_json::to_value(params).map_err(ClientError::Json)?;
+        let response = self.call("container.status", Some(value))?;
+        response.into_result().map_err(ClientError::Rpc)
     }
 
     pub fn adb_start(&mut self, name: &str) -> Result<AdbResult, ClientError> {
