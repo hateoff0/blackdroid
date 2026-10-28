@@ -19,9 +19,9 @@ use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 
 use bdroid_proto::{
-    DaemonStatus, DisplayMode, ErrorKind, HelloParams, HelloResult, InstanceList, InstanceOpParams,
-    InstanceOpResult, MAX_MESSAGE_BYTES, PROTOCOL_VERSION, PrepareInstanceParams,
-    PrepareInstanceResult, Request, Response, RpcError, WindowScale,
+    AdbOpParams, AdbResult, DaemonStatus, DisplayMode, ErrorKind, HelloParams, HelloResult,
+    InstanceList, InstanceOpParams, InstanceOpResult, MAX_MESSAGE_BYTES, PROTOCOL_VERSION,
+    PrepareInstanceParams, PrepareInstanceResult, Request, Response, RpcError, WindowScale,
 };
 
 #[derive(Debug)]
@@ -124,6 +124,23 @@ impl Client {
 
     pub fn start_session(&mut self, name: &str) -> Result<InstanceOpResult, ClientError> {
         self.instance_op("session.start", name)
+    }
+
+    pub fn adb_start(&mut self, name: &str) -> Result<AdbResult, ClientError> {
+        self.adb_op("adb.start", name)
+    }
+
+    pub fn adb_stop(&mut self, name: &str) -> Result<AdbResult, ClientError> {
+        self.adb_op("adb.stop", name)
+    }
+
+    fn adb_op(&mut self, method: &str, name: &str) -> Result<AdbResult, ClientError> {
+        let params = AdbOpParams {
+            name: name.to_owned(),
+        };
+        let value = serde_json::to_value(params).map_err(ClientError::Json)?;
+        let response = self.call(method, Some(value))?;
+        response.into_result().map_err(ClientError::Rpc)
     }
 
     fn instance_op(&mut self, method: &str, name: &str) -> Result<InstanceOpResult, ClientError> {

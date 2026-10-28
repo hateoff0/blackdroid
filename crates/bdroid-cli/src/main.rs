@@ -57,6 +57,11 @@ enum CliCommand {
     Stop { name: String },
     /// Start the desktop-user Waydroid session.
     Session { name: String },
+    /// Per-instance ADB server.
+    Adb {
+        #[command(subcommand)]
+        command: AdbCommand,
+    },
     /// List instances from the daemon registry.
     Ls,
 }
@@ -91,6 +96,12 @@ impl From<ScaleArg> for WindowScale {
             ScaleArg::Native => Self::Native,
         }
     }
+}
+
+#[derive(Debug, Subcommand)]
+enum AdbCommand {
+    Start { name: String },
+    Stop { name: String },
 }
 
 #[derive(Debug, Subcommand)]
@@ -137,6 +148,12 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
         CliCommand::Start { name } => container_op(&socket, &name, true, cli.json),
         CliCommand::Stop { name } => container_op(&socket, &name, false, cli.json),
         CliCommand::Session { name } => session(&socket, &name, cli.json),
+        CliCommand::Adb {
+            command: AdbCommand::Start { name },
+        } => adb_op(&socket, &name, true, cli.json),
+        CliCommand::Adb {
+            command: AdbCommand::Stop { name },
+        } => adb_op(&socket, &name, false, cli.json),
         CliCommand::Ls => list_instances(&socket, cli.json),
     }
 }
@@ -225,6 +242,26 @@ fn container_op(
     Ok(ExitCode::SUCCESS)
 }
 
+fn adb_op(
+    socket: &Path,
+    name: &str,
+    start: bool,
+    json: bool,
+) -> Result<ExitCode, Box<dyn std::error::Error>> {
+    let mut client = Client::connect(socket)?;
+    let result = if start {
+        client.adb_start(name)?
+    } else {
+        client.adb_stop(name)?
+    };
+    if json {
+        println!("{}", serde_json::to_string_pretty(&result)?);
+    } else {
+        println!("{} adb port {} {}", result.id, result.port, result.state);
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
 fn session(socket: &Path, name: &str, json: bool) -> Result<ExitCode, Box<dyn std::error::Error>> {
     let mut client = Client::connect(socket)?;
     let result = client.start_session(name)?;
@@ -274,7 +311,7 @@ fn list_instances(socket: &Path, json: bool) -> Result<ExitCode, Box<dyn std::er
                 instance.id,
                 state,
                 format!("{:?}", instance.display_mode).to_lowercase(),
-                broken
+                format!("{} {}", instance.adb_port, broken).trim_end()
             );
         }
     }

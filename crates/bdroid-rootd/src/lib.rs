@@ -21,6 +21,7 @@ use std::os::unix::fs::{FileTypeExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex};
 use std::thread;
 
 use bdroid_core::{InstanceName, default_config, instance_dir, list_instances};
@@ -104,6 +105,7 @@ pub struct RootdServer {
     socket: PathBuf,
     allow: Vec<u32>,
     runtime: Option<Runtime>,
+    port_lock: Arc<Mutex<()>>,
     version: String,
 }
 
@@ -123,6 +125,7 @@ impl RootdServer {
             socket,
             allow,
             runtime,
+            port_lock: Arc::new(Mutex::new(())),
             version: env!("CARGO_PKG_VERSION").to_owned(),
         }
     }
@@ -361,9 +364,14 @@ impl RootdServer {
             )));
         }
         fs::create_dir_all(&dir)?;
+        let _port_guard = self
+            .port_lock
+            .lock()
+            .map_err(|_| bdroid_core::CoreError::Config("adb port lock poisoned".to_owned()))?;
         let mut config = default_config(&name);
         config.display.mode = params.mode;
         config.display.scale = params.scale;
+        config.adb.port = self.allocate_adb_port(name.as_str())?;
         config.runtime = self
             .runtime
             .as_ref()
@@ -383,6 +391,34 @@ impl RootdServer {
             id: name.as_str().to_owned(),
             name: name.as_str().to_owned(),
         })
+    }
+
+    fn allocate_adb_port(&self, name: &str) -> Result<u16, bdroid_core::CoreError> {
+        let mut used = Vec::new();
+        let instances = self.home.join("instances");
+        if let Ok(entries) = fs::read_dir(&instances) {
+            for entry in entries.flatten() {
+                let id = entry.file_name();
+                let Some(id) = id.to_str() else { continue };
+                if id == name {
+                    continue;
+                }
+                if let Ok(record) = bdroid_core::load_instance(&self.home, id) {
+                    used.push(record.config.adb.port);
+                }
+            }
+        }
+        for port in 5555..=5599 {
+            if used.contains(&port) {
+                continue;
+            }
+            if std::net::TcpListener::bind(("127.0.0.1", port)).is_ok() {
+                return Ok(port);
+            }
+        }
+        Err(bdroid_core::CoreError::Config(
+            "no free adb port in 5555..=5599".to_owned(),
+        ))
     }
 
     fn init_runtime(&self, runtime: &Runtime, name: &str) -> Result<(), bdroid_core::CoreError> {
@@ -608,6 +644,30 @@ mod tests {
         assert!(text.contains("-n gaming init"));
         assert!(text.contains("-n gaming container start"));
         assert!(text.contains("-n gaming container stop"));
+    }
+
+    #[test]
+    fn prepares_distinct_adb_ports() {
+        let (server, _dir) = server();
+        let mut seen = false;
+        hello(&server, &mut seen);
+        let mut ports = Vec::new();
+        for (id, name) in [(2, "gaming"), (3, "work")] {
+            let response = server.handle(
+                &Request::new(
+                    id,
+                    "instance.prepare",
+                    Some(serde_json::json!({"name": name, "mode": "shell", "scale": "stretch"})),
+                ),
+                1000,
+                &mut seen,
+            );
+            assert!(response.error.is_none());
+            let record = bdroid_core::load_instance(server.home(), name).unwrap();
+            ports.push(record.config.adb.port);
+        }
+        assert!(ports.iter().all(|p| (5555..=5599).contains(p)));
+        assert_ne!(ports[0], ports[1]);
     }
 
     #[test]

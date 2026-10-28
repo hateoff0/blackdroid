@@ -212,6 +212,8 @@ pub struct InstanceSummary {
     pub name: String,
     pub state: InstanceState,
     pub display_mode: DisplayMode,
+    #[serde(default)]
+    pub adb_port: u16,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub broken: Option<String>,
 }
@@ -265,6 +267,8 @@ pub struct InstanceConfig {
     pub schema_version: u32,
     pub instance: InstanceSection,
     pub display: DisplaySection,
+    #[serde(default)]
+    pub adb: AdbSection,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub runtime: Option<RuntimeSection>,
 }
@@ -286,6 +290,23 @@ pub struct RuntimeSection {
     pub waydroid: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct AdbSection {
+    pub port: u16,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AdbOpParams {
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AdbResult {
+    pub id: String,
+    pub port: u16,
+    pub state: String,
+}
+
 impl InstanceConfig {
     pub fn new(name: impl Into<String>) -> Self {
         Self {
@@ -295,6 +316,7 @@ impl InstanceConfig {
                 mode: DisplayMode::Shell,
                 scale: WindowScale::Stretch,
             },
+            adb: AdbSection::default(),
             runtime: None,
         }
     }

@@ -28,9 +28,9 @@ use bdroid_core::{
     socket_path as default_socket,
 };
 use bdroid_proto::{
-    DaemonStatus, ErrorKind, HelloParams, HelloResult, InstanceList, InstanceOpParams,
-    InstanceOpResult, JSONRPC_VERSION, MAX_MESSAGE_BYTES, PROTOCOL_VERSION, PrepareInstanceParams,
-    PrepareInstanceResult, Request, Response, RpcError,
+    AdbOpParams, AdbResult, DaemonStatus, ErrorKind, HelloParams, HelloResult, InstanceList,
+    InstanceOpParams, InstanceOpResult, JSONRPC_VERSION, MAX_MESSAGE_BYTES, PROTOCOL_VERSION,
+    PrepareInstanceParams, PrepareInstanceResult, Request, Response, RpcError,
 };
 
 pub const FEATURES: &[&str] = &[
@@ -231,6 +231,17 @@ impl Server {
                 ),
                 Err(e) => Response::error(id, e),
             },
+            "adb.start" | "adb.stop" => {
+                let params: AdbOpParams = match request.params() {
+                    Ok(params) => params,
+                    Err(e) => return Response::error(id, e),
+                };
+                let start = request.method == "adb.start";
+                match self.adb_op(&params.name, start) {
+                    Ok(result) => ok(id, result),
+                    Err(e) => Response::error(id, e),
+                }
+            }
             "session.start" => {
                 let params: InstanceOpParams = match request.params() {
                     Ok(params) => params,
@@ -333,6 +344,39 @@ impl Server {
         Ok(InstanceOpResult {
             id: name.as_str().to_owned(),
             state: format!("session starting pid {}", child.id()),
+        })
+    }
+
+    fn adb_op(&self, name: &str, start: bool) -> Result<AdbResult, RpcError> {
+        let record = load_instance(self.root_home(), name)
+            .map_err(|e| RpcError::new(ErrorKind::NotFound, e.to_string()))?;
+        let port = record.config.adb.port;
+        if port == 0 {
+            return Err(RpcError::new(
+                ErrorKind::Precondition,
+                "instance has no adb port; recreate or re-prepare it",
+            ));
+        }
+        let action = if start { "start-server" } else { "kill-server" };
+        let output = Command::new("adb")
+            .arg("-P")
+            .arg(port.to_string())
+            .arg(action)
+            .output()
+            .map_err(|e| RpcError::new(ErrorKind::StartFailed, e.to_string()))?;
+        if !output.status.success() {
+            return Err(RpcError::new(
+                ErrorKind::StartFailed,
+                format!(
+                    "adb {action} failed: {}",
+                    String::from_utf8_lossy(&output.stderr).trim()
+                ),
+            ));
+        }
+        Ok(AdbResult {
+            id: name.to_owned(),
+            port,
+            state: if start { "started" } else { "stopped" }.to_owned(),
         })
     }
 

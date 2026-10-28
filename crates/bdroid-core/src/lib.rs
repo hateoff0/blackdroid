@@ -190,6 +190,7 @@ pub fn list_instances(home: &Path) -> Result<InstanceList, CoreError> {
                 name: record.config.instance.name,
                 state: InstanceState::Stopped,
                 display_mode: record.config.display.mode,
+                adb_port: record.config.adb.port,
                 broken: None,
             }),
             Err(e) => instances.push(InstanceSummary {
@@ -197,6 +198,7 @@ pub fn list_instances(home: &Path) -> Result<InstanceList, CoreError> {
                 name: id,
                 state: InstanceState::Broken,
                 display_mode: DisplayMode::Shell,
+                adb_port: 0,
                 broken: Some(e.to_string()),
             }),
         }
@@ -216,6 +218,7 @@ pub fn default_config(name: &InstanceName) -> InstanceConfig {
             mode: DisplayMode::Shell,
             scale: WindowScale::Stretch,
         },
+        adb: bdroid_proto::AdbSection::default(),
         runtime: None,
     }
 }
