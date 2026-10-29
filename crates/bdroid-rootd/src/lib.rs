@@ -703,6 +703,9 @@ impl RootdServer {
             .map_err(bdroid_core::CoreError::Io)?;
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
         let stdout = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+        let init_log = self.log_tail(name, "waydroid.log", 80);
+        let dir = instance_dir(&self.home, name);
+        let _ = fs::write(dir.join("init.log"), &init_log);
         self.log(
             "waydroid.init",
             &format!(

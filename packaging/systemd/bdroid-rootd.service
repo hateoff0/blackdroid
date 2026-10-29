@@ -9,14 +9,12 @@ Type=simple
 ExecStart=/usr/bin/bdroid-rootd
 Restart=on-failure
 NoNewPrivileges=yes
-PrivateTmp=yes
-ProtectHome=read-only
-ProtectSystem=strict
+# Waydroid mounts binderfs/LXC state in the host namespace; a private
+# ProtectSystem/PrivateTmp namespace hides those mounts from the user session.
 RuntimeDirectory=bdroid
 RuntimeDirectoryMode=0755
 StateDirectory=bdroid
 StateDirectoryMode=0755
-ReadWritePaths=/var/lib/bdroid /var/lib/misc /run /etc/dbus-1/system.d
 
 [Install]
 WantedBy=multi-user.target
