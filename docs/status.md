@@ -22,8 +22,13 @@
 
 Verified by `cargo xtask ci` and fake-runtime CLI acceptance runs (rootd → daemon → CLI):
 create, start, session, ADB connect/install/shell, translator install/verify/remove, runtime
-list/use/rollback, image list/use, URL image download, stop. Fake `lxc-*`, `adb`, runtime and lease were used; this is not hardware
-proof.
+list/use/rollback, image list/use, URL image download, stop. Fake `lxc-*`, `adb`, runtime and
+lease were used.
+
+Live host (2026-10-29, NVIDIA, LXC 7): setup/units/doctor passed; a local runtime and image
+installed; create → image use → runtime use → start → session reached `running`; stop returned
+`stopped`. ADB server start passed. `adb connect` is still blocked by an empty per-instance
+DHCP lease; translator and second-instance concurrency are not yet live-verified.
 
 ## Partial / development shape
 
@@ -57,6 +62,9 @@ proof.
 - The session wait uses `lxc-attach`; `lxc-info`/`lxc-attach` must exist.
 - ADB connect reads `/var/lib/misc/dnsmasq.waydroid-<name>.leases`; no lease means no connect.
 - Translator install refuses running instances but overlay semantics are not live-tested.
-- `image use` requires an existing `waydroid.cfg` and an installed runtime with compatible `[images]`; the guest itself is not live-validated yet.
+- `image use` requires an existing `waydroid.cfg` and an installed runtime with compatible `[images]`.
+- Rootd currently runs without a private mount namespace so binderfs/LXC mounts are visible to the user session; this is a security regression until a mount helper lands.
+- The live session log reached 168 MB from repeated gbinder errors; rotation is not implemented.
+- `adb connect` produced no DHCP lease on the live guest.
 - Runtime list does not count instance usage/default yet (C3).
 - All live checks so far used fake processes; real Waydroid/GPU/ADB not yet run through the product.

@@ -53,3 +53,11 @@ Waydroid does). Consequences, stated honestly:
 | latest stable (`1.x`) | ✅ |
 | previous minor | ⚠️ best effort |
 | pre-1.0 (`0.x`) | best effort, `main` only |
+
+## Current live rootd tradeoff
+
+The systemd rootd unit currently runs without `ProtectSystem`, `ProtectHome` or `PrivateTmp`.
+Those sandboxes put rootd in a private mount namespace, which hid Waydroid's binderfs and LXC
+mounts from the user session. This is a deliberate temporary regression for live validation;
+the target fix is an explicit host-namespace mount helper rather than running the whole daemon
+unsandboxed.
