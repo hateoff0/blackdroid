@@ -887,8 +887,16 @@ impl RootdServer {
         bdroid_core::load_instance(&self.home, name.as_str())?;
         let lxc = instance_dir(&self.home, name.as_str()).join("lxc");
         let container = format!("waydroid-{}", name.as_str());
-        let output = Command::new("lxc-info")
-            .args(["-P", &lxc.display().to_string(), "-n", &container, "-iH"])
+        let output = Command::new("timeout")
+            .args([
+                "5",
+                "lxc-info",
+                "-P",
+                &lxc.display().to_string(),
+                "-n",
+                &container,
+                "-iH",
+            ])
             .output()?;
         let text = String::from_utf8_lossy(&output.stdout);
         let mut ip = text
@@ -896,8 +904,10 @@ impl RootdServer {
             .find(|word| word.parse::<std::net::Ipv4Addr>().is_ok())
             .map(str::to_owned);
         if ip.is_none() {
-            let attach = Command::new("lxc-attach")
+            let attach = Command::new("timeout")
                 .args([
+                    "5",
+                    "lxc-attach",
                     "-P",
                     &lxc.display().to_string(),
                     "-n",
