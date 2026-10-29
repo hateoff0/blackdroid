@@ -1312,6 +1312,14 @@ impl RootdServer {
         let props = read_translator_props(&source)?;
         let cfg_path = instance.join("waydroid.cfg");
         update_cfg_properties(&cfg_path, &props, &[])?;
+        update_prop_file(
+            &instance.join("waydroid_base.prop"),
+            &props
+                .iter()
+                .map(|(k, v)| (*k, v.clone()))
+                .collect::<Vec<_>>(),
+            &[],
+        )?;
         let marker = TranslatorMarker {
             translator: params.translator,
             files,
@@ -1362,6 +1370,11 @@ impl RootdServer {
         }
         let cfg_path = instance.join("waydroid.cfg");
         update_cfg_properties(&cfg_path, &[], &marker.props)?;
+        update_prop_file(
+            &instance.join("waydroid_base.prop"),
+            &[],
+            &marker.props.iter().map(|p| p.as_str()).collect::<Vec<_>>(),
+        )?;
         let _ = fs::remove_file(&marker_path);
         let mut record = bdroid_core::load_instance(&self.home, name.as_str())?;
         record.config.translator = ArmTranslator::None;
@@ -1628,6 +1641,28 @@ fn set_cfg_value(
     } else if !done {
         lines.push(format!("[{section}]"));
         lines.push(format!("{key} = {value}"));
+    }
+    fs::write(path, format!("{}\n", lines.join("\n")))?;
+    Ok(())
+}
+
+fn update_prop_file(
+    path: &Path,
+    add: &[(&str, String)],
+    remove: &[&str],
+) -> Result<(), bdroid_core::CoreError> {
+    let text = fs::read_to_string(path).unwrap_or_default();
+    let mut lines: Vec<String> = text
+        .lines()
+        .filter(|line| {
+            let key = line.split('=').next().unwrap_or("").trim();
+            !remove.contains(&key)
+        })
+        .map(str::to_owned)
+        .collect();
+    for (key, value) in add {
+        lines.retain(|line| line.split('=').next().unwrap_or("").trim() != *key);
+        lines.push(format!("{key}={value}"));
     }
     fs::write(path, format!("{}\n", lines.join("\n")))?;
     Ok(())
@@ -2340,6 +2375,8 @@ mod tests {
         );
         let cfg_text = std::fs::read_to_string(instance.join("waydroid.cfg")).unwrap();
         assert!(cfg_text.contains("ro.product.cpu.abilist = x86_64,x86,arm64-v8a"));
+        let prop_text = std::fs::read_to_string(instance.join("waydroid_base.prop")).unwrap();
+        assert!(prop_text.contains("ro.product.cpu.abilist=x86_64,x86,arm64-v8a"));
         let response = server.handle(
             &Request::new(
                 3,
