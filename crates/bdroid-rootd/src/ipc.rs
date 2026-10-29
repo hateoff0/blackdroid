@@ -1,0 +1,367 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Unix socket transport, peer credentials, request dispatch.
+
+use bdroid_core::list_instances;
+use bdroid_proto::{
+    DaemonStatus, ErrorKind, HelloParams, HelloResult, ImageUseParams, InstanceList,
+    InstanceOpParams, JSONRPC_VERSION, MAX_MESSAGE_BYTES, PROTOCOL_VERSION, PrepareInstanceParams,
+    Request, Response, RpcError, RuntimeRollbackParams, RuntimeUseParams, TranslatorInstallParams,
+    TranslatorRemoveParams,
+};
+use nix::sys::socket::{getsockopt, sockopt::PeerCredentials};
+use std::fs;
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::fs::{FileTypeExt, PermissionsExt};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::thread;
+
+use crate::config::ALLOWLIST;
+use crate::server::RootdServer;
+
+pub const FEATURES: &[&str] = &[
+    "container.start",
+    "container.stop",
+    "daemon.status",
+    "instance.list",
+    "instance.prepare",
+    "image.list",
+    "image.use",
+    "instance.network",
+    "instance.runtime",
+    "runtime.list",
+    "translator.apply",
+    "translator.remove",
+];
+
+pub fn peer_uid(stream: &UnixStream) -> std::io::Result<u32> {
+    getsockopt(stream, PeerCredentials)
+        .map(|credentials| credentials.uid())
+        .map_err(std::io::Error::other)
+}
+
+fn ok<T: serde::Serialize>(id: u64, value: T) -> Response {
+    match serde_json::to_value(value) {
+        Ok(value) => Response::ok(id, value),
+        Err(e) => Response::error(id, RpcError::new(ErrorKind::Internal, e.to_string())),
+    }
+}
+
+fn write_response(stream: &mut UnixStream, response: &Response) -> std::io::Result<()> {
+    let mut line = serde_json::to_vec(response).map_err(std::io::Error::other)?;
+    line.push(b'\n');
+    stream.write_all(&line)?;
+    stream.flush()
+}
+
+impl RootdServer {
+    pub fn bind(&self) -> std::io::Result<UnixListener> {
+        if let Some(parent) = self.socket.parent() {
+            fs::create_dir_all(parent)?;
+            fs::set_permissions(parent, fs::Permissions::from_mode(0o755))?;
+        }
+        if self.socket.exists() {
+            let meta = fs::metadata(&self.socket)?;
+            if !meta.file_type().is_socket() {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::AlreadyExists,
+                    format!("{} exists and is not a socket", self.socket.display()),
+                ));
+            }
+            fs::remove_file(&self.socket)?;
+        }
+        let listener = UnixListener::bind(&self.socket)?;
+        fs::set_permissions(&self.socket, fs::Permissions::from_mode(0o666))?;
+        Ok(listener)
+    }
+
+    pub fn serve(&self) -> std::io::Result<()> {
+        let listener = self.bind()?;
+        for stream in listener.incoming() {
+            let stream = match stream {
+                Ok(stream) => stream,
+                Err(e) => {
+                    eprintln!("bdroid-rootd: accept: {e}");
+                    continue;
+                }
+            };
+            let uid = match peer_uid(&stream) {
+                Ok(uid) => uid,
+                Err(e) => {
+                    eprintln!("bdroid-rootd: peer credentials: {e}");
+                    continue;
+                }
+            };
+            let server = self.clone();
+            thread::spawn(move || {
+                if let Err(e) = server.connection(stream, uid) {
+                    eprintln!("bdroid-rootd: connection: {e}");
+                }
+            });
+        }
+        Ok(())
+    }
+
+    fn connection(&self, stream: UnixStream, uid: u32) -> std::io::Result<()> {
+        let mut reader = BufReader::new(stream.try_clone()?);
+        let mut writer = stream;
+        let mut hello_seen = false;
+        loop {
+            let mut line = Vec::new();
+            let read = reader.read_until(b'\n', &mut line)?;
+            if read == 0 {
+                return Ok(());
+            }
+            if line.len() > MAX_MESSAGE_BYTES + 1 {
+                write_response(
+                    &mut writer,
+                    &Response::error(
+                        0,
+                        RpcError::new(ErrorKind::InvalidParams, "message exceeds the 1 MiB limit"),
+                    ),
+                )?;
+                return Ok(());
+            }
+            let response = match serde_json::from_slice::<Request>(&line) {
+                Ok(request) => self.handle(&request, uid, &mut hello_seen),
+                Err(e) => Response::error(
+                    0,
+                    RpcError::new(
+                        ErrorKind::InvalidParams,
+                        format!("invalid JSON-RPC request: {e}"),
+                    ),
+                ),
+            };
+            write_response(&mut writer, &response)?;
+        }
+    }
+
+    pub(crate) fn handle(&self, request: &Request, uid: u32, hello_seen: &mut bool) -> Response {
+        let id = request.id;
+        if !self.allow.contains(&uid) {
+            return Response::error(
+                id,
+                RpcError::new(
+                    ErrorKind::AuthDenied,
+                    format!("uid {uid} is not in {ALLOWLIST}"),
+                ),
+            );
+        }
+        if request.jsonrpc != JSONRPC_VERSION {
+            return Response::error(
+                id,
+                RpcError::new(ErrorKind::InvalidParams, "jsonrpc must be \"2.0\""),
+            );
+        }
+        if !*hello_seen && request.method != "hello" {
+            return Response::error(
+                id,
+                RpcError::new(ErrorKind::ProtoMismatch, "the first command must be hello"),
+            );
+        }
+        match request.method.as_str() {
+            "hello" => {
+                let params: HelloParams = match request.params() {
+                    Ok(params) => params,
+                    Err(e) => return Response::error(id, e),
+                };
+                if params.protocol != PROTOCOL_VERSION {
+                    return Response::error(
+                        id,
+                        RpcError::new(
+                            ErrorKind::ProtoMismatch,
+                            format!(
+                                "client protocol {} does not match rootd protocol {PROTOCOL_VERSION}",
+                                params.protocol
+                            ),
+                        ),
+                    );
+                }
+                *hello_seen = true;
+                ok(
+                    id,
+                    HelloResult {
+                        protocol: PROTOCOL_VERSION,
+                        daemon_version: self.version.clone(),
+                        features: FEATURES.iter().map(|f| (*f).to_owned()).collect(),
+                    },
+                )
+            }
+            "daemon.status" => {
+                let count = match list_instances(&self.home) {
+                    Ok(list) => list.instances.len(),
+                    Err(e) => {
+                        return Response::error(
+                            id,
+                            RpcError::new(ErrorKind::Internal, e.to_string()),
+                        );
+                    }
+                };
+                ok(
+                    id,
+                    DaemonStatus {
+                        pid: std::process::id(),
+                        version: self.version.clone(),
+                        protocol: PROTOCOL_VERSION,
+                        instances: count,
+                    },
+                )
+            }
+            "instance.list" => match list_instances(&self.home) {
+                Ok(list) => ok(
+                    id,
+                    InstanceList {
+                        instances: list.instances,
+                    },
+                ),
+                Err(e) => Response::error(id, RpcError::new(ErrorKind::Internal, e.to_string())),
+            },
+            "container.start" => {
+                let params: InstanceOpParams = match request.params() {
+                    Ok(params) => params,
+                    Err(e) => return Response::error(id, e),
+                };
+                match self.container(&params.name, true) {
+                    Ok(result) => ok(id, result),
+                    Err(e) => {
+                        Response::error(id, RpcError::new(ErrorKind::StartFailed, e.to_string()))
+                    }
+                }
+            }
+            "image.use" => match request.params::<ImageUseParams>() {
+                Ok(params) => match self.use_image(&params) {
+                    Ok(result) => ok(id, result),
+                    Err(e) => {
+                        Response::error(id, RpcError::new(ErrorKind::Precondition, e.to_string()))
+                    }
+                },
+                Err(e) => Response::error(id, e),
+            },
+            "image.list" => match self.images() {
+                Ok(list) => ok(id, list),
+                Err(e) => Response::error(id, RpcError::new(ErrorKind::Internal, e.to_string())),
+            },
+            "instance.network" => match request.params::<InstanceOpParams>() {
+                Ok(params) => match self.network(&params.name) {
+                    Ok(network) => ok(id, network),
+                    Err(e) => {
+                        Response::error(id, RpcError::new(ErrorKind::Precondition, e.to_string()))
+                    }
+                },
+                Err(e) => Response::error(id, e),
+            },
+            "instance.runtime" => {
+                let params: InstanceOpParams = match request.params() {
+                    Ok(params) => params,
+                    Err(e) => return Response::error(id, e),
+                };
+                match self.instance_runtime(&params.name) {
+                    Ok(runtime) => ok(id, runtime),
+                    Err(e) => {
+                        Response::error(id, RpcError::new(ErrorKind::Precondition, e.to_string()))
+                    }
+                }
+            }
+            "runtime.use" => {
+                let params: RuntimeUseParams = match request.params() {
+                    Ok(params) => params,
+                    Err(e) => return Response::error(id, e),
+                };
+                match self.use_runtime(&params.name, &params.runtime_id) {
+                    Ok(result) => ok(id, result),
+                    Err(e) => {
+                        Response::error(id, RpcError::new(ErrorKind::Precondition, e.to_string()))
+                    }
+                }
+            }
+            "runtime.rollback" => {
+                let params: RuntimeRollbackParams = match request.params() {
+                    Ok(params) => params,
+                    Err(e) => return Response::error(id, e),
+                };
+                match self.rollback_runtime(&params.name) {
+                    Ok(result) => ok(id, result),
+                    Err(e) => {
+                        Response::error(id, RpcError::new(ErrorKind::Precondition, e.to_string()))
+                    }
+                }
+            }
+            "runtime.list" => match self.runtimes() {
+                Ok(list) => ok(id, list),
+                Err(e) => Response::error(id, RpcError::new(ErrorKind::Internal, e.to_string())),
+            },
+            "translator.apply" => {
+                let params: TranslatorInstallParams = match request.params() {
+                    Ok(params) => params,
+                    Err(e) => return Response::error(id, e),
+                };
+                match self.apply_translator(&params) {
+                    Ok(result) => ok(id, result),
+                    Err(e) => {
+                        Response::error(id, RpcError::new(ErrorKind::Precondition, e.to_string()))
+                    }
+                }
+            }
+            "translator.remove" => {
+                let params: TranslatorRemoveParams = match request.params() {
+                    Ok(params) => params,
+                    Err(e) => return Response::error(id, e),
+                };
+                match self.remove_translator(&params.name) {
+                    Ok(result) => ok(id, result),
+                    Err(e) => {
+                        Response::error(id, RpcError::new(ErrorKind::Precondition, e.to_string()))
+                    }
+                }
+            }
+            "container.status" => {
+                let params: InstanceOpParams = match request.params() {
+                    Ok(params) => params,
+                    Err(e) => return Response::error(id, e),
+                };
+                match self.status(&params.name) {
+                    Ok(result) => ok(id, result),
+                    Err(e) => Response::error(id, RpcError::new(ErrorKind::State, e.to_string())),
+                }
+            }
+            "container.stop" => {
+                let params: InstanceOpParams = match request.params() {
+                    Ok(params) => params,
+                    Err(e) => return Response::error(id, e),
+                };
+                match self.container(&params.name, false) {
+                    Ok(result) => ok(id, result),
+                    Err(e) => Response::error(id, RpcError::new(ErrorKind::State, e.to_string())),
+                }
+            }
+            "instance.prepare" => {
+                let params: PrepareInstanceParams = match request.params() {
+                    Ok(params) => params,
+                    Err(e) => return Response::error(id, e),
+                };
+                match self.prepare(&params) {
+                    Ok(result) => ok(id, result),
+                    Err(e) => {
+                        Response::error(id, RpcError::new(ErrorKind::Precondition, e.to_string()))
+                    }
+                }
+            }
+            other => Response::error(
+                id,
+                RpcError::new(ErrorKind::NotFound, format!("unknown method {other:?}")),
+            ),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::test_support::*;
+    use bdroid_proto::{ErrorKind, Request};
+
+    #[test]
+    fn rejects_uid_outside_allowlist() {
+        let (server, _dir) = server();
+        let response = server.handle(&Request::new(1, "instance.list", None), 1001, &mut false);
+        assert_eq!(response.error.unwrap().data.kind, ErrorKind::AuthDenied);
+    }
+}
