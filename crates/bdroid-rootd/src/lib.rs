@@ -1764,12 +1764,20 @@ pub fn setup(uid: u32, paths: &SetupPaths) -> Result<Vec<String>, bdroid_core::C
         (&paths.daemon_binary, &daemon_binary),
     ] {
         if source != target {
-            fs::copy(source, target)?;
+            let temporary = target.with_extension("new");
+            let _ = fs::remove_file(&temporary);
+            fs::copy(source, &temporary)?;
+            use std::os::unix::fs::PermissionsExt;
+            let mut permissions = fs::metadata(&temporary)?.permissions();
+            permissions.set_mode(0o755);
+            fs::set_permissions(&temporary, permissions)?;
+            fs::rename(&temporary, target)?;
+        } else {
+            use std::os::unix::fs::PermissionsExt;
+            let mut permissions = fs::metadata(target)?.permissions();
+            permissions.set_mode(0o755);
+            fs::set_permissions(target, permissions)?;
         }
-        use std::os::unix::fs::PermissionsExt;
-        let mut permissions = fs::metadata(target)?.permissions();
-        permissions.set_mode(0o755);
-        fs::set_permissions(target, permissions)?;
     }
     actions.push(format!("binaries: {}", paths.install_dir.display()));
     let rootd_unit = include_str!("../../../packaging/systemd/bdroid-rootd.service")
