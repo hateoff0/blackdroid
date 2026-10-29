@@ -642,7 +642,14 @@ fn admin_operation(command: &str, argument: &str) -> Result<ExitCode, Box<dyn st
 }
 
 fn admin_args(args: &[&str]) -> Result<ExitCode, Box<dyn std::error::Error>> {
-    let binary = std::env::var("BDROID_ROOTD").unwrap_or_else(|_| "bdroid-rootd".to_owned());
+    let binary = std::env::var("BDROID_ROOTD").unwrap_or_else(|_| {
+        let installed = Path::new("/usr/libexec/bdroid/bdroid-rootd");
+        if installed.is_file() {
+            installed.display().to_string()
+        } else {
+            "bdroid-rootd".to_owned()
+        }
+    });
     let root = ProcessCommand::new("id")
         .arg("-u")
         .output()
