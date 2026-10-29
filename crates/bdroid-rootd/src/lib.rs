@@ -886,30 +886,35 @@ impl RootdServer {
         let lxc = instance_dir(&self.home, name).join("lxc");
         let container = format!("waydroid-{name}");
         let config = lxc.join(&container).join("config_session");
-        let text = fs::read_to_string(&config).unwrap_or_default();
-        let bridge = text
-            .lines()
-            .find_map(|line| line.trim().strip_prefix("lxc.net.0.link = "))
-            .map(str::trim)
-            .unwrap_or_default();
-        if bridge.is_empty() {
-            return Ok(());
-        }
-        let host = Command::new("timeout")
-            .args(["3", "ip", "-4", "-o", "addr", "show", "dev", bridge])
-            .output()?;
-        let host_text = String::from_utf8_lossy(&host.stdout);
-        let gateway = host_text
-            .split_whitespace()
-            .find_map(|word| word.parse::<std::net::Ipv4Addr>().ok());
-        let Some(gateway) = gateway else {
-            self.log("network.no_gateway", bridge);
-            return Ok(());
-        };
-        let octets = gateway.octets();
-        let guest_ip =
-            std::net::Ipv4Addr::new(octets[0], octets[1], octets[2], octets[3].saturating_add(1));
-        for _ in 0..20 {
+        for _ in 0..50 {
+            let text = fs::read_to_string(&config).unwrap_or_default();
+            let bridge = text
+                .lines()
+                .find_map(|line| line.trim().strip_prefix("lxc.net.0.link = "))
+                .map(str::trim)
+                .unwrap_or_default();
+            if bridge.is_empty() {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                continue;
+            }
+            let host = Command::new("timeout")
+                .args(["3", "ip", "-4", "-o", "addr", "show", "dev", bridge])
+                .output()?;
+            let host_text = String::from_utf8_lossy(&host.stdout);
+            let gateway = host_text
+                .split_whitespace()
+                .find_map(|word| word.parse::<std::net::Ipv4Addr>().ok());
+            let Some(gateway) = gateway else {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                continue;
+            };
+            let octets = gateway.octets();
+            let guest_ip = std::net::Ipv4Addr::new(
+                octets[0],
+                octets[1],
+                octets[2],
+                octets[3].saturating_add(1),
+            );
             let pid = Command::new("timeout")
                 .args([
                     "2",
@@ -922,50 +927,51 @@ impl RootdServer {
                 ])
                 .output()?;
             let pid_text = String::from_utf8_lossy(&pid.stdout).trim().to_owned();
-            if let Ok(pid) = pid_text.parse::<u32>() {
-                let add = Command::new("timeout")
-                    .args([
-                        "5",
-                        "nsenter",
-                        "-t",
-                        &pid.to_string(),
-                        "-n",
-                        "--",
-                        "ip",
-                        "addr",
-                        "add",
-                        &format!("{guest_ip}/24"),
-                        "dev",
-                        "eth0",
-                    ])
-                    .output()?;
-                let route = Command::new("timeout")
-                    .args([
-                        "5",
-                        "nsenter",
-                        "-t",
-                        &pid.to_string(),
-                        "-n",
-                        "--",
-                        "ip",
-                        "route",
-                        "replace",
-                        "default",
-                        "via",
-                        &gateway.to_string(),
-                    ])
-                    .output()?;
-                self.log(
-                    "network.static",
-                    &format!(
-                        "guest={guest_ip} gateway={gateway} add={:?} route={:?}",
-                        add.status.code(),
-                        route.status.code()
-                    ),
-                );
-                return Ok(());
-            }
-            std::thread::sleep(std::time::Duration::from_millis(100));
+            let Ok(pid) = pid_text.parse::<u32>() else {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                continue;
+            };
+            let add = Command::new("timeout")
+                .args([
+                    "5",
+                    "nsenter",
+                    "-t",
+                    &pid.to_string(),
+                    "-n",
+                    "--",
+                    "ip",
+                    "addr",
+                    "add",
+                    &format!("{guest_ip}/24"),
+                    "dev",
+                    "eth0",
+                ])
+                .output()?;
+            let route = Command::new("timeout")
+                .args([
+                    "5",
+                    "nsenter",
+                    "-t",
+                    &pid.to_string(),
+                    "-n",
+                    "--",
+                    "ip",
+                    "route",
+                    "replace",
+                    "default",
+                    "via",
+                    &gateway.to_string(),
+                ])
+                .output()?;
+            self.log(
+                "network.static",
+                &format!(
+                    "guest={guest_ip} gateway={gateway} add={:?} route={:?}",
+                    add.status.code(),
+                    route.status.code()
+                ),
+            );
+            return Ok(());
         }
         self.log("network.no_init", name);
         Ok(())
