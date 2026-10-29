@@ -26,9 +26,11 @@ list/use/rollback, image list/use, URL image download, stop. Fake `lxc-*`, `adb`
 lease were used.
 
 Live host (2026-10-29, NVIDIA, LXC 7): setup/units/doctor passed; a local runtime and image
-installed; create → image use → runtime use → start → session reached `running`; stop returned
-`stopped`. ADB server start passed. `adb connect` is still blocked by an empty per-instance
-DHCP lease; translator and second-instance concurrency are not yet live-verified.
+installed. One instance and then two concurrent instances reached `running` with distinct
+bridges, static guest IPs (192.168.241.2 / 192.168.242.2), ADB ports 5555/5556 and authorized
+`adb shell` (`sys.boot_completed=1`); stopping one left the other running. ADB keys were copied
+manually; automatic key installation is pending. `translator install libndk` succeeded but made
+the next container start hang; translator is removed and that regression is open.
 
 ## Partial / development shape
 
@@ -65,6 +67,7 @@ DHCP lease; translator and second-instance concurrency are not yet live-verified
 - `image use` requires an existing `waydroid.cfg` and an installed runtime with compatible `[images]`.
 - Rootd currently runs without a private mount namespace so binderfs/LXC mounts are visible to the user session; this is a security regression until a mount helper lands.
 - The live session log reached 168 MB from repeated gbinder errors; rotation is not implemented.
-- `adb connect` produced no DHCP lease on the live guest.
+- ADB key installation for a new instance is manual; automatic guest-key staging is pending.
+- Translator install currently breaks the next container start and needs repair.
 - Runtime list does not count instance usage/default yet (C3).
 - All live checks so far used fake processes; real Waydroid/GPU/ADB not yet run through the product.
