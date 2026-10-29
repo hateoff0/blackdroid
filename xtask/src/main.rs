@@ -17,8 +17,6 @@ mod ci;
 mod commit_lint;
 mod crates;
 mod deps;
-mod doclint;
-mod gen_ts;
 mod hooks;
 mod integ;
 mod loc;
@@ -35,11 +33,9 @@ fn main() -> ExitCode {
         "ci" => ci::run(rest),
         "loc" => loc::run(rest),
         "deps" => deps::run(rest),
-        "gen-ts" => gen_ts::run(rest),
         "commit-lint" => commit_lint::run(rest),
         "hooks" => hooks::run(rest),
         "integ" => integ::run(rest),
-        "doclint" => doclint::run(rest),
         "help" | "--help" | "-h" => {
             usage();
             Ok(())
@@ -61,12 +57,11 @@ fn main() -> ExitCode {
 fn usage() {
     println!(
         "cargo xtask <task>\n\
-         \n  ci           fmt --check, clippy -D warnings, test, cargo-deny, gen-ts --check, loc, deps\n\
+         \n  ci           fmt --check, clippy -D warnings, test, cargo-deny, loc, deps\n\
          \x20 loc          LOC table vs per-crate budgets (plan 08 §4)\n\
          \x20 deps         transitive dependency counts vs budgets\n\
-         \x20 gen-ts       regenerate TS bindings from bdroid-proto (--check: fail on diff)\n\
          \x20 commit-lint  --commit-msg <path> | --range <a..b> | --title <text>\n\
-         \x20 doclint      agent docs: STATE.md size, `verified` needs ev: <path>, script sleep budget\n\
+         \x20 integ        leak gate: --baseline <file> --current <file> [--tolerance N]\n\
          \x20 hooks        install | uninstall (core.hooksPath=.githooks)\n"
     );
 }

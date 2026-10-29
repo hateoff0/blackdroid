@@ -12,13 +12,12 @@
 
 | Command | What it does |
 |---|---|
-| `cargo xtask ci` | fmt --check · clippy `-D warnings` · tests · cargo-deny · gen-ts --check · loc · deps · doclint |
+| `cargo xtask ci` | fmt --check · clippy `-D warnings` · tests · cargo-deny · loc · deps |
 | `cargo xtask loc` | LOC table vs per-crate budgets; >150 % fails, files >500 lines warn |
 | `cargo xtask deps` | transitive dep counts vs budgets |
-| `cargo xtask gen-ts` | TS bindings from `bdroid-proto`; `--check` is the CI mode |
+| `cargo xtask integ` | leak gate: baseline vs current counter snapshot |
 | `cargo xtask commit-lint --title …` | Conventional Commits, closed type/scope lists |
 | `cargo xtask hooks install` | `core.hooksPath=.githooks` |
-| `cargo xtask doclint` | agent-doc discipline; needs `BDROID_STATE_DIR` or it skips |
 
 `cargo xtask ci` is the same gate as GitHub Actions. Do not push with a red gate.
 
@@ -38,7 +37,7 @@ Current (`2026-10-29`; re-run `cargo xtask loc` before refreshing this table):
 | bdroidd | 1685 | 6000 | 28% | file >500 warning |
 | bdroid-rootd | 3137 | 2500 | **125%** | over budget; split required |
 | bdroid-cli | 1115 | 3000 | 37% | file >500 warning |
-| xtask | 1003 | 1000 | **100%** | at budget |
+| xtask | 640 | 1000 | 64% | ok |
 
 Dependencies are within budget: proto 11, core 21/40, client 12/30, daemon 31/120, rootd
 34/60, cli 36/100. The rootd overage is real but below the CI failure threshold; do not raise

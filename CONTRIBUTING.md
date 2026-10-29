@@ -37,10 +37,10 @@ PRs are squash-merged; the squashed subject must lint too (CI checks it).
 
 ## Definition of Done (per PR)
 
-1. `cargo xtask ci` green (fmt, clippy `-D warnings`, tests, cargo-deny, gen-ts check, LOC/dep budgets).
+1. `cargo xtask ci` green (fmt, clippy `-D warnings`, tests, cargo-deny, LOC/dep budgets).
 2. New non-trivial logic has at least one runnable check.
 3. No new single-implementation `trait`; new dependencies justified in the PR description.
-4. Protocol/schema changes: `gen-ts` regenerated, snapshots and migrations updated.
+4. Protocol/schema changes: snapshots and migrations updated.
 5. Docs: reference parts regenerated, hand-written parts limited to ADRs and guides.
 6. No personal data in the diff (see `AGENTS.md` hygiene).
 

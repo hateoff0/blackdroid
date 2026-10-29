@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 [package]
 name = "xtask"
-description = "Dev tasks: cargo xtask ci | loc | deps | gen-ts | commit-lint | hooks"
+description = "Dev tasks: cargo xtask ci | loc | deps | commit-lint | integ | hooks"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -35,8 +35,8 @@ Every complication needs a written reason. The smallest working diff wins; delet
   substitute at process boundaries (fake binaries in `PATH`, `BDROID_HOME=tempdir`, fixture trees).
 - Files are the database: TOML (human-edited) + JSON (machine), always with `schema_version`
   and migrations from day one. No SQL, no new storage engines.
-- Protocol types live only in `bdroid-proto`; TS types are generated (`cargo xtask gen-ts`).
-  Never hand-write copies of protocol/schema/CLI docs — generators own them.
+- Protocol types live only in `bdroid-proto`; TS types will be generated when the desktop app
+  lands. Never hand-write copies of protocol/schema/CLI docs — generators will own them.
 - One shared `paths` module; no path string literals outside it. At most six `BDROID_*` env vars
   (`BDROID_SOCKET`, `BDROID_HOME`, `BDROID_LOG`, `BDROID_NO_COLOR`, `BDROID_RUNTIME_DIR`, `BDROID_CATALOG_DIR`).
 - Every external boundary (JSON/TOML/OTA/zip/socket) enforces a size limit at the door.
@@ -60,7 +60,7 @@ all other crates consume it.
 | C | `bdroidd` |
 | D | `bdroid-cli` + wizard |
 | E | runtime bundles/patches, `data/` (pins: maintainer only) |
-| F | `apps/desktop` (types only from gen-ts) |
+| F | `apps/desktop` (generated TS types, once that generator lands) |
 | G | `bdroid-shell` |
 | H | `xtask`, CI, docs generators |
 

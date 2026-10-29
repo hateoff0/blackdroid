@@ -27,7 +27,3 @@ pub fn capture(program: &str, args: &[&str]) -> Result<String, Box<dyn Error>> {
     }
     Ok(String::from_utf8(out.stdout)?)
 }
-
-pub fn has(program: &str, args: &[&str]) -> bool {
-    Command::new(program).args(args).output().is_ok()
-}
