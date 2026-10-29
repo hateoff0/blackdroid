@@ -710,8 +710,19 @@ impl RootdServer {
                 output.status.code()
             ),
         );
+        if output.status.success() && runtime.id.is_some() {
+            let binderfs = Path::new("/dev").join(format!("binderfs-{name}"));
+            if !binderfs.join("binder-control").exists() {
+                self.log("binderfs.missing", &format!("{}", binderfs.display()));
+                return Err(bdroid_core::CoreError::Config(format!(
+                    "binderfs {} is not mounted; see init.log",
+                    binderfs.display()
+                )));
+            }
+        }
         if !output.status.success() {
             let tail = self.log_tail(name, "waydroid.log", 20);
+            self.log("waydroid.init.fail", &format!("{stderr}{stdout}"));
             return Err(bdroid_core::CoreError::Config(format!(
                 "waydroid init failed: {stderr}{stdout}\nlog tail:\n{tail}"
             )));
