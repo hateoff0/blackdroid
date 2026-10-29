@@ -659,6 +659,50 @@ impl RootdServer {
         Ok(())
     }
 
+    fn kill_stale(&self, name: &str, include_session: bool) {
+        let Ok(entries) = fs::read_dir("/proc") else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let Some(pid) = entry
+                .file_name()
+                .to_str()
+                .and_then(|s| s.parse::<u32>().ok())
+            else {
+                continue;
+            };
+            if pid == std::process::id() {
+                continue;
+            }
+            let Ok(raw) = fs::read(entry.path().join("cmdline")) else {
+                continue;
+            };
+            let args: Vec<String> = raw
+                .split(|b| *b == 0)
+                .filter(|part| !part.is_empty())
+                .map(|part| String::from_utf8_lossy(part).into_owned())
+                .collect();
+            if !args.iter().any(|arg| arg.contains("waydroid")) {
+                continue;
+            }
+            let named = args
+                .windows(2)
+                .any(|pair| (pair[0] == "-n" || pair[0] == "--name") && pair[1] == name);
+            if !named {
+                continue;
+            }
+            let container = args.iter().any(|arg| arg == "container");
+            let session = args.iter().any(|arg| arg == "session");
+            if container || (include_session && session) {
+                self.log("process.stale", &format!("pid={pid} args={args:?}"));
+                let _ = Command::new("kill")
+                    .arg("-TERM")
+                    .arg(pid.to_string())
+                    .status();
+            }
+        }
+    }
+
     fn runtime_for_config(
         &self,
         config: &bdroid_proto::InstanceConfig,
@@ -1262,6 +1306,9 @@ impl RootdServer {
         }
         let runtime = self.runtime_for_config(&record.config)?;
         let action = if start { "start" } else { "stop" };
+        if start {
+            self.kill_stale(name.as_str(), false);
+        }
         let log = instance_dir(&self.home, name.as_str()).join("container.log");
         self.log("container", &format!("{action} {}", name.as_str()));
         if let Some(parent) = log.parent() {
@@ -1289,6 +1336,7 @@ impl RootdServer {
                 state: format!("starting pid {}", child.id()),
             })
         } else {
+            self.kill_stale(name.as_str(), true);
             let output = Command::new(&runtime.python)
                 .arg(&runtime.waydroid)
                 .arg("-n")
