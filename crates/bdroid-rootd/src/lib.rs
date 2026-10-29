@@ -901,9 +901,11 @@ impl RootdServer {
                 .args(["3", "ip", "-4", "-o", "addr", "show", "dev", bridge])
                 .output()?;
             let host_text = String::from_utf8_lossy(&host.stdout);
-            let gateway = host_text
-                .split_whitespace()
-                .find_map(|word| word.parse::<std::net::Ipv4Addr>().ok());
+            let gateway = host_text.split_whitespace().find_map(|word| {
+                word.split('/')
+                    .next()
+                    .and_then(|word| word.parse::<std::net::Ipv4Addr>().ok())
+            });
             let Some(gateway) = gateway else {
                 std::thread::sleep(std::time::Duration::from_millis(100));
                 continue;
