@@ -462,10 +462,21 @@ impl Server {
 
 impl Server {
     fn rootd(&self) -> Result<Client, RpcError> {
-        Client::connect(&self.rootd_socket).map_err(|e| {
-            RpcError::new(ErrorKind::RootdUnavailable, e.to_string())
-                .with_hint("start bdroid-rootd and ensure this uid is in /etc/bdroid/rootd.toml")
-        })
+        let mut last = None;
+        for _ in 0..20 {
+            match Client::connect(&self.rootd_socket) {
+                Ok(client) => return Ok(client),
+                Err(e) => {
+                    last = Some(e.to_string());
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                }
+            }
+        }
+        Err(RpcError::new(
+            ErrorKind::RootdUnavailable,
+            last.unwrap_or_else(|| "rootd is not reachable".to_owned()),
+        )
+        .with_hint("check bdroid-rootd and this uid in /etc/bdroid/rootd.toml"))
     }
 
     fn instances(&self) -> Result<InstanceList, RpcError> {
