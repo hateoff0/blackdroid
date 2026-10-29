@@ -32,18 +32,21 @@ Current (`2026-10-29`; re-run `cargo xtask loc` before refreshing this table):
 | Crate | LOC | Budget | Used | Status |
 |---|---:|---:|---:|---|
 | bdroid-proto | 590 | 1200 | 49% | file >500 warning |
-| bdroid-core | 510 | 3000 | 17% | file >500 warning |
+| bdroid-core | 579 | 3000 | 19% | ok |
 | bdroid-client | 452 | 600 | 75% | ok |
-| bdroidd | 1685 | 6000 | 28% | file >500 warning |
+| bdroidd | 1802 | 6000 | 30% | ok |
 | bdroid-rootd | 3359 | 2500 | **134%** | over budget; modules split |
-| bdroid-cli | 1115 | 3000 | 37% | file >500 warning |
+| bdroid-cli | 1193 | 3000 | 39% | ok |
 | xtask | 640 | 1000 | 64% | ok |
 
 Dependencies are within budget: proto 11, core 21/40, client 12/30, daemon 31/120, rootd
 34/60, cli 36/100. The rootd overage is real but below the CI failure threshold; do not raise
 the budget silently. `bdroid-rootd` is split into per-area modules (`instance`, `lifecycle`,
 `network`, `images`, `runtime`, `translator`, `install`, `admin`, `setup`): add root operations
-to the matching module, keep every file under 500 lines.
+to the matching module, keep every file under 500 lines. `bdroidd` (`ipc`, `instance`, `images`,
+`adb`, `translator`, `runtime`, `server`), `bdroid-core` (`paths`, `instance`, `runtime`,
+`image`, `error`) and `bdroid-cli` (`doctor`, `instance`, `adb`, `admin`, `images`, `runtime`,
+`translator`) follow the same layout.
 
 ## Workspace
 
