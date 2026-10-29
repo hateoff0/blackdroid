@@ -38,6 +38,7 @@ use bdroid_proto::{
     TranslatorResult,
 };
 use nix::sys::socket::{getsockopt, sockopt::PeerCredentials};
+use nix::unistd::{Uid, User};
 use serde::{Deserialize, Serialize};
 
 pub const FEATURES: &[&str] = &[
@@ -656,6 +657,32 @@ impl RootdServer {
                 )));
             }
         }
+        Ok(())
+    }
+
+    fn install_adb_key(&self, name: &str) -> Result<(), bdroid_core::CoreError> {
+        let Some(uid) = self.allow.iter().copied().find(|uid| *uid != 0) else {
+            return Ok(());
+        };
+        let Some(user) = User::from_uid(Uid::from_raw(uid)).ok().flatten() else {
+            return Ok(());
+        };
+        let key = fs::read_to_string(user.dir.join(".android/adbkey.pub"))?;
+        let data = user
+            .dir
+            .join(".local/share")
+            .join(format!("waydroid-{name}"))
+            .join("data/misc/adb");
+        fs::create_dir_all(&data)?;
+        let path = data.join("adb_keys");
+        fs::write(&path, key)?;
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o640))?;
+        let _ = Command::new("chown")
+            .arg(format!("{uid}:2000"))
+            .arg(&path)
+            .status();
+        self.log("adb.key", &format!("{}", path.display()));
         Ok(())
     }
 
@@ -1417,6 +1444,7 @@ impl RootdServer {
         let action = if start { "start" } else { "stop" };
         if start {
             self.kill_stale(name.as_str(), false);
+            let _ = self.install_adb_key(name.as_str());
         }
         let log = instance_dir(&self.home, name.as_str()).join("container.log");
         self.log("container", &format!("{action} {}", name.as_str()));
