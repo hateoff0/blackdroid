@@ -1,6 +1,7 @@
 # 0021 – Runtime and patch manager
 
-- **Status:** accepted (C1 implemented; C2–C5 pending)
+- **Status:** accepted (C1–C3, image C4 and setup E implemented; host preflight, mixed
+  images and desktop C5 pending)
 - **Date:** 2026-10-28
 - **Decisions:** D1 (runtime bundles and patch set), D3 (images), D18 (GPU modes), D22 (proof rules)
 - **Depends on:** ADR-0001 (runtime bundles), ADR-0006/0020 (universal families and mode mixing)
@@ -12,10 +13,9 @@ A runtime is not a GPU mode. blackdroid ships two Waydroid runtime families:
 - `stock-multi`: upstream Waydroid + the multi-instance patch set, Mesa on AMD/Intel;
 - `nvidia-multi`: the WDN precondition + the multi-instance set, NVIDIA A–G.
 
-Today the product has one manually configured runtime (`rootd.toml [runtime]`), an absolute
-`[runtime]` section in `instance.toml`, no versioning, no rollback and no patch provenance.
-That is a development shape. Before ADB, translators and instances can be tested for real, the
-runtime must become an installed, versioned, hash-verified artifact.
+The runtime is now an installed, versioned, hash-verified artifact. The remaining product
+gaps are default selection, host preflight, mixed images, and desktop UX. C2–C3 live evidence
+exists on a real Waydroid A/B host; C4 live binding passed; C5 is open.
 
 This ADR fixes the domain model, storage, API, failure semantics, CLI and desktop UX.
 
@@ -249,18 +249,16 @@ Readers accept `--json`. Errors use stable kinds plus a one-line hint. Install s
 
 ## Implementation status
 
-C1 landed: manifest validation, `/var/lib/bdroid/runtimes` registry, rootd `runtime.list`,
-daemon/CLI `bdroid runtime list`, broken entries. C2 admin landed in rootd:
-`runtime.install/remove` with `SHA256SUMS`, tamper refusal, atomic staging and referenced
-removal refusal. C3 binding/use/rollback landed in rootd/CLI: schema 2 `runtime_id`,
-per-instance runtime resolution for container/session, legacy previous derivation. Still next:
-pkexec/CLI install UX is wrapped (`bdroid runtime install/remove`), host checks (C2),
-default-runtime preference (C3), live binding validation (C4), desktop (C5). Image
-official catalog/download, local bundle install/remove, per-instance image binding, and
-image/runtime requirement checks are implemented. No released-user migration exists
-at 0.0.0; development schema 1 can be recreated or converted. The existing `rootd.toml [runtime]` and
-`instance.toml [runtime]` remain the development bootstrap until C3. See
-[`../status.md`](../status.md).
+C1, C2, C3 landed and live-tested on the A/B host: manifest validation, rootd admin
+install/remove with `SHA256SUMS`, tamper refusal, atomic staging, referenced removal refusal,
+CLI pkexec, schema 2 `runtime_id`/previous, per-instance runtime resolution and CLI
+use/rollback. C4 image registry/catalog/download, local/URL install/remove, per-instance
+`image_system`/view/cfg and requirement checks landed; live image `use` + create/start passed.
+Setup and uninstall landed (plain uninstall live; `--purge` open).
+Remaining: host preflight (`waydroid --version`, patch markers), default-runtime preference,
+mixed A/B + C–G, capability resolution, C5 desktop, `runtime status/patches`.
+No released-user migration at 0.0.0; development schema 1 can be recreated/converted.
+`rootd.toml [runtime]` remains bootstrap/default. See [`../status.md`](../status.md).
 
 ## Not in this ADR
 

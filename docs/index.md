@@ -9,7 +9,7 @@ short, written when the feature works).
 | [`status.md`](status.md) | everyone — implemented vs planned, with the fake/live boundary | ✅ current |
 | [`roadmap.md`](roadmap.md) | everyone — phases, dependencies, acceptance | ✅ current |
 | [`plan/`](plan/README.md) | developers — daemon/instances/runtime/images/UX/setup/testing plans | ✅ current |
-| [`architecture.md`](architecture.md) | developers | target contract; changes only via ADR |
+| [`architecture.md`](architecture.md) | developers | target contract + current boundary; changes only via ADR |
 | [`adr/`](adr/) | developers — decision records 0001…0005 and 0018–0021 (template: [adr/template.md](adr/template.md)) | ✅ current |
 | [`development.md`](development.md) | developers — env setup, xtask tasks, dev daemon run | ✅ current |
 | `protocol.md` | integrators — intro + generated method reference | P1 (generator) |

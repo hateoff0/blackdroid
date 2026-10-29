@@ -17,10 +17,11 @@ adb.port = 5555
 translator = "none"          # none | libndk | libhoudini
 ```
 
-Current schema 1 has an absolute `[runtime]` block and no image IDs. It is the development
-bootstrap, not released user data: 0.0.0 has no users. A developer can delete/recreate an
-instance, or convert one with `runtime use`; no migration of every legacy instance is promised.
-Schema versions and migrations matter once a released version exists.
+Current schema is 2 (`runtime_id`, `image_system`, `image_vendor`). Schema 1 absolute
+`[runtime]` data is development bootstrap, not released user data. A developer can
+delete/recreate an instance, or convert it with `runtime use`; no migration of every legacy
+instance is promised at 0.0.0. Schema versions and migrations matter once a released version
+exists.
 
 ## Lifecycle
 
@@ -36,7 +37,7 @@ Create:
 1. validate name (1..32 lowercase `[a-z0-9-]`, no leading/trailing dash; network alias may be
    shorter), runtime/image binding, available ADB port, enough disk;
 2. rootd creates root-owned dirs/config, D-Bus policy, LXC skeleton, binderfs name, bridge
-   octet; no image fetch;
+   octet, static guest IP; no image fetch;
 3. write `instance.toml` atomically; no partial instance on failure;
 4. do not start automatically.
 
@@ -46,9 +47,10 @@ Start:
 2. rootd `instance.prepare` (idempotent) and `container.start`;
 3. daemon spawns session as the desktop user with the instance runtime and
    `WAYDROID_ROOT`;
-4. polls boot (`sys.boot_completed=1`) with a deadline; failure rolls back to Stopped and
-   reports `E_START_FAILED` with the step;
-5. ADB connect is explicit (current) or automatic when enabled (target).
+4. polls boot (`sys.boot_completed=1`) with a 600 s deadline; failure reports
+   `E_START_FAILED` and rootd cleans stale `latest`/init markers on next start;
+5. ADB start/connect is explicit after session; rootd stages the user ADB key during prepare.
+
 
 Stop:
 
@@ -68,34 +70,47 @@ Delete (planned):
 
 - One `adb -P <port>` server per instance; port allocated 5555–5599 by rootd at prepare,
   persisted in `instance.toml`.
-- Guest IP from `/var/lib/misc/dnsmasq.waydroid-<name>.leases`; connect to `<ip>:5555`.
+- Guest IP is allocated by rootd as bridge gateway + 1 (currently one guest per bridge) and
+  published via `InstanceNetwork`/session; the daemon connects `<ip>:5555`. Live evidence:
+  192.168.241/242/243.2:5555.
 - `adb.start/stop/connect/install/uninstall/shell` are user-daemon operations; rootd does not
   own adb.
-- Keys are the standard `~/.android` keys; no custom key path in v1. UI shows the port and
-  connection state; stale leases produce a start/session remedy.
+- Keys are the standard `~/.android/adbkey.pub` keys, staged into
+  `~/.local/share/waydroid-<name>/permissions.config` by rootd; no custom key path in v1.
+  Live evidence: authorized `adb shell`, no manual key copy. UI shows the port and
+  connection state.
+
 
 ## Translators
 
 - Default `none`; libndk/libhoudini only on request.
 - Download in `bdroidd` (network), cache, hash; local source supported.
 - `rootd translator.apply` requires `Stopped`, writes `overlay/system`, managed props in
-  `waydroid.cfg` and a marker; `remove` deletes exactly those files/props.
+  `waydroid.cfg` **and** `waydroid_base.prop` (base props are what init consumes), plus a
+  marker. `remove` deletes exactly those files/props. Live libndk verified ABI; remove restores
+  x86_64/x86.
 - `translator.verify` via ADB checks `ro.product.cpu.abilist` for ARM ABIs.
 - Current downloader uses MD5/curl/unzip; target sha256 and a size-limited Rust client.
+  Local `--source` path works; translator download live evidence covers libndk.
 - Never install into a running instance; never touch the shared images.
 
 ## Data and cleanup
 
-- Root-owned: `/var/lib/bdroid/instances/<name>/` (config, overlay, rootfs, LXC), bridge
-  state, binderfs, octet allocation, D-Bus policy.
-- User-owned: `$HOME/.local/share/bdroid/` (data dir, session logs), `$HOME/.config/bdroid/`
-  (preferences), `$HOME/.local/state/bdroid/` (logs).
+- Root-owned: `/var/lib/bdroid/instances/<name>/` (config, overlay, rootfs, LXC,
+  `init.log`/`container.log`), bridge state, binderfs, octet allocation, D-Bus policy.
+- User-owned: `$HOME/.local/share/waydroid-<name>/` (session data/binder, ADB permissions),
+  `$HOME/.local/state/bdroid/` (daemon/session logs), `$HOME/.config/bdroid/` (preferences).
+  Rootd-owned instance data remains in `/var/lib/bdroid`.
+
 - Overlay is per instance; translator props live in the instance cfg.
 - `delete` owns only instance artifacts; runtime/images are shared and remain.
 
 ## Failure rules
 
-- Create/prepare failure leaves no half instance; keep a `.log` for diagnosis.
+- Create/prepare failure leaves no half instance; rootd phase log and `init.log`/`container.log`
+  capture diagnosis.
 - Start failure rolls back in reverse and reports the step; no retry loop.
-- Broken state is visible in `ls` with the reason; `delete` still works.
+- Broken state is visible in `ls` with the reason; `delete` planned.
 - A duplicate MAC/octet/name is refused during prepare, not at boot.
+- Stale LXC session/bridge and init markers are cleaned at prepare/start stop sequence; live
+  restart after external `pkill lxc-*` passed.

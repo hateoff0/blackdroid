@@ -2,8 +2,8 @@
 
 Target contract: changes here require an ADR. Decisions referenced as D-nn; ADRs in `docs/adr/`.
 What is actually implemented — and with which fixtures — is tracked in
-[`status.md`](status.md). The shell/desktop and image catalog below are target architecture,
-not shipped code.
+[`status.md`](status.md). The shell/desktop and C–G/mixed GPU modes below are target
+architecture, not shipped code.
 
 ## 1. Shape
 
@@ -89,8 +89,9 @@ Method namespaces: `daemon instance image runtime translator gpu keymap ui op ev
 This table is the only API description — docs are generated from `bdroid-proto`.
 Current implementation: sync client, no subscriptions/events, no long-operation progress;
 `hello`, `daemon.status`, `instance.*`, `container.*`, `session.start`, `adb.*`,
-`translator.*`, `runtime.list` are what the daemon and rootd actually serve today. See
-[`status.md`](status.md).
+`translator.*`, `runtime.*` and `image.*` are what the daemon and rootd serve today.
+Runtime/image install/remove are admin one-shot (`pkexec`), not socket calls. See
+[`status.md`](status.md) and the API in [`plan/daemon.md`](plan/daemon.md).
 
 Error model: JSON-RPC `error.code` from `-32000…-32099` (category), stable string in
 `data.kind`: `E_INVALID_PARAMS E_NOT_FOUND E_EXISTS E_STATE E_PRECONDITION E_NETWORK E_VERIFY
@@ -111,9 +112,10 @@ container manager; wait D-Bus name) → session start with shell's `WAYLAND_DISP
 `sys.boot_completed=1` (120 s default) → `show-full-ui`, ADB connect if enabled → `Running`.
 
 Current implementation: no shell socket, no `show-full-ui`; `instance.prepare` invokes the
-configured runtime's `init`, `container.start/stop` invoke the runtime, `session.start`
-spawns the runtime session and polls rootd `container.status` for boot (600 s). ADB is
-manual after session. See [`status.md`](status.md).
+resolved runtime's `init`, `container.start/stop` invoke the per-instance runtime,
+`session.start` spawns the runtime session and polls rootd `container.status` for boot
+(600 s). ADB start/connect is explicit after session; rootd stages the user ADB key and
+allocates a static guest IP. See [`status.md`](status.md).
 
 Failure at step N: roll back N-1…1 in reverse, report `E_START_FAILED{step}`. No auto-restart.
 Operations on one instance are serialized by a single supervisor task (mpsc commands,
@@ -137,10 +139,12 @@ Target: forbidden in `rootd`: network, arbitrary exec, client-supplied paths out
 (OTA images, custom runtimes) require admin authorization.
 
 Current: rootd binds a 0666 socket and authorizes the peer uid through
-`/etc/bdroid/rootd.toml`; path checks are canonical-prefix checks, not yet `openat2`. It
-currently reads a global `[runtime]` python/waydroid/images block and a `[runtime]` entry in
-each instance. Runtime bundles (`C2`), per-instance bindings (`C3`) and setup (`E`) are target.
-Treat the current rootd as development code pending security review; see [`status.md`](status.md).
+`/etc/bdroid/rootd.toml`; path checks are canonical-prefix checks, not yet `openat2`. Admin
+one-shot covers setup/uninstall, runtime/image install/remove. It resolves a per-instance
+`runtime_id`/image binding and keeps a global `[runtime]` block only as the bootstrap/default.
+Rootd currently has no private mount namespace, so Waydroid binderfs/LXC mounts are visible to
+the user session. Treat the current rootd as development code pending security review; see
+[`status.md`](status.md).
 
 The patched Waydroid reads `WAYDROID_ROOT`; `rootd` sets it to `/var/lib/bdroid` for every
 runtime child. The patch moves the root-owned work tree (config, images, per-instance dirs,
@@ -154,8 +158,9 @@ Target: external commands timeouts (30 s default, 120 s start), own process grou
 every input boundary; `tracing` logs with rotation and `logs.subscribe`; secret redaction and
 sanitized `bugreport`.
 
-Current: command timeouts are partial (session wait, ADB calls are unbounded), writes are not
-uniformly fsynced, logs go to per-instance files/stderr, and events/log streaming are not
+Current: command timeouts are partial; session/ADB/start/stop are bounded (start/stop 300 s,
+session 600 s, image download 2 h), writes are not uniformly fsynced. Rootd phase logs,
+per-instance init log, daemon/session log rotation at 8 MiB; events/log streaming are not
 implemented. See [`status.md`](status.md).
 Android guest is **not** a security boundary (privileged LXC) — stated in README and SECURITY.md.
 

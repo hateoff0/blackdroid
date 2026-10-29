@@ -57,9 +57,9 @@ remove only after a stopped-state check and ownership check.
 ## Binding (C3)
 
 Instance records `runtime_id`; resolution is requested → default → host recommendation.
-Implemented: rootd per-instance resolution, `runtime use/rollback`, previous ID; default is
-pending. No released-user migration: 0.0.0 development schema 1 can be recreated or converted
-with `runtime use`.
+Implemented and live-tested: rootd per-instance resolution, `runtime use/rollback`, previous
+ID; default is pending. No released-user migration: 0.0.0 development schema 1 can be
+recreated or converted with `runtime use`.
 Family/mode/image validation happens before rootd. Switching requires stopped; previous
 binding is recorded for rollback. No `current` symlink.
 
@@ -85,11 +85,12 @@ images/<id>/
   `system/lineage/waydroid_<arch>/<VANILLA|GAPPS>.json`, vendor zip from
   `vendor/waydroid_<arch>/<MAINLINE|HALIUM>.json`; verify zip + assembled image hashes.
 - CLI `image list` shows the official catalog and installed state; `image download
-  --android-version 13 --variant gapps` downloads and installs; `--installed` is offline.
-- Private downloader: `https://` or `file://` base, `curl` with resume, size limit and sha256;
-  CLI `image install --url`. Still pending: disk-space preflight and live validation; rootd
-  never has network.
-- Remove unused image; in-use or runtime-required image refused.
+  --android-version 13 --variant gapps` downloads and installs; `--url` installs any zip.
+- Private downloader: `https://`/`file://`, `curl` resume, size limit and sha256; CLI
+  `image install --url`. Disk preflight and older-build selection are pending. Rootd never
+  has network.
+- Remove unused image; in-use/runtime-required images are refused. The current live host has
+  one image bundle, so mixed A/B + C–G acceptance is not represented.
 
 ## Capability resolution
 

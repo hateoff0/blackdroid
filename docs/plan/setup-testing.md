@@ -3,17 +3,19 @@
 ## Setup (E)
 
 `bdroid setup` is the only first-run path. It is a visible admin operation, not a silent
-daemon action. Implemented now: allowlist merge, data dirs, systemd units and rootd activation;
-pending: firewall/GPU packaging and automatic user-unit activation.
+daemon action. Implemented and live-tested: allowlist merge, data dirs, systemd units,
+installed binary staging (`/usr/libexec/bdroid`), rootd activation; plain uninstall is live.
+Pending: firewall/GPU/udev, packaged binaries/`install.sh`, automatic user-unit activation,
+`--purge` live.
 
 ### Steps
 
 1. **Preflight**: distro/kernel, binder/binderfs, LXC, Wayland, GPU/render node, disk, existing
    install; no writes on failure.
 2. **Allowlist**: write `/etc/bdroid/rootd.toml` with `[access] uids = [<invoking uid>]`;
-   preserve existing entries; explicit `--user` override.
-3. **Root files**: `/var/lib/bdroid/{runtimes,images,instances}`, `rootd` dir/units, socket
-   dir; ownership/modes.
+   preserve existing entries; explicit `--user` override. Live setup/doctor/allowlist passed.
+3. **Root files**: `/var/lib/bdroid/{runtimes,images,instances}`, `/run/bdroid`, systemd units,
+   installed rootd/daemon binaries; ownership/modes.
 4. **Units**: `bdroid-rootd.service` (system), `bdroidd.service` (user), optional
    `wd-venus.service` when NVIDIA; enable/start; `KillMode=control-group`.
 5. **Network/firewall**: UFW/nft input 53/udp+tcp, 67/68, route in/out per bridge; verify
@@ -31,8 +33,9 @@ existing runtime/images.
 ### Uninstall
 
 - stop `bdroidd`/rootd, remove units/socket/policy/firewall rules created by setup, allowlist;
-- remove runtime/images only with explicit flags; user data and instance trees require a
-  separate `--purge` confirmation;
+- remove installed binaries and config; plain uninstall removes owned units/allowlist/binaries
+  and preserves `/var/lib/bdroid` data (live verified);
+- `--purge` removes runtime/images/instances; not live-tested;
 - never remove another package's rules or files;
 - leave a report of what was kept.
 
@@ -69,13 +72,14 @@ existing runtime/images.
 1. `cargo xtask ci`.
 2. clean host setup → doctor.
 3. runtime/image install; tampered asset refusal.
-4. create/start/session; boot time recorded.
-5. ADB connect/install/uninstall/shell.
-6. translator install/verify with ARM-only APK; remove.
-7. two instances: distinct `-P` ports, guest IPs, GPU/VRAM, stop-one.
+4. create/start/session; boot time recorded (live passed).
+5. ADB connect/install/uninstall/shell (connect/authorized shell live passed).
+6. translator install/verify with ARM-only APK; remove (live libndk passed).
+7. two instances: distinct `-P` ports, guest IPs, GPU/VRAM, stop-one (two concurrent live
+   passed; GPU counters open).
 8. 20-cycle soak: binderfs, bridges, dnsmasq, lxc-start, mounts, iptables/nft, cgroups,
-   sessions, supervisors; flat counters; independent stop.
-9. uninstall cleanup.
+   sessions, supervisors; flat counters; independent stop (open).
+9. uninstall cleanup (plain live passed; `--purge` open).
 
 Evidence: timestamped directory with commands, host facts, logs, counters, renderer strings.
 No claim without evidence; failures preserve logs.
@@ -85,7 +89,9 @@ No claim without evidence; failures preserve logs.
 - Every bug fixed gets a test at the lowest layer that can catch it; live bugs get a regression
   check or explicit manual evidence.
 - Schema changes need `schema_version`; released-version migrations and `.bak` restore paths
-  become mandatory once a released version exists (not at 0.0.0).
+  become mandatory once a released version exists (not at 0.0.0). Development schema 1 is
+  recreated/converted, not migrated en masse.
+- Rootd LOC budget is 2500 (125% currently); split rootd before adding root operations.
 - Rootd security changes need a review note and negative tests (bad uid, symlink, tampered
   bundle, path escape, referenced removal).
 - Tests never mutate the real `/var/lib/bdroid` or user home.

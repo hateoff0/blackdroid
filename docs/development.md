@@ -28,7 +28,7 @@
 budget. Files over **500 lines** are soft warnings. `cargo xtask deps` counts transitive
 dependencies and also fails above 150 %. Raising a budget requires an ADR.
 
-Current (`2026-10-29`):
+Current (`2026-10-29`; re-run `cargo xtask loc` before refreshing this table):
 
 | Crate | LOC | Budget | Used | Status |
 |---|---:|---:|---:|---|

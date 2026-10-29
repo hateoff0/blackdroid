@@ -18,15 +18,20 @@ client of `bdroidd`; the desktop later is another client.
 
 All messages are one NDJSON line, max 1 MiB, first command `hello`.
 
-`bdroidd`: `hello`, `daemon.status`, `instance.list`, `instance.create`, `container.start`,
-`container.stop`, `session.start`, `adb.start/stop/connect/install/uninstall/shell`,
-`translator.apply/remove`, `runtime.list`.
+`bdroidd`: `hello`, `daemon.status`, `instance.list/create`, `container.start/stop`,
+`session.start`, `adb.start/stop/connect/install/uninstall/shell`, `translator.apply/remove`,
+`runtime.list/use/rollback`, `image.list/catalog/download/download_official/use`.
 
-`rootd`: `hello`, `daemon.status`, `instance.list`, `instance.prepare`,
-`container.start/stop/status`, `runtime.list`, `translator.apply/remove`.
+`rootd`: `hello`, `daemon.status`, `instance.list/prepare/network/runtime`,
+`container.start/stop/status`, `runtime.list/use/rollback`, `image.list/use`,
+`translator.apply/remove`.
+
+Admin one-shot (`bdroid-rootd admin …`, no socket path): `runtime.install/remove`,
+`image.install/remove`, `setup`, `uninstall`.
 
 Not implemented: events/subscriptions, operation progress, `instance.update`, `delete`,
-`gpu.*`, `image.*`, `runtime.install/use/remove` socket calls (admin is one-shot).
+`gpu.*`, `translator.verify` (uses ADB directly), `runtime.status/patches/default.set`.
+Runtime/image install/remove are admin one-shot, not socket calls.
 
 ## Planned API
 
@@ -51,8 +56,9 @@ operations return `E_AUTH_DENIED`/`auth.required` instead of performing work.
 
 - Instance state: `Stopped → Starting → Running → Stopping → Stopped`, plus `Frozen` and
   `Broken(reason)`. Current implementation keeps the overlay in memory and computes container
-  state through rootd `container.status`; the target persists the last state with instances
-  and never guesses after a crash.
+  state through rootd `container.status`; live states, static IP, ADB serial, runtime/image
+  binding and Broken entries are returned. Target persists last state and never guesses after
+  a crash.
 - One supervisor per instance owns state and serializes operations. Current implementation
   serializes only at the CLI/rootd call boundary; the supervisor is C3+.
 - `Starting` substates: `PreparingHost`, `ContainerUp`, `AndroidBooting`, `Ready`. Current
@@ -82,18 +88,21 @@ Refusals must name the missing thing and the next command (`bdroid runtime list`
 
 ## Reliability
 
-- Per-command timeouts; process-group kill; no orphan supervisor. Current: session waits and
-  ADB calls are only partly bounded; fix before 0.1.
+- Per-command timeouts; process-group kill; no orphan supervisor. Current: session/ADB/start/
+  stop are bounded (600/300 s, image download 2 h), image download curl phases bounded.
+  ADB install/uninstall/shell inherits user command timeouts? process groups are partial;
+  fix supervisor before 0.1.
 - Writes: temp + fsync + rename; `flock` for registries; current instance writes are atomic
   in places but not uniformly fsynced.
-- Logs: per-instance files now; target `tracing` with rotation, ring buffer, redaction and
-  `bugreport`.
+- Logs: rootd phase log, per-instance `init.log`, daemon/session log rotation 8 MiB now;
+  target JSONL, `bdroid logs`, correlation IDs, `tracing` ring buffer/redaction/`bugreport`.
 - Health: `doctor` is static; target `doctor` + `daemon.status` + `gpu.status` + rootd
   reachability, with no root writes.
 
 ## Security
 
-`rootd` is the only privileged boundary. Current dev shape: 0666 socket + uid allowlist and
-canonical-prefix checks. Target: 0660 socket + group, `openat2(RESOLVE_NO_SYMLINKS|
-RESOLVE_BENEATH)`, closed operation set, admin one-shot for new bytes, no network, no arbitrary
-exec. Every rootd PR needs human review.
+`rootd` is the only privileged boundary. Current dev shape: 0666 socket + uid allowlist,
+canonical-prefix checks, and no private mount namespace (needed so Waydroid binderfs/LXC mounts
+are visible). Admin one-shot owns setup/uninstall and runtime/image bytes. Target: 0660 socket
++ group, `openat2(RESOLVE_NO_SYMLINKS|RESOLVE_BENEATH)`, explicit mount helper, closed
+operation set, no network, no arbitrary exec. Every rootd PR needs human review.

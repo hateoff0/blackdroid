@@ -1,9 +1,9 @@
 # Product plan
 
-This directory is the working design for the path from the current A/B/C1 slice to `0.1`
+This directory is the working design for the path from the current live A/B core to `0.1`
 and later. It is deliberately more concrete than the architecture contract and less formal
 than an ADR: schemas, algorithms, UI flows and acceptance criteria live here; decisions that
-change the contract become ADRs.
+change the contract become ADRs. Implemented status is always [`../status.md`](../status.md).
 
 | Document | Covers |
 |---|---|

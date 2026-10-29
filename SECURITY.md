@@ -21,24 +21,33 @@ Waydroid does). Consequences, stated honestly:
   reaching `/var/lib/bdroid` beyond the caller's ownership.
 
   **Current development shape:** the socket is mode 0666 with a uid allowlist; file operations
-  use canonical-prefix checks, not `openat2`. The target is a group-owned 0660 socket,
-  `openat2(RESOLVE_NO_SYMLINKS|RESOLVE_BENEATH)` and the setup flow. Do not treat the current
-  rootd as a hardened boundary; see `docs/status.md`.
-- **Admin operations** (image/runtime install, setup/uninstall) are planned to require an
-  interactive `pkexec` confirmation and hash verification; the admin flow is not implemented
-  yet (C2/E). Bypassing it is in scope once it exists.
+  use canonical-prefix checks, not `openat2`. Rootd has no private mount namespace (live
+  Waydroid mount tradeoff). The target is a group-owned 0660 socket,
+  `openat2(RESOLVE_NO_SYMLINKS|RESOLVE_BENEATH)`, an explicit mount helper, and setup flow
+  hardening. Do not treat the current rootd as a hardened boundary; see `docs/status.md`.
+- **Admin operations** (runtime/image install/remove, setup/uninstall) are implemented as
+  one-shot root commands through `pkexec bdroid-rootd admin …`. Runtime bundles and local/URL
+  image installs perform hash/size checks and atomic staging. Bypassing pkexec, path
+  confinement, hash verification, referenced-removal refusal, setup ownership and uninstall
+  data preservation are in scope.
+- **Static IP + ADB key staging**: rootd allocates an IP and stages the invoking user's
+  `~/.android/adbkey.pub` into per-instance Waydroid data. A malicious peer authorized by the
+  uid allowlist can control its own instances; cross-user access is out of scope only because
+  the socket is uid-allowlisted.
 - **Downloaded bytes** (OTA images, runtime bundles, translator blobs) are in scope.
   Translator download currently uses MD5 pins from the upstream prebuilt catalog and
-  `curl`/`unzip`; runtime/image downloads are not implemented. A supply-chain break of a
-  pinned source is in scope; report the pin + source.
+  `curl`/`unzip`; OTA images download via `curl`, zip assembly and SHA256 checks. Runtime
+  bundles install from a local admin path with `SHA256SUMS`; no socket path is accepted.
+  A supply-chain break of a pinned source is in scope; report the pin + source.
 - **Webview** (launcher/sidebar/overlay): no remote content, strict CSP, exactly two Tauri
   commands, no fs/shell plugins. Any XSS → host access path is in scope.
 - **Daemon socket** (`$XDG_RUNTIME_DIR/bdroid/bdroidd.sock`, 0600, same user): cross-user
   access is in scope; "same-user process can control my instances" is not (the user already
   owns the instances).
-- **Fake-fixture gaps:** the daemon/rootd/CLI acceptance runs used fake `adb`, `lxc-*`, runtime
-  and lease files. Report issues in the real integration paths; `docs/status.md` marks what is
-  live versus fake.
+- **Live boundary:** live host evidence covers setup, lifecycle, runtime/image use, static IP,
+  authorized ADB shell, libndk, multi-instance and uninstall. Tamper/path/refusal tests and
+  soak remain fixtures/open. Report issues in the real integration paths; `docs/status.md`
+  marks what is live versus fake.
 
 ## Not vulnerabilities
 
