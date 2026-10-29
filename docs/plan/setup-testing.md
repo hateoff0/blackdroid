@@ -91,7 +91,7 @@ No claim without evidence; failures preserve logs.
 - Schema changes need `schema_version`; released-version migrations and `.bak` restore paths
   become mandatory once a released version exists (not at 0.0.0). Development schema 1 is
   recreated/converted, not migrated en masse.
-- Rootd LOC budget is 2500 (125% currently); split rootd before adding root operations.
+- Rootd LOC budget is 2500 (134% currently); add root operations to the matching module.
 - Rootd security changes need a review note and negative tests (bad uid, symlink, tampered
   bundle, path escape, referenced removal).
 - Tests never mutate the real `/var/lib/bdroid` or user home.

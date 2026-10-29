@@ -35,14 +35,15 @@ Current (`2026-10-29`; re-run `cargo xtask loc` before refreshing this table):
 | bdroid-core | 510 | 3000 | 17% | file >500 warning |
 | bdroid-client | 452 | 600 | 75% | ok |
 | bdroidd | 1685 | 6000 | 28% | file >500 warning |
-| bdroid-rootd | 3137 | 2500 | **125%** | over budget; split required |
+| bdroid-rootd | 3359 | 2500 | **134%** | over budget; modules split |
 | bdroid-cli | 1115 | 3000 | 37% | file >500 warning |
 | xtask | 640 | 1000 | 64% | ok |
 
 Dependencies are within budget: proto 11, core 21/40, client 12/30, daemon 31/120, rootd
 34/60, cli 36/100. The rootd overage is real but below the CI failure threshold; do not raise
-the budget silently. Split `bdroid-rootd` (admin/install, lifecycle/network, translator, setup)
-before adding more.
+the budget silently. `bdroid-rootd` is split into per-area modules (`instance`, `lifecycle`,
+`network`, `images`, `runtime`, `translator`, `install`, `admin`, `setup`): add root operations
+to the matching module, keep every file under 500 lines.
 
 ## Workspace
 
