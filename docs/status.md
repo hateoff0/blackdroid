@@ -1,76 +1,70 @@
 # Implementation status
 
-> Snapshot: 2026-10-28 · `main`. This page is the honest map of what exists and what does
-> not. The target contract is [`architecture.md`](architecture.md); the plan is
-> [`roadmap.md`](roadmap.md). Decisions live in [`adr/`](adr/).
+> Snapshot: 2026-10-29 · `main`. This page is the only implementation-status claim. Target
+> contract: [`architecture.md`](architecture.md); plan: [`roadmap.md`](roadmap.md); budgets:
+> [`development.md`](development.md). Decisions: [`adr/`](adr/).
 
 ## Working today
 
 | Area | What works | Where |
 |---|---|---|
-| CLI | `doctor`, `daemon status`, `create`, `start`, `session`, `stop`, `ls`, `adb …`, `translator …`, `runtime …`, `image list/download/install/use` | `crates/bdroid-cli` |
-| Daemon | JSON-RPC/NDJSON over UDS, hello-first, instance list, live state, runtime/image selection, ADB, translator | `crates/bdroidd` |
-| Root service | uid allowlist (`SO_PEERCRED`), `instance.prepare`, `container.start/stop/status`, runtime/image selection, translator apply/remove, ADB port allocation | `crates/bdroid-rootd` |
-| Protocol | JSON-RPC envelope, stable error kinds, instance/runtime/translator/ADB DTOs | `crates/bdroid-proto` |
-| Core | paths, instance name validation, `instance.toml`, registry, broken entries, runtime manifest validation | `crates/bdroid-core` |
-| Client | sync NDJSON client for `bdroidd` and rootd | `crates/bdroid-client` |
-| ADB | per-instance server port (5555–5599), lease-derived guest IP, connect/install/uninstall/shell | daemon + CLI |
-| Translators | default `none`; on-demand libndk/libhoudini download or local source; apply/remove to overlay; props; `abilist` verify through ADB | rootd + daemon + CLI |
-| Boot state | `sys.boot_completed=1` through `lxc-attach`, daemon state overlay, session waits up to 600 s | rootd + daemon |
-| Runtime registry | read-only list; admin one-shot install/remove with `SHA256SUMS` and atomic staging | rootd + daemon + CLI |
-| Image registry | official OTA catalog (`image list`), official system+vendor download (`image download --android-version --variant`), local/URL bundle install, admin remove; manifest/hash/size/atomicity/in-use refusal; `image use` view + `images_path` | rootd + daemon + CLI; live validation pending |
+| CLI | `doctor`, `daemon status`, `create`, `start`, `session`, `stop`, `ls`, `adb …`, `translator …`, `runtime …`, `image list/download/install/remove/use`, `setup`, `uninstall` | `crates/bdroid-cli` |
+| Daemon | JSON-RPC/NDJSON over UDS, hello-first, instance list, live state, runtime/image selection, ADB serial selection, translator | `crates/bdroidd` |
+| Root service | uid allowlist (`SO_PEERCRED`), instance prepare, container start/stop/status, static guest IP, runtime/image selection, DBus policy, translator apply/remove, ADB key staging, stale-process cleanup | `crates/bdroid-rootd` |
+| Protocol | JSON-RPC envelope, stable error kinds, instance/runtime/image/translator/ADB DTOs | `crates/bdroid-proto` |
+| Core | paths, instance names, `instance.toml` schema 2, registry, runtime/image manifests | `crates/bdroid-core` |
+| Client | sync NDJSON client with socket-startup retry | `crates/bdroid-client` |
+| Setup | privileged allowlist/dirs/systemd units, rootd activation, `uninstall [--purge]`, expanded `doctor` | rootd admin + CLI |
+| ADB | per-instance server port 5555–5599, static guest IP via rootd, automatic key staging, `-s <ip>:5555`, install/uninstall/shell | rootd + daemon + CLI |
+| Translators | default `none`; on-demand libndk/libhoudini or local source; props in `waydroid.cfg` **and** `waydroid_base.prop`; verify ABI; remove | rootd + daemon + CLI |
+| Runtime registry | admin install/remove with hashes/atomic staging, list, per-instance `use`/`rollback` | rootd + daemon + CLI |
+| Images | official OTA catalog/list/download, local/URL bundle install, remove, per-instance view/`images_path`, runtime-requirement checks | rootd + daemon + CLI |
+| Logging | rootd phase log, per-instance `init.log`, daemon/session log rotation at 8 MiB | rootd + daemon |
 
-Verified by `cargo xtask ci` and fake-runtime CLI acceptance runs (rootd → daemon → CLI):
-create, start, session, ADB connect/install/shell, translator install/verify/remove, runtime
-list/use/rollback, image list/use, URL image download, stop. Fake `lxc-*`, `adb`, runtime and
-lease were used.
+## Live evidence
 
-Live host (2026-10-29, NVIDIA, LXC 7): setup/units/doctor passed; a local runtime and image
-installed. One instance and then two concurrent instances reached `running` with distinct
-bridges, static guest IPs (192.168.241.2 / 192.168.242.2), ADB ports 5555/5556 and authorized
-`adb shell` (`sys.boot_completed=1`); stopping one left the other running. rootd stages the user
-ADB key automatically. `translator install libndk` now propagates props into
-`waydroid_base.prop`, and `translator verify` reports `x86_64,arm64-v8a,x86,armeabi-v7a,armeabi`;
-`translator remove` restores `x86_64,x86`; a third fresh instance (`live3`) got its ADB key
-installed automatically and booted authorized on port 5557. `uninstall` removed both units,
-the allowlist and `/usr/libexec/bdroid` binaries while preserving `/var/lib/bdroid` data.
+Host: 2026-10-29, NVIDIA example-gpu, LXC 7, one Waydroid runtime bundle + image set.
+
+- `setup`, units, allowlist, `doctor` — pass.
+- `create → image use → runtime use → start → session` reached `running`; `stop` returned `stopped`.
+- `192.168.241.2:5555`, `192.168.242.2:5555`, `192.168.243.2:5555` for three instances.
+- `adb shell … sys.boot_completed` = `1`; no manual `adb connect` key copy for the third instance.
+- Two instances ran together; stopping one left the other running and reachable by ADB.
+- `translator install libndk` → ABI `x86_64,arm64-v8a,x86,armeabi-v7a,armeabi`, `translator verify` pass; `translator remove` → `x86_64,x86`.
+- `uninstall` removed both units, allowlist and `/usr/libexec/bdroid` binaries; `/var/lib/bdroid` data remained. Setup then restored the stack.
+
+Fake-boundary evidence still covers runtime/image hash failures, tamper refusal, atomic staging, broken entries, ADB command construction and rootd unit tests (`cargo xtask ci`).
 
 ## Partial / development shape
 
 | Area | Current state | Gap |
 |---|---|---|
-| Runtime manager | C1 registry/list; C2 rootd admin install/remove + CLI pkexec wrapper; C3 schema 2 `runtime_id` + CLI `runtime use/rollback`, per-instance rootd resolution, legacy previous derivation | default runtime selection, host preflight on install |
-| Images | C4 official catalog/list/download, local/URL install, remove, manifest/hash validation, in-use refusal; per-instance images, symlink view, cfg `images_path`, runtime-requirement and start-time validation | live Waydroid validation, mixed A/B+C–G, disk preflight, older-build selection |
-| Rootd runtime | per-instance `runtime_id` with global `[runtime]` fallback; per-instance image view when bound | default runtime and live image validation |
-| Instances | schema 2 supports `runtime_id`/previous and image IDs; schema 1 absolute-runtime data is development-only and still loads | no user migration is promised at 0.0.0; defaults are C4 |
-| Setup | `bdroid setup/uninstall` through pkexec: allowlist merge, data dirs, rootd+user units, rootd unit activation; `uninstall --purge`; expanded doctor | firewall/GPU/udev, packaged binaries, automatic user-unit activation |
-| Delete | no CLI/rootd delete | stop, release bridge/binder/data |
-| State | in-memory map + rootd status | persistence and crash adoption |
-| Translators | downloaded with MD5 via `curl`/`unzip`; local source; apply to overlay | sha256 pins, real guest validation, auto-verify after boot |
-| Rootd security | socket 0666 + uid allowlist, path prefix checks | `openat2`/`RESOLVE_BENEATH`, 0660 group, size limits, admin flow |
-| Product runtime | not installed; no real bundle/images on this host | E + release artifacts |
+| Runtime defaults | per-instance binding works; rootd has a global bootstrap runtime | no default runtime preference; host preflight on install |
+| Images | official catalog and per-instance binding work | disk preflight, older-build selection, mixed A/B + C–G, live vendor matrix |
+| Translator | libndk live install/verify/remove | libhoudini live, auto-verify after boot, size/hash hardening |
+| Setup | units/allowlist/dirs and rootd activation | `install.sh`/packaged binaries, firewall/GPU/udev, automatic user-unit activation |
+| Lifecycle | start/session/stop and stale cleanup | no `bdroid delete`; no bridge/binder/data release |
+| State | in-memory daemon map + rootd status/lxc | persistence and crash adoption |
+| Logging | phase logs + 8 MiB rotation | JSONL, `bdroid logs`, correlation IDs, argv/exit/duration |
+| Rootd security | allowlist + path checks; no private mount namespace | `openat2`, 0660 group, mount helper, sandbox restoration |
+| Rootd size | 3137 LOC vs 2500 budget (125%) | split modules before adding more |
 
 ## Not implemented
 
-- Capability resolution and mixed A/B + C–G.
-- C–G GPU modes on a product instance; mixed A/B + C–G with per-instance vendor images.
-- `install.sh`, packaged binaries, firewall/GPU/udev setup, automatic user-unit activation.
-- `bdroid-shell`, desktop UI, keymaps, F11 window, scaling modes in the shell.
-- `bdroid delete`, ADB key management UI, `show-full-ui`, `gpu status/refresh`.
-- Default runtime selection, host preflight on runtime install.
-- Events/subscriptions, logs streaming, `bugreport`, generated protocol/CLI docs.
+- C–G GPU modes, mixed A/B + C–G, GPU capability resolution.
+- `bdroid-shell`, desktop UI, keymaps, F11, in-shell scaling.
+- `bdroid delete`, bridge/binder/data cleanup, `show-full-ui`, GPU status.
+- `install.sh`, packaged binaries, firewall/udev setup, automatic user unit.
+- Events/subscriptions, `bugreport`, generated protocol docs.
+- `uninstall --purge` live test.
+- Logging P1 and a full soak.
 
 ## Known limits
 
-- The Android guest is privileged LXC, not a security boundary.
-- Setup writes an allowlist and units; the user daemon unit is enabled manually until setup can reach the user manager.
-- The session wait uses `lxc-attach`; `lxc-info`/`lxc-attach` must exist.
-- ADB connect reads `/var/lib/misc/dnsmasq.waydroid-<name>.leases`; no lease means no connect.
-- Translator install refuses running instances but overlay semantics are not live-tested.
-- `image use` requires an existing `waydroid.cfg` and an installed runtime with compatible `[images]`.
-- Rootd currently runs without a private mount namespace so binderfs/LXC mounts are visible to the user session; this is a security regression until a mount helper lands.
-- The live session log reached 168 MB from repeated gbinder errors; rotation is not implemented.
-- `uninstall --purge` has not been exercised on the live host; plain uninstall is verified.
-- Translator remove/rollback of guest ABI is not yet live-verified.
-- Runtime list does not count instance usage/default yet (C3).
-- All live checks so far used fake processes; real Waydroid/GPU/ADB not yet run through the product.
+- Android guest is privileged LXC; it is not a security boundary.
+- Rootd runs without `ProtectSystem`/`PrivateTmp` so Waydroid binderfs/LXC mounts are visible; this is a deliberate temporary regression.
+- Rootd socket is 0666 + uid allowlist; target is 0660/group and tighter path confinement.
+- ADB key staging assumes `~/.android/adbkey.pub` and `~/.local/share/waydroid-<name>`; custom XDG paths are not covered.
+- Static IP uses bridge gateway + 1; multi-guest-per-bridge is not supported.
+- `waydroid`/LXC output is not fully structured; some failures still require `lxc-attach`.
+- `cargo deny` may fail offline when the advisory DB cannot be fetched.

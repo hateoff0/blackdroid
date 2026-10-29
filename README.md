@@ -21,13 +21,13 @@ and a BlueStacks-style window — no bloatware, no VM, real kernel speed.
 
 </div>
 
-> **Status: P1 first slice.** `bdroidd`, `bdroid-rootd` and `bdroid` exist: doctor, daemon
-> status, create/list, container start/stop, boot-waiting session, live state, per-instance
-> ADB, on-demand ARM translators, runtime install/remove/list, per-instance runtime
-> use/rollback, official image catalog/list/download, local bundle install, per-instance
-> image use, and privileged setup/uninstall. The shell is not implemented yet. The
-> exact map is [`docs/status.md`](docs/status.md); the plan is
-> [`docs/roadmap.md`](docs/roadmap.md). First CLI release target: `0.1` (P1 core).
+> **Status: P1 core runs live.** `bdroidd`, `bdroid-rootd` and `bdroid` cover doctor,
+> lifecycle, per-instance ADB (authorized, static IP), ARM translators, runtime
+> install/use/rollback, official image catalog/download, per-instance images, setup and
+> uninstall. Two instances ran concurrently on hardware. Shell, desktop, C–G GPU modes and
+> mixed A/B + C–G are still planned. The exact map is [`docs/status.md`](docs/status.md);
+> the plan is [`docs/roadmap.md`](docs/roadmap.md); code budgets are in
+> [`docs/development.md`](docs/development.md).
 
 ## 🧭 At a Glance
 
@@ -56,11 +56,19 @@ and a BlueStacks-style window — no bloatware, no VM, real kernel speed.
 Working today:
 
 ```text
-bdroid doctor                 # binder, LXC, daemon reachability
+sudo bdroid setup             # allowlist, dirs, systemd units
+bdroid doctor                 # host, rootd, daemon, allowlist, dirs, units
+bdroid image list
+bdroid image download --android-version 13 --variant gapps
 bdroid create gaming --scale fit
+bdroid image use gaming <image>
+bdroid runtime install <bundle>
+bdroid runtime use gaming <runtime>
 bdroid start gaming
 bdroid session gaming         # waits for sys.boot_completed=1
+bdroid adb start gaming
 bdroid adb connect gaming
+bdroid adb shell gaming getprop sys.boot_completed
 bdroid adb install gaming app.apk
 bdroid translator install gaming --translator libndk
 bdroid translator verify gaming
@@ -70,14 +78,17 @@ gaming    running   shell    5555
 bdroid stop gaming
 ```
 
-Planned: `bdroid create --quick` presets, `bdroid delete`, `bdroid show-full-ui`,
-`bdroid gpu`, desktop and shell.
+Planned: `bdroid delete`, `bdroid create --quick` presets, `bdroid show-full-ui`,
+`bdroid gpu`, C–G/mixed GPU modes, desktop and shell.
 
 ## 🚀 Quick Start
 
-There is no packaged `install.sh` yet. The privileged first-run is `sudo bdroid setup`
-(or `bdroid setup` through pkexec); it writes the allowlist, data dirs and systemd units.
-The developer flow is:
+There is no packaged `install.sh` yet. Production first-run is `sudo bdroid setup`:
+allowlist, `/var/lib/bdroid`, rootd and user units, rootd activation. Run the user unit once
+with `systemctl --user enable --now bdroidd`. `sudo bdroid uninstall` removes owned
+units/allowlist/binaries and preserves data; `--purge` removes data too.
+
+Developer flow:
 
 1 · **Clone** the repository and `cd blackdroid`.
 2 · **Toolchain**: `rustup` reads `rust-toolchain.toml`; `cargo install cargo-deny`.
@@ -87,6 +98,7 @@ The developer flow is:
 cargo build -p bdroid-rootd -p bdroidd -p bdroid-cli
 # first-run: writes /etc/bdroid/rootd.toml, /var/lib/bdroid, systemd units
 sudo ./target/debug/bdroid setup
+# then: systemctl --user enable --now bdroidd
 # for a throwaway dev run instead use --home/--socket/--config
 ./target/debug/bdroid-rootd --config /tmp/rootd.toml &
 ./target/debug/bdroidd &

@@ -22,6 +22,29 @@
 
 `cargo xtask ci` is the same gate as GitHub Actions. Do not push with a red gate.
 
+## LOC and dependency budgets
+
+`cargo xtask loc` counts raw `*.rs` lines per crate; CI fails only above **150 %** of a crate
+budget. Files over **500 lines** are soft warnings. `cargo xtask deps` counts transitive
+dependencies and also fails above 150 %. Raising a budget requires an ADR.
+
+Current (`2026-10-29`):
+
+| Crate | LOC | Budget | Used | Status |
+|---|---:|---:|---:|---|
+| bdroid-proto | 590 | 1200 | 49% | file >500 warning |
+| bdroid-core | 510 | 3000 | 17% | file >500 warning |
+| bdroid-client | 452 | 600 | 75% | ok |
+| bdroidd | 1685 | 6000 | 28% | file >500 warning |
+| bdroid-rootd | 3137 | 2500 | **125%** | over budget; split required |
+| bdroid-cli | 1115 | 3000 | 37% | file >500 warning |
+| xtask | 1003 | 1000 | **100%** | at budget |
+
+Dependencies are within budget: proto 11, core 21/40, client 12/30, daemon 31/120, rootd
+34/60, cli 36/100. The rootd overage is real but below the CI failure threshold; do not raise
+the budget silently. Split `bdroid-rootd` (admin/install, lifecycle/network, translator, setup)
+before adding more.
+
 ## Workspace
 
 ```
@@ -29,15 +52,16 @@ crates/bdroid-proto    JSON-RPC DTOs, error kinds, instance/runtime schema (no I
 crates/bdroid-core     paths, names, instance registry, runtime manifest validation
 crates/bdroid-client   sync NDJSON client over UDS
 crates/bdroidd         user daemon: state, ADB, translator download, runtime list
-crates/bdroid-rootd    root service: allowlist, instance prepare/start/stop/status,
-                       ADB port allocation, translator apply/remove, runtime list
+crates/bdroid-rootd    root service: allowlist, setup, lifecycle, static IP, ADB key,
+                       translator, runtime/image admin, DBus policy
 crates/bdroid-cli      `bdroid` thin CLI
 xtask/                 std-only dev tasks
 docs/                  contract, status, roadmap, ADRs, this guide
 ```
 
-`bdroid-shell`, `apps/desktop`, image catalog and runtime install are planned; see
-[`roadmap.md`](roadmap.md). The actual state is [`status.md`](status.md).
+`bdroid-shell`, `apps/desktop` and C–G/mixed GPU modes are planned; runtime/image install and
+per-instance bindings exist. See [`roadmap.md`](roadmap.md); the actual state is
+[`status.md`](status.md).
 
 ## Build and run (development)
 
@@ -71,8 +95,8 @@ Rootd uses `/var/lib/bdroid` by default. For a disposable tree use `--home`, `--
 `--rootd-socket`. These flags exist for tests and development; the production setup will use
 fixed paths and units (`E`).
 
-The current runtime block is a bootstrap shape. Runtime bundles and per-instance bindings are
-C2/C3; until then every instance uses the one configured runtime. Admin install/remove is:
+Runtime/image bundles and per-instance bindings exist. The `[runtime]` block in
+`rootd.toml` remains a bootstrap/default for new instances. Admin install/remove is:
 
 ```sh
 sudo ./target/debug/bdroid-rootd admin runtime.install ./bundle
@@ -80,7 +104,7 @@ sudo ./target/debug/bdroid-rootd admin runtime.remove <id>
 ```
 
 It validates `runtime.toml` and `SHA256SUMS`, stages atomically and refuses a referenced
-bundle. The CLI/pkexec surface and instance binding are next.
+bundle. CLI install/use/rollback and image install/download/use are implemented.
 
 ## Tests
 
@@ -112,6 +136,8 @@ bundle. The CLI/pkexec surface and instance binding are next.
 ## Current security caveats
 
 Rootd's socket is 0666 with a uid allowlist; file operations use canonical prefix checks, not
-`openat2`. Runtime bundles/images are not installed by an admin flow yet. Translator downloads
-use MD5 pins from the upstream prebuilt catalog and shell out to `curl`/`md5sum`/`unzip`.
-These are development shapes; see [`status.md`](status.md) and [ADR-0021](adr/0021-runtime-and-patch-manager.md).
+`openat2`. Rootd currently has no private mount namespace, because Waydroid binderfs/LXC mounts
+must be visible to the user session. Runtime/image bytes come through admin/one-shot or the
+daemon downloader; rootd never has network. Translator downloads still use MD5 pins and
+`curl`/`md5sum`/`unzip`. See [`status.md`](status.md), [`SECURITY.md`](../SECURITY.md) and
+[ADR-0021](adr/0021-runtime-and-patch-manager.md).
