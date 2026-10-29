@@ -503,6 +503,7 @@ impl Server {
         ensure_private_dir(&log_dir)
             .map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string()))?;
         let log = log_dir.join(format!("{}-session.log", name.as_str()));
+        rotate_log(&log);
         let out = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
@@ -1328,6 +1329,19 @@ fn hash_file(path: &Path) -> Result<String, RpcError> {
         hasher.update(&buffer[..read]);
     }
     Ok(format!("{:x}", hasher.finalize()))
+}
+
+fn rotate_log(path: &Path) {
+    const LIMIT: u64 = 8 * 1024 * 1024;
+    let Ok(meta) = std::fs::metadata(path) else {
+        return;
+    };
+    if meta.len() <= LIMIT {
+        return;
+    }
+    let backup = path.with_extension("log.1");
+    let _ = std::fs::remove_file(&backup);
+    let _ = std::fs::rename(path, backup);
 }
 
 fn ok<T: serde::Serialize>(id: u64, value: T) -> Response {

@@ -740,11 +740,11 @@ impl RootdServer {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs())
             .unwrap_or_default();
-        if let Ok(mut file) = fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(dir.join("rootd.log"))
-        {
+        let path = dir.join("rootd.log");
+        if fs::metadata(&path).is_ok_and(|m| m.len() > 8 * 1024 * 1024) {
+            let _ = fs::rename(&path, dir.join("rootd.log.1"));
+        }
+        if let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(path) {
             let _ = writeln!(file, "{stamp} {event} {message}");
         }
     }
