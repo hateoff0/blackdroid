@@ -522,6 +522,7 @@ impl Server {
             .map_err(|e| RpcError::new(ErrorKind::StartFailed, e.to_string()))?;
         self.set_state(name.as_str(), InstanceState::Starting);
         let deadline = Instant::now() + Duration::from_secs(600);
+        let started = Instant::now();
         loop {
             let status = self.container_status(name.as_str())?;
             match status.state {
@@ -533,9 +534,13 @@ impl Server {
                     });
                 }
                 InstanceState::Stopped | InstanceState::Frozen | InstanceState::Broken => {
+                    if started.elapsed() < Duration::from_secs(15) {
+                        std::thread::sleep(Duration::from_secs(1));
+                        continue;
+                    }
                     return Err(RpcError::new(
                         ErrorKind::StartFailed,
-                        format!("session {} is {}", name.as_str(), status.id),
+                        format!("session {} is {:?}", name.as_str(), status.state),
                     ));
                 }
                 _ => {}

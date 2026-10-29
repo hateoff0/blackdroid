@@ -501,6 +501,7 @@ impl RootdServer {
         params: &PrepareInstanceParams,
     ) -> Result<PrepareInstanceResult, bdroid_core::CoreError> {
         let name = InstanceName::new(&params.name)?;
+        self.log("instance.prepare.start", name.as_str());
         let dir = instance_dir(&self.home, name.as_str());
         if let Ok(meta) = fs::symlink_metadata(&dir)
             && meta.file_type().is_symlink()
@@ -540,12 +541,16 @@ impl RootdServer {
         fs::write(&temporary, text)?;
         fs::rename(&temporary, dir.join(bdroid_core::INSTANCE_FILE))?;
         match self.runtime_for_config(&config) {
-            Ok(runtime) => self.init_runtime(&runtime, name.as_str())?,
+            Ok(runtime) => {
+                self.log("instance.prepare.init", name.as_str());
+                self.init_runtime(&runtime, name.as_str())?;
+            }
             Err(e) if config.runtime_id.is_none() && self.runtime.is_none() => {
                 let _ = e;
             }
             Err(e) => return Err(e),
         }
+        self.log("instance.prepare.ok", name.as_str());
         Ok(PrepareInstanceResult {
             id: name.as_str().to_owned(),
             name: name.as_str().to_owned(),
@@ -696,13 +701,46 @@ impl RootdServer {
             .env("WAYDROID_ROOT", &self.home)
             .output()
             .map_err(bdroid_core::CoreError::Io)?;
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+        let stdout = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+        self.log(
+            "waydroid.init",
+            &format!(
+                "status={:?} stderr={stderr:?} stdout={stdout:?}",
+                output.status.code()
+            ),
+        );
         if !output.status.success() {
+            let tail = self.log_tail(name, "waydroid.log", 20);
             return Err(bdroid_core::CoreError::Config(format!(
-                "waydroid init failed: {}",
-                String::from_utf8_lossy(&output.stderr).trim()
+                "waydroid init failed: {stderr}{stdout}\nlog tail:\n{tail}"
             )));
         }
         Ok(())
+    }
+
+    fn log(&self, event: &str, message: &str) {
+        let dir = self.home.join("logs");
+        let _ = fs::create_dir_all(&dir);
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or_default();
+        if let Ok(mut file) = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(dir.join("rootd.log"))
+        {
+            let _ = writeln!(file, "{stamp} {event} {message}");
+        }
+    }
+
+    fn log_tail(&self, name: &str, file: &str, lines: usize) -> String {
+        let path = instance_dir(&self.home, name).join(file);
+        let text = fs::read_to_string(path).unwrap_or_default();
+        let mut tail: Vec<&str> = text.lines().rev().take(lines).collect();
+        tail.reverse();
+        tail.join("\n")
     }
 
     fn use_image(
@@ -1155,6 +1193,7 @@ impl RootdServer {
         let runtime = self.runtime_for_config(&record.config)?;
         let action = if start { "start" } else { "stop" };
         let log = instance_dir(&self.home, name.as_str()).join("container.log");
+        self.log("container", &format!("{action} {}", name.as_str()));
         if let Some(parent) = log.parent() {
             fs::create_dir_all(parent)?;
         }
