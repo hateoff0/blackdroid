@@ -32,7 +32,8 @@ bridges, static guest IPs (192.168.241.2 / 192.168.242.2), ADB ports 5555/5556 a
 ADB key automatically. `translator install libndk` now propagates props into
 `waydroid_base.prop`, and `translator verify` reports `x86_64,arm64-v8a,x86,armeabi-v7a,armeabi`;
 `translator remove` restores `x86_64,x86`; a third fresh instance (`live3`) got its ADB key
-installed automatically and booted authorized on port 5557. `uninstall` is not yet live-tested.
+installed automatically and booted authorized on port 5557. `uninstall` removed both units,
+the allowlist and `/usr/libexec/bdroid` binaries while preserving `/var/lib/bdroid` data.
 
 ## Partial / development shape
 
@@ -69,7 +70,7 @@ installed automatically and booted authorized on port 5557. `uninstall` is not y
 - `image use` requires an existing `waydroid.cfg` and an installed runtime with compatible `[images]`.
 - Rootd currently runs without a private mount namespace so binderfs/LXC mounts are visible to the user session; this is a security regression until a mount helper lands.
 - The live session log reached 168 MB from repeated gbinder errors; rotation is not implemented.
-- `uninstall --purge` has not been exercised on the live host.
+- `uninstall --purge` has not been exercised on the live host; plain uninstall is verified.
 - Translator remove/rollback of guest ABI is not yet live-verified.
 - Runtime list does not count instance usage/default yet (C3).
 - All live checks so far used fake processes; real Waydroid/GPU/ADB not yet run through the product.
