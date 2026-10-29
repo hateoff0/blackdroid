@@ -77,6 +77,7 @@ impl RootdServer {
         if start {
             self.kill_stale(name.as_str(), false);
             let _ = self.install_adb_key(name.as_str());
+            self.bridge_rules(name.as_str(), true);
         }
         let log = instance_dir(&self.home, name.as_str()).join("container.log");
         self.log("container", &format!("{action} {}", name.as_str()));
@@ -123,6 +124,7 @@ impl RootdServer {
                     String::from_utf8_lossy(&output.stderr).trim()
                 )));
             }
+            self.bridge_rules(name.as_str(), false);
             Ok(InstanceOpResult {
                 id: name.as_str().to_owned(),
                 state: "stopped".to_owned(),

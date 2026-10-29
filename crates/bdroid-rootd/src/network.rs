@@ -8,7 +8,140 @@ use std::process::Command;
 
 use crate::server::RootdServer;
 
+/// ufw keeps its rules in nft tables; waydroid-net.sh writes iptables-legacy NAT.
+/// Without these per-bridge accepts the guest gets DHCP but every DNS query dies
+/// (browser: ERR_NAME_NOT_RESOLVED). Recipe from `bdh instance rules`.
+const INPUT_CHAIN: &str = "ufw-before-input";
+const FORWARD_CHAIN: &str = "ufw-before-forward";
+
 impl RootdServer {
+    fn bridge_of(&self, name: &str) -> Option<String> {
+        let config = instance_dir(&self.home, name)
+            .join("lxc")
+            .join(format!("waydroid-{name}"))
+            .join("config");
+        let text = fs::read_to_string(config).ok()?;
+        text.lines()
+            .find_map(|line| line.trim().strip_prefix("lxc.net.0.link = "))
+            .map(|bridge| bridge.trim().to_owned())
+            .filter(|bridge| !bridge.is_empty())
+    }
+
+    fn iptables(&self, args: &[&str]) -> bool {
+        Command::new("iptables")
+            .args(args)
+            .output()
+            .map(|output| output.status.success())
+            .unwrap_or(false)
+    }
+
+    fn sync_rule(&self, chain: &str, spec: &[&str], insert: bool, add: bool) -> bool {
+        let mut check = vec!["-C", chain];
+        check.extend_from_slice(spec);
+        if !add {
+            for _ in 0..8 {
+                if !self.iptables(&check) {
+                    return true;
+                }
+                let mut args = vec!["-D", chain];
+                args.extend_from_slice(spec);
+                if !self.iptables(&args) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        if self.iptables(&check) {
+            return true;
+        }
+        let mut args = vec![if insert { "-I" } else { "-A" }, chain];
+        args.extend_from_slice(spec);
+        self.iptables(&args)
+    }
+
+    fn sync_mangle_rule(&self, spec: &[&str], add: bool) -> bool {
+        let mut check = vec!["-t", "mangle", "-C", "POSTROUTING"];
+        check.extend_from_slice(spec);
+        if !add {
+            for _ in 0..8 {
+                if !self.iptables(&check) {
+                    return true;
+                }
+                let mut args = vec!["-t", "mangle", "-D", "POSTROUTING"];
+                args.extend_from_slice(spec);
+                if !self.iptables(&args) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        if self.iptables(&check) {
+            return true;
+        }
+        let mut args = vec!["-t", "mangle", "-A", "POSTROUTING"];
+        args.extend_from_slice(spec);
+        self.iptables(&args)
+    }
+
+    pub(crate) fn bridge_rules(&self, name: &str, add: bool) {
+        let Some(bridge) = self.bridge_of(name) else {
+            self.log("firewall.no_bridge", name);
+            return;
+        };
+        if !self.iptables(&["-S", INPUT_CHAIN]) {
+            self.log("firewall.skip", &format!("{bridge} (no ufw chain)"));
+            return;
+        }
+        let iface = bridge.as_str();
+        let input = [
+            vec![
+                "-i", iface, "-p", "udp", "--sport", "68", "--dport", "67", "-j", "ACCEPT",
+            ],
+            vec![
+                "-i", iface, "-p", "udp", "--sport", "67", "--dport", "68", "-j", "ACCEPT",
+            ],
+            vec!["-i", iface, "-p", "udp", "--dport", "53", "-j", "ACCEPT"],
+            vec!["-i", iface, "-p", "tcp", "--dport", "53", "-j", "ACCEPT"],
+        ];
+        let forward = [
+            vec!["-i", iface, "-j", "ACCEPT"],
+            vec!["-o", iface, "-j", "ACCEPT"],
+        ];
+        let mangle = [
+            "-o",
+            iface,
+            "-p",
+            "udp",
+            "--dport",
+            "68",
+            "-j",
+            "CHECKSUM",
+            "--checksum-fill",
+        ];
+        let mut failed = 0;
+        for spec in &input {
+            if !self.sync_rule(INPUT_CHAIN, spec, true, add) {
+                failed += 1;
+            }
+        }
+        for spec in &forward {
+            if !self.sync_rule(FORWARD_CHAIN, spec, true, add) {
+                failed += 1;
+            }
+        }
+        if !self.sync_mangle_rule(&mangle, add) {
+            failed += 1;
+        }
+        self.log(
+            if add {
+                "firewall.add"
+            } else {
+                "firewall.remove"
+            },
+            &format!("{bridge} failed={failed}"),
+        );
+    }
+
     fn configure_guest_ip(&self, name: &str) -> Result<(), bdroid_core::CoreError> {
         let lxc = instance_dir(&self.home, name).join("lxc");
         let container = format!("waydroid-{name}");
