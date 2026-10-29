@@ -30,9 +30,9 @@ use bdroid_core::{
 };
 use bdroid_proto::{
     ArmTranslator, DaemonStatus, ErrorKind, HelloParams, HelloResult, ImageBindingResult,
-    ImageInfo, ImageList, ImageUseParams, InstanceList, InstanceOpParams, InstanceOpResult,
-    InstanceState, InstanceStatus, JSONRPC_VERSION, MAX_MESSAGE_BYTES, PROTOCOL_VERSION,
-    PrepareInstanceParams, PrepareInstanceResult, Request, Response, RpcError,
+    ImageInfo, ImageList, ImageUseParams, InstanceList, InstanceNetwork, InstanceOpParams,
+    InstanceOpResult, InstanceState, InstanceStatus, JSONRPC_VERSION, MAX_MESSAGE_BYTES,
+    PROTOCOL_VERSION, PrepareInstanceParams, PrepareInstanceResult, Request, Response, RpcError,
     RuntimeBindingResult, RuntimeFamily, RuntimeInfo, RuntimeList, RuntimeRollbackParams,
     RuntimeSection, RuntimeUseParams, TranslatorInstallParams, TranslatorRemoveParams,
     TranslatorResult,
@@ -48,6 +48,7 @@ pub const FEATURES: &[&str] = &[
     "instance.prepare",
     "image.list",
     "image.use",
+    "instance.network",
     "instance.runtime",
     "runtime.list",
     "translator.apply",
@@ -392,6 +393,15 @@ impl RootdServer {
             "image.list" => match self.images() {
                 Ok(list) => ok(id, list),
                 Err(e) => Response::error(id, RpcError::new(ErrorKind::Internal, e.to_string())),
+            },
+            "instance.network" => match request.params::<InstanceOpParams>() {
+                Ok(params) => match self.network(&params.name) {
+                    Ok(network) => ok(id, network),
+                    Err(e) => {
+                        Response::error(id, RpcError::new(ErrorKind::Precondition, e.to_string()))
+                    }
+                },
+                Err(e) => Response::error(id, e),
             },
             "instance.runtime" => {
                 let params: InstanceOpParams = match request.params() {
@@ -826,6 +836,52 @@ impl RootdServer {
         let _ = fs::remove_dir_all(&view);
         fs::rename(&staging, &view)?;
         set_cfg_value(&cfg, "waydroid", "images_path", &view.display().to_string())
+    }
+
+    fn network(&self, name: &str) -> Result<InstanceNetwork, bdroid_core::CoreError> {
+        let name = InstanceName::new(name)?;
+        bdroid_core::load_instance(&self.home, name.as_str())?;
+        let lxc = instance_dir(&self.home, name.as_str()).join("lxc");
+        let container = format!("waydroid-{}", name.as_str());
+        let output = Command::new("lxc-info")
+            .args(["-P", &lxc.display().to_string(), "-n", &container, "-iH"])
+            .output()?;
+        let text = String::from_utf8_lossy(&output.stdout);
+        let mut ip = text
+            .split_whitespace()
+            .find(|word| word.parse::<std::net::Ipv4Addr>().is_ok())
+            .map(str::to_owned);
+        if ip.is_none() {
+            let attach = Command::new("lxc-attach")
+                .args([
+                    "-P",
+                    &lxc.display().to_string(),
+                    "-n",
+                    &container,
+                    "--clear-env",
+                    "--",
+                    "/system/bin/ip",
+                    "-4",
+                    "-o",
+                    "addr",
+                    "show",
+                    "eth0",
+                ])
+                .output()?;
+            let text = String::from_utf8_lossy(&attach.stdout);
+            ip = text
+                .split_whitespace()
+                .skip_while(|word| *word != "inet")
+                .nth(1)
+                .and_then(|word| word.split('/').next())
+                .and_then(|word| word.parse::<std::net::Ipv4Addr>().ok())
+                .map(|ip| ip.to_string());
+        }
+        self.log("instance.network", &format!("{} ip={ip:?}", name.as_str()));
+        Ok(InstanceNetwork {
+            id: name.as_str().to_owned(),
+            ip,
+        })
     }
 
     fn images(&self) -> Result<ImageList, bdroid_core::CoreError> {

@@ -24,11 +24,11 @@ use bdroid_proto::{
     AdbInstallParams, AdbOpParams, AdbOutput, AdbPackageParams, AdbResult, AdbShellParams,
     DaemonStatus, DisplayMode, ErrorKind, HelloParams, HelloResult, ImageBindingResult,
     ImageCatalog, ImageCatalogParams, ImageDownloadOfficialParams, ImageDownloadParams,
-    ImageDownloadResult, ImageList, ImageUseParams, InstanceList, InstanceOpParams,
-    InstanceOpResult, InstanceStatus, MAX_MESSAGE_BYTES, PROTOCOL_VERSION, PrepareInstanceParams,
-    PrepareInstanceResult, Request, Response, RpcError, RuntimeBindingResult, RuntimeList,
-    RuntimeRollbackParams, RuntimeSection, RuntimeUseParams, TranslatorInstallParams,
-    TranslatorRemoveParams, TranslatorResult, WindowScale,
+    ImageDownloadResult, ImageList, ImageUseParams, InstanceList, InstanceNetwork,
+    InstanceOpParams, InstanceOpResult, InstanceStatus, MAX_MESSAGE_BYTES, PROTOCOL_VERSION,
+    PrepareInstanceParams, PrepareInstanceResult, Request, Response, RpcError,
+    RuntimeBindingResult, RuntimeList, RuntimeRollbackParams, RuntimeSection, RuntimeUseParams,
+    TranslatorInstallParams, TranslatorRemoveParams, TranslatorResult, WindowScale,
 };
 
 #[derive(Debug)]
@@ -223,6 +223,15 @@ impl Client {
 
     pub fn adb_stop(&mut self, name: &str) -> Result<AdbResult, ClientError> {
         self.adb_op("adb.stop", name)
+    }
+
+    pub fn instance_network(&mut self, name: &str) -> Result<InstanceNetwork, ClientError> {
+        self.adb_call(
+            "instance.network",
+            InstanceOpParams {
+                name: name.to_owned(),
+            },
+        )
     }
 
     pub fn adb_connect(&mut self, name: &str) -> Result<AdbResult, ClientError> {

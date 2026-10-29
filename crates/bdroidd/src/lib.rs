@@ -1045,12 +1045,22 @@ impl Server {
 
     fn adb_connect(&self, name: &str) -> Result<AdbResult, RpcError> {
         let port = self.adb_port(name)?;
-        let ip = self.lease_ip(name).ok_or_else(|| {
-            RpcError::new(
-                ErrorKind::Precondition,
-                "no DHCP lease for this instance; start it and wait for boot",
-            )
-        })?;
+        let ip = match self.lease_ip(name) {
+            Some(ip) => ip,
+            None => {
+                let mut rootd = self.rootd()?;
+                rootd
+                    .instance_network(name)
+                    .ok()
+                    .and_then(|network| network.ip)
+                    .ok_or_else(|| {
+                        RpcError::new(
+                            ErrorKind::Precondition,
+                            "no DHCP lease or guest IP; start the instance and wait for boot",
+                        )
+                    })?
+            }
+        };
         self.adb_output(port, &["start-server"])?;
         self.adb_output(port, &["connect", &format!("{ip}:5555")])?;
         Ok(AdbResult {
