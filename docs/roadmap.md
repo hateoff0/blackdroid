@@ -19,13 +19,13 @@ first end-to-end product path; stock/Mesa is the second.
 
 ```
 C1 runtime registry ─ done
-C2 runtime install/remove ─ next
-C3 instance runtime binding/use/rollback
-C4 image sets + capability resolution
-D  C–G modes / host assets
-E  setup, install, uninstall
-F  real CLI acceptance + soak
-G  shell, desktop, keymaps
+C2 runtime install/remove ─ done (host preflight pending)
+C3 instance runtime binding/use/rollback ─ live for A/B
+C4 images/binding ─ live; mixed A/B+C–G pending
+D  C–G modes / host assets ─ open
+E  setup, install, uninstall ─ core live; packaging/firewall/udev open
+F  real CLI acceptance ─ core lifecycle/ADB/translator live; soak open
+G  shell, desktop, keymaps ─ open
 ```
 
 ## 2. Done
@@ -33,10 +33,13 @@ G  shell, desktop, keymaps
 | Phase | Output | Evidence |
 |---|---|---|
 | A | daemon/rootd/CLI lifecycle, boot wait, live state, lease IP, ADB start/connect/install/uninstall/shell | fake runtime/LXC/ADB CLI acceptance; `cargo xtask ci` |
-| B | default `none`; on-demand libndk/libhoudini download or local bundle; rootd apply/remove; props; `abilist` verify | rootd apply/remove test, ADB verify CLI smoke; real guest pending |
+| B | default `none`; on-demand libndk/libhoudini download or local bundle; rootd apply/remove; props in cfg + base props; `abilist` verify | live libndk install/verify/remove; libhoudini pending |
 | C1 | runtime manifest + registry + `runtime list` | rootd manifest tests, CLI smoke |
 | C2 admin | rootd one-shot `runtime.install/remove`; SHA256SUMS, tamper/staging/reference tests; CLI pkexec wrapper | rootd tests; CLI wrapper compiles; host preflight still next |
-| C3 binding | schema 2 `runtime_id`/previous; rootd runtime use/rollback; per-instance runtime for container/session; CLI use/rollback; legacy previous derivation | CLI smoke a → b → rollback; default runtime/full migration pending |
+| C3 binding | schema 2 `runtime_id`/previous; rootd runtime use/rollback; per-instance runtime; CLI use/rollback; legacy previous derivation | live A/B lifecycle; default runtime pending |
+| C4 images | official catalog/download, local/URL install, per-instance view, static IP | live image use and three instances; mixed A/B + C–G pending |
+| E setup | allowlist/dirs/units, rootd activation, uninstall | live setup, doctor and plain uninstall |
+| F live | create/start/session, two instances, ADB authorized, translator | 20-cycle soak and full matrix pending |
 
 “Evidence” here is repository-local; live hardware evidence is an explicit gate in F.
 
@@ -44,9 +47,9 @@ G  shell, desktop, keymaps
 
 ### C2 — runtime install and remove
 
-**Status:** rootd admin path implemented: manifest/`SHA256SUMS` validation, tamper refusal,
-atomic staging, referenced removal refusal; tests in `bdroid-rootd`. Still next: `pkexec`/CLI
-install UX and `waydroid --version`/patch-marker host checks.
+**Status:** implemented end to end: rootd admin, manifest/`SHA256SUMS`, tamper refusal, atomic
+staging, referenced removal, CLI install/remove. Remaining: host checks (`waydroid --version`,
+patch markers) and duplicate-ID/different-hash policy test.
 
 **Goal.** Turn a release asset into an immutable installed bundle, or refuse it without
 leaving a partial directory.
@@ -66,11 +69,10 @@ Depends on: C1. Risks: bundle format churn, Python entry resolution, rootd secur
 
 ### C3 — per-instance runtime binding, use, rollback
 
-**Status:** runtime binding/use/rollback implemented in rootd and CLI; schema 2 supports
-`runtime_id`/`previous_runtime_id`; rootd resolves a per-instance bundle for container/session.
-Still pending: default-runtime preference, image IDs (C4), and running-switch negative tests.
-There is no released-user migration: 0.0.0 has no users. Schema 1 is the development bootstrap;
-a developer may delete/recreate it rather than migrate every instance.
+**Status:** implemented and live-tested through create/start/session; schema 2 carries
+`runtime_id`/`previous_runtime_id`; rootd resolves the bundle. Pending: default-runtime
+preference, running-switch negative test. No released-user migration: 0.0.0 has no users;
+schema 1 is development bootstrap.
 
 **Goal.** A runtime is a property of an instance, not of the daemon process.
 
@@ -100,12 +102,10 @@ running-switch refusal, default selection, live image-binding validation.
 
 ### C4 — image sets and capability resolution
 
-**Status:** official OTA catalog/list (`image list`), official system+vendor download
-(`image download --android-version --variant`), local/URL install, remove, per-instance binding
-(`image use`, `.bdroid-images` view, cfg `images_path`), runtime-requirement and start-time
-checks implemented. Download is HTTPS/file via `curl` with hash/size verification and resume.
-Still pending: disk preflight, older-build selection, full capability resolution, live
-Waydroid validation, mixed A/B + C–G.
+**Status:** official OTA catalog/download, local/URL install, remove, per-instance binding,
+runtime-requirement and start-time checks implemented and live-tested with three instances.
+Static guest IP is rootd-owned. Still pending: disk preflight, older-build selection, full
+capability resolution, mixed A/B + C–G.
 
 **Goal.** Pick the right system/vendor pair per instance, so modes stop sharing one vendor
 image.
@@ -151,11 +151,9 @@ Depends on: C4/D host assets. Risks: proprietary staging, builds, venus socket s
 
 ### E — setup, install, uninstall
 
-**Status:** first-run implemented: `bdroid setup` writes the uid allowlist, `/var/lib/bdroid`
-dirs and systemd units, enables `bdroid-rootd`; `bdroid uninstall [--purge]` removes owned
-units/allowlist and preserves data unless purged; `doctor` checks deps, daemon/rootd, allowlist,
-dirs and units. Pending: packaged binaries/`install.sh`, firewall/GPU/udev, automatic user-unit
-activation.
+**Status:** live-verified: setup, allowlist, units, doctor, plain uninstall (units/allowlist/
+binaries removed, data preserved) and restore. Pending: packaged binaries/`install.sh`,
+firewall/GPU/udev, automatic user-unit activation, `uninstall --purge` live.
 
 **Goal.** Clean machine → `bdroid setup` → runtime/image → create/start/session/ADB, and a
 removal that leaves no units/socket/policy.
@@ -175,6 +173,11 @@ units/socket/policy; UFW/nft host verified.
 Depends on: C2–C4. Risks: distro-specific packaging, firewall backends, security review.
 
 ### F — real CLI acceptance
+
+**Status:** live subset passed: setup/doctor, runtime/image install, create/start/session,
+static IP, authorized ADB shell, libndk install/verify/remove, three instances, two concurrent,
+independent stop, plain uninstall. Outstanding: 20-cycle soak, ADB install/uninstall with a real
+APK, GPU/VRAM counters, `--purge`.
 
 Run the product, not fixtures:
 
