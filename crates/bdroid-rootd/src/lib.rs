@@ -1446,7 +1446,9 @@ impl RootdServer {
             })
         } else {
             self.kill_stale(name.as_str(), true);
-            let output = Command::new(&runtime.python)
+            let output = Command::new("timeout")
+                .arg("35")
+                .arg(&runtime.python)
                 .arg(&runtime.waydroid)
                 .arg("-n")
                 .arg(name.as_str())
