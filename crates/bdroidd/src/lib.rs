@@ -467,7 +467,15 @@ impl Server {
             match Client::connect(&self.rootd_socket) {
                 Ok(client) => return Ok(client),
                 Err(e) => {
+                    let retry = matches!(
+                        &e,
+                        bdroid_client::ClientError::Io(io)
+                            if io.kind() == std::io::ErrorKind::ConnectionRefused
+                    );
                     last = Some(e.to_string());
+                    if !retry {
+                        break;
+                    }
                     std::thread::sleep(std::time::Duration::from_millis(100));
                 }
             }
@@ -1013,11 +1021,35 @@ impl Server {
         Ok(port)
     }
 
-    fn adb_output(&self, port: u16, args: &[&str]) -> Result<String, RpcError> {
-        let output = Command::new(&self.adb_bin)
-            .arg("-P")
-            .arg(port.to_string())
-            .args(args)
+    fn guest_ip(&self, name: &str) -> Result<String, RpcError> {
+        if let Some(ip) = self.lease_ip(name) {
+            return Ok(ip);
+        }
+        let mut rootd = self.rootd()?;
+        rootd
+            .instance_network(name)
+            .ok()
+            .and_then(|network| network.ip)
+            .ok_or_else(|| {
+                RpcError::new(
+                    ErrorKind::Precondition,
+                    "no DHCP lease or guest IP; start the instance and wait for boot",
+                )
+            })
+    }
+
+    fn adb_output(
+        &self,
+        port: u16,
+        args: &[&str],
+        serial: Option<&str>,
+    ) -> Result<String, RpcError> {
+        let mut command = Command::new(&self.adb_bin);
+        command.arg("-P").arg(port.to_string()).args(args);
+        if let Some(serial) = serial {
+            command.env("ANDROID_SERIAL", serial);
+        }
+        let output = command
             .output()
             .map_err(|e| RpcError::new(ErrorKind::StartFailed, e.to_string()))?;
         if !output.status.success() {
@@ -1046,7 +1078,7 @@ impl Server {
     fn adb_op(&self, name: &str, start: bool) -> Result<AdbResult, RpcError> {
         let port = self.adb_port(name)?;
         let action = if start { "start-server" } else { "kill-server" };
-        self.adb_output(port, &[action])?;
+        self.adb_output(port, &[action], None)?;
         Ok(AdbResult {
             id: name.to_owned(),
             port,
@@ -1072,8 +1104,8 @@ impl Server {
                     })?
             }
         };
-        self.adb_output(port, &["start-server"])?;
-        self.adb_output(port, &["connect", &format!("{ip}:5555")])?;
+        self.adb_output(port, &["start-server"], None)?;
+        self.adb_output(port, &["connect", &format!("{ip}:5555")], None)?;
         Ok(AdbResult {
             id: name.to_owned(),
             port,
@@ -1083,12 +1115,14 @@ impl Server {
 
     fn adb_package(&self, name: &str, action: &str, value: &str) -> Result<AdbResult, RpcError> {
         let port = self.adb_port(name)?;
+        let ip = self.guest_ip(name)?;
         let args: Vec<&str> = if action == "install" {
             vec!["install", "-r", value]
         } else {
             vec!["uninstall", value]
         };
-        self.adb_output(port, &args)?;
+        let serial = format!("{ip}:5555");
+        self.adb_output(port, &args, Some(&serial))?;
         Ok(AdbResult {
             id: name.to_owned(),
             port,
@@ -1102,10 +1136,12 @@ impl Server {
 
     fn adb_shell(&self, name: &str, args: &[String]) -> Result<AdbOutput, RpcError> {
         let port = self.adb_port(name)?;
+        let ip = self.guest_ip(name)?;
         let mut full = vec!["shell".to_owned()];
         full.extend(args.iter().cloned());
         let refs: Vec<&str> = full.iter().map(String::as_str).collect();
-        let output = self.adb_output(port, &refs)?;
+        let serial = format!("{ip}:5555");
+        let output = self.adb_output(port, &refs, Some(&serial))?;
         Ok(AdbOutput {
             id: name.to_owned(),
             output,

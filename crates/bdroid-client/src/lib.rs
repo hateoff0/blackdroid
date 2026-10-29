@@ -81,7 +81,11 @@ impl Client {
                     break;
                 }
                 Err(e) => {
+                    let retry = e.kind() == std::io::ErrorKind::ConnectionRefused;
                     last = Some(e);
+                    if !retry {
+                        break;
+                    }
                     std::thread::sleep(std::time::Duration::from_millis(100));
                 }
             }
