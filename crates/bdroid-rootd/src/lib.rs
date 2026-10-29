@@ -885,7 +885,7 @@ impl RootdServer {
     fn configure_guest_ip(&self, name: &str) -> Result<(), bdroid_core::CoreError> {
         let lxc = instance_dir(&self.home, name).join("lxc");
         let container = format!("waydroid-{name}");
-        let config = lxc.join(&container).join("config_session");
+        let config = lxc.join(&container).join("config");
         for _ in 0..100 {
             let text = fs::read_to_string(&config).unwrap_or_default();
             let bridge = text
