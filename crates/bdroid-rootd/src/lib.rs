@@ -886,7 +886,7 @@ impl RootdServer {
         let lxc = instance_dir(&self.home, name).join("lxc");
         let container = format!("waydroid-{name}");
         let config = lxc.join(&container).join("config_session");
-        for _ in 0..300 {
+        for _ in 0..100 {
             let text = fs::read_to_string(&config).unwrap_or_default();
             let bridge = text
                 .lines()
@@ -981,6 +981,7 @@ impl RootdServer {
     fn network(&self, name: &str) -> Result<InstanceNetwork, bdroid_core::CoreError> {
         let name = InstanceName::new(name)?;
         bdroid_core::load_instance(&self.home, name.as_str())?;
+        let _ = self.configure_guest_ip(name.as_str());
         let lxc = instance_dir(&self.home, name.as_str()).join("lxc");
         let container = format!("waydroid-{}", name.as_str());
         let output = Command::new("timeout")
@@ -1437,7 +1438,6 @@ impl RootdServer {
                 .stderr(Stdio::null())
                 .spawn()
                 .map_err(bdroid_core::CoreError::Io)?;
-            let _ = self.configure_guest_ip(name.as_str());
             Ok(InstanceOpResult {
                 id: name.as_str().to_owned(),
                 state: format!("starting pid {}", child.id()),
