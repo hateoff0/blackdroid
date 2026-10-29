@@ -31,7 +31,8 @@ bridges, static guest IPs (192.168.241.2 / 192.168.242.2), ADB ports 5555/5556 a
 `adb shell` (`sys.boot_completed=1`); stopping one left the other running. rootd stages the user
 ADB key automatically. `translator install libndk` now propagates props into
 `waydroid_base.prop`, and `translator verify` reports `x86_64,arm64-v8a,x86,armeabi-v7a,armeabi`;
-`translator remove` is the remaining check. `uninstall` is not yet live-tested.
+`translator remove` restores `x86_64,x86`; a third fresh instance (`live3`) got its ADB key
+installed automatically and booted authorized on port 5557. `uninstall` is not yet live-tested.
 
 ## Partial / development shape
 
