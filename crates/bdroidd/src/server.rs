@@ -1,0 +1,138 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! `Server` identity, paths, state map and the rootd client factory.
+
+use bdroid_client::Client;
+use bdroid_core::{home as default_home, socket_path as default_socket};
+use bdroid_proto::{ErrorKind, InstanceState, RpcError};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+pub const FEATURES: &[&str] = &[
+    "daemon.status",
+    "instance.create",
+    "image.catalog",
+    "image.download",
+    "image.download_official",
+    "image.list",
+    "image.use",
+    "instance.list",
+    "runtime.list",
+    "runtime.rollback",
+    "runtime.use",
+    "session.start",
+];
+
+pub const DEFAULT_ROOTD_SOCKET: &str = "/run/bdroid/rootd.sock";
+
+pub const DEFAULT_ROOT_HOME: &str = "/var/lib/bdroid";
+
+#[derive(Debug, Clone)]
+pub struct Server {
+    pub(crate) home: PathBuf,
+    pub(crate) root_home: PathBuf,
+    pub(crate) socket: PathBuf,
+    pub(crate) rootd_socket: PathBuf,
+    pub(crate) lease_dir: PathBuf,
+    pub(crate) adb_bin: PathBuf,
+    pub(crate) states: Arc<Mutex<HashMap<String, InstanceState>>>,
+    pub(crate) version: String,
+}
+
+impl Server {
+    pub fn new(home: PathBuf, socket: PathBuf, rootd_socket: PathBuf) -> Self {
+        Self::with_root_home(home, PathBuf::from(DEFAULT_ROOT_HOME), socket, rootd_socket)
+    }
+
+    pub fn with_root_home(
+        home: PathBuf,
+        root_home: PathBuf,
+        socket: PathBuf,
+        rootd_socket: PathBuf,
+    ) -> Self {
+        Self {
+            home,
+            root_home,
+            socket,
+            rootd_socket,
+            lease_dir: PathBuf::from("/var/lib/misc"),
+            adb_bin: PathBuf::from("adb"),
+            states: Arc::new(Mutex::new(HashMap::new())),
+            version: env!("CARGO_PKG_VERSION").to_owned(),
+        }
+    }
+
+    pub fn from_env() -> Self {
+        Self::with_root_home(
+            default_home(),
+            PathBuf::from(DEFAULT_ROOT_HOME),
+            default_socket(),
+            PathBuf::from(DEFAULT_ROOTD_SOCKET),
+        )
+    }
+
+    pub fn home(&self) -> &Path {
+        &self.home
+    }
+
+    pub fn socket(&self) -> &Path {
+        &self.socket
+    }
+
+    pub fn rootd_socket(&self) -> &Path {
+        &self.rootd_socket
+    }
+
+    pub fn root_home(&self) -> &Path {
+        &self.root_home
+    }
+
+    pub fn with_lease_dir(mut self, dir: PathBuf) -> Self {
+        self.lease_dir = dir;
+        self
+    }
+
+    pub fn with_adb_bin(mut self, bin: PathBuf) -> Self {
+        self.adb_bin = bin;
+        self
+    }
+
+    pub(crate) fn state(&self, name: &str) -> Option<InstanceState> {
+        self.states
+            .lock()
+            .ok()
+            .and_then(|states| states.get(name).copied())
+    }
+
+    pub(crate) fn set_state(&self, name: &str, state: InstanceState) {
+        if let Ok(mut states) = self.states.lock() {
+            states.insert(name.to_owned(), state);
+        }
+    }
+
+    pub(crate) fn rootd(&self) -> Result<Client, RpcError> {
+        let mut last = None;
+        for _ in 0..100 {
+            match Client::connect(&self.rootd_socket) {
+                Ok(client) => return Ok(client),
+                Err(e) => {
+                    let retry = matches!(
+                        &e,
+                        bdroid_client::ClientError::Io(io)
+                            if io.kind() == std::io::ErrorKind::ConnectionRefused
+                    );
+                    last = Some(e.to_string());
+                    if !retry {
+                        break;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                }
+            }
+        }
+        Err(RpcError::new(
+            ErrorKind::RootdUnavailable,
+            last.unwrap_or_else(|| "rootd is not reachable".to_owned()),
+        )
+        .with_hint("check bdroid-rootd and this uid in /etc/bdroid/rootd.toml"))
+    }
+}
