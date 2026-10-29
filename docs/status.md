@@ -28,9 +28,10 @@ lease were used.
 Live host (2026-10-29, NVIDIA, LXC 7): setup/units/doctor passed; a local runtime and image
 installed. One instance and then two concurrent instances reached `running` with distinct
 bridges, static guest IPs (192.168.241.2 / 192.168.242.2), ADB ports 5555/5556 and authorized
-`adb shell` (`sys.boot_completed=1`); stopping one left the other running. ADB keys were copied
-manually; automatic key installation is pending. `translator install libndk` succeeded but made
-the next container start hang; translator is removed and that regression is open.
+`adb shell` (`sys.boot_completed=1`); stopping one left the other running. rootd stages the user
+ADB key automatically. `translator install libndk` now propagates props into
+`waydroid_base.prop`, and `translator verify` reports `x86_64,arm64-v8a,x86,armeabi-v7a,armeabi`;
+`translator remove` is the remaining check. `uninstall` is not yet live-tested.
 
 ## Partial / development shape
 
@@ -67,7 +68,7 @@ the next container start hang; translator is removed and that regression is open
 - `image use` requires an existing `waydroid.cfg` and an installed runtime with compatible `[images]`.
 - Rootd currently runs without a private mount namespace so binderfs/LXC mounts are visible to the user session; this is a security regression until a mount helper lands.
 - The live session log reached 168 MB from repeated gbinder errors; rotation is not implemented.
-- ADB key installation for a new instance is manual; automatic guest-key staging is pending.
-- Translator install currently breaks the next container start and needs repair.
+- `uninstall --purge` has not been exercised on the live host.
+- Translator remove/rollback of guest ABI is not yet live-verified.
 - Runtime list does not count instance usage/default yet (C3).
 - All live checks so far used fake processes; real Waydroid/GPU/ADB not yet run through the product.
