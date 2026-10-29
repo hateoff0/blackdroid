@@ -463,7 +463,7 @@ impl Server {
 impl Server {
     fn rootd(&self) -> Result<Client, RpcError> {
         let mut last = None;
-        for _ in 0..20 {
+        for _ in 0..100 {
             match Client::connect(&self.rootd_socket) {
                 Ok(client) => return Ok(client),
                 Err(e) => {
