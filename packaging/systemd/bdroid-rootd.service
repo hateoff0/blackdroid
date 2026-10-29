@@ -16,7 +16,7 @@ RuntimeDirectory=bdroid
 RuntimeDirectoryMode=0755
 StateDirectory=bdroid
 StateDirectoryMode=0755
-ReadWritePaths=/var/lib/bdroid /run/bdroid
+ReadWritePaths=/var/lib/bdroid /run/bdroid /etc/dbus-1/system.d
 
 [Install]
 WantedBy=multi-user.target

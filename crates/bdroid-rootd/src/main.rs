@@ -33,6 +33,7 @@ fn service(argv: Vec<String>) -> ExitCode {
     let mut home = PathBuf::from(DEFAULT_HOME);
     let mut runtimes = PathBuf::from(DEFAULT_RUNTIMES);
     let mut images = PathBuf::from(DEFAULT_IMAGES);
+    let mut dbus = PathBuf::from("/etc/dbus-1/system.d");
     let mut socket = PathBuf::from(DEFAULT_SOCKET);
     let mut config = PathBuf::from(ALLOWLIST);
     let mut args = argv.into_iter();
@@ -48,6 +49,10 @@ fn service(argv: Vec<String>) -> ExitCode {
             },
             "--images-dir" => match args.next() {
                 Some(value) => images = PathBuf::from(value),
+                None => return usage(),
+            },
+            "--dbus-dir" => match args.next() {
+                Some(value) => dbus = PathBuf::from(value),
                 None => return usage(),
             },
             "--socket" => match args.next() {
@@ -97,7 +102,8 @@ fn service(argv: Vec<String>) -> ExitCode {
     }
     let server = RootdServer::with_runtime(home, socket, allow, runtime)
         .with_runtimes_dir(runtimes)
-        .with_images_dir(images);
+        .with_images_dir(images)
+        .with_dbus_dir(dbus);
     eprintln!(
         "bdroid-rootd {} listening on {}",
         env!("CARGO_PKG_VERSION"),

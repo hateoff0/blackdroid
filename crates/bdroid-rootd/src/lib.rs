@@ -146,6 +146,7 @@ pub struct RootdServer {
     runtime: Option<Runtime>,
     runtimes_dir: PathBuf,
     images_dir: PathBuf,
+    dbus_dir: Option<PathBuf>,
     port_lock: Arc<Mutex<()>>,
     version: String,
 }
@@ -168,6 +169,7 @@ impl RootdServer {
             runtime,
             runtimes_dir: PathBuf::from(DEFAULT_RUNTIMES),
             images_dir: PathBuf::from(DEFAULT_IMAGES),
+            dbus_dir: None,
             port_lock: Arc::new(Mutex::new(())),
             version: env!("CARGO_PKG_VERSION").to_owned(),
         }
@@ -197,6 +199,11 @@ impl RootdServer {
 
     pub fn with_images_dir(mut self, dir: PathBuf) -> Self {
         self.images_dir = dir;
+        self
+    }
+
+    pub fn with_dbus_dir(mut self, dir: PathBuf) -> Self {
+        self.dbus_dir = Some(dir);
         self
     }
 
@@ -523,6 +530,10 @@ impl RootdServer {
         } else {
             None
         };
+        if let Some(dbus_dir) = &self.dbus_dir {
+            write_dbus_policy(dbus_dir, name.as_str())?;
+            let _ = Command::new("systemctl").args(["reload", "dbus"]).status();
+        }
         let text =
             toml::to_string(&config).map_err(|e| bdroid_core::CoreError::Toml(e.to_string()))?;
         let temporary = dir.join(".instance.toml.tmp");
@@ -993,7 +1004,8 @@ impl RootdServer {
         } else {
             source.clone()
         };
-        let overlay = self.home.join(name.as_str()).join("overlay/system");
+        let instance = instance_dir(&self.home, name.as_str());
+        let overlay = instance.join("overlay/system");
         fs::create_dir_all(&overlay)?;
         let mut files = Vec::new();
         for entry in fs::read_dir(&payload)? {
@@ -1010,7 +1022,7 @@ impl RootdServer {
             )?;
         }
         let props = read_translator_props(&source)?;
-        let cfg_path = self.home.join(name.as_str()).join("waydroid.cfg");
+        let cfg_path = instance.join("waydroid.cfg");
         update_cfg_properties(&cfg_path, &props, &[])?;
         let marker = TranslatorMarker {
             translator: params.translator,
@@ -1018,9 +1030,7 @@ impl RootdServer {
             props: props.iter().map(|(k, _)| (*k).to_owned()).collect(),
         };
         fs::write(
-            self.home
-                .join(name.as_str())
-                .join(".bdroid-translator.toml"),
+            instance.join(".bdroid-translator.toml"),
             toml::to_string(&marker).map_err(|e| bdroid_core::CoreError::Toml(e.to_string()))?,
         )?;
         let mut record = bdroid_core::load_instance(&self.home, name.as_str())?;
@@ -1039,10 +1049,7 @@ impl RootdServer {
 
     fn remove_translator(&self, name: &str) -> Result<TranslatorResult, bdroid_core::CoreError> {
         let name = InstanceName::new(name)?;
-        let marker_path = self
-            .home
-            .join(name.as_str())
-            .join(".bdroid-translator.toml");
+        let marker_path = instance_dir(&self.home, name.as_str()).join(".bdroid-translator.toml");
         let marker = match fs::read_to_string(&marker_path) {
             Ok(text) => toml::from_str::<TranslatorMarker>(&text)
                 .map_err(|e| bdroid_core::CoreError::Toml(e.to_string()))?,
@@ -1055,7 +1062,8 @@ impl RootdServer {
             }
             Err(e) => return Err(e.into()),
         };
-        let overlay = self.home.join(name.as_str()).join("overlay/system");
+        let instance = instance_dir(&self.home, name.as_str());
+        let overlay = instance.join("overlay/system");
         for relative in &marker.files {
             let path = overlay.join(relative);
             if path.is_dir() {
@@ -1064,7 +1072,7 @@ impl RootdServer {
                 let _ = fs::remove_file(path);
             }
         }
-        let cfg_path = self.home.join(name.as_str()).join("waydroid.cfg");
+        let cfg_path = instance.join("waydroid.cfg");
         update_cfg_properties(&cfg_path, &[], &marker.props)?;
         let _ = fs::remove_file(&marker_path);
         let mut record = bdroid_core::load_instance(&self.home, name.as_str())?;
@@ -1084,7 +1092,7 @@ impl RootdServer {
     fn status(&self, name: &str) -> Result<InstanceStatus, bdroid_core::CoreError> {
         let name = InstanceName::new(name)?;
         bdroid_core::load_instance(&self.home, name.as_str())?;
-        let lxc_dir = self.home.join(name.as_str()).join("lxc");
+        let lxc_dir = instance_dir(&self.home, name.as_str()).join("lxc");
         let container = format!("waydroid-{}", name.as_str());
         let info = Command::new("lxc-info")
             .arg("-P")
@@ -1146,7 +1154,7 @@ impl RootdServer {
         }
         let runtime = self.runtime_for_config(&record.config)?;
         let action = if start { "start" } else { "stop" };
-        let log = self.home.join(name.as_str()).join("container.log");
+        let log = instance_dir(&self.home, name.as_str()).join("container.log");
         if let Some(parent) = log.parent() {
             fs::create_dir_all(parent)?;
         }
@@ -1265,6 +1273,27 @@ fn read_translator_props(
         props.push((*key, value.to_owned()));
     }
     Ok(props)
+}
+
+fn write_dbus_policy(dir: &Path, name: &str) -> Result<(), bdroid_core::CoreError> {
+    fs::create_dir_all(dir)?;
+    let policy = format!(
+        r#"<!DOCTYPE busconfig PUBLIC
+ "-//freedesktop//DTD D-BUS Bus Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<busconfig>
+    <policy user="root">
+        <allow own="id.waydro.Container-{name}"/>
+    </policy>
+    <policy context="default">
+        <allow send_destination="id.waydro.Container-{name}"/>
+        <allow receive_sender="id.waydro.Container-{name}"/>
+    </policy>
+</busconfig>
+"#
+    );
+    fs::write(dir.join(format!("bdroid-{name}.conf")), policy)?;
+    Ok(())
 }
 
 fn set_cfg_value(
@@ -1672,6 +1701,13 @@ pub fn remove_runtime(
             let Ok(record) = bdroid_core::load_instance(home, &instance_id) else {
                 continue;
             };
+            if record.config.runtime_id.as_deref() == Some(id)
+                || record.config.previous_runtime_id.as_deref() == Some(id)
+            {
+                return Err(bdroid_core::CoreError::Config(format!(
+                    "runtime {id} is in use by {instance_id}"
+                )));
+            }
             if let Some(runtime) = record.config.runtime {
                 let path = fs::canonicalize(&runtime.waydroid)
                     .unwrap_or_else(|_| PathBuf::from(runtime.waydroid));
@@ -1966,9 +2002,8 @@ mod tests {
             toml::to_string(&cfg).unwrap(),
         )
         .unwrap();
-        std::fs::create_dir_all(home.join("gaming")).unwrap();
         std::fs::write(
-            home.join("gaming/waydroid.cfg"),
+            instance.join("waydroid.cfg"),
             "[waydroid]\nmount_overlays = True\n\n[properties]\nold = 1\n",
         )
         .unwrap();
@@ -2003,10 +2038,11 @@ mod tests {
         let result: bdroid_proto::TranslatorResult = response.into_result().unwrap();
         assert_eq!(result.translator, bdroid_proto::ArmTranslator::Libndk);
         assert!(
-            home.join("gaming/overlay/system/bin/ndk_translation")
+            instance
+                .join("overlay/system/bin/ndk_translation")
                 .is_file()
         );
-        let cfg_text = std::fs::read_to_string(home.join("gaming/waydroid.cfg")).unwrap();
+        let cfg_text = std::fs::read_to_string(instance.join("waydroid.cfg")).unwrap();
         assert!(cfg_text.contains("ro.product.cpu.abilist = x86_64,x86,arm64-v8a"));
         let response = server.handle(
             &Request::new(
@@ -2023,7 +2059,7 @@ mod tests {
                 .join("gaming/overlay/system/bin/ndk_translation")
                 .exists()
         );
-        let cfg_text = std::fs::read_to_string(home.join("gaming/waydroid.cfg")).unwrap();
+        let cfg_text = std::fs::read_to_string(instance.join("waydroid.cfg")).unwrap();
         assert!(!cfg_text.contains("ro.product.cpu.abilist"));
     }
 
@@ -2070,6 +2106,15 @@ vendor = "nvidia-a13"
             std::fs::write(bundle.join("waydroid/waydroid.py"), "print('tampered')\n").unwrap();
         }
         bundle
+    }
+
+    #[test]
+    fn writes_a_dbus_policy_for_each_instance() {
+        let dir = tempfile::tempdir().unwrap();
+        write_dbus_policy(dir.path(), "live").unwrap();
+        let policy = std::fs::read_to_string(dir.path().join("bdroid-live.conf")).unwrap();
+        assert!(policy.contains("id.waydro.Container-live"));
+        assert!(policy.contains("user=\"root\""));
     }
 
     #[test]
