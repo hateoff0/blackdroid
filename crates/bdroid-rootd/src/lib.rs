@@ -886,7 +886,7 @@ impl RootdServer {
         let lxc = instance_dir(&self.home, name).join("lxc");
         let container = format!("waydroid-{name}");
         let config = lxc.join(&container).join("config_session");
-        for _ in 0..50 {
+        for _ in 0..300 {
             let text = fs::read_to_string(&config).unwrap_or_default();
             let bridge = text
                 .lines()
@@ -931,6 +931,7 @@ impl RootdServer {
                 std::thread::sleep(std::time::Duration::from_millis(100));
                 continue;
             };
+            self.log("network.init", &format!("name={name} pid={pid}"));
             let add = Command::new("timeout")
                 .args([
                     "5",
