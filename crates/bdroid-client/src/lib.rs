@@ -72,7 +72,25 @@ pub struct Client {
 
 impl Client {
     pub fn connect(path: &Path) -> Result<Self, ClientError> {
-        let stream = UnixStream::connect(path)?;
+        let mut last = None;
+        let mut stream = None;
+        for _ in 0..20 {
+            match UnixStream::connect(path) {
+                Ok(value) => {
+                    stream = Some(value);
+                    break;
+                }
+                Err(e) => {
+                    last = Some(e);
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                }
+            }
+        }
+        let stream = stream.ok_or_else(|| {
+            ClientError::Io(last.unwrap_or_else(|| {
+                std::io::Error::new(std::io::ErrorKind::NotFound, "socket is not reachable")
+            }))
+        })?;
         let reader = BufReader::new(stream.try_clone()?);
         let mut client = Self {
             reader,
