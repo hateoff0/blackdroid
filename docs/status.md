@@ -41,11 +41,18 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
   parallelised).
 - `bdroid delete` live: stopped instance and a running one with `--force`; the tree, D-Bus
   policy, binderfs mount, bridge and user data are gone and `ls` is empty.
-- Five instances at once (`f1..f5`): ADB ports 5555–5559, guest IPs in distinct /24s
-  (`192.168.243.8`, `246.104`, `247.39`, `248.180`, `249.205`), boot_completed=1 each;
-  stopping `f1` left the others running (their `delete --force` succeeded while running).
-  One `adb shell` hung on a device that was still `offline` after connect; every ADB call now
-  goes through `timeout` and `connect` waits for the device.
+- Concurrent-instance sweep on this host:
+  - **3** (`k1..k3`): ADB ports 5555–5557, guest IPs in distinct /24s, `boot_completed=1`;
+    stopping `k1` left `k2`/`k3` reachable; all deleted cleanly (~3 min total).
+  - **4** (`m1..m4`): all four booted and answered ADB, but after stopping `m1` every
+    `adb shell` to the remaining three timed out (>60 s).
+  - **5** (`f1..f5`): the guests died during concurrent boot — bridges `NO-CARRIER`, routes
+    `linkdown`, `lxc-attach` fails with `No such process (pidfd)` + `Cannot allocate memory
+    (clone)` — while host RAM stayed free. Not an ADB bug: two instances and three instances
+    work and render.
+  ADB calls are now bounded (`timeout`), `connect` waits for the device, and `delete` kills the
+  per-instance server. A killed server can linger briefly without its listening socket; the
+  port is already free and a fresh instance reuses it.
 
 ### 2026-10-29
 
@@ -90,5 +97,7 @@ Fake-boundary evidence still covers runtime/image hash failures, tamper refusal,
 - Rootd socket is 0666 + uid allowlist; target is 0660/group and tighter path confinement.
 - ADB key staging assumes `~/.android/adbkey.pub` and `~/.local/share/waydroid-<name>`; custom XDG paths are not covered.
 - Static IP uses bridge gateway + 1; multi-guest-per-bridge is not supported.
+- Three concurrent instances are verified on the development host; four break ADB after one
+  stops and five guests die during concurrent boot. Raise this only with host-side evidence.
 - `waydroid`/LXC output is not fully structured; some failures still require `lxc-attach`.
 - `cargo deny` may fail offline when the advisory DB cannot be fetched.

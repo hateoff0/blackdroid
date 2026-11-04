@@ -187,8 +187,9 @@ Depends on: C2–C4. Risks: distro-specific packaging, firewall backends, securi
 **Status:** live subset passed: setup/doctor, runtime/image install, create/start/session,
 static IP, authorized ADB shell, libndk install/verify/remove, three instances, two concurrent,
 independent stop, 20-cycle soak (27-patch runtime, flat counters), ADB install/uninstall of a
-real APK (F-Droid), GPU/VRAM counters from the matrix, five concurrent instances, plain
-uninstall. Outstanding: `--purge` live and a product-owned soak runner.
+real APK (F-Droid), GPU/VRAM counters from the matrix, three concurrent instances (four and
+five exceed this host's guest concurrency), plain uninstall. Outstanding: `--purge` live and a
+product-owned soak runner.
 
 Run the product, not fixtures:
 
