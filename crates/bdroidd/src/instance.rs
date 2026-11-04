@@ -111,10 +111,19 @@ impl Server {
         &self,
         params: bdroid_proto::InstanceDeleteParams,
     ) -> Result<InstanceOpResult, RpcError> {
+        let port = load_instance(self.root_home(), &params.name)
+            .ok()
+            .map(|record| record.config.adb.port);
         let mut client = self.rootd()?;
-        client
+        let result = client
             .delete_instance(&params.name, params.force)
-            .map_err(|e| RpcError::new(ErrorKind::Precondition, e.to_string()))
+            .map_err(|e| RpcError::new(ErrorKind::Precondition, e.to_string()))?;
+        // The per-instance server outlives the guest; kill it or the port and its stale
+        // transport leak into the next instance.
+        if let Some(port) = port.filter(|port| *port != 0) {
+            let _ = self.adb_output(port, &["kill-server"], None, 15);
+        }
+        Ok(result)
     }
 
     pub(crate) fn start_session(&self, name: &str) -> Result<InstanceOpResult, RpcError> {
