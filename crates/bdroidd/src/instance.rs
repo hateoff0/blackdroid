@@ -4,7 +4,7 @@
 use bdroid_core::{InstanceName, ensure_private_dir, list_instances, load_instance};
 use bdroid_proto::{
     ErrorKind, InstanceList, InstanceOpResult, InstanceState, InstanceStatus,
-    PrepareInstanceParams, PrepareInstanceResult, RpcError,
+    PrepareInstanceParams, PrepareInstanceResult, RpcError, RuntimeList,
 };
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -25,6 +25,24 @@ fn rotate_log(path: &Path) {
     let _ = std::fs::rename(path, backup);
 }
 
+fn default_from_list(list: &RuntimeList, id: &str) -> Result<Option<String>, RpcError> {
+    match list.runtimes.iter().find(|runtime| runtime.id == id) {
+        None => Err(RpcError::new(
+            ErrorKind::Precondition,
+            format!(
+                "default runtime {id} is not installed; set another with `bdroid runtime default <id>`"
+            ),
+        )),
+        Some(runtime) => match &runtime.broken {
+            Some(broken) => Err(RpcError::new(
+                ErrorKind::Precondition,
+                format!("default runtime {id} is broken: {broken}"),
+            )),
+            None => Ok(Some(id.to_owned())),
+        },
+    }
+}
+
 impl Server {
     pub(crate) fn instances(&self) -> Result<InstanceList, RpcError> {
         match self.rootd() {
@@ -40,10 +58,63 @@ impl Server {
         &self,
         params: PrepareInstanceParams,
     ) -> Result<PrepareInstanceResult, RpcError> {
+        let runtime_id = self.resolve_runtime_id(params.runtime_id)?;
         let mut client = self.rootd()?;
         client
-            .prepare_instance(&params.name, params.mode, params.scale)
+            .prepare_instance(
+                &params.name,
+                params.mode,
+                params.scale,
+                runtime_id.as_deref(),
+            )
             .map_err(|e| RpcError::new(ErrorKind::RootdUnavailable, e.to_string()))
+    }
+
+    /// Requested runtime wins; otherwise the user default, if it is still healthy.
+    fn resolve_runtime_id(&self, requested: Option<String>) -> Result<Option<String>, RpcError> {
+        if requested.is_some() {
+            return Ok(requested);
+        }
+        let Some(id) = self.user_config()?.runtime_default else {
+            return Ok(None);
+        };
+        let list = self.runtimes()?;
+        default_from_list(&list, &id)
+    }
+
+    fn bindings(&self, name: &str) -> Result<bdroid_proto::RuntimeSection, RpcError> {
+        let record = load_instance(self.root_home(), name)
+            .map_err(|e| RpcError::new(ErrorKind::Precondition, e.to_string()))?;
+        let runtimes = self.root_home().join("runtimes");
+        if let Some(id) = &record.config.runtime_id {
+            let manifest = bdroid_core::load_runtime_manifest(&runtimes, id)
+                .map_err(|e| RpcError::new(ErrorKind::Precondition, e.to_string()))?;
+            return Ok(bdroid_proto::RuntimeSection {
+                python: manifest.python,
+                waydroid: runtimes
+                    .join(id)
+                    .join(&manifest.entry)
+                    .display()
+                    .to_string(),
+            });
+        }
+        if let Some(runtime) = record.config.runtime {
+            return Ok(runtime);
+        }
+        Err(RpcError::new(
+            ErrorKind::Precondition,
+            format!("instance {name} has no runtime binding"),
+        ))
+    }
+
+    pub(crate) fn delete_instance(
+        &self,
+        params: bdroid_proto::InstanceDeleteParams,
+    ) -> Result<InstanceOpResult, RpcError> {
+        let mut client = self.rootd()?;
+        client
+            .delete_instance(&params.name, params.force)
+            .map_err(|e| RpcError::new(ErrorKind::Precondition, e.to_string()))
     }
 
     pub(crate) fn start_session(&self, name: &str) -> Result<InstanceOpResult, RpcError> {
@@ -51,12 +122,7 @@ impl Server {
             .map_err(|e| RpcError::new(ErrorKind::InvalidParams, e.to_string()))?;
         load_instance(self.root_home(), name.as_str())
             .map_err(|e| RpcError::new(ErrorKind::Precondition, e.to_string()))?;
-        let runtime = {
-            let mut rootd = self.rootd()?;
-            rootd
-                .instance_runtime(name.as_str())
-                .map_err(|e| RpcError::new(ErrorKind::Precondition, e.to_string()))?
-        };
+        let runtime = self.bindings(name.as_str())?;
         let log_dir = self.home.join("logs");
         ensure_private_dir(&log_dir)
             .map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string()))?;
@@ -151,8 +217,11 @@ impl Server {
 
 #[cfg(test)]
 mod tests {
+    use super::default_from_list;
     use crate::test_support::*;
-    use bdroid_proto::{DaemonStatus, InstanceList, Request};
+    use bdroid_proto::{
+        DaemonStatus, InstanceList, Request, RuntimeFamily, RuntimeInfo, RuntimeList,
+    };
 
     #[test]
     fn status_and_empty_list_work() {
@@ -181,5 +250,77 @@ mod tests {
         let list: InstanceList = response.into_result().unwrap();
         assert_eq!(list.instances.len(), 1);
         assert_eq!(list.instances[0].id, id);
+    }
+
+    fn runtime(id: &str, broken: Option<&str>) -> RuntimeInfo {
+        RuntimeInfo {
+            id: id.to_owned(),
+            family: RuntimeFamily::Nvidia,
+            waydroid_version: "1.6.3".to_owned(),
+            patches: 27,
+            tree: "cec29ae".to_owned(),
+            wdn: None,
+            modes: vec!["A".to_owned()],
+            capabilities: vec![],
+            default: false,
+            instances: 0,
+            broken: broken.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn resolves_the_instance_runtime_from_disk() {
+        let (server, _dir) = server();
+        crate::test_support::write_runtime(server.root_home(), "runtime-a");
+        let instance = bdroid_core::instance_dir(server.root_home(), "gaming");
+        std::fs::create_dir_all(&instance).unwrap();
+        let mut cfg =
+            bdroid_core::default_config(&bdroid_core::InstanceName::new("gaming").unwrap());
+        cfg.runtime_id = Some("runtime-a".to_owned());
+        std::fs::write(
+            instance.join("instance.toml"),
+            toml::to_string(&cfg).unwrap(),
+        )
+        .unwrap();
+        let runtime = server.bindings("gaming").unwrap();
+        assert!(
+            runtime
+                .waydroid
+                .ends_with("runtimes/runtime-a/waydroid/waydroid.py")
+        );
+        cfg.runtime_id = None;
+        cfg.runtime = Some(bdroid_proto::RuntimeSection {
+            python: "/usr/bin/python3".to_owned(),
+            waydroid: "/legacy/waydroid.py".to_owned(),
+        });
+        std::fs::write(
+            instance.join("instance.toml"),
+            toml::to_string(&cfg).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            server.bindings("gaming").unwrap().waydroid,
+            "/legacy/waydroid.py"
+        );
+        cfg.runtime = None;
+        std::fs::write(
+            instance.join("instance.toml"),
+            toml::to_string(&cfg).unwrap(),
+        )
+        .unwrap();
+        let error = server.bindings("gaming").unwrap_err();
+        assert!(error.message.contains("no runtime binding"));
+    }
+
+    #[test]
+    fn default_runtime_must_exist_and_be_healthy() {
+        let list = RuntimeList {
+            runtimes: vec![runtime("a", None), runtime("b", Some("bad manifest"))],
+        };
+        assert_eq!(default_from_list(&list, "a").unwrap(), Some("a".to_owned()));
+        let missing = default_from_list(&list, "gone").unwrap_err();
+        assert!(missing.message.contains("not installed"));
+        let broken = default_from_list(&list, "b").unwrap_err();
+        assert!(broken.message.contains("broken"));
     }
 }

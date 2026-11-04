@@ -43,9 +43,16 @@ impl Server {
         port: u16,
         args: &[&str],
         serial: Option<&str>,
+        timeout_secs: u64,
     ) -> Result<String, RpcError> {
-        let mut command = Command::new(&self.adb_bin);
-        command.arg("-P").arg(port.to_string()).args(args);
+        // `adb shell` can block forever on an offline device; bound every call.
+        let mut command = Command::new("timeout");
+        command
+            .arg(timeout_secs.to_string())
+            .arg(&self.adb_bin)
+            .arg("-P")
+            .arg(port.to_string())
+            .args(args);
         if let Some(serial) = serial {
             command.env("ANDROID_SERIAL", serial);
         }
@@ -53,13 +60,14 @@ impl Server {
             .output()
             .map_err(|e| RpcError::new(ErrorKind::StartFailed, e.to_string()))?;
         if !output.status.success() {
+            let detail = if output.status.code() == Some(124) {
+                format!("timed out after {timeout_secs}s")
+            } else {
+                String::from_utf8_lossy(&output.stderr).trim().to_owned()
+            };
             return Err(RpcError::new(
                 ErrorKind::StartFailed,
-                format!(
-                    "adb {} failed: {}",
-                    args.join(" "),
-                    String::from_utf8_lossy(&output.stderr).trim()
-                ),
+                format!("adb {} failed: {detail}", args.join(" ")),
             ));
         }
         Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
@@ -78,7 +86,7 @@ impl Server {
     pub(crate) fn adb_op(&self, name: &str, start: bool) -> Result<AdbResult, RpcError> {
         let port = self.adb_port(name)?;
         let action = if start { "start-server" } else { "kill-server" };
-        self.adb_output(port, &[action], None)?;
+        self.adb_output(port, &[action], None, 30)?;
         Ok(AdbResult {
             id: name.to_owned(),
             port,
@@ -104,8 +112,9 @@ impl Server {
                     })?
             }
         };
-        self.adb_output(port, &["start-server"], None)?;
-        self.adb_output(port, &["connect", &format!("{ip}:5555")], None)?;
+        self.adb_output(port, &["start-server"], None, 30)?;
+        self.adb_output(port, &["connect", &format!("{ip}:5555")], None, 60)?;
+        self.adb_output(port, &["wait-for-device"], Some(&format!("{ip}:5555")), 60)?;
         Ok(AdbResult {
             id: name.to_owned(),
             port,
@@ -127,7 +136,7 @@ impl Server {
             vec!["uninstall", value]
         };
         let serial = format!("{ip}:5555");
-        self.adb_output(port, &args, Some(&serial))?;
+        self.adb_output(port, &args, Some(&serial), 300)?;
         Ok(AdbResult {
             id: name.to_owned(),
             port,
@@ -146,7 +155,7 @@ impl Server {
         full.extend(args.iter().cloned());
         let refs: Vec<&str> = full.iter().map(String::as_str).collect();
         let serial = format!("{ip}:5555");
-        let output = self.adb_output(port, &refs, Some(&serial))?;
+        let output = self.adb_output(port, &refs, Some(&serial), 60)?;
         Ok(AdbOutput {
             id: name.to_owned(),
             output,

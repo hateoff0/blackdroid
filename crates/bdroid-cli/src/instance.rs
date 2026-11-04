@@ -46,14 +46,31 @@ pub(crate) fn create_instance(
     name: &str,
     mode: DisplayMode,
     scale: WindowScale,
+    runtime: Option<&str>,
     json: bool,
 ) -> Result<ExitCode, Box<dyn std::error::Error>> {
     let mut client = Client::connect(socket)?;
-    let result = client.create_instance(name, mode, scale)?;
+    let result = client.create_instance(name, mode, scale, runtime)?;
     if json {
         println!("{}", serde_json::to_string_pretty(&result)?);
     } else {
         println!("created {}", result.id);
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+pub(crate) fn delete_instance(
+    socket: &Path,
+    name: &str,
+    force: bool,
+    json: bool,
+) -> Result<ExitCode, Box<dyn std::error::Error>> {
+    let mut client = Client::connect(socket)?;
+    let result = client.delete_instance(name, force)?;
+    if json {
+        println!("{}", serde_json::to_string_pretty(&result)?);
+    } else {
+        println!("deleted {}", result.id);
     }
     Ok(ExitCode::SUCCESS)
 }

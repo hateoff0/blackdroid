@@ -4,7 +4,7 @@
 use bdroid_core::ensure_private_dir;
 use bdroid_proto::{
     ErrorKind, ImageBindingResult, ImageCatalog, ImageCatalogEntry, ImageCatalogParams,
-    ImageDownloadOfficialParams, ImageDownloadParams, ImageDownloadResult, ImageList,
+    ImageDownloadOfficialParams, ImageDownloadParams, ImageDownloadResult, ImageInfo, ImageList,
     ImageUseParams, RpcError,
 };
 use std::path::Path;
@@ -209,6 +209,12 @@ impl Server {
         {
             return Err(RpcError::new(ErrorKind::Precondition, "invalid image id"));
         }
+        bdroid_core::ensure_disk_space(
+            &cache,
+            manifest.system_size.saturating_add(manifest.vendor_size),
+            &format!("image {}", manifest.id),
+        )
+        .map_err(|e| RpcError::new(ErrorKind::Precondition, e.to_string()))?;
         let staging =
             cache
                 .join(".staging")
@@ -324,6 +330,12 @@ impl Server {
         let cache = self.home.join("cache/images");
         ensure_private_dir(&cache)
             .map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string()))?;
+        bdroid_core::ensure_disk_space(
+            &cache,
+            system_entry.size.saturating_add(vendor_entry.size),
+            "official image download",
+        )
+        .map_err(|e| RpcError::new(ErrorKind::Precondition, e.to_string()))?;
         let staging = cache
             .join(".staging")
             .join(format!("{id}-{}", std::process::id()));
@@ -432,10 +444,36 @@ impl Server {
     }
 
     pub(crate) fn images(&self) -> Result<ImageList, RpcError> {
-        let mut client = self.rootd()?;
-        client
-            .list_images()
-            .map_err(|e| RpcError::new(ErrorKind::RootdUnavailable, e.to_string()))
+        let manifests = bdroid_core::list_image_manifests(&self.root_home().join("images"))
+            .map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string()))?;
+        let images = manifests
+            .into_iter()
+            .map(|(id, result)| match result {
+                Ok(manifest) => ImageInfo {
+                    id: manifest.id,
+                    android: manifest.android,
+                    variant: manifest.variant,
+                    channel: manifest.channel,
+                    system_sha256: manifest.system_sha256,
+                    vendor_sha256: manifest.vendor_sha256,
+                    system_size: manifest.system_size,
+                    vendor_size: manifest.vendor_size,
+                    broken: None,
+                },
+                Err(e) => ImageInfo {
+                    id,
+                    android: String::new(),
+                    variant: String::new(),
+                    channel: String::new(),
+                    system_sha256: String::new(),
+                    vendor_sha256: String::new(),
+                    system_size: 0,
+                    vendor_size: 0,
+                    broken: Some(e),
+                },
+            })
+            .collect();
+        Ok(ImageList { images })
     }
 }
 
@@ -443,6 +481,17 @@ impl Server {
 mod tests {
     use crate::test_support::*;
     use bdroid_proto::ImageDownloadParams;
+
+    #[test]
+    fn lists_installed_images_from_disk() {
+        let (server, dir) = server();
+        crate::test_support::write_image(server.root_home(), "official-a13");
+        let list = server.images().unwrap();
+        assert_eq!(list.images.len(), 1);
+        assert_eq!(list.images[0].id, "official-a13");
+        assert!(list.images[0].broken.is_none());
+        assert!(dir.path().exists());
+    }
 
     #[test]
     fn downloads_an_image_bundle_and_verifies_hashes() {

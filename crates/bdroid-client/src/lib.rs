@@ -27,8 +27,9 @@ use bdroid_proto::{
     ImageDownloadResult, ImageList, ImageUseParams, InstanceList, InstanceNetwork,
     InstanceOpParams, InstanceOpResult, InstanceStatus, MAX_MESSAGE_BYTES, PROTOCOL_VERSION,
     PrepareInstanceParams, PrepareInstanceResult, Request, Response, RpcError,
-    RuntimeBindingResult, RuntimeList, RuntimeRollbackParams, RuntimeSection, RuntimeUseParams,
-    TranslatorInstallParams, TranslatorRemoveParams, TranslatorResult, WindowScale,
+    RuntimeBindingResult, RuntimeDefaultParams, RuntimeDefaultResult, RuntimeList,
+    RuntimeRollbackParams, RuntimeUseParams, TranslatorInstallParams, TranslatorRemoveParams,
+    TranslatorResult, WindowScale,
 };
 
 #[derive(Debug)]
@@ -130,8 +131,9 @@ impl Client {
         name: &str,
         mode: DisplayMode,
         scale: WindowScale,
+        runtime: Option<&str>,
     ) -> Result<PrepareInstanceResult, ClientError> {
-        self.instance_call("instance.prepare", name, mode, scale)
+        self.instance_call("instance.prepare", name, mode, scale, runtime)
     }
 
     pub fn create_instance(
@@ -139,8 +141,23 @@ impl Client {
         name: &str,
         mode: DisplayMode,
         scale: WindowScale,
+        runtime: Option<&str>,
     ) -> Result<PrepareInstanceResult, ClientError> {
-        self.instance_call("instance.create", name, mode, scale)
+        self.instance_call("instance.create", name, mode, scale, runtime)
+    }
+
+    pub fn delete_instance(
+        &mut self,
+        name: &str,
+        force: bool,
+    ) -> Result<InstanceOpResult, ClientError> {
+        let params = bdroid_proto::InstanceDeleteParams {
+            name: name.to_owned(),
+            force,
+        };
+        let value = serde_json::to_value(params).map_err(ClientError::Json)?;
+        let response = self.call("instance.delete", Some(value))?;
+        response.into_result().map_err(ClientError::Rpc)
     }
 
     pub fn start_container(&mut self, name: &str) -> Result<InstanceOpResult, ClientError> {
@@ -212,21 +229,24 @@ impl Client {
         response.into_result().map_err(ClientError::Rpc)
     }
 
+    pub fn set_runtime_default(
+        &mut self,
+        runtime_id: &str,
+    ) -> Result<RuntimeDefaultResult, ClientError> {
+        let params = RuntimeDefaultParams {
+            runtime_id: runtime_id.to_owned(),
+        };
+        let value = serde_json::to_value(params).map_err(ClientError::Json)?;
+        let response = self.call("runtime.default.set", Some(value))?;
+        response.into_result().map_err(ClientError::Rpc)
+    }
+
     pub fn rollback_runtime(&mut self, name: &str) -> Result<RuntimeBindingResult, ClientError> {
         let params = RuntimeRollbackParams {
             name: name.to_owned(),
         };
         let value = serde_json::to_value(params).map_err(ClientError::Json)?;
         let response = self.call("runtime.rollback", Some(value))?;
-        response.into_result().map_err(ClientError::Rpc)
-    }
-
-    pub fn instance_runtime(&mut self, name: &str) -> Result<RuntimeSection, ClientError> {
-        let params = InstanceOpParams {
-            name: name.to_owned(),
-        };
-        let value = serde_json::to_value(params).map_err(ClientError::Json)?;
-        let response = self.call("instance.runtime", Some(value))?;
         response.into_result().map_err(ClientError::Rpc)
     }
 
@@ -338,11 +358,13 @@ impl Client {
         name: &str,
         mode: DisplayMode,
         scale: WindowScale,
+        runtime: Option<&str>,
     ) -> Result<PrepareInstanceResult, ClientError> {
         let params = PrepareInstanceParams {
             name: name.to_owned(),
             mode,
             scale,
+            runtime_id: runtime.map(str::to_owned),
         };
         let value = serde_json::to_value(params).map_err(ClientError::Json)?;
         let response = self.call(method, Some(value))?;

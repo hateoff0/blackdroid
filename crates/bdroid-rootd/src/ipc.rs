@@ -3,10 +3,10 @@
 
 use bdroid_core::list_instances;
 use bdroid_proto::{
-    DaemonStatus, ErrorKind, HelloParams, HelloResult, ImageUseParams, InstanceList,
-    InstanceOpParams, JSONRPC_VERSION, MAX_MESSAGE_BYTES, PROTOCOL_VERSION, PrepareInstanceParams,
-    Request, Response, RpcError, RuntimeRollbackParams, RuntimeUseParams, TranslatorInstallParams,
-    TranslatorRemoveParams,
+    DaemonStatus, ErrorKind, HelloParams, HelloResult, ImageUseParams, InstanceDeleteParams,
+    InstanceList, InstanceOpParams, JSONRPC_VERSION, MAX_MESSAGE_BYTES, PROTOCOL_VERSION,
+    PrepareInstanceParams, Request, Response, RpcError, RuntimeRollbackParams, RuntimeUseParams,
+    TranslatorInstallParams, TranslatorRemoveParams,
 };
 use nix::sys::socket::{getsockopt, sockopt::PeerCredentials};
 use std::fs;
@@ -22,13 +22,11 @@ pub const FEATURES: &[&str] = &[
     "container.start",
     "container.stop",
     "daemon.status",
+    "instance.delete",
     "instance.list",
     "instance.prepare",
-    "image.list",
     "image.use",
     "instance.network",
-    "instance.runtime",
-    "runtime.list",
     "translator.apply",
     "translator.remove",
 ];
@@ -236,10 +234,6 @@ impl RootdServer {
                 },
                 Err(e) => Response::error(id, e),
             },
-            "image.list" => match self.images() {
-                Ok(list) => ok(id, list),
-                Err(e) => Response::error(id, RpcError::new(ErrorKind::Internal, e.to_string())),
-            },
             "instance.network" => match request.params::<InstanceOpParams>() {
                 Ok(params) => match self.network(&params.name) {
                     Ok(network) => ok(id, network),
@@ -249,18 +243,6 @@ impl RootdServer {
                 },
                 Err(e) => Response::error(id, e),
             },
-            "instance.runtime" => {
-                let params: InstanceOpParams = match request.params() {
-                    Ok(params) => params,
-                    Err(e) => return Response::error(id, e),
-                };
-                match self.instance_runtime(&params.name) {
-                    Ok(runtime) => ok(id, runtime),
-                    Err(e) => {
-                        Response::error(id, RpcError::new(ErrorKind::Precondition, e.to_string()))
-                    }
-                }
-            }
             "runtime.use" => {
                 let params: RuntimeUseParams = match request.params() {
                     Ok(params) => params,
@@ -285,10 +267,6 @@ impl RootdServer {
                     }
                 }
             }
-            "runtime.list" => match self.runtimes() {
-                Ok(list) => ok(id, list),
-                Err(e) => Response::error(id, RpcError::new(ErrorKind::Internal, e.to_string())),
-            },
             "translator.apply" => {
                 let params: TranslatorInstallParams = match request.params() {
                     Ok(params) => params,
@@ -331,6 +309,18 @@ impl RootdServer {
                 match self.container(&params.name, false) {
                     Ok(result) => ok(id, result),
                     Err(e) => Response::error(id, RpcError::new(ErrorKind::State, e.to_string())),
+                }
+            }
+            "instance.delete" => {
+                let params: InstanceDeleteParams = match request.params() {
+                    Ok(params) => params,
+                    Err(e) => return Response::error(id, e),
+                };
+                match self.delete_instance(&params, uid) {
+                    Ok(result) => ok(id, result),
+                    Err(e) => {
+                        Response::error(id, RpcError::new(ErrorKind::Precondition, e.to_string()))
+                    }
                 }
             }
             "instance.prepare" => {

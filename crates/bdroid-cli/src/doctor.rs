@@ -4,7 +4,7 @@
 use bdroid_client::Client;
 use bdroid_proto::DaemonStatus;
 use serde::Serialize;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command as ProcessCommand, ExitCode};
 
 #[derive(Debug, Serialize)]
@@ -53,6 +53,24 @@ pub(crate) fn doctor(socket: &Path, json: bool) -> Result<ExitCode, Box<dyn std:
             remedy: format!("install {program}"),
         });
     }
+    let display = std::env::var("WAYLAND_DISPLAY").ok();
+    let runtime_dir = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
+    checks.push(Check {
+        name: "wayland",
+        ok: wayland_ready(display.as_deref(), runtime_dir.as_deref()),
+        detail: match &display {
+            Some(display) => display.clone(),
+            None => "WAYLAND_DISPLAY is unset".to_owned(),
+        },
+        remedy: "run bdroid from a Wayland session".to_owned(),
+    });
+    let (gpu_ok, gpu_detail) = render_nodes(Path::new("/dev/dri"), Path::new("/sys/class/drm"));
+    checks.push(Check {
+        name: "gpu",
+        ok: gpu_ok,
+        detail: gpu_detail,
+        remedy: "install the GPU driver so /dev/dri/renderD* appears".to_owned(),
+    });
     let mut daemon_error = None;
     let mut daemon_ok = false;
     for _ in 0..10 {
@@ -189,13 +207,61 @@ pub(crate) fn daemon_status(
     Ok(ExitCode::SUCCESS)
 }
 
+fn wayland_ready(display: Option<&str>, runtime_dir: Option<&Path>) -> bool {
+    let Some(display) = display.filter(|value| !value.is_empty()) else {
+        return false;
+    };
+    let socket = Path::new(display);
+    if socket.is_absolute() {
+        return socket.exists();
+    }
+    runtime_dir.is_some_and(|dir| dir.join(display).exists())
+}
+
+/// `renderD*` nodes under `dri` and their driver from the DRM sysfs uevent.
+fn render_nodes(dri: &Path, drm: &Path) -> (bool, String) {
+    let mut nodes = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(dri) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if !name.starts_with("renderD") {
+                continue;
+            }
+            let driver = std::fs::read_to_string(drm.join(&name).join("device/uevent"))
+                .ok()
+                .and_then(|text| {
+                    text.lines().find_map(|line| {
+                        line.strip_prefix("DRIVER=")
+                            .map(str::trim)
+                            .map(str::to_owned)
+                    })
+                })
+                .filter(|driver| !driver.is_empty());
+            nodes.push(match driver {
+                Some(driver) => format!("{name} ({driver})"),
+                None => name,
+            });
+        }
+    }
+    if nodes.is_empty() {
+        (false, "no renderD node under /dev/dri".to_owned())
+    } else {
+        (true, nodes.join(", "))
+    }
+}
+
+/// `binderfs` registers as a `nodev` entry, so compare the last field, not the line.
+fn binder_registered(filesystems: &str) -> bool {
+    filesystems
+        .lines()
+        .any(|line| line.split_whitespace().last() == Some("binder"))
+}
+
 pub(crate) fn binder_ready() -> bool {
     if Path::new("/dev/binderfs").exists() || Path::new("/dev/binder").exists() {
         return true;
     }
-    if std::fs::read_to_string("/proc/filesystems")
-        .is_ok_and(|text| text.lines().any(|line| line.trim() == "binder"))
-    {
+    if std::fs::read_to_string("/proc/filesystems").is_ok_and(|text| binder_registered(&text)) {
         return true;
     }
     std::fs::read_dir("/dev").is_ok_and(|entries| {
@@ -206,4 +272,45 @@ pub(crate) fn binder_ready() -> bool {
                 .is_some_and(|name| name.starts_with("binderfs"))
         })
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{binder_registered, render_nodes, wayland_ready};
+
+    #[test]
+    fn binderfs_entries_are_recognised_with_their_nodev_prefix() {
+        assert!(binder_registered("nodev\tbinder\n"));
+        assert!(binder_registered("none\nnodev\tbinderfs\nnodev\tbinder\n"));
+        assert!(!binder_registered("nodev\ttmpfs\n\text4\n"));
+    }
+
+    #[test]
+    fn wayland_socket_must_exist() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("wayland-1"), "").unwrap();
+        assert!(wayland_ready(Some("wayland-1"), Some(dir.path())));
+        assert!(!wayland_ready(Some("wayland-0"), Some(dir.path())));
+        assert!(!wayland_ready(Some("wayland-1"), None));
+        assert!(!wayland_ready(None, Some(dir.path())));
+        let absolute = dir.path().join("wayland-1");
+        assert!(wayland_ready(absolute.to_str(), None));
+    }
+
+    #[test]
+    fn render_nodes_report_the_driver() {
+        let dir = tempfile::tempdir().unwrap();
+        let dri = dir.path().join("dri");
+        let drm = dir.path().join("drm");
+        std::fs::create_dir_all(dri.join("by-path")).unwrap();
+        std::fs::create_dir_all(drm.join("renderD128/device")).unwrap();
+        std::fs::write(dri.join("renderD128"), "").unwrap();
+        std::fs::write(drm.join("renderD128/device/uevent"), "DRIVER=nvidia\n").unwrap();
+        let (ok, detail) = render_nodes(&dri, &drm);
+        assert!(ok);
+        assert_eq!(detail, "renderD128 (nvidia)");
+        let (ok, detail) = render_nodes(&dir.path().join("empty"), &drm);
+        assert!(!ok);
+        assert!(detail.contains("no renderD node"));
+    }
 }

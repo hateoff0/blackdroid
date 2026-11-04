@@ -5,8 +5,10 @@
 `bdroid setup` is the only first-run path. It is a visible admin operation, not a silent
 daemon action. Implemented and live-tested: allowlist merge, data dirs, systemd units,
 installed binary staging (`/usr/libexec/bdroid`), rootd activation; plain uninstall is live.
-Pending: firewall/GPU/udev, packaged binaries/`install.sh`, automatic user-unit activation,
-`--purge` live.
+Pending: firewall/GPU writes, packaged binaries/`install.sh`, `--purge` live. The udmabuf udev rule (`70-bdroid-udmabuf.rules`, carried from waydroid-nvidia)
+is installed by setup and removed by uninstall. `doctor` already runs the read-only preflight (binderfs
+registration, LXC/python/curl/unzip, Wayland socket, GPU render node and driver, daemon/rootd,
+allowlist, dirs).
 
 ### Steps
 
@@ -17,12 +19,13 @@ Pending: firewall/GPU/udev, packaged binaries/`install.sh`, automatic user-unit 
 3. **Root files**: `/var/lib/bdroid/{runtimes,images,instances}`, `/run/bdroid`, systemd units,
    installed rootd/daemon binaries; ownership/modes.
 4. **Units**: `bdroid-rootd.service` (system), `bdroidd.service` (user), optional
-   `wd-venus.service` when NVIDIA; enable/start; `KillMode=control-group`.
+   `wd-venus.service` when NVIDIA; enable/start; `KillMode=control-group`. The user unit is
+   enabled for all sessions with a `default.target.wants` symlink under `/etc/systemd/user`.
 5. **Network/firewall**: UFW/nft input 53/udp+tcp, 67/68, route in/out per bridge; verify
    `waydroid-net.sh` legacy rules are not the only path. Host backend detection; no blanket
    disable.
-6. **GPU prerequisites**: NVIDIA render node, `/dev/udmabuf` udev, WDN assets; stock Mesa
-   otherwise.
+6. **GPU prerequisites**: NVIDIA render node, `/dev/udmabuf` udev (rule installed), WDN assets;
+   stock Mesa otherwise.
 7. **Runtime/images**: install a runtime and required images through admin; or print exact
    next commands. No silent download.
 8. **Doctor**: run the same checks, show PASS/FAIL, exit non-zero on required failure.

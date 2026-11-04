@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Image catalog, binding and the persisted image view.
 
-use bdroid_core::{InstanceName, instance_dir, list_image_manifests};
-use bdroid_proto::{ImageBindingResult, ImageInfo, ImageList, ImageUseParams, InstanceState};
+use bdroid_core::{InstanceName, instance_dir};
+use bdroid_proto::{ImageBindingResult, ImageUseParams, InstanceState};
 use std::fs;
 
-use crate::guest_cfg::set_cfg_value;
 use crate::server::RootdServer;
+use bdroid_core::set_cfg_value;
 
 impl RootdServer {
     pub(crate) fn check_runtime_images(
@@ -104,38 +104,6 @@ impl RootdServer {
         fs::rename(&staging, &view)?;
         set_cfg_value(&cfg, "waydroid", "images_path", &view.display().to_string())
     }
-
-    pub(crate) fn images(&self) -> Result<ImageList, bdroid_core::CoreError> {
-        let manifests = list_image_manifests(&self.images_dir)?;
-        let mut images = Vec::new();
-        for (id, result) in manifests {
-            match result {
-                Ok(manifest) => images.push(ImageInfo {
-                    id: manifest.id,
-                    android: manifest.android,
-                    variant: manifest.variant,
-                    channel: manifest.channel,
-                    system_sha256: manifest.system_sha256,
-                    vendor_sha256: manifest.vendor_sha256,
-                    system_size: manifest.system_size,
-                    vendor_size: manifest.vendor_size,
-                    broken: None,
-                }),
-                Err(e) => images.push(ImageInfo {
-                    id,
-                    android: String::new(),
-                    variant: String::new(),
-                    channel: String::new(),
-                    system_sha256: String::new(),
-                    vendor_sha256: String::new(),
-                    system_size: 0,
-                    vendor_size: 0,
-                    broken: Some(e),
-                }),
-            }
-        }
-        Ok(ImageList { images })
-    }
 }
 
 #[cfg(test)]
@@ -143,7 +111,6 @@ mod tests {
     use crate::RootdServer;
     use crate::install::install_runtime;
     use crate::test_support::*;
-    use bdroid_proto::{ImageList, Request};
 
     #[test]
     fn rejects_an_image_that_the_runtime_does_not_require() {
@@ -198,53 +165,5 @@ mod tests {
         );
         let cfg = std::fs::read_to_string(instance.join("waydroid.cfg")).unwrap();
         assert!(cfg.contains(&format!("images_path = {}", view.display())));
-    }
-
-    #[test]
-    fn lists_image_manifests_and_broken_entries() {
-        let dir = tempfile::tempdir().unwrap();
-        let images = dir.path().join("images");
-        let good = images.join("official-a13");
-        std::fs::create_dir_all(&good).unwrap();
-        std::fs::write(
-            good.join("image.toml"),
-            r#"schema_version = 1
-    id = "official-a13"
-    android = "13"
-    variant = "VANILLA"
-    channel = "official"
-    system_sha256 = "aaa"
-    vendor_sha256 = "bbb"
-    system_size = 100
-    vendor_size = 200
-    "#,
-        )
-        .unwrap();
-        std::fs::create_dir_all(images.join("broken")).unwrap();
-        std::fs::write(images.join("broken/image.toml"), "schema_version = 1\n").unwrap();
-        let server = RootdServer::new(
-            dir.path().join("home"),
-            dir.path().join("run/rootd.sock"),
-            vec![1000],
-        )
-        .with_images_dir(images);
-        let mut seen = false;
-        hello(&server, &mut seen);
-        let response = server.handle(&Request::new(2, "image.list", None), 1000, &mut seen);
-        let list: ImageList = response.into_result().unwrap();
-        assert_eq!(list.images.len(), 2);
-        let good = list
-            .images
-            .iter()
-            .find(|image| image.id == "official-a13")
-            .unwrap();
-        assert_eq!(good.android, "13");
-        assert!(good.broken.is_none());
-        let broken = list
-            .images
-            .iter()
-            .find(|image| image.id == "broken")
-            .unwrap();
-        assert!(broken.broken.is_some());
     }
 }

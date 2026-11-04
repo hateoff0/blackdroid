@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! LOC table vs per-crate budgets (plan 08 §4). Counts raw lines of `*.rs`;
-//! CI fails above 150 % of budget; files over 500 lines get a soft warning.
+//! LOC table vs per-crate budgets (plan 08 §4, ADR-0022). Counts production lines of
+//! `*.rs`: `#[cfg(test)]` items are excluded. CI fails above 150 % of budget; files over
+//! 500 lines get a soft warning.
 
 use crate::crates::CRATES;
 use crate::sh::TaskResult;
@@ -26,7 +27,7 @@ pub fn run(_args: &[String]) -> TaskResult {
         for f in &files {
             let text = std::fs::read_to_string(f)?;
             let lines = text.lines().count();
-            total += lines;
+            total += production_lines(&text);
             if lines > 500 {
                 big.push(f.display().to_string());
             }
@@ -51,6 +52,31 @@ pub fn run(_args: &[String]) -> TaskResult {
     }
 }
 
+/// Lines of code outside `#[cfg(test)]` items. Test modules start at column 0 (or a module's
+/// indent) and end at their closing brace, so indentation is enough; no parser needed.
+fn production_lines(text: &str) -> usize {
+    let mut kept = 0usize;
+    let mut skipping: Option<usize> = None;
+    for line in text.lines() {
+        let trimmed = line.trim_start();
+        let indent = line.len() - trimmed.len();
+        if let Some(open_indent) = skipping {
+            if indent == open_indent && (trimmed == "}" || trimmed.ends_with(';')) {
+                skipping = None;
+            }
+            continue;
+        }
+        if trimmed.starts_with("#[cfg(test)]") {
+            if !trimmed.ends_with(';') {
+                skipping = Some(indent);
+            }
+            continue;
+        }
+        kept += 1;
+    }
+    kept
+}
+
 fn collect_rs(dir: &Path, out: &mut Vec<std::path::PathBuf>) -> Result<(), Box<dyn Error>> {
     for entry in std::fs::read_dir(dir)? {
         let path = entry?.path();
@@ -67,4 +93,17 @@ fn collect_rs(dir: &Path, out: &mut Vec<std::path::PathBuf>) -> Result<(), Box<d
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::production_lines;
+
+    #[test]
+    fn test_modules_and_items_are_not_counted() {
+        let text = "fn a() {\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn b() {\n        assert!(true);\n    }\n}\n\nfn c() {\n}\n";
+        assert_eq!(production_lines(text), 6);
+        let inline = "#[cfg(test)]\npub(crate) mod support;\n\nfn d() {}\n";
+        assert_eq!(production_lines(inline), 2);
+    }
 }

@@ -19,7 +19,7 @@ first end-to-end product path; stock/Mesa is the second.
 
 ```
 C1 runtime registry ─ done
-C2 runtime install/remove ─ done (host preflight pending)
+C2 runtime install/remove ─ done
 C3 instance runtime binding/use/rollback ─ live for A/B
 C4 images/binding ─ live; mixed A/B+C–G pending
 D  C–G modes / host assets ─ open
@@ -35,8 +35,8 @@ G  shell, desktop, keymaps ─ open
 | A | daemon/rootd/CLI lifecycle, boot wait, live state, lease IP, ADB start/connect/install/uninstall/shell | fake runtime/LXC/ADB CLI acceptance; `cargo xtask ci` |
 | B | default `none`; on-demand libndk/libhoudini download or local bundle; rootd apply/remove; props in cfg + base props; `abilist` verify | live libndk install/verify/remove; libhoudini pending |
 | C1 | runtime manifest + registry + `runtime list` | rootd manifest tests, CLI smoke |
-| C2 admin | rootd one-shot `runtime.install/remove`; SHA256SUMS, tamper/staging/reference tests; CLI pkexec wrapper | rootd tests; CLI wrapper compiles; host preflight still next |
-| C3 binding | schema 2 `runtime_id`/previous; rootd runtime use/rollback; per-instance runtime; CLI use/rollback; legacy previous derivation | live A/B lifecycle; default runtime pending |
+| C2 admin | rootd one-shot `runtime.install/remove`; SHA256SUMS, tamper/staging/reference tests; install preflight (version + 0021/0027 markers); duplicate-id policy; CLI pkexec wrapper | rootd tests; CLI wrapper compiles |
+| C3 binding | schema 2 `runtime_id`/previous; rootd runtime use/rollback; per-instance runtime; CLI use/rollback; user default runtime; legacy previous derivation | live A/B lifecycle; default preference against a fake rootd |
 | C4 images | official catalog/download, local/URL install, per-instance view, static IP | live image use and three instances; mixed A/B + C–G pending |
 | E setup | allowlist/dirs/units, rootd activation, uninstall | live setup, doctor and plain uninstall |
 | F live | create/start/session, two instances, ADB authorized, translator | 20-cycle soak and full matrix pending |
@@ -48,8 +48,11 @@ G  shell, desktop, keymaps ─ open
 ### C2 — runtime install and remove
 
 **Status:** implemented end to end: rootd admin, manifest/`SHA256SUMS`, tamper refusal, atomic
-staging, referenced removal, CLI install/remove. Remaining: host checks (`waydroid --version`,
-patch markers) and duplicate-ID/different-hash policy test.
+staging, referenced removal, CLI install/remove, install preflight (tree version must match the
+manifest; 0021 shared-images and 0027 private-root markers required), duplicate-id policy
+(same id + same hash → exists, other hash → refused) and last/default removal policy (rootd
+refuses the last runtime; the CLI refuses the user default before pkexec). Remaining: release
+asset wrapper, CLI progress.
 
 **Goal.** Turn a release asset into an immutable installed bundle, or refuse it without
 leaving a partial directory.
@@ -58,9 +61,7 @@ Work remaining:
 
 - release asset wrapper (directory is supported; tar.zst optional);
 - admin `pkexec`/CLI surface and progress;
-- host checks (`waydroid --version`, patch markers, mode prerequisites);
-- duplicate same-ID/different-hash policy test;
-- removal of the last/default runtime policy.
+- mode prerequisites in preflight (GPU/render node, staged roots).
 
 Acceptance as before: valid install listed; one tampered byte refused with no staging debt;
 referenced removal refused; unreferenced removal gone.
@@ -70,9 +71,12 @@ Depends on: C1. Risks: bundle format churn, Python entry resolution, rootd secur
 ### C3 — per-instance runtime binding, use, rollback
 
 **Status:** implemented and live-tested through create/start/session; schema 2 carries
-`runtime_id`/`previous_runtime_id`; rootd resolves the bundle. Pending: default-runtime
-preference, running-switch negative test. No released-user migration: 0.0.0 has no users;
-schema 1 is development bootstrap.
+`runtime_id`/`previous_runtime_id`; rootd resolves the bundle. Default preference landed:
+`bdroid runtime default <id>` writes `~/.config/bdroid/config.toml`, creation resolves
+requested → default → rootd bootstrap, and `runtime list` shows the default and instance
+counts. The stopped-only guard for `runtime use/rollback` is unit-tested for every non-stopped
+state; a live running-container switch is not exercised. No released-user migration: 0.0.0 has no
+users; schema 1 is development bootstrap.
 
 **Goal.** A runtime is a property of an instance, not of the daemon process.
 
@@ -88,7 +92,7 @@ Work:
   a global development runtime when a bundle exists;
 - `runtime use <instance> <id>` and `runtime rollback <instance>` only while stopped; record
   previous binding; running refusal is `E_STATE`;
-- `runtime.default.set` in user config (no root); `runtime list` shows default/usage.
+- `runtime.default.set` in user config (no root); `runtime list` shows default/usage — done.
 
 Acceptance:
 
@@ -98,14 +102,16 @@ Acceptance:
 - dev-bootstrap conversion and rollback evidence (not a released-user migration).
 
 Depends on: C2. Risks: rootd/daemon ownership of instance state. Remaining acceptance:
-running-switch refusal, default selection, live image-binding validation.
+live image-binding validation.
 
 ### C4 — image sets and capability resolution
 
 **Status:** official OTA catalog/download, local/URL install, remove, per-instance binding,
 runtime-requirement and start-time checks implemented and live-tested with three instances.
-Static guest IP is rootd-owned. Still pending: disk preflight, older-build selection, full
-capability resolution, mixed A/B + C–G.
+Static guest IP is rootd-owned. Disk preflight is implemented for local `image.install`
+(actual file sizes on the images filesystem) and for daemon downloads (manifest/archive sizes
+on the cache filesystem). Still pending: older-build selection, full capability resolution,
+mixed A/B + C–G.
 
 **Goal.** Pick the right system/vendor pair per instance, so modes stop sharing one vendor
 image.
@@ -120,7 +126,7 @@ Work:
 - A/B → NVIDIA vendor; C–G → official; M → official; mixed per-instance path for A/B + C–G;
 - official OTA metadata (`https://ota.waydro.id`), system/vendor zip verification and assembly;
 - downloader in `bdroidd` (HTTPS/file, resume, size limit, sha256), admin `image.install`;
-- disk-space preflight; remove unused image; broken image binding in `ls`.
+- disk-space preflight (landed); remove unused image; broken image binding in `ls`.
 
 Acceptance:
 
@@ -152,8 +158,11 @@ Depends on: C4/D host assets. Risks: proprietary staging, builds, venus socket s
 ### E — setup, install, uninstall
 
 **Status:** live-verified: setup, allowlist, units, doctor, plain uninstall (units/allowlist/
-binaries removed, data preserved) and restore. Pending: packaged binaries/`install.sh`,
-firewall/GPU/udev, automatic user-unit activation, `uninstall --purge` live.
+binaries removed, data preserved) and restore. The udmabuf udev rule is written by setup and
+removed by uninstall (rule syntax checked with `udevadm verify`; live activation after a real
+`setup` not yet run; and `bdroidd` is enabled for user sessions through an
+`/etc/systemd/user/default.target.wants` symlink). Pending: packaged binaries/`install.sh`,
+firewall/GPU setup, `uninstall --purge` live.
 
 **Goal.** Clean machine → `bdroid setup` → runtime/image → create/start/session/ADB, and a
 removal that leaves no units/socket/policy.
@@ -162,7 +171,8 @@ Work:
 
 - `bdroid setup` → `pkexec bdroid-rootd admin setup`: uid allowlist, `/etc/bdroid/rootd.toml`,
   systemd units `bdroidd` (user) and `bdroid-rootd` (system), runtime dir, LXC/binder checks,
-  UFW/nft input 53/67/68 + route in/out, udev for NVIDIA/udmabuf, image/runtime prerequisites;
+  UFW/nft input 53/67/68 + route in/out (currently applied per bridge at container start),
+  udev for udmabuf (landed), image/runtime prerequisites;
 - `install.sh`/package layout, `bdroid uninstall`, `bdroid doctor` per prerequisite;
 - idempotent setup; visible admin confirmation; rollback on partial failure; no silent root;
 - remove only owned rules/units/files; preserve user data unless asked.
@@ -176,8 +186,9 @@ Depends on: C2–C4. Risks: distro-specific packaging, firewall backends, securi
 
 **Status:** live subset passed: setup/doctor, runtime/image install, create/start/session,
 static IP, authorized ADB shell, libndk install/verify/remove, three instances, two concurrent,
-independent stop, plain uninstall. Outstanding: 20-cycle soak, ADB install/uninstall with a real
-APK, GPU/VRAM counters, `--purge`.
+independent stop, 20-cycle soak (27-patch runtime, flat counters), ADB install/uninstall of a
+real APK (F-Droid), GPU/VRAM counters from the matrix, five concurrent instances, plain
+uninstall. Outstanding: `--purge` live and a product-owned soak runner.
 
 Run the product, not fixtures:
 

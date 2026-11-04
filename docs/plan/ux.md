@@ -8,7 +8,7 @@ bdroid setup | uninstall [--purge]          # implemented (pkexec)
 bdroid create NAME [--runtime auto|ID] [--mode M|A..G] [--scale stretch|fit|native]
 bdroid start|stop|session NAME
 bdroid ls [--json]
-bdroid delete NAME [--force]                # planned
+bdroid delete NAME [--force]                # implemented
 bdroid adb start|stop|connect|install|uninstall|shell NAME …  # live connect/shell tested
 bdroid translator install NAME [--translator libndk|libhoudini] [--source DIR]
 bdroid translator remove|verify NAME
@@ -16,7 +16,7 @@ bdroid runtime list
 bdroid runtime status|patches ID            # planned
 bdroid runtime install BUNDLE               # pkexec admin (implemented)
 bdroid runtime remove ID                     # pkexec admin (implemented)
-bdroid runtime default ID                    # planned
+bdroid runtime default ID                    # implemented (user config)
 bdroid runtime use NAME ID                   # implemented, live
 bdroid runtime rollback NAME                 # implemented, live
 bdroid image list [--installed] [--variant] # official catalog + installed

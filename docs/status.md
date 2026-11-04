@@ -9,12 +9,12 @@
 | Area | What works | Where |
 |---|---|---|
 | CLI | `doctor`, `daemon status`, `create`, `start`, `session`, `stop`, `ls`, `adb …`, `translator …`, `runtime …`, `image list/download/install/remove/use`, `setup`, `uninstall` | `crates/bdroid-cli` |
-| Daemon | JSON-RPC/NDJSON over UDS, hello-first, instance list, live state, runtime/image selection, ADB serial selection, translator | `crates/bdroidd` |
-| Root service | uid allowlist (`SO_PEERCRED`), instance prepare, container start/stop/status, guest network (DHCP lease, static fallback, per-bridge DHCP/DNS/forward firewall rules), runtime/image selection, DBus policy, translator apply/remove, ADB key staging, stale-process cleanup | `crates/bdroid-rootd` |
+| Daemon | JSON-RPC/NDJSON over UDS, hello-first, instance list, live state, runtime/image listing and selection, per-instance runtime resolution, ADB serial selection, translator | `crates/bdroidd` |
+| Root service | uid allowlist (`SO_PEERCRED`), instance prepare, container start/stop/status, guest network (DHCP lease, static fallback, per-bridge DHCP/DNS/forward firewall rules), runtime/image binding and use, install preflight (tree version + 0021/0027 markers, duplicate-id policy), DBus policy, translator apply/remove, ADB key staging, stale-process cleanup | `crates/bdroid-rootd` |
 | Protocol | JSON-RPC envelope, stable error kinds, instance/runtime/image/translator/ADB DTOs | `crates/bdroid-proto` |
 | Core | paths, instance names, `instance.toml` schema 2, registry, runtime/image manifests | `crates/bdroid-core` |
 | Client | sync NDJSON client with socket-startup retry | `crates/bdroid-client` |
-| Setup | privileged allowlist/dirs/systemd units, rootd activation, `uninstall [--purge]`, expanded `doctor` | rootd admin + CLI |
+| Setup | privileged allowlist/dirs/systemd units, udmabuf udev rule, rootd activation, `uninstall [--purge]`, expanded `doctor` (binderfs registration, Wayland socket, GPU render node) | rootd admin + CLI |
 | ADB | per-instance server port 5555–5599, static guest IP via rootd, automatic key staging, `-s <ip>:5555`, install/uninstall/shell | rootd + daemon + CLI |
 | Translators | default `none`; on-demand libndk/libhoudini or local source; props in `waydroid.cfg` **and** `waydroid_base.prop`; verify ABI; remove | rootd + daemon + CLI |
 | Runtime registry | admin install/remove with hashes/atomic staging, list, per-instance `use`/`rollback` | rootd + daemon + CLI |
@@ -23,7 +23,31 @@
 
 ## Live evidence
 
-Host: 2026-10-29, NVIDIA example-gpu, LXC 7, one Waydroid runtime bundle + image set.
+Host: 2026-11-04, NVIDIA example-gpu, LXC 7, WDN 0.2.0-1 (`nvidia-prolapse` vendor image
+v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
+
+### 2026-11-04
+
+- `bdroid setup` re-ran from the current tree: binaries staged, udmabuf udev rule active
+  (`/dev/udmabuf` ACL grants the seat user), user unit enabled; `doctor` all pass.
+- `create → start → session` reached `running`; `stop` returned `stopped`.
+- `adb install F-Droid.apk` → `pm list packages` shows it → `adb uninstall` → gone.
+- `translator install libndk` while stopped → ABI `…,arm64-v8a,…`; `translator remove` → none.
+- A/B matrix on the 27-patch runtime with the v0.2.0 host assets: A, B, A+A, B+B and A+B all
+  `ok`; two guests on one GPU (1510–1517 MiB used), A renders ANGLE/NVK, B renders
+  `waydroid-nvidia-prolapse (nvrm)`.
+- 20-cycle soak on the 27-patch runtime (mode A, two guests, WDN 0.2.0): all counters flat at
+  the baseline through cycle 20, independent stop passed (~60 s per cycle after the soak was
+  parallelised).
+- `bdroid delete` live: stopped instance and a running one with `--force`; the tree, D-Bus
+  policy, binderfs mount, bridge and user data are gone and `ls` is empty.
+- Five instances at once (`f1..f5`): ADB ports 5555–5559, guest IPs in distinct /24s
+  (`192.168.243.8`, `246.104`, `247.39`, `248.180`, `249.205`), boot_completed=1 each;
+  stopping `f1` left the others running (their `delete --force` succeeded while running).
+  One `adb shell` hung on a device that was still `offline` after connect; every ADB call now
+  goes through `timeout` and `connect` waits for the device.
+
+### 2026-10-29
 
 - `setup`, units, allowlist, `doctor` — pass.
 - `create → image use → runtime use → start → session` reached `running`; `stop` returned `stopped`.
@@ -39,11 +63,11 @@ Fake-boundary evidence still covers runtime/image hash failures, tamper refusal,
 
 | Area | Current state | Gap |
 |---|---|---|
-| Runtime defaults | per-instance binding works; rootd has a global bootstrap runtime | no default runtime preference; host preflight on install |
-| Images | official catalog and per-instance binding work | disk preflight, older-build selection, mixed A/B + C–G, live vendor matrix |
+| Runtime defaults | per-instance binding; user default (`runtime default`); rootd bootstrap fallback; `runtime list` shows default/instances | live running-container switch not exercised |
+| Images | official catalog, per-instance binding, disk preflight for install/downloads | older-build selection, mixed A/B + C–G, live vendor matrix |
 | Translator | libndk live install/verify/remove | libhoudini live, auto-verify after boot, size/hash hardening |
-| Setup | units/allowlist/dirs and rootd activation | `install.sh`/packaged binaries, firewall/GPU/udev, automatic user-unit activation |
-| Lifecycle | start/session/stop and stale cleanup | no `bdroid delete`; no bridge/binder/data release |
+| Setup | units/allowlist/dirs, udmabuf udev rule, user-unit activation, rootd activation | `install.sh`/packaged binaries, firewall/GPU setup |
+| Lifecycle | start/session/stop, `delete [--force]` (container, bridge/firewall, binderfs, D-Bus policy, tree, user data), stale cleanup | no product soak runner; the harness soak is the executable spec |
 | State | in-memory daemon map + rootd status/lxc | persistence and crash adoption |
 | Logging | phase logs + 8 MiB rotation | JSONL, `bdroid logs`, correlation IDs, argv/exit/duration |
 | Rootd security | allowlist + path checks; no private mount namespace | `openat2`, 0660 group, mount helper, sandbox restoration |
@@ -53,11 +77,11 @@ Fake-boundary evidence still covers runtime/image hash failures, tamper refusal,
 
 - C–G GPU modes, mixed A/B + C–G, GPU capability resolution.
 - `bdroid-shell`, desktop UI, keymaps, F11, in-shell scaling.
-- `bdroid delete`, bridge/binder/data cleanup, `show-full-ui`, GPU status.
-- `install.sh`, packaged binaries, firewall/udev setup, automatic user unit.
+- `show-full-ui`, GPU status.
+- `install.sh`, packaged binaries, firewall/GPU setup.
 - Events/subscriptions, `bugreport`, generated protocol docs.
 - `uninstall --purge` live test.
-- Logging P1 and a full soak.
+- Product soak runner (the harness soak is the executable spec) and logging P1.
 
 ## Known limits
 

@@ -23,29 +23,33 @@
 
 ## LOC and dependency budgets
 
-`cargo xtask loc` counts raw `*.rs` lines per crate; CI fails only above **150 %** of a crate
-budget. Files over **500 lines** are soft warnings. `cargo xtask deps` counts transitive
-dependencies and also fails above 150 %. Raising a budget requires an ADR.
+`cargo xtask loc` counts **production** `*.rs` lines per crate: `#[cfg(test)]` items are
+excluded (ADR-0022). CI fails only above **150 %** of a crate budget. Raw files over **500
+lines** are soft warnings. `cargo xtask deps` counts transitive dependencies and also fails
+above 150 %. Raising a budget requires an ADR.
 
-Current (`2026-10-29`; re-run `cargo xtask loc` before refreshing this table):
+Current (`2026-11-04`; re-run `cargo xtask loc` before refreshing this table):
 
 | Crate | LOC | Budget | Used | Status |
 |---|---:|---:|---:|---|
-| bdroid-proto | 590 | 1200 | 49% | file >500 warning |
-| bdroid-core | 579 | 3000 | 19% | ok |
-| bdroid-client | 452 | 600 | 75% | ok |
-| bdroidd | 1802 | 6000 | 30% | ok |
-| bdroid-rootd | 3359 | 2500 | **134%** | over budget; modules split |
-| bdroid-cli | 1193 | 3000 | 39% | ok |
-| xtask | 640 | 1000 | 64% | ok |
+| bdroid-proto | 554 | 1200 | 46% | file >500 warning |
+| bdroid-core | 875 | 3000 | 29% | ok |
+| bdroid-client | 416 | 600 | 69% | ok |
+| bdroidd | 1882 | 6000 | 31% | ok |
+| bdroid-rootd | 2652 | 3000 | 88% | budget raised by ADR-0022 |
+| bdroid-cli | 1312 | 3000 | 43% | ok |
+| xtask | 599 | 1000 | 59% | ok |
 
-Dependencies are within budget: proto 11, core 21/40, client 12/30, daemon 31/120, rootd
-34/60, cli 36/100. The rootd overage is real but below the CI failure threshold; do not raise
-the budget silently. `bdroid-rootd` is split into per-area modules (`instance`, `lifecycle`,
+Dependencies are within budget: proto 11, core 25/40, client 12/30, daemon 34/120, rootd
+34/60, cli 40/100. Do not raise a budget silently (ADR-0022). Pure on-disk helpers live in
+`bdroid-core` (`preflight_runtime`, `legacy_runtime_id`, `ensure_not_last_runtime`,
+`instance_bridge`, `ensure_disk_space`, `guest_cfg`, `firewall` rule specs, `dbus_policy`);
+read-only runtime/image listing and the per-instance binding view live in `bdroidd`, so rootd
+keeps only privileged operations. `bdroid-rootd` is split into per-area modules (`instance`, `lifecycle`,
 `network`, `images`, `runtime`, `translator`, `install`, `admin`, `setup`): add root operations
 to the matching module, keep every file under 500 lines. `bdroidd` (`ipc`, `instance`, `images`,
 `adb`, `translator`, `runtime`, `server`), `bdroid-core` (`paths`, `instance`, `runtime`,
-`image`, `error`) and `bdroid-cli` (`doctor`, `instance`, `adb`, `admin`, `images`, `runtime`,
+`image`, `config`, `guest_cfg`, `firewall`, `error`) and `bdroid-cli` (`doctor`, `instance`, `adb`, `admin`, `images`, `runtime`,
 `translator`) follow the same layout.
 
 ## Workspace

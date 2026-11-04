@@ -2,9 +2,12 @@
 //! Host setup, systemd units and uninstall.
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use crate::config::DEFAULT_HOME;
+
+const UDEV_RULE: &str = "70-bdroid-udmabuf.rules";
 
 #[derive(Debug, Clone)]
 pub struct SetupPaths {
@@ -16,6 +19,8 @@ pub struct SetupPaths {
     pub rootd_binary: PathBuf,
     pub daemon_binary: PathBuf,
     pub install_dir: PathBuf,
+    pub udev_rules: PathBuf,
+    pub user_enable: PathBuf,
 }
 
 impl Default for SetupPaths {
@@ -29,6 +34,8 @@ impl Default for SetupPaths {
             rootd_binary: PathBuf::from("/usr/bin/bdroid-rootd"),
             daemon_binary: PathBuf::from("/usr/bin/bdroidd"),
             install_dir: PathBuf::from("/usr/libexec/bdroid"),
+            udev_rules: PathBuf::from("/etc/udev/rules.d"),
+            user_enable: PathBuf::from("/etc/systemd/user/default.target.wants/bdroidd.service"),
         }
     }
 }
@@ -38,8 +45,17 @@ pub fn setup(uid: u32, paths: &SetupPaths) -> Result<Vec<String>, bdroid_core::C
     for dir in [&paths.etc, &paths.data, &paths.run] {
         fs::create_dir_all(dir)?;
     }
-    for name in ["runtimes", "images", "instances"] {
-        fs::create_dir_all(paths.data.join(name))?;
+    // bdroidd reads manifests and instance files to list and resolve runtimes; the
+    // directories stay root-owned but must be traversable and readable by the user daemon.
+    for dir in [
+        &paths.data,
+        &paths.data.join("runtimes"),
+        &paths.data.join("images"),
+        &paths.data.join("instances"),
+    ] {
+        fs::create_dir_all(dir)?;
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o755))?;
     }
     let config = paths.etc.join("rootd.toml");
     let mut value: toml::Value = if config.is_file() {
@@ -113,7 +129,37 @@ pub fn setup(uid: u32, paths: &SetupPaths) -> Result<Vec<String>, bdroid_core::C
     fs::write(&paths.user_unit, user_unit)?;
     actions.push(format!("unit: {}", paths.system_unit.display()));
     actions.push(format!("unit: {}", paths.user_unit.display()));
+    fs::create_dir_all(paths.user_enable.parent().unwrap_or_else(|| Path::new("/")))?;
+    if fs::symlink_metadata(&paths.user_enable).is_ok() {
+        fs::remove_file(&paths.user_enable)?;
+    }
+    std::os::unix::fs::symlink(&paths.user_unit, &paths.user_enable)?;
+    actions.push(format!(
+        "user unit enabled: {}",
+        paths.user_enable.display()
+    ));
+    fs::create_dir_all(&paths.udev_rules)?;
+    let rule = paths.udev_rules.join(UDEV_RULE);
+    let contents = include_str!("../../../packaging/udev/70-bdroid-udmabuf.rules");
+    fs::write(&rule, contents)?;
+    actions.push(format!("udev: {}", rule.display()));
+    reload_udev();
     Ok(actions)
+}
+
+/// Best effort: the rule grants the seated user access to `/dev/udmabuf`.
+fn reload_udev() {
+    if !nix::unistd::geteuid().is_root() {
+        return;
+    }
+    let _ = Command::new("udevadm")
+        .args(["control", "--reload-rules"])
+        .status();
+    if Path::new("/dev/udmabuf").exists() {
+        let _ = Command::new("udevadm")
+            .args(["trigger", "/dev/udmabuf"])
+            .status();
+    }
 }
 
 pub fn uninstall(paths: &SetupPaths, purge: bool) -> Result<Vec<String>, bdroid_core::CoreError> {
@@ -136,6 +182,16 @@ pub fn uninstall(paths: &SetupPaths, purge: bool) -> Result<Vec<String>, bdroid_
             fs::remove_file(&binary)?;
             actions.push(format!("removed {}", binary.display()));
         }
+    }
+    if fs::symlink_metadata(&paths.user_enable).is_ok() {
+        fs::remove_file(&paths.user_enable)?;
+        actions.push(format!("removed {}", paths.user_enable.display()));
+    }
+    let rule = paths.udev_rules.join(UDEV_RULE);
+    if rule.exists() {
+        fs::remove_file(&rule)?;
+        actions.push(format!("removed {}", rule.display()));
+        reload_udev();
     }
     let _ = fs::remove_dir(&paths.install_dir);
     if purge && paths.data.exists() {
@@ -161,6 +217,10 @@ mod tests {
             rootd_binary: dir.path().join("source/bdroid-rootd"),
             daemon_binary: dir.path().join("source/bdroidd"),
             install_dir: dir.path().join("usr/libexec/bdroid"),
+            udev_rules: dir.path().join("etc/udev/rules.d"),
+            user_enable: dir
+                .path()
+                .join("etc/systemd/user/default.target.wants/bdroidd.service"),
         };
         std::fs::create_dir_all(dir.path().join("source")).unwrap();
         std::fs::write(&paths.rootd_binary, b"rootd").unwrap();
@@ -171,9 +231,22 @@ mod tests {
         assert_eq!(config.matches("1000").count(), 1);
         assert!(config.contains("1001"));
         assert!(paths.data.join("images").is_dir());
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&paths.data.join("instances")), 0o755);
+        assert_eq!(
+            std::fs::read_link(&paths.user_enable).unwrap(),
+            paths.user_unit
+        );
+        let rule = paths.udev_rules.join("70-bdroid-udmabuf.rules");
+        let text = std::fs::read_to_string(&rule).unwrap();
+        assert!(text.contains("KERNEL==\"udmabuf\""));
+        assert!(text.contains("TAG+=\"uaccess\""));
         std::fs::write(paths.data.join("images/keep"), b"x").unwrap();
         uninstall(&paths, false).unwrap();
         assert!(!paths.system_unit.exists());
+        assert!(!rule.exists());
+        assert!(!paths.user_enable.exists());
         assert!(!paths.etc.join("rootd.toml").exists());
         assert!(paths.data.join("images/keep").is_file());
         uninstall(&paths, true).unwrap();

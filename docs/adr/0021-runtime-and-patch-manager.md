@@ -1,7 +1,7 @@
 # 0021 – Runtime and patch manager
 
-- **Status:** accepted (C1–C3, image C4 and setup E implemented; host preflight, mixed
-  images and desktop C5 pending)
+- **Status:** accepted (C1–C3, image C4 and setup E implemented; mixed images, capability
+  resolution and desktop C5 pending)
 - **Date:** 2026-10-28
 - **Decisions:** D1 (runtime bundles and patch set), D3 (images), D18 (GPU modes), D22 (proof rules)
 - **Depends on:** ADR-0001 (runtime bundles), ADR-0006/0020 (universal families and mode mixing)
@@ -14,7 +14,7 @@ A runtime is not a GPU mode. blackdroid ships two Waydroid runtime families:
 - `nvidia-multi`: the WDN precondition + the multi-instance set, NVIDIA A–G.
 
 The runtime is now an installed, versioned, hash-verified artifact. The remaining product
-gaps are default selection, host preflight, mixed images, and desktop UX. C2–C3 live evidence
+gaps are mixed images, capability resolution, and desktop UX. C2–C3 live evidence
 exists on a real Waydroid A/B host; C4 live binding passed; C5 is open.
 
 This ADR fixes the domain model, storage, API, failure semantics, CLI and desktop UX.
@@ -55,7 +55,7 @@ tree = "cec29ae698e8a3650154bd765baa2bec6ac7d079"
 sha256 = "…SHA256SUMS…"
 
 [wdn]                                    # optional; nvidia family only
-version = "0.2.0-rc10"
+version = "0.2.0"
 precondition_sha256 = "…"
 
 capabilities = ["multi-instance", "mesa"]          # or nvidia-prolapse, glibc-shim, venus
@@ -91,7 +91,7 @@ Rules:
 /var/lib/bdroid/instances/<name>/       root:root 0750
   instance.toml                          schema_version = 2
 /var/lib/bdroid/cache/                  root:root 0700, downloaded release assets
-~/.config/bdroid/config.toml            user: default_runtime_id, UI preferences
+~/.config/bdroid/config.toml            user: runtime_default, UI preferences
 ```
 
 - No `current` symlink. Every instance names its runtime; the default is a user preference.
@@ -169,7 +169,7 @@ $ bdroid runtime status nvidia-multi-1.6.3-mi27
 family:      nvidia
 waydroid:    1.6.3
 patch set:   s1-on-wdn-v3, 27 patches, tree cec29ae…
-wdn:         0.2.0-rc10
+wdn:         0.2.0
 modes:       A B C D E F G
 images:      system official-a13, vendor nvidia-a13|official-a13
 validation:  PASS, host NVIDIA render node present
@@ -254,9 +254,15 @@ install/remove with `SHA256SUMS`, tamper refusal, atomic staging, referenced rem
 CLI pkexec, schema 2 `runtime_id`/previous, per-instance runtime resolution and CLI
 use/rollback. C4 image registry/catalog/download, local/URL install/remove, per-instance
 `image_system`/view/cfg and requirement checks landed; live image `use` + create/start passed.
+Install preflight landed: the bundle tree's `tools/config/__init__.py` version must match
+`runtime.toml`, and the 0021 shared-images / 0027 private-root markers are required; a second
+bundle with the same id is refused unless its `SHA256SUMS` hash matches.
 Setup and uninstall landed (plain uninstall live; `--purge` open).
-Remaining: host preflight (`waydroid --version`, patch markers), default-runtime preference,
-mixed A/B + C–G, capability resolution, C5 desktop, `runtime status/patches`.
+Default preference landed: `runtime.default.set` writes `~/.config/bdroid/config.toml` after
+checking the runtime is installed and healthy; creation resolves requested → default → rootd
+bootstrap; `runtime list` marks the default. Read-only runtime/image listing and the
+per-instance binding view moved to `bdroidd`; rootd keeps the privileged writes.
+Remaining: mixed A/B + C–G, capability resolution, C5 desktop, `runtime status/patches`.
 No released-user migration at 0.0.0; development schema 1 can be recreated/converted.
 `rootd.toml [runtime]` remains bootstrap/default. See [`../status.md`](../status.md).
 

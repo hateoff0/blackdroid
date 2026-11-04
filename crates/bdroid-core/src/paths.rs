@@ -5,6 +5,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use crate::error::CoreError;
 use crate::instance::INSTANCE_FILE;
 
 pub fn home() -> PathBuf {
@@ -45,6 +46,27 @@ pub fn instance_file(home: &Path, id: &str) -> PathBuf {
     instance_dir(home, id).join(INSTANCE_FILE)
 }
 
+pub fn free_space(path: &Path) -> Result<u64, CoreError> {
+    let stats = nix::sys::statvfs::statvfs(path).map_err(|e| {
+        CoreError::Config(format!("cannot read free space of {}: {e}", path.display()))
+    })?;
+    Ok(stats
+        .blocks_available()
+        .saturating_mul(stats.fragment_size()))
+}
+
+/// Refuse an install that cannot fit on the target filesystem.
+pub fn ensure_disk_space(path: &Path, needed: u64, what: &str) -> Result<(), CoreError> {
+    let available = free_space(path)?;
+    if needed > available {
+        return Err(CoreError::Config(format!(
+            "not enough disk space for {what}: need {needed} bytes, {available} available at {}",
+            path.display()
+        )));
+    }
+    Ok(())
+}
+
 /// Create `dir` with mode 0700. The caller is responsible for the parent layout.
 pub fn ensure_private_dir(dir: &Path) -> io::Result<()> {
     fs::create_dir_all(dir)?;
@@ -54,4 +76,18 @@ pub fn ensure_private_dir(dir: &Path) -> io::Result<()> {
         fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ensure_disk_space, free_space};
+
+    #[test]
+    fn disk_space_preflight_compares_need_with_available() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(free_space(dir.path()).unwrap() > 0);
+        ensure_disk_space(dir.path(), 1, "test image").unwrap();
+        let error = ensure_disk_space(dir.path(), u64::MAX, "test image").unwrap_err();
+        assert!(error.to_string().contains("not enough disk space"));
+    }
 }

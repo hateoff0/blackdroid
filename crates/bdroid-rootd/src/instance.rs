@@ -2,7 +2,9 @@
 //! Instance preparation: validated `instance.toml`, adb port, dbus policy.
 
 use bdroid_core::{InstanceName, default_config, instance_dir};
-use bdroid_proto::{PrepareInstanceParams, PrepareInstanceResult};
+use bdroid_proto::{
+    InstanceDeleteParams, InstanceOpResult, PrepareInstanceParams, PrepareInstanceResult,
+};
 use nix::unistd::{Uid, User};
 use std::fs;
 use std::path::Path;
@@ -12,22 +14,10 @@ use crate::server::RootdServer;
 
 fn write_dbus_policy(dir: &Path, name: &str) -> Result<(), bdroid_core::CoreError> {
     fs::create_dir_all(dir)?;
-    let policy = format!(
-        r#"<!DOCTYPE busconfig PUBLIC
- "-//freedesktop//DTD D-BUS Bus Configuration 1.0//EN"
- "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
-<busconfig>
-    <policy user="root">
-        <allow own="id.waydro.Container-{name}"/>
-    </policy>
-    <policy context="default">
-        <allow send_destination="id.waydro.Container-{name}"/>
-        <allow receive_sender="id.waydro.Container-{name}"/>
-    </policy>
-</busconfig>
-"#
-    );
-    fs::write(dir.join(format!("bdroid-{name}.conf")), policy)?;
+    fs::write(
+        dir.join(format!("bdroid-{name}.conf")),
+        bdroid_core::dbus_policy(name),
+    )?;
     Ok(())
 }
 
@@ -38,6 +28,15 @@ impl RootdServer {
     ) -> Result<PrepareInstanceResult, bdroid_core::CoreError> {
         let name = InstanceName::new(&params.name)?;
         self.log("instance.prepare.start", name.as_str());
+        let runtime_id = match params.runtime_id.as_deref() {
+            Some(id) => {
+                bdroid_core::load_runtime_manifest(&self.runtimes_dir, id).map_err(|e| {
+                    bdroid_core::CoreError::Config(format!("runtime {id} is unavailable: {e}"))
+                })?;
+                Some(id.to_owned())
+            }
+            None => self.runtime.as_ref().and_then(|runtime| runtime.id.clone()),
+        };
         let dir = instance_dir(&self.home, name.as_str());
         if let Ok(meta) = fs::symlink_metadata(&dir)
             && meta.file_type().is_symlink()
@@ -56,7 +55,7 @@ impl RootdServer {
         config.display.mode = params.mode;
         config.display.scale = params.scale;
         config.adb.port = self.allocate_adb_port(name.as_str())?;
-        config.runtime_id = self.runtime.as_ref().and_then(|runtime| runtime.id.clone());
+        config.runtime_id = runtime_id;
         config.runtime = if config.runtime_id.is_none() {
             self.runtime
                 .as_ref()
@@ -90,6 +89,74 @@ impl RootdServer {
         Ok(PrepareInstanceResult {
             id: name.as_str().to_owned(),
             name: name.as_str().to_owned(),
+        })
+    }
+
+    pub(crate) fn delete_instance(
+        &self,
+        params: &InstanceDeleteParams,
+        uid: u32,
+    ) -> Result<InstanceOpResult, bdroid_core::CoreError> {
+        let name = InstanceName::new(&params.name)?;
+        let dir = instance_dir(&self.home, name.as_str());
+        if !dir.is_dir() {
+            return Err(bdroid_core::CoreError::NotFound(format!(
+                "instance {} does not exist",
+                name.as_str()
+            )));
+        }
+        let status = self.status(name.as_str())?;
+        if status.state != bdroid_proto::InstanceState::Stopped {
+            if !params.force {
+                return Err(bdroid_core::CoreError::Config(format!(
+                    "instance {} is {:?}; stop it or pass force",
+                    name.as_str(),
+                    status.state
+                )));
+            }
+            let _ = self.container(name.as_str(), false);
+            self.kill_stale(name.as_str(), true);
+        }
+        let bridge = bdroid_core::instance_bridge(&self.home, name.as_str());
+        if bridge.is_some() {
+            self.bridge_rules(name.as_str(), false);
+        }
+        if let Some(bridge) = bridge {
+            let _ = Command::new("ip").args(["link", "del", &bridge]).status();
+        }
+        let binderfs = format!("/dev/binderfs-{}", name.as_str());
+        let _ = Command::new("umount").args(["-l", &binderfs]).status();
+        let _ = fs::remove_dir(&binderfs);
+        if let Ok(entries) = fs::read_dir("/dev") {
+            let suffix = format!("-{}", name.as_str());
+            for entry in entries.flatten() {
+                if entry.file_name().to_string_lossy().ends_with(&suffix) {
+                    let _ = fs::remove_file(entry.path());
+                }
+            }
+        }
+        if let Some(dbus_dir) = &self.dbus_dir {
+            let policy = dbus_dir.join(format!("bdroid-{}.conf", name.as_str()));
+            if policy.exists() {
+                fs::remove_file(policy)?;
+                if nix::unistd::geteuid().is_root() {
+                    let _ = Command::new("systemctl").args(["reload", "dbus"]).status();
+                }
+            }
+        }
+        let _ = fs::remove_file(self.home.join(".octets").join(name.as_str()));
+        fs::remove_dir_all(&dir)?;
+        if let Ok(Some(user)) = User::from_uid(Uid::from_raw(uid)) {
+            let data = user
+                .dir
+                .join(".local/share")
+                .join(format!("waydroid-{}", name.as_str()));
+            let _ = fs::remove_dir_all(data);
+        }
+        self.log("instance.delete", name.as_str());
+        Ok(InstanceOpResult {
+            id: name.as_str().to_owned(),
+            state: "deleted".to_owned(),
         })
     }
 
@@ -234,6 +301,7 @@ impl RootdServer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::install::install_runtime;
     use crate::test_support::*;
     use bdroid_proto::{DisplayMode, WindowScale};
     use bdroid_proto::{ErrorKind, PrepareInstanceResult, Request};
@@ -263,6 +331,112 @@ mod tests {
         assert_eq!(record.config.display.scale, WindowScale::Fit);
         let list = bdroid_core::list_instances(server.home()).unwrap();
         assert_eq!(list.instances.len(), 1);
+    }
+
+    #[test]
+    fn prepare_binds_the_requested_runtime() {
+        let dir = tempfile::tempdir().unwrap();
+        let runtimes = dir.path().join("runtimes");
+        install_runtime(&write_bundle(dir.path(), "runtime-a", false), &runtimes).unwrap();
+        let home = dir.path().join("home");
+        let server = RootdServer::new(home.clone(), dir.path().join("run/rootd.sock"), vec![1000])
+            .with_runtimes_dir(runtimes);
+        let mut seen = false;
+        hello(&server, &mut seen);
+        let response = server.handle(
+            &Request::new(
+                2,
+                "instance.prepare",
+                Some(serde_json::json!({
+                    "name": "gaming",
+                    "mode": "shell",
+                    "scale": "fit",
+                    "runtime_id": "runtime-a"
+                })),
+            ),
+            1000,
+            &mut seen,
+        );
+        // The host-only init step fails on this fixture; the binding is written first.
+        assert!(response.error.is_some());
+        let record = bdroid_core::load_instance(&home, "gaming").unwrap();
+        assert_eq!(record.config.runtime_id.as_deref(), Some("runtime-a"));
+        assert!(record.config.runtime.is_none());
+    }
+
+    #[test]
+    fn delete_removes_the_instance_tree_and_policy() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().join("home");
+        let dbus = temp.path().join("dbus");
+        std::fs::create_dir_all(&dbus).unwrap();
+        let id = "gaming";
+        let dir = bdroid_core::instance_dir(&home, id);
+        std::fs::create_dir_all(&dir).unwrap();
+        let cfg = bdroid_core::default_config(&bdroid_core::InstanceName::new(id).unwrap());
+        std::fs::write(dir.join("instance.toml"), toml::to_string(&cfg).unwrap()).unwrap();
+        std::fs::write(dbus.join("bdroid-gaming.conf"), "<busconfig/>").unwrap();
+        let server = RootdServer::new(
+            home.clone(),
+            temp.path().join("run/rootd.sock"),
+            vec![4_000_000],
+        )
+        .with_dbus_dir(dbus.clone());
+        let mut seen = false;
+        let hello = Request::new(
+            1,
+            "hello",
+            Some(serde_json::json!({"client": "test", "protocol": bdroid_proto::PROTOCOL_VERSION})),
+        );
+        server.handle(&hello, 4_000_000, &mut seen);
+        let response = server.handle(
+            &Request::new(
+                2,
+                "instance.delete",
+                Some(serde_json::json!({"name": "gaming", "force": false})),
+            ),
+            4_000_000,
+            &mut seen,
+        );
+        let result: bdroid_proto::InstanceOpResult = response.into_result().unwrap();
+        assert_eq!(result.state, "deleted");
+        assert!(!dir.exists());
+        assert!(!dbus.join("bdroid-gaming.conf").exists());
+        let missing = server.handle(
+            &Request::new(
+                3,
+                "instance.delete",
+                Some(serde_json::json!({"name": "gaming"})),
+            ),
+            4_000_000,
+            &mut seen,
+        );
+        assert!(missing.error.unwrap().message.contains("does not exist"));
+    }
+
+    #[test]
+    fn prepare_refuses_an_unknown_runtime_id() {
+        let (server, _dir) = server();
+        let mut seen = false;
+        hello(&server, &mut seen);
+        let response = server.handle(
+            &Request::new(
+                2,
+                "instance.prepare",
+                Some(serde_json::json!({
+                    "name": "gaming",
+                    "mode": "shell",
+                    "scale": "fit",
+                    "runtime_id": "missing"
+                })),
+            ),
+            1000,
+            &mut seen,
+        );
+        let error = response.error.unwrap();
+        assert_eq!(error.data.kind, ErrorKind::Precondition);
+        assert!(error.message.contains("runtime missing is unavailable"));
+        assert!(!bdroid_core::instance_dir(server.home(), "gaming").exists());
     }
 
     #[test]

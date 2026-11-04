@@ -1,10 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Runtime binding, switching and rollback.
 
-use bdroid_core::{InstanceName, instance_dir, list_runtime_manifests};
-use bdroid_proto::{
-    InstanceState, RuntimeBindingResult, RuntimeFamily, RuntimeInfo, RuntimeList, RuntimeSection,
-};
+use bdroid_core::{InstanceName, instance_dir};
+use bdroid_proto::{InstanceState, RuntimeBindingResult};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -100,19 +98,6 @@ impl RootdServer {
         }
         Ok(())
     }
-
-    pub(crate) fn instance_runtime(
-        &self,
-        name: &str,
-    ) -> Result<RuntimeSection, bdroid_core::CoreError> {
-        let record = bdroid_core::load_instance(&self.home, name)?;
-        let runtime = self.runtime_for_config(&record.config)?;
-        Ok(RuntimeSection {
-            python: runtime.python.display().to_string(),
-            waydroid: runtime.waydroid.display().to_string(),
-        })
-    }
-
     pub(crate) fn use_runtime(
         &self,
         name: &str,
@@ -199,70 +184,6 @@ impl RootdServer {
             previous_runtime_id: record.config.previous_runtime_id.clone(),
         })
     }
-
-    pub(crate) fn runtimes(&self) -> Result<RuntimeList, bdroid_core::CoreError> {
-        let manifests = list_runtime_manifests(&self.runtimes_dir)?;
-        let mut usage: std::collections::BTreeMap<String, usize> =
-            std::collections::BTreeMap::new();
-        let instances = self.home.join("instances");
-        if let Ok(entries) = fs::read_dir(&instances) {
-            for entry in entries.flatten() {
-                let Some(id) = entry.file_name().to_str().map(str::to_owned) else {
-                    continue;
-                };
-                let Ok(record) = bdroid_core::load_instance(&self.home, &id) else {
-                    continue;
-                };
-                if let Some(runtime_id) = record.config.runtime_id {
-                    *usage.entry(runtime_id).or_default() += 1;
-                } else if let Some(runtime) = record.config.runtime {
-                    for (_, result) in &manifests {
-                        if let Ok(manifest) = result {
-                            let prefix = self.runtimes_dir.join(&manifest.id);
-                            if Path::new(&runtime.waydroid).starts_with(&prefix) {
-                                *usage.entry(manifest.id.clone()).or_default() += 1;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        let mut runtimes = Vec::new();
-        for (id, result) in manifests {
-            match result {
-                Ok(manifest) => {
-                    let instances = usage.get(&manifest.id).copied().unwrap_or(0);
-                    runtimes.push(RuntimeInfo {
-                        id: manifest.id,
-                        family: manifest.family,
-                        waydroid_version: manifest.waydroid_version,
-                        patches: manifest.patch_set.patches,
-                        tree: manifest.patch_set.tree,
-                        wdn: manifest.wdn.map(|wdn| wdn.version),
-                        modes: manifest.modes,
-                        capabilities: manifest.capabilities,
-                        default: false,
-                        instances,
-                        broken: None,
-                    });
-                }
-                Err(e) => runtimes.push(RuntimeInfo {
-                    id,
-                    family: RuntimeFamily::Stock,
-                    waydroid_version: String::new(),
-                    patches: 0,
-                    tree: String::new(),
-                    wdn: None,
-                    modes: Vec::new(),
-                    capabilities: Vec::new(),
-                    default: false,
-                    instances: 0,
-                    broken: Some(e),
-                }),
-            }
-        }
-        Ok(RuntimeList { runtimes })
-    }
 }
 
 #[cfg(test)]
@@ -270,7 +191,7 @@ mod tests {
     use crate::RootdServer;
     use crate::install::install_runtime;
     use crate::test_support::*;
-    use bdroid_proto::{Request, RuntimeFamily, RuntimeList};
+    use bdroid_proto::Request;
 
     #[test]
     fn switches_runtime_and_rolls_back() {
@@ -323,66 +244,5 @@ mod tests {
         assert!(response.error.is_none(), "{response:?}");
         let record = bdroid_core::load_instance(&home, "gaming").unwrap();
         assert_eq!(record.config.runtime_id.as_deref(), Some("runtime-a"));
-    }
-
-    #[test]
-    fn lists_installed_runtime_manifests() {
-        let dir = tempfile::tempdir().unwrap();
-        let runtimes = dir.path().join("runtimes");
-        let bundle = runtimes.join("nvidia-multi-test");
-        std::fs::create_dir_all(&bundle).unwrap();
-        std::fs::write(
-            bundle.join("runtime.toml"),
-            r#"schema_version = 1
-    id = "nvidia-multi-test"
-    family = "nvidia"
-    waydroid_version = "1.6.3"
-    base = "a33a5c0"
-    entry = "waydroid/waydroid.py"
-    python = "/usr/bin/python3"
-    bundle_sha256 = "deadbeef"
-    capabilities = ["multi-instance", "nvidia-prolapse"]
-    modes = ["A", "B"]
-    [patch_set]
-    name = "test"
-    patches = 27
-    tree = "cec29ae"
-    sha256 = "abc"
-    [wdn]
-    version = "0.2.0-rc10"
-    precondition_sha256 = "def"
-    [images]
-    system = "official-a13"
-    vendor = "nvidia-a13"
-    "#,
-        )
-        .unwrap();
-        std::fs::create_dir_all(runtimes.join("broken")).unwrap();
-        std::fs::write(runtimes.join("broken/runtime.toml"), "schema_version = 1\n").unwrap();
-        let server = RootdServer::new(
-            dir.path().join("home"),
-            dir.path().join("run/rootd.sock"),
-            vec![1000],
-        )
-        .with_runtimes_dir(runtimes);
-        let mut seen = false;
-        hello(&server, &mut seen);
-        let response = server.handle(&Request::new(2, "runtime.list", None), 1000, &mut seen);
-        let list: RuntimeList = response.into_result().unwrap();
-        assert_eq!(list.runtimes.len(), 2);
-        let good = list
-            .runtimes
-            .iter()
-            .find(|runtime| runtime.id == "nvidia-multi-test")
-            .unwrap();
-        assert_eq!(good.family, RuntimeFamily::Nvidia);
-        assert_eq!(good.patches, 27);
-        assert!(good.broken.is_none());
-        let broken = list
-            .runtimes
-            .iter()
-            .find(|runtime| runtime.id == "broken")
-            .unwrap();
-        assert!(broken.broken.is_some());
     }
 }

@@ -115,6 +115,76 @@ pub fn validate_runtime_manifest(
     Ok(())
 }
 
+/// Host checks: the tree must report the version the manifest claims and carry the
+/// multi-instance and private-root markers the daemon depends on.
+pub fn preflight_runtime(source: &Path, manifest: &RuntimeManifest) -> Result<(), CoreError> {
+    let tree = source.join(
+        Path::new(&manifest.entry)
+            .parent()
+            .unwrap_or_else(|| Path::new("")),
+    );
+    let config_path = tree.join("tools/config/__init__.py");
+    let config = fs::read_to_string(&config_path)?;
+    let version = config
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("version = \""))
+        .and_then(|rest| rest.split('"').next())
+        .unwrap_or_default();
+    if version != manifest.waydroid_version {
+        return Err(CoreError::Config(format!(
+            "runtime waydroid version {version:?} does not match manifest {}",
+            manifest.waydroid_version
+        )));
+    }
+    for (relative, needle, marker) in [
+        (
+            "tools/helpers/images.py",
+            "def shared_with_base",
+            "shared-images (0021)",
+        ),
+        (
+            "tools/config/__init__.py",
+            "WAYDROID_ROOT",
+            "private-root (0027)",
+        ),
+    ] {
+        let text = fs::read_to_string(tree.join(relative))?;
+        if !text.contains(needle) {
+            return Err(CoreError::Config(format!(
+                "runtime is missing the {marker} patch marker in {relative}"
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Map a legacy absolute `[runtime]` section to an installed bundle id.
+pub fn legacy_runtime_id(runtimes: &Path, config: &bdroid_proto::InstanceConfig) -> Option<String> {
+    let runtime = config.runtime.as_ref()?;
+    let path = Path::new(&runtime.waydroid);
+    for entry in fs::read_dir(runtimes).ok()?.flatten() {
+        let id = entry.file_name().to_str()?.to_owned();
+        if path.starts_with(runtimes.join(&id)) {
+            return Some(id);
+        }
+    }
+    None
+}
+
+/// Refuse removing the only installed runtime; there would be nothing to start from.
+pub fn ensure_not_last_runtime(runtimes: &Path, id: &str) -> Result<(), CoreError> {
+    let remaining = list_runtime_manifests(runtimes)?
+        .into_iter()
+        .filter(|(other, _)| other != id)
+        .count();
+    if remaining == 0 {
+        return Err(CoreError::Config(format!(
+            "refusing to remove the last runtime {id}; install another first"
+        )));
+    }
+    Ok(())
+}
+
 pub type RuntimeManifestResult = (String, Result<RuntimeManifest, String>);
 
 pub fn list_runtime_manifests(dir: &Path) -> Result<Vec<RuntimeManifestResult>, CoreError> {

@@ -16,13 +16,21 @@ pub fn install_runtime(bundle: &Path, runtimes: &Path) -> Result<(), bdroid_core
         toml::from_str(&manifest_text).map_err(|e| bdroid_core::CoreError::Toml(e.to_string()))?;
     bdroid_core::validate_runtime_manifest(&manifest, &manifest.id)?;
     validate_runtime_files(&source, &manifest)?;
+    bdroid_core::preflight_runtime(&source, &manifest)?;
     fs::create_dir_all(runtimes)?;
     let target = runtimes.join(&manifest.id);
     if target.exists() {
-        return Err(bdroid_core::CoreError::Config(format!(
-            "runtime {} is already installed",
-            manifest.id
-        )));
+        let same = bdroid_core::load_runtime_manifest(runtimes, &manifest.id)
+            .map(|installed| installed.bundle_sha256 == manifest.bundle_sha256)
+            .unwrap_or(false);
+        return Err(bdroid_core::CoreError::Config(if same {
+            format!("runtime {} is already installed", manifest.id)
+        } else {
+            format!(
+                "runtime {} is installed with a different bundle; remove it first",
+                manifest.id
+            )
+        }));
     }
     let staging_root = runtimes.join(".staging");
     fs::create_dir_all(&staging_root)?;
@@ -210,6 +218,9 @@ pub fn install_image(bundle: &Path, images: &Path) -> Result<(), bdroid_core::Co
         }
     }
     fs::create_dir_all(images)?;
+    let need = fs::metadata(source.join("system.img"))?.len()
+        + fs::metadata(source.join("vendor.img"))?.len();
+    bdroid_core::ensure_disk_space(images, need, &format!("image {}", manifest.id))?;
     let target = images.join(&manifest.id);
     if target.exists() {
         return Err(bdroid_core::CoreError::Config(format!(
@@ -266,6 +277,7 @@ mod tests {
         let home = dir.path().join("home");
         std::fs::create_dir_all(&home).unwrap();
         install_runtime(&bundle, &runtimes).unwrap();
+        install_runtime(&write_bundle(dir.path(), "other-runtime", false), &runtimes).unwrap();
         assert!(runtimes.join("test-runtime/waydroid/waydroid.py").is_file());
         assert!(
             !runtimes
@@ -286,6 +298,77 @@ mod tests {
         let error = install_runtime(&bundle, &runtimes).unwrap_err();
         assert!(error.to_string().contains("hash mismatch"));
         assert!(!runtimes.join("test-runtime").exists());
+    }
+
+    #[test]
+    fn refuses_a_runtime_whose_version_differs_from_the_manifest() {
+        let dir = tempfile::tempdir().unwrap();
+        let bundle = write_bundle(dir.path(), "test-runtime", false);
+        let manifest = std::fs::read_to_string(bundle.join("runtime.toml"))
+            .unwrap()
+            .replace(
+                "waydroid_version = \"1.6.3\"",
+                "waydroid_version = \"9.9.9\"",
+            );
+        std::fs::write(bundle.join("runtime.toml"), manifest).unwrap();
+        let runtimes = dir.path().join("runtimes");
+        let error = install_runtime(&bundle, &runtimes).unwrap_err();
+        assert!(error.to_string().contains("does not match manifest"));
+        assert!(!runtimes.join("test-runtime").exists());
+    }
+
+    #[test]
+    fn refuses_a_runtime_without_the_patch_markers() {
+        let dir = tempfile::tempdir().unwrap();
+        for (id, config, images, marker) in [
+            (
+                "no-private-root",
+                "version = \"1.6.3\"\n",
+                TEST_IMAGES,
+                "private-root (0027)",
+            ),
+            (
+                "no-shared-images",
+                TEST_CONFIG,
+                "pass\n",
+                "shared-images (0021)",
+            ),
+        ] {
+            let source = dir.path().join(id);
+            std::fs::create_dir_all(&source).unwrap();
+            let bundle =
+                write_bundle_with(&source, "test-runtime", "print('ok')\n", config, images);
+            let error = install_runtime(&bundle, &dir.path().join("runtimes")).unwrap_err();
+            assert!(
+                error.to_string().contains(marker),
+                "unexpected error: {error}"
+            );
+        }
+    }
+
+    #[test]
+    fn refuses_a_second_bundle_with_the_same_id() {
+        let dir = tempfile::tempdir().unwrap();
+        let runtimes = dir.path().join("runtimes");
+        let first = write_bundle(dir.path(), "test-runtime", false);
+        install_runtime(&first, &runtimes).unwrap();
+        let error = install_runtime(&first, &runtimes).unwrap_err();
+        assert!(error.to_string().contains("already installed"));
+
+        let other_root = dir.path().join("other");
+        std::fs::create_dir_all(&other_root).unwrap();
+        let other = write_bundle_with(
+            &other_root,
+            "test-runtime",
+            "print('other')\n",
+            TEST_CONFIG,
+            TEST_IMAGES,
+        );
+        let error = install_runtime(&other, &runtimes).unwrap_err();
+        assert!(error.to_string().contains("different bundle"));
+        let installed =
+            std::fs::read_to_string(runtimes.join("test-runtime/waydroid/waydroid.py")).unwrap();
+        assert_eq!(installed, "print('ok')\n");
     }
 
     #[test]

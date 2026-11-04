@@ -27,18 +27,41 @@ pub(crate) fn hello(server: &RootdServer, seen: &mut bool) -> Response {
     )
 }
 
+pub(crate) const TEST_CONFIG: &str = "version = \"1.6.3\"\n\
+     WORK_ROOT = os.environ.get(\"WAYDROID_ROOT\", \"/var/lib/waydroid\")\n";
+pub(crate) const TEST_IMAGES: &str = "def shared_with_base(args):\n    pass\n";
+
 pub(crate) fn write_bundle(root: &Path, id: &str, tamper: bool) -> PathBuf {
+    let bundle = write_bundle_with(root, id, "print('ok')\n", TEST_CONFIG, TEST_IMAGES);
+    if tamper {
+        std::fs::write(bundle.join("waydroid/waydroid.py"), "print('tampered')\n").unwrap();
+    }
+    bundle
+}
+
+pub(crate) fn write_bundle_with(
+    root: &Path,
+    id: &str,
+    waydroid_py: &str,
+    config_py: &str,
+    images_py: &str,
+) -> PathBuf {
     use sha2::Digest;
     let bundle = root.join(id);
-    std::fs::create_dir_all(bundle.join("waydroid")).unwrap();
-    std::fs::write(bundle.join("waydroid/waydroid.py"), "print('ok')\n").unwrap();
-    let payload = std::fs::read(bundle.join("waydroid/waydroid.py")).unwrap();
-    let digest = format!("{:x}", sha2::Sha256::digest(&payload));
-    std::fs::write(
-        bundle.join("SHA256SUMS"),
-        format!("{digest}  waydroid/waydroid.py\n"),
-    )
-    .unwrap();
+    let files = [
+        ("waydroid/waydroid.py", waydroid_py),
+        ("waydroid/tools/config/__init__.py", config_py),
+        ("waydroid/tools/helpers/images.py", images_py),
+    ];
+    let mut sums = String::new();
+    for (relative, body) in files {
+        let path = bundle.join(relative);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, body).unwrap();
+        let digest = format!("{:x}", sha2::Sha256::digest(body.as_bytes()));
+        sums.push_str(&format!("{digest}  {relative}\n"));
+    }
+    std::fs::write(bundle.join("SHA256SUMS"), sums).unwrap();
     let sums = std::fs::read(bundle.join("SHA256SUMS")).unwrap();
     let bundle_hash = format!("{:x}", sha2::Sha256::digest(&sums));
     let manifest = format!(
@@ -58,7 +81,7 @@ patches = 27
 tree = "cec29ae"
 sha256 = "abc"
 [wdn]
-version = "0.2.0-rc10"
+version = "0.2.0"
 precondition_sha256 = "def"
 [images]
 system = "official-a13"
@@ -66,8 +89,5 @@ vendor = "nvidia-a13"
 "#
     );
     std::fs::write(bundle.join("runtime.toml"), manifest).unwrap();
-    if tamper {
-        std::fs::write(bundle.join("waydroid/waydroid.py"), "print('tampered')\n").unwrap();
-    }
     bundle
 }

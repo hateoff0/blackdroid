@@ -1,0 +1,7 @@
+# blackdroid: the Venus render server (wd-venus, desktop user) allocates
+# CPU-mappable gralloc buffers through /dev/udmabuf, which is root-only by
+# default. uaccess grants the active seat user access via ACL, the same
+# mechanism the DRM render nodes use.
+#
+# Rule carried from waydroid-nvidia; uaccess applies only to seated sessions.
+SUBSYSTEM=="misc", KERNEL=="udmabuf", TAG+="uaccess"

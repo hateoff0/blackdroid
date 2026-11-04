@@ -1,15 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Guest `waydroid.cfg` / `waydroid_base.prop` edits.
+//! Guest `waydroid.cfg` / `waydroid_base.prop` edits and the D-Bus policy text.
+//! Callers own the paths and the privileged writes.
 
 use std::fs;
 use std::path::Path;
 
-pub(crate) fn set_cfg_value(
-    path: &Path,
-    section: &str,
-    key: &str,
-    value: &str,
-) -> Result<(), bdroid_core::CoreError> {
+use crate::error::CoreError;
+
+pub fn set_cfg_value(path: &Path, section: &str, key: &str, value: &str) -> Result<(), CoreError> {
     let text = fs::read_to_string(path)?;
     let mut lines: Vec<String> = Vec::new();
     let mut in_section = false;
@@ -45,11 +43,11 @@ pub(crate) fn set_cfg_value(
     Ok(())
 }
 
-pub(crate) fn update_prop_file(
+pub fn update_prop_file(
     path: &Path,
     add: &[(&str, String)],
     remove: &[&str],
-) -> Result<(), bdroid_core::CoreError> {
+) -> Result<(), CoreError> {
     let text = fs::read_to_string(path).unwrap_or_default();
     let mut lines: Vec<String> = text
         .lines()
@@ -67,11 +65,11 @@ pub(crate) fn update_prop_file(
     Ok(())
 }
 
-pub(crate) fn update_cfg_properties(
+pub fn update_cfg_properties(
     path: &Path,
     add: &[(&str, String)],
     remove: &[String],
-) -> Result<(), bdroid_core::CoreError> {
+) -> Result<(), CoreError> {
     let text = fs::read_to_string(path)?;
     let mut lines = Vec::new();
     let mut in_properties = false;
@@ -107,4 +105,23 @@ pub(crate) fn update_cfg_properties(
     }
     fs::write(path, format!("{}\n", lines.join("\n")))?;
     Ok(())
+}
+
+/// Per-instance D-Bus policy: root owns the container's bus name, everyone may talk to it.
+pub fn dbus_policy(name: &str) -> String {
+    format!(
+        r#"<!DOCTYPE busconfig PUBLIC
+ "-//freedesktop//DTD D-BUS Bus Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<busconfig>
+    <policy user="root">
+        <allow own="id.waydro.Container-{name}"/>
+    </policy>
+    <policy context="default">
+        <allow send_destination="id.waydro.Container-{name}"/>
+        <allow receive_sender="id.waydro.Container-{name}"/>
+    </policy>
+</busconfig>
+"#
+    )
 }

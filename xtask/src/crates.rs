@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Crate map and budgets (plan 08 §4). Raising a budget requires an ADR.
+//! Crate map and budgets (plan 08 §4, ADR-0022: production LOC; raising requires an ADR).
 
 pub struct Crate {
     pub name: &'static str,
@@ -37,7 +37,7 @@ pub const CRATES: &[Crate] = &[
     Crate {
         name: "bdroid-rootd",
         path: "crates/bdroid-rootd",
-        loc_budget: 2500,
+        loc_budget: 3000,
         dep_budget: Some(60),
     },
     Crate {

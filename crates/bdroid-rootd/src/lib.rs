@@ -19,7 +19,6 @@
 
 mod admin;
 mod config;
-mod guest_cfg;
 mod images;
 mod install;
 mod instance;

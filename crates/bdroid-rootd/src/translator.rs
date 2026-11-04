@@ -8,8 +8,8 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
-use crate::guest_cfg::{update_cfg_properties, update_prop_file};
 use crate::server::RootdServer;
+use bdroid_core::{update_cfg_properties, update_prop_file};
 
 const MANAGED_PROPS: &[&str] = &[
     "ro.product.cpu.abilist",

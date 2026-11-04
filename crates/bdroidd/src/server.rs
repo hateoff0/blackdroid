@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 pub const FEATURES: &[&str] = &[
     "daemon.status",
     "instance.create",
+    "instance.delete",
     "image.catalog",
     "image.download",
     "image.download_official",
@@ -18,6 +19,7 @@ pub const FEATURES: &[&str] = &[
     "image.use",
     "instance.list",
     "runtime.list",
+    "runtime.default.set",
     "runtime.rollback",
     "runtime.use",
     "session.start",
@@ -35,6 +37,7 @@ pub struct Server {
     pub(crate) rootd_socket: PathBuf,
     pub(crate) lease_dir: PathBuf,
     pub(crate) adb_bin: PathBuf,
+    pub(crate) config: PathBuf,
     pub(crate) states: Arc<Mutex<HashMap<String, InstanceState>>>,
     pub(crate) version: String,
 }
@@ -57,6 +60,7 @@ impl Server {
             rootd_socket,
             lease_dir: PathBuf::from("/var/lib/misc"),
             adb_bin: PathBuf::from("adb"),
+            config: bdroid_core::config_path(),
             states: Arc::new(Mutex::new(HashMap::new())),
             version: env!("CARGO_PKG_VERSION").to_owned(),
         }
@@ -94,6 +98,11 @@ impl Server {
 
     pub fn with_adb_bin(mut self, bin: PathBuf) -> Self {
         self.adb_bin = bin;
+        self
+    }
+
+    pub fn with_config_path(mut self, path: PathBuf) -> Self {
+        self.config = path;
         self
     }
 

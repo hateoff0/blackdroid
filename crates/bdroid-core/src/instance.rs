@@ -77,6 +77,19 @@ pub fn load_instance(home: &Path, id: &str) -> Result<InstanceRecord, CoreError>
     })
 }
 
+/// The LXC bridge an instance is configured to use.
+pub fn instance_bridge(home: &Path, name: &str) -> Option<String> {
+    let config = crate::paths::instance_dir(home, name)
+        .join("lxc")
+        .join(format!("waydroid-{name}"))
+        .join("config");
+    let text = fs::read_to_string(config).ok()?;
+    text.lines()
+        .find_map(|line| line.trim().strip_prefix("lxc.net.0.link = "))
+        .map(|bridge| bridge.trim().to_owned())
+        .filter(|bridge| !bridge.is_empty())
+}
+
 pub fn list_instances(home: &Path) -> Result<InstanceList, CoreError> {
     let root = instances_dir(home);
     let entries = match fs::read_dir(&root) {

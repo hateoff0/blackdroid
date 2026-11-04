@@ -82,6 +82,7 @@ pub fn remove_runtime(
             }
         }
     }
+    bdroid_core::ensure_not_last_runtime(runtimes, id)?;
     fs::remove_dir_all(&target)?;
     Ok(())
 }
@@ -91,6 +92,20 @@ mod tests {
     use crate::install::install_runtime;
     use crate::test_support::*;
     use crate::{remove_image, remove_runtime};
+
+    #[test]
+    fn refuses_to_remove_the_last_runtime() {
+        let dir = tempfile::tempdir().unwrap();
+        let runtimes = dir.path().join("runtimes");
+        let home = dir.path().join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        install_runtime(&write_bundle(dir.path(), "only", false), &runtimes).unwrap();
+        let error = remove_runtime("only", &runtimes, &home).unwrap_err();
+        assert!(error.to_string().contains("last runtime"));
+        install_runtime(&write_bundle(dir.path(), "second", false), &runtimes).unwrap();
+        remove_runtime("only", &runtimes, &home).unwrap();
+        assert!(!runtimes.join("only").exists());
+    }
 
     #[test]
     fn refuses_to_remove_a_referenced_runtime() {

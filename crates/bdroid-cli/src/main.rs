@@ -32,8 +32,10 @@ use crate::doctor::{daemon_status, doctor};
 use crate::images::{
     ImageInstallOptions, download_official_image, install_image, list_image_catalog, use_image,
 };
-use crate::instance::{container_op, create_instance, list_instances, session};
-use crate::runtime::{list_runtimes, rollback_runtime, use_runtime};
+use crate::instance::{container_op, create_instance, delete_instance, list_instances, session};
+use crate::runtime::{
+    ensure_not_default, list_runtimes, rollback_runtime, set_runtime_default, use_runtime,
+};
 use crate::translator::{translator_install, translator_remove, translator_verify};
 
 #[derive(Debug, Parser)]
@@ -72,6 +74,16 @@ enum CliCommand {
         mode: ModeArg,
         #[arg(long, value_enum, default_value_t = ScaleArg::Stretch)]
         scale: ScaleArg,
+        /// Runtime bundle id; defaults to the user default, then rootd's bootstrap.
+        #[arg(long)]
+        runtime: Option<String>,
+    },
+    /// Delete an instance: container, bridges, firewall rules, binderfs and the data dir.
+    Delete {
+        name: String,
+        /// Stop a running container first.
+        #[arg(long)]
+        force: bool,
     },
     /// Start the root container supervisor for an instance.
     Start { name: String },
@@ -244,10 +256,23 @@ enum ImageCommand {
 #[derive(Debug, Subcommand)]
 enum RuntimeCommand {
     List,
-    Install { bundle: PathBuf },
-    Remove { id: String },
-    Use { name: String, runtime: String },
-    Rollback { name: String },
+    Install {
+        bundle: PathBuf,
+    },
+    Remove {
+        id: String,
+    },
+    Use {
+        name: String,
+        runtime: String,
+    },
+    Rollback {
+        name: String,
+    },
+    /// Choose the runtime used when an instance is created without `--runtime`.
+    Default {
+        id: String,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -282,9 +307,20 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
         CliCommand::Daemon {
             command: DaemonCommand::Status,
         } => daemon_status(&socket, cli.json),
-        CliCommand::Create { name, mode, scale } => {
-            create_instance(&socket, &name, mode.into(), scale.into(), cli.json)
-        }
+        CliCommand::Create {
+            name,
+            mode,
+            scale,
+            runtime,
+        } => create_instance(
+            &socket,
+            &name,
+            mode.into(),
+            scale.into(),
+            runtime.as_deref(),
+            cli.json,
+        ),
+        CliCommand::Delete { name, force } => delete_instance(&socket, &name, force, cli.json),
         CliCommand::Start { name } => container_op(&socket, &name, true, cli.json),
         CliCommand::Stop { name } => container_op(&socket, &name, false, cli.json),
         CliCommand::Session { name } => session(&socket, &name, cli.json),
@@ -328,13 +364,20 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
         } => admin_operation("runtime.install", &bundle.display().to_string()),
         CliCommand::Runtime {
             command: RuntimeCommand::Remove { id },
-        } => admin_operation("runtime.remove", &id),
+        } => {
+            let config = bdroid_core::load_user_config(&bdroid_core::config_path())?;
+            ensure_not_default(&id, &config)?;
+            admin_operation("runtime.remove", &id)
+        }
         CliCommand::Runtime {
             command: RuntimeCommand::Use { name, runtime },
         } => use_runtime(&socket, &name, &runtime, cli.json),
         CliCommand::Runtime {
             command: RuntimeCommand::Rollback { name },
         } => rollback_runtime(&socket, &name, cli.json),
+        CliCommand::Runtime {
+            command: RuntimeCommand::Default { id },
+        } => set_runtime_default(&socket, &id, cli.json),
         CliCommand::Image {
             command:
                 ImageCommand::List {

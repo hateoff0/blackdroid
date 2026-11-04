@@ -110,7 +110,8 @@ Delete (planned):
 - Create/prepare failure leaves no half instance; rootd phase log and `init.log`/`container.log`
   capture diagnosis.
 - Start failure rolls back in reverse and reports the step; no retry loop.
-- Broken state is visible in `ls` with the reason; `delete` planned.
+- Broken state is visible in `ls` with the reason; `delete [--force]` releases the instance
+  (container, bridge/firewall, binderfs, D-Bus policy, tree and the user data dir).
 - A duplicate MAC/octet/name is refused during prepare, not at boot.
 - Stale LXC session/bridge and init markers are cleaned at prepare/start stop sequence; live
   restart after external `pkill lxc-*` passed.

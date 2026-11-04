@@ -33,7 +33,7 @@ tree = "cec29ae…"
 sha256 = "…"
 
 [wdn]                             # nvidia only
-version = "0.2.0-rc10"
+version = "0.2.0"
 precondition_sha256 = "…"
 ```
 
@@ -46,20 +46,25 @@ symlinks, no `..`, no absolute paths. The installer checks ownership and size li
 
 1. admin one-shot `bdroid-rootd admin runtime.install <bundle>` (no socket path);
 2. parse manifest and validate family/modes/WDN/entry;
-3. verify `SHA256SUMS`, bundle hash, every file, entry presence; optional `waydroid --version`
-   and patch markers;
+3. verify `SHA256SUMS`, bundle hash, every file, entry presence; require the tree's
+   `tools/config/__init__.py` version to equal `waydroid_version` and the 0021/0027 markers
+   (`def shared_with_base`, `WAYDROID_ROOT`) to be present;
 4. copy to `runtimes/.staging/<id>-<pid>`, fsync, atomic rename to `runtimes/<id>`;
 5. same id + same hash → `E_EXISTS`; same id + other hash → refused; failure removes staging.
 
-Remove: refuse if any instance references the runtime; refuse the only/default runtime;
-remove only after a stopped-state check and ownership check.
+Remove: refuse if any instance references the runtime; rootd refuses the last installed
+runtime, and the CLI refuses the user default before pkexec; remove only after a stopped-state
+check and ownership check.
 
 ## Binding (C3)
 
 Instance records `runtime_id`; resolution is requested → default → host recommendation.
 Implemented and live-tested: rootd per-instance resolution, `runtime use/rollback`, previous
-ID; default is pending. No released-user migration: 0.0.0 development schema 1 can be
-recreated or converted with `runtime use`.
+ID. Default is implemented: `runtime default <id>` validates against the rootd list and writes
+`runtime_default` to `~/.config/bdroid/config.toml`; creation binds it, `--runtime` overrides,
+and a missing/broken default is a loud `E_PRECONDITION` rather than a silent fallback.
+No released-user migration: 0.0.0 development schema 1 can be recreated or converted with
+`runtime use`.
 Family/mode/image validation happens before rootd. Switching requires stopped; previous
 binding is recorded for rollback. No `current` symlink.
 
@@ -84,11 +89,12 @@ images/<id>/
 - Official OTA catalog: `https://ota.waydro.id/{system,vendor}`, system zip from
   `system/lineage/waydroid_<arch>/<VANILLA|GAPPS>.json`, vendor zip from
   `vendor/waydroid_<arch>/<MAINLINE|HALIUM>.json`; verify zip + assembled image hashes.
+- Disk preflight: local `image.install` checks the actual `system.img`/`vendor.img` sizes on
+  the images filesystem; daemon downloads check manifest/archive sizes on the cache filesystem.
 - CLI `image list` shows the official catalog and installed state; `image download
   --android-version 13 --variant gapps` downloads and installs; `--url` installs any zip.
 - Private downloader: `https://`/`file://`, `curl` resume, size limit and sha256; CLI
-  `image install --url`. Disk preflight and older-build selection are pending. Rootd never
-  has network.
+  `image install --url`. Older-build selection is pending. Rootd never has network.
 - Remove unused image; in-use/runtime-required images are refused. The current live host has
   one image bundle, so mixed A/B + C–G acceptance is not represented.
 

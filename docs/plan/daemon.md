@@ -20,11 +20,12 @@ All messages are one NDJSON line, max 1 MiB, first command `hello`.
 
 `bdroidd`: `hello`, `daemon.status`, `instance.list/create`, `container.start/stop`,
 `session.start`, `adb.start/stop/connect/install/uninstall/shell`, `translator.apply/remove`,
-`runtime.list/use/rollback`, `image.list/catalog/download/download_official/use`.
+`runtime.list/default.set/use/rollback`, `image.list/catalog/download/download_official/use`.
 
-`rootd`: `hello`, `daemon.status`, `instance.list/prepare/network/runtime`,
-`container.start/stop/status`, `runtime.list/use/rollback`, `image.list/use`,
-`translator.apply/remove`.
+`rootd`: `hello`, `daemon.status`, `instance.list/prepare/network`,
+`container.start/stop/status`, `runtime.use/rollback`, `image.use`,
+`translator.apply/remove`. Runtime/image listing and the per-instance binding view are read from
+disk by `bdroidd`; rootd keeps the writes.
 
 Admin one-shot (`bdroid-rootd admin …`, no socket path): `runtime.install/remove`,
 `image.install/remove`, `setup`, `uninstall`.
@@ -80,7 +81,7 @@ Refusals must name the missing thing and the next command (`bdroid runtime list`
 
 - `/etc/bdroid/rootd.toml` (root): `[access] uids`, bootstrap `[runtime]` python/waydroid/images,
   future `[runtimes] dir`, `[images] dir`.
-- `~/.config/bdroid/config.toml` (user): `default_runtime_id`, UI preferences, log level.
+- `~/.config/bdroid/config.toml` (user): `runtime_default`, UI preferences, log level.
 - `$BDROID_HOME/instances/<name>/instance.toml` (root): instance schema.
 - Environment only for development/tests: `BDROID_HOME`, `BDROID_RUNTIME_DIR`, `BDROID_SOCKET`,
   `BDROID_LOG`, `BDROID_NO_COLOR`, `BDROID_CATALOG_DIR`. New env vars require a reason; tests

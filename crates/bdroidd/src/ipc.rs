@@ -6,8 +6,8 @@ use bdroid_proto::{
     AdbInstallParams, AdbOpParams, AdbPackageParams, AdbShellParams, DaemonStatus, ErrorKind,
     HelloParams, HelloResult, ImageCatalogParams, ImageDownloadOfficialParams, ImageDownloadParams,
     ImageUseParams, InstanceOpParams, InstanceState, JSONRPC_VERSION, MAX_MESSAGE_BYTES,
-    PROTOCOL_VERSION, PrepareInstanceParams, Request, Response, RpcError, RuntimeRollbackParams,
-    RuntimeUseParams, TranslatorInstallParams, TranslatorRemoveParams,
+    PROTOCOL_VERSION, PrepareInstanceParams, Request, Response, RpcError, RuntimeDefaultParams,
+    RuntimeRollbackParams, RuntimeUseParams, TranslatorInstallParams, TranslatorRemoveParams,
 };
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
@@ -237,6 +237,16 @@ impl Server {
                 Ok(list) => ok(id, list),
                 Err(e) => Response::error(id, e),
             },
+            "runtime.default.set" => {
+                let params: RuntimeDefaultParams = match request.params() {
+                    Ok(params) => params,
+                    Err(e) => return Response::error(id, e),
+                };
+                match self.set_runtime_default(&params.runtime_id) {
+                    Ok(result) => ok(id, result),
+                    Err(e) => Response::error(id, e),
+                }
+            }
             "translator.apply" => {
                 let mut params: TranslatorInstallParams = match request.params() {
                     Ok(params) => params,
@@ -326,6 +336,16 @@ impl Server {
                 };
                 let start = request.method == "container.start";
                 match self.container_op(&params.name, start) {
+                    Ok(result) => ok(id, result),
+                    Err(e) => Response::error(id, e),
+                }
+            }
+            "instance.delete" => {
+                let params: bdroid_proto::InstanceDeleteParams = match request.params() {
+                    Ok(params) => params,
+                    Err(e) => return Response::error(id, e),
+                };
+                match self.delete_instance(params) {
                     Ok(result) => ok(id, result),
                     Err(e) => Response::error(id, e),
                 }
