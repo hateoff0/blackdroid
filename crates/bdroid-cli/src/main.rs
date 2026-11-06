@@ -103,7 +103,8 @@ enum CliCommand {
         /// Absolute custom userdata path.
         #[arg(long)]
         user_data: Option<String>,
-        /// Per-instance NVIDIA mode: angle (A) or native (B).
+        /// Per-instance NVIDIA mode: angle (A), native (B), glibc-shim (E),
+        /// glibc-shim-native (F) or venus (G).
         #[arg(long, value_enum)]
         gpu_mode: Option<GpuArg>,
     },
@@ -141,7 +142,8 @@ enum CliCommand {
         /// Absolute custom userdata path.
         #[arg(long)]
         user_data: Option<String>,
-        /// Per-instance NVIDIA mode: angle (A) or native (B).
+        /// Per-instance NVIDIA mode: angle (A), native (B), glibc-shim (E),
+        /// glibc-shim-native (F) or venus (G).
         #[arg(long, value_enum)]
         gpu_mode: Option<GpuArg>,
     },
@@ -194,6 +196,12 @@ enum GpuArg {
     Angle,
     /// The driver mode's own GLES, NVIDIA NVRM (mode B).
     Native,
+    /// Host glibc shim, ANGLE over the host Vulkan driver (mode E).
+    GlibcShim,
+    /// Host glibc shim with its native GL front (mode F).
+    GlibcShimNative,
+    /// Venus guest Mesa over the host render server (mode G).
+    Venus,
 }
 
 impl From<GpuArg> for GpuMode {
@@ -201,6 +209,9 @@ impl From<GpuArg> for GpuMode {
         match value {
             GpuArg::Angle => Self::Angle,
             GpuArg::Native => Self::Native,
+            GpuArg::GlibcShim => Self::GlibcShim,
+            GpuArg::GlibcShimNative => Self::GlibcShimNative,
+            GpuArg::Venus => Self::Venus,
         }
     }
 }

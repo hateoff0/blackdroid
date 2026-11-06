@@ -69,7 +69,38 @@ pub fn ensure_base_deployment_from(home: &Path, stock: &Path) -> Result<Vec<Stri
             actions.push(format!("linked {} -> {}", link.display(), source.display()));
         }
     }
+    for name in [crate::paths::NVIDIA_GLIBC_SHIM, crate::paths::NVIDIA_GUEST] {
+        link_host_asset(home, stock, name, &mut actions)?;
+    }
     Ok(actions)
+}
+
+/// Expose a host-staged GPU asset under the private root. The runtime resolves fixed
+/// conventions below `WAYDROID_ROOT`; a private root needs the same names.
+fn link_host_asset(
+    home: &Path,
+    stock: &Path,
+    name: &str,
+    actions: &mut Vec<String>,
+) -> Result<(), CoreError> {
+    let source = stock.join(name);
+    if !source.exists() {
+        return Ok(());
+    }
+    let link = home.join(name);
+    match fs::symlink_metadata(&link) {
+        Ok(meta) if meta.file_type().is_symlink() => {
+            if link.exists() {
+                return Ok(());
+            }
+            fs::remove_file(&link)?;
+        }
+        Ok(_) => return Ok(()),
+        Err(_) => {}
+    }
+    std::os::unix::fs::symlink(&source, &link)?;
+    actions.push(format!("linked {} -> {}", link.display(), source.display()));
+    Ok(())
 }
 
 #[cfg(test)]
@@ -109,5 +140,40 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn links_the_host_gpu_assets() {
+        let dir = tempfile::tempdir().unwrap();
+        let stock = dir.path().join("stock");
+        let home = dir.path().join("home");
+        fs::create_dir_all(stock.join("images")).unwrap();
+        fs::create_dir_all(stock.join("nv/guest")).unwrap();
+        fs::create_dir_all(stock.join("nvidia-glibc-shim")).unwrap();
+
+        let actions = ensure_base_deployment_from(&home, &stock).unwrap();
+        assert_eq!(fs::read_link(home.join("nv")).unwrap(), stock.join("nv"));
+        assert_eq!(
+            fs::read_link(home.join("nvidia-glibc-shim")).unwrap(),
+            stock.join("nvidia-glibc-shim")
+        );
+        assert_eq!(actions.len(), 2);
+        assert!(
+            ensure_base_deployment_from(&home, &stock)
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn skips_missing_host_gpu_assets() {
+        let dir = tempfile::tempdir().unwrap();
+        let stock = dir.path().join("stock");
+        let home = dir.path().join("home");
+        fs::create_dir_all(stock.join("images")).unwrap();
+
+        ensure_base_deployment_from(&home, &stock).unwrap();
+        assert!(!home.join("nv").exists());
+        assert!(!home.join("nvidia-glibc-shim").exists());
     }
 }

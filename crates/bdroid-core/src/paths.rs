@@ -52,6 +52,13 @@ pub fn instance_file(home: &Path, id: &str) -> PathBuf {
     instance_dir(home, id).join(INSTANCE_FILE)
 }
 
+/// Host-staged NVIDIA assets seeded into a private root: the glibc-shim link and the
+/// waydroid-nvidia guest payload (`nv/guest`).
+pub const NVIDIA_GLIBC_SHIM: &str = "nvidia-glibc-shim";
+pub const NVIDIA_GUEST: &str = "nv";
+/// The host Venus render server socket (fixed by waydroid-nvidia).
+pub const VENUS_SOCKET: &str = "/run/waydroid-venus/venus.sock";
+
 pub fn free_space(path: &Path) -> Result<u64, CoreError> {
     let stats = nix::sys::statvfs::statvfs(path).map_err(|e| {
         CoreError::Config(format!("cannot read free space of {}: {e}", path.display()))

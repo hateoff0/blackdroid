@@ -301,6 +301,12 @@ pub enum GpuMode {
     Angle,
     /// The driver mode's own GLES (NVIDIA NVRM for nvidia-prolapse).
     Native,
+    /// The host glibc shim, ANGLE over the host NVIDIA Vulkan driver (mode E).
+    GlibcShim,
+    /// The host glibc shim with its native GL front (mode F).
+    GlibcShimNative,
+    /// Venus guest Mesa over the host render server (mode G).
+    Venus,
 }
 
 /// Per-instance values written into the guest `[waydroid]` config that the patched runtime
@@ -639,6 +645,21 @@ mod tests {
         let text = toml_like(&cfg);
         assert!(text.contains("schema_version = 1"));
         assert!(text.contains("scale = \"stretch\""));
+    }
+
+    #[test]
+    fn gpu_modes_round_trip_through_json() {
+        for (mode, name) in [
+            (GpuMode::Angle, "angle"),
+            (GpuMode::Native, "native"),
+            (GpuMode::GlibcShim, "glibc_shim"),
+            (GpuMode::GlibcShimNative, "glibc_shim_native"),
+            (GpuMode::Venus, "venus"),
+        ] {
+            let value = serde_json::to_value(mode).unwrap();
+            assert_eq!(value, serde_json::json!(name));
+            assert_eq!(serde_json::from_value::<GpuMode>(value).unwrap(), mode);
+        }
     }
 
     fn toml_like(cfg: &InstanceConfig) -> String {
