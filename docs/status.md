@@ -1,6 +1,6 @@
 # Implementation status
 
-> Snapshot: 2026-10-29 · `main`. This page is the only implementation-status claim. Target
+> Snapshot: 2026-11-06 · `main`. This page is the only implementation-status claim. Target
 > contract: [`architecture.md`](architecture.md); plan: [`roadmap.md`](roadmap.md); budgets:
 > [`development.md`](development.md). Decisions: [`adr/`](adr/).
 
@@ -25,6 +25,26 @@
 
 Host: 2026-11-04, NVIDIA example-gpu, LXC 7, WDN 0.2.0-1 (`nvidia-prolapse` vendor image
 v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
+
+### 2026-11-06
+
+- The harness now knows the NVIDIA mode assets: readiness validates the official vendor image,
+  the source-root shape (`source-rm.json`), the glibc-shim root (`vendor_extra`), the F
+  native-EGL files, and the Venus guest payload plus `/run/waydroid-venus/venus.sock`; GPU
+  attribution finds graphics-only surfaceflinger PIDs through `fuser /dev/nvidiactl /dev/nvidia0`
+  (nvidia-smi omits them), and the config-node check accepts `dev/venus`/`vulkan.virtio.so` and
+  the NVIDIA nodes. `uv run pytest` is green (65 tests).
+- Live harness matrix, one instance per mode, all `ok`: E `glibc-shim`, F
+  `glibc-shim-native` and G `venus` — 19 checks each, GPU counters 3/3/2. Evidence:
+  `blackdroid-harness/evidence/2026-11-06-231246/matrix.md`.
+- Product `--gpu-mode` gained `glibc-shim` (E), `glibc-shim-native` (F) and `venus` (G). Rootd
+  writes `nvidia_driver_mode`/`nvidia_native_gl`, clears `nvidia_prolapse_install`, sets
+  `nvidia_guest_layout = 2`, seeds `nvidia-glibc-shim` and `nv` from `/var/lib/waydroid` into
+  the private root, and refuses a mode before touching the instance when its root, guest
+  payload, native-GL front or Venus socket is missing. A/B keep using `nvidia-prolapse`.
+  Live `pg-e`/`pg-f`/`pg-g` booted: E `ANGLE (NVIDIA … Vulkan …)`, F
+  `… OpenGL ES 3.2 NVIDIA <driver>`, G `ANGLE (NVIDIA … Virtio-GPU Venus …)`; all three were
+  deleted after the check and the host returned to `nvidia-prolapse`.
 
 ### 2026-11-05
 
@@ -132,10 +152,13 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
 - Per-instance GPU mode: `--gpu-mode angle` (A, `nvidia_native_gl=off`) and `native` (B,
   `nvidia_native_gl=on`) with `nvidia-prolapse` + vendor-image; `upgrade -o` regenerates the
   base prop (`ro.hardware.egl=nvrm` for native), so a fresh instance can boot in either
-  mode. Many instances can share a mode (all q1..q10 are angle); angle and native can
-  coexist because they use the same `nvidia-prolapse` root. `glibc-shim` and `venus` need
-  the different staged roots / the official vendor and are not available on this host
-  (#6/#5). Mixed GPU roots remain open in #6.
+  mode. `glibc-shim` (E) and `glibc-shim-native` (F) use the host glibc-shim root and the
+  official vendor image; `venus` (G) uses the same guest payload with the host
+  `/run/waydroid-venus/venus.sock` render server. Rootd links `nvidia-glibc-shim` and `nv`
+  from `/var/lib/waydroid` into the private root and refuses a mode whose root, guest payload,
+  native-GL front or Venus socket is missing, naming that asset. Many instances can share a
+  mode; angle and native coexist because they use the same `nvidia-prolapse` root. C/D
+  (source NVK + Rust RM) and mixed A/B + C–G remain open in #6.
 - Restarting `bdroid-rootd` keeps running guests: the unit uses `KillMode=process`, so
   supervisors and containers survive, and the new rootd re-adopts the on-disk state. Live:
   all 10 q's stayed running across a restart.
@@ -196,7 +219,7 @@ Fake-boundary evidence still covers runtime/image hash failures, tamper refusal,
 
 ## Not implemented
 
-- C–G GPU modes, mixed A/B + C–G, GPU capability resolution.
+- C/D GPU modes, mixed A/B + C–G, GPU capability resolution.
 - `bdroid-shell`, desktop UI, keymaps, F11, in-shell scaling.
 - `show-full-ui`, GPU status.
 - `install.sh`, packaged binaries, firewall/GPU setup.

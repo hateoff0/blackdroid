@@ -22,7 +22,7 @@ C1 runtime registry ─ done
 C2 runtime install/remove ─ done
 C3 instance runtime binding/use/rollback ─ live for A/B
 C4 images/binding ─ live; mixed A/B+C–G pending
-D  C–G modes / host assets ─ open
+D  E/F/G live; C/D + mixed open
 E  setup, install, uninstall ─ core live; packaging/firewall/udev open
 F  real CLI acceptance ─ core lifecycle/ADB/translator live; soak open
 G  shell, desktop, keymaps ─ open
@@ -138,6 +138,10 @@ Depends on: C3. Risks: image size/download, live `images_path` integration, NVID
 vendor image provenance.
 
 ### D — C–G GPU modes
+
+**Status:** E/F/G are live through the harness matrix and the product CLI (`--gpu-mode
+glibc-shim|glibc-shim-native|venus`); A/B keep the `nvidia-prolapse` root and coexist. C/D
+(source NVK + Rust RM) and mixed A/B + C–G across one farm remain open.
 
 **Goal.** Make C–G first-class where the host has the assets.
 
