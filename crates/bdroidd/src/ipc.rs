@@ -340,6 +340,16 @@ impl Server {
                     Err(e) => Response::error(id, e),
                 }
             }
+            "instance.prepare" => {
+                let params: PrepareInstanceParams = match request.params() {
+                    Ok(params) => params,
+                    Err(e) => return Response::error(id, e),
+                };
+                match self.prepare_instance(params) {
+                    Ok(result) => ok(id, result),
+                    Err(e) => Response::error(id, e),
+                }
+            }
             "instance.delete" => {
                 let params: bdroid_proto::InstanceDeleteParams = match request.params() {
                     Ok(params) => params,

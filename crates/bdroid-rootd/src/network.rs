@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Guest network setup and the per-instance network view.
 
-use bdroid_core::{InstanceName, instance_dir};
+use bdroid_core::InstanceName;
 use bdroid_proto::InstanceNetwork;
 use std::fs;
 use std::process::Command;
@@ -105,7 +105,7 @@ impl RootdServer {
     }
 
     fn configure_guest_ip(&self, name: &str) -> Result<(), bdroid_core::CoreError> {
-        let lxc = instance_dir(&self.home, name).join("lxc");
+        let lxc = bdroid_core::runtime_instance_dir(&self.home, name).join("lxc");
         let container = format!("waydroid-{name}");
         let config = lxc.join(&container).join("config");
         for _ in 0..100 {
@@ -206,7 +206,7 @@ impl RootdServer {
         let name = InstanceName::new(name)?;
         bdroid_core::load_instance(&self.home, name.as_str())?;
         let _ = self.configure_guest_ip(name.as_str());
-        let lxc = instance_dir(&self.home, name.as_str()).join("lxc");
+        let lxc = bdroid_core::runtime_instance_dir(&self.home, name.as_str()).join("lxc");
         let container = format!("waydroid-{}", name.as_str());
         let output = Command::new("timeout")
             .args([

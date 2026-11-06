@@ -79,7 +79,7 @@ pub fn load_instance(home: &Path, id: &str) -> Result<InstanceRecord, CoreError>
 
 /// The LXC bridge an instance is configured to use.
 pub fn instance_bridge(home: &Path, name: &str) -> Option<String> {
-    let config = crate::paths::instance_dir(home, name)
+    let config = crate::paths::runtime_instance_dir(home, name)
         .join("lxc")
         .join(format!("waydroid-{name}"))
         .join("config");
@@ -149,6 +149,7 @@ pub fn default_config(name: &InstanceName) -> InstanceConfig {
             mode: DisplayMode::Shell,
             scale: WindowScale::Stretch,
         },
+        waydroid: Default::default(),
         adb: bdroid_proto::AdbSection::default(),
         translator: bdroid_proto::ArmTranslator::None,
         runtime_id: None,

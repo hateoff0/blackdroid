@@ -66,6 +66,7 @@ impl Server {
                 params.mode,
                 params.scale,
                 runtime_id.as_deref(),
+                &params.waydroid,
             )
             .map_err(|e| RpcError::new(ErrorKind::RootdUnavailable, e.to_string()))
     }

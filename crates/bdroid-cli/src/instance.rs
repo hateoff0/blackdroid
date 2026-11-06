@@ -2,7 +2,7 @@
 //! Instance listing, session start and container operations.
 
 use bdroid_client::Client;
-use bdroid_proto::{DisplayMode, InstanceList, InstanceState, WindowScale};
+use bdroid_proto::{DisplayMode, InstanceList, InstanceState, WaydroidOptions, WindowScale};
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -47,14 +47,34 @@ pub(crate) fn create_instance(
     mode: DisplayMode,
     scale: WindowScale,
     runtime: Option<&str>,
+    waydroid: &WaydroidOptions,
     json: bool,
 ) -> Result<ExitCode, Box<dyn std::error::Error>> {
     let mut client = Client::connect(socket)?;
-    let result = client.create_instance(name, mode, scale, runtime)?;
+    let result = client.create_instance(name, mode, scale, runtime, waydroid)?;
     if json {
         println!("{}", serde_json::to_string_pretty(&result)?);
     } else {
         println!("created {}", result.id);
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+pub(crate) fn prepare_instance(
+    socket: &Path,
+    name: &str,
+    mode: DisplayMode,
+    scale: WindowScale,
+    runtime: Option<&str>,
+    waydroid: &WaydroidOptions,
+    json: bool,
+) -> Result<ExitCode, Box<dyn std::error::Error>> {
+    let mut client = Client::connect(socket)?;
+    let result = client.prepare_instance(name, mode, scale, runtime, waydroid)?;
+    if json {
+        println!("{}", serde_json::to_string_pretty(&result)?);
+    } else {
+        println!("prepared {}", result.id);
     }
     Ok(ExitCode::SUCCESS)
 }

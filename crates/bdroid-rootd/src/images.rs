@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Image catalog, binding and the persisted image view.
 
-use bdroid_core::{InstanceName, instance_dir};
+use bdroid_core::InstanceName;
 use bdroid_proto::{ImageBindingResult, ImageUseParams, InstanceState};
 use std::fs;
 
@@ -86,7 +86,7 @@ impl RootdServer {
         system: &str,
         vendor: &str,
     ) -> Result<(), bdroid_core::CoreError> {
-        let dir = instance_dir(&self.home, name);
+        let dir = bdroid_core::runtime_instance_dir(&self.home, name);
         let cfg = dir.join("waydroid.cfg");
         if !cfg.is_file() {
             return Err(bdroid_core::CoreError::Config(format!(
@@ -146,7 +146,7 @@ mod tests {
             std::fs::write(image.join("system.img"), system).unwrap();
             std::fs::write(image.join("vendor.img"), vendor).unwrap();
         }
-        let instance = home.join("instances/gaming");
+        let instance = home.join("gaming");
         std::fs::create_dir_all(&instance).unwrap();
         std::fs::write(instance.join("waydroid.cfg"), "[waydroid]\narch = x86_64\n").unwrap();
         let server = RootdServer::new(home.clone(), dir.path().join("run/rootd.sock"), vec![1000])

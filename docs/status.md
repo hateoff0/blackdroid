@@ -26,6 +26,120 @@
 Host: 2026-11-04, NVIDIA example-gpu, LXC 7, WDN 0.2.0-1 (`nvidia-prolapse` vendor image
 v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
 
+### 2026-11-05
+
+- Runtime bundle `nvidia-multi-1.6.3-mi28` (28 patches) installed and made the default: the
+  per-instance subnet allocator skips a `/24` that already has an address on the host,
+  whichever Waydroid root created it, and falls back to `10.213.1..255` after
+  `192.168.241..255`. Two roots sharing one address pool used to make dnsmasq fail with
+  `Address already in use` and abort the session before the container started.
+- Seven instances stayed running together (`q1..q7`): `q1..q4` on `192.168.250..253.0/24`,
+  `q5..q7` on `10.213.2..4.0/24`; `boot_completed=1` and ICMP on `q5`; `q2..q4` answered ADB
+  and stopping `q1` left them reachable.
+- `container.start` now waits for `id.waydro.Container-<name>` before returning. Without the
+  wait, starting several guests back to back let the session race the supervisor and report
+  `is Stopped`. With the wait installed, seven `start → session` pairs in sequence all reached
+  `running` on the first attempt.
+- Runtime bundle `nvidia-multi-1.6.3-mi29` (29 patches) adds per-instance application
+  shortcuts: `waydroid-<name>.<pkg>.desktop` with `Exec=waydroid -n <name> ...`, the instance
+  in `Name`, and per-instance icons; the default instance keeps the stock names. Before it,
+  every session wrote one `waydroid.<pkg>.desktop` without `-n` and the menu started the
+  default guest. mi29 is the default for new instances.
+- Runtime bundle `nvidia-multi-1.6.3-mi30` (30 patches) adds per-instance cgroup budgets:
+  `[waydroid] memory_limit` (MiB), `cpu_limit` (cores), `pids_limit` (threads) become
+  `lxc.cgroup2.*` in the instance's LXC config. `create`/`prepare` expose
+  `--memory-limit`/`--cpu-limit`/`--pids-limit` plus `--width/--height/--density` and
+  `--gpu-mode angle|native`; rootd writes the cfg keys and runs `waydroid upgrade -o`
+  (offline, container stopped) so `init`'s base prop and LXC config are regenerated for
+  the first boot. Live: `memory.max=2147483648`, `cpu.max=200000 100000`, `pids.max=4096`,
+  `persist.waydroid.width/height=1280/720`, `ro.sf.lcd_density=240`, boot=1. A 1 GiB cap
+  crashed `system_server` (lmkd), so the cap must cover a booting guest. The guest starts
+  on `bdroid session`; `start` alone only starts the container service.
+- Runtime bundle `nvidia-multi-1.6.3-mi31` (31 patches) decouples the bridge name from the
+  instance name: `waydroid-<name>` when it fits IFNAMSIZ, otherwise a stable
+  `waydroid-<6 hex>` alias; the long name stays for the container, D-Bus and state paths.
+  Instance names up to 32 now work without breaking networking. mi31 is the default for new
+  instances.
+- Runtime bundle `nvidia-multi-1.6.3-mi32` (32 patches) expands the host-checked subnet pool:
+  `192.168.241..255`, `10.213.*`, `10.16..31.*` — 4350 /24s. The instance count is bounded by
+  RAM/VRAM, not the pool; netns remains the way to stop spending a host-visible /24 per
+  instance. mi32 is the default for new instances.
+- Runtime bundle `nvidia-multi-1.6.3-mi33` (33 patches): a named start removes that
+  instance's stale binderfs mount and dangling `/dev/*-<name>` links before probing the
+  drivers (unless the container is RUNNING/FROZEN), so a recreate no longer fails with
+  `gbinder: Can't open /dev/binder-<name>: Permission denied`. mi33 is the default for new
+  instances.
+- Runtime bundle `nvidia-multi-1.6.3-mi34` (34 patches): a named guest reports its own
+  `ro.product.waydroid.name` and `ro.waydroid.instance`; the default keeps the host-derived
+  name. Every guest used to show `WayDroid-x86-64-Device`. mi34 is the default for new
+  instances.
+- Runtime bundle `nvidia-multi-1.6.3-mi35` (35 patches): the session honors
+  `[waydroid] user_data` (the subdir bound as `/data`), so a create through sudo and a desktop
+  session with a different `XDG_DATA_HOME` use the recorded path; an absent key keeps the
+  XDG-derived path. Rootd does not write the key yet. mi35 is the default for new instances.
+- Runtime bundle `nvidia-multi-1.6.3-mi36` (36 patches): image writes are serialised
+  host-wide by a flock under `/run/waydroid-images.lock` around `images.get`/`replace`, so a
+  base init/upgrade writer and a named reader cannot rewrite the shared `system.img`/`vendor.img`
+  under each other. mi36 is the default for new instances.
+- Runtime bundle `nvidia-multi-1.6.3-mi37` (37 patches): `[waydroid] width/height` become
+  `persist.waydroid.width/height` and `lcd_density` becomes `ro.sf.lcd_density`, so a guest
+  can keep a fixed display instead of following the host window. mi37 is the default for new
+  instances.
+- Runtime bundle `nvidia-multi-1.6.3-mi38` (38 patches): `[waydroid] data_size` (MiB) mounts a
+  per-instance ext4 `data.img` over the session data dir; stop/delete unmount it and Android
+  gets ENOSPC at the cap. mi38 is the default for new instances.
+- Runtime bundle `nvidia-multi-1.6.3-mi39` (39 patches): `waydroid-container@.service`
+  (system) and `waydroid-session@.service` (user) autostart a named instance; the default
+  keeps the stock container service. mi39 is the default for new instances.
+- Runtime bundles `nvidia-multi-1.6.3-mi40`/`mi41` (40/41 patches): shared-image init now
+  inherits the host NVIDIA deployment (0040), and the gated vendor image is accepted through a
+  symlink under a private root (0041). With the product base cfg seeded from the host
+  deployment and `/var/lib/bdroid/images/vendor.img` pointing at the host-gated image, q10
+  booted with GLES `ANGLE (NVIDIA … NVK)` and ADB `shell` returned 1.
+- `bdroid prepare <name> [--memory-limit N] [--cpu-limit N] [--pids-limit N] [--width N]
+  [--height N] [--density N] [--data-size MiB] [--user-data PATH]` (CLI + daemon
+  `instance.prepare`) re-runs rootd prepare, writes `[waydroid]` into the instance cfg and
+  runs `waydroid upgrade -o`; rootd seeds a private root's base cfg from
+  `/var/lib/waydroid/waydroid.cfg` when it is absent. All
+  q1..q10 were rebound to mi41 and prepared: all ten run, q1 and q10 render ANGLE/NVK, and
+  ADB `shell` for q1 returned 1. The rebuilt CLI also exposes the existing `delete`
+  (`delete gaming-long-name` removed the tree).
+- The vendor image path is owned by `bdroid setup`/`doctor`: the setup seeds the private base
+  cfg from the stock and links `images/vendor.img` to the host-gated stock (the runtime's
+  `check_vendor_image` compares by inode) and `images/system.img` to the local image set; the
+  doctor's `image-base` check flags a missing/dangling link. Live: removing the link fails the
+  doctor, `bdroid-rootd admin setup` recreates it, the doctor passes.
+- The image set's own vendor is repaired too: `local-a13/vendor.img` was a copy of the host
+  stock, so the samefile gate would refuse an `image use`; the setup now hardlinks it to the
+  stock (same inode, `use_image` still sees a regular file) and rewrites `image.toml` to the
+  actual size/sha256. The doctor's `image-set` check verifies size+hash. Live: `image-set`
+  failed before setup, passed after; the set and `/var/lib/waydroid/images/vendor.img` share
+  inode 17586001.
+- The runtime's required system set is installed by setup: `official-a13` links the stock
+  system and the host-gated vendor (hardlinks, no 1.8 GiB copy) and carries a manifest; the
+  doctor's `image-official` check verifies the system size and vendor size/hash. Live:
+  `image list --installed` shows `local-a13` (VANILLA) and `official-a13` (GAPPS); setup
+  created it, the doctor passed.
+- `bdroid image use <name> official-a13 --vendor local-a13` now works end-to-end: the view
+  links the official system and the local vendor, `validate_instance_images` checks the view
+  at the runtime dir (it previously looked under `instances/<name>/` and rejected a valid
+  view), and the instance boots with ANGLE/NVK (boot=1). Two instances (img2/img3) bound
+  concurrently also boot; the q's continue on the base links.
+- `data_size` mounts a fixed ext4 over the guest data dir and the product stages the ADB key
+  inside it. Live: a fresh 2 GiB create boots (boot=1, `/data` = the loop image, ANGLE
+  NVIDIA/NVK, ADB key inside). Earlier "does not start" runs were missing `bdroid session`:
+  `container start` only starts the service; the session's D-Bus `Start` boots the guest.
+- Per-instance GPU mode: `--gpu-mode angle` (A, `nvidia_native_gl=off`) and `native` (B,
+  `nvidia_native_gl=on`) with `nvidia-prolapse` + vendor-image; `upgrade -o` regenerates the
+  base prop (`ro.hardware.egl=nvrm` for native), so a fresh instance can boot in either
+  mode. Many instances can share a mode (all q1..q10 are angle); angle and native can
+  coexist because they use the same `nvidia-prolapse` root. `glibc-shim` and `venus` need
+  the different staged roots / the official vendor and are not available on this host
+  (#6/#5). Mixed GPU roots remain open in #6.
+- Restarting `bdroid-rootd` keeps running guests: the unit uses `KillMode=process`, so
+  supervisors and containers survive, and the new rootd re-adopts the on-disk state. Live:
+  all 10 q's stayed running across a restart.
+
 ### 2026-11-04
 
 - `bdroid setup` re-ran from the current tree: binaries staged, udmabuf udev rule active
@@ -97,7 +211,11 @@ Fake-boundary evidence still covers runtime/image hash failures, tamper refusal,
 - Rootd socket is 0666 + uid allowlist; target is 0660/group and tighter path confinement.
 - ADB key staging assumes `~/.android/adbkey.pub` and `~/.local/share/waydroid-<name>`; custom XDG paths are not covered.
 - Static IP uses bridge gateway + 1; multi-guest-per-bridge is not supported.
-- Three concurrent instances are verified on the development host; four break ADB after one
-  stops and five guests die during concurrent boot. Raise this only with host-side evidence.
+- Ten product instances (q1..q10) ran together on the development host, plus a harness set;
+  the product instances span the legacy `/24`s and `10.213.x`. The count is bounded by
+  RAM/VRAM and the `/24` pools, not by 15;
+  per-instance netns is still the way to stop spending a host-visible `/24` per instance.
+- `bdroid prepare` re-applies the prepared display mode/scale (defaults `shell`/`stretch`);
+  pass `--mode`/`--scale` for a non-default instance.
 - `waydroid`/LXC output is not fully structured; some failures still require `lxc-attach`.
 - `cargo deny` may fail offline when the advisory DB cannot be fetched.

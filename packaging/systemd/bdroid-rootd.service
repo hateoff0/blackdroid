@@ -8,6 +8,10 @@ ConditionPathExists=/etc/bdroid/rootd.toml
 Type=simple
 ExecStart=/usr/bin/bdroid-rootd
 Restart=on-failure
+# Container supervisors and lxc-start are children of rootd; a restart/upgrade must not
+# tear down running guests. Only the rootd process is stopped; the new rootd re-adopts state.
+KillMode=process
+TimeoutStopSec=30
 NoNewPrivileges=yes
 # Waydroid mounts binderfs/LXC state in the host namespace; a private
 # ProtectSystem/PrivateTmp namespace hides those mounts from the user session.

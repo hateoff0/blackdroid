@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! ARM translator bundles and their managed properties.
 
-use bdroid_core::{InstanceName, instance_dir};
+use bdroid_core::InstanceName;
 use bdroid_proto::{ArmTranslator, InstanceState, TranslatorInstallParams, TranslatorResult};
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -143,7 +143,7 @@ impl RootdServer {
         } else {
             source.clone()
         };
-        let instance = instance_dir(&self.home, name.as_str());
+        let instance = bdroid_core::runtime_instance_dir(&self.home, name.as_str());
         let overlay = instance.join("overlay/system");
         fs::create_dir_all(&overlay)?;
         let mut files = Vec::new();
@@ -199,7 +199,8 @@ impl RootdServer {
         name: &str,
     ) -> Result<TranslatorResult, bdroid_core::CoreError> {
         let name = InstanceName::new(name)?;
-        let marker_path = instance_dir(&self.home, name.as_str()).join(".bdroid-translator.toml");
+        let marker_path = bdroid_core::runtime_instance_dir(&self.home, name.as_str())
+            .join(".bdroid-translator.toml");
         let marker = match fs::read_to_string(&marker_path) {
             Ok(text) => toml::from_str::<TranslatorMarker>(&text)
                 .map_err(|e| bdroid_core::CoreError::Toml(e.to_string()))?,
@@ -212,7 +213,7 @@ impl RootdServer {
             }
             Err(e) => return Err(e.into()),
         };
-        let instance = instance_dir(&self.home, name.as_str());
+        let instance = bdroid_core::runtime_instance_dir(&self.home, name.as_str());
         let overlay = instance.join("overlay/system");
         for relative in &marker.files {
             let path = overlay.join(relative);
@@ -255,16 +256,14 @@ mod tests {
     fn applies_and_removes_a_local_translator_bundle() {
         let dir = tempfile::tempdir().unwrap();
         let home = dir.path().join("home");
-        let instance = home.join("instances/gaming");
+        let instance = home.join("gaming");
+        let meta = home.join("instances/gaming");
         std::fs::create_dir_all(&instance).unwrap();
+        std::fs::create_dir_all(&meta).unwrap();
         let mut cfg =
             bdroid_core::default_config(&bdroid_core::InstanceName::new("gaming").unwrap());
         cfg.adb.port = 5555;
-        std::fs::write(
-            instance.join("instance.toml"),
-            toml::to_string(&cfg).unwrap(),
-        )
-        .unwrap();
+        std::fs::write(meta.join("instance.toml"), toml::to_string(&cfg).unwrap()).unwrap();
         std::fs::write(
             instance.join("waydroid.cfg"),
             "[waydroid]\nmount_overlays = True\n\n[properties]\nold = 1\n",

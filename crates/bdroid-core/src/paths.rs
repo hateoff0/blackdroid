@@ -38,6 +38,12 @@ pub fn instances_dir(home: &Path) -> PathBuf {
     home.join("instances")
 }
 
+/// Root-owned runtime state for a named instance (`$WAYDROID_ROOT/<name>`: cfg, lxc,
+/// rootfs, logs). Product metadata (`instance.toml`) stays under `instances_dir`.
+pub fn runtime_instance_dir(home: &Path, id: &str) -> PathBuf {
+    home.join(id)
+}
+
 pub fn instance_dir(home: &Path, id: &str) -> PathBuf {
     instances_dir(home).join(id)
 }

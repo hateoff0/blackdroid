@@ -234,6 +234,8 @@ pub struct PrepareInstanceParams {
     /// rootd applies its bootstrap runtime.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub runtime_id: Option<String>,
+    #[serde(default)]
+    pub waydroid: WaydroidOptions,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -291,11 +293,53 @@ pub enum ArmTranslator {
     Libhoudini,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GpuMode {
+    /// ANGLE on the NVK Vulkan HAL (the stock deployment's default).
+    #[default]
+    Angle,
+    /// The driver mode's own GLES (NVIDIA NVRM for nvidia-prolapse).
+    Native,
+}
+
+/// Per-instance values written into the guest `[waydroid]` config that the patched runtime
+/// reads: cgroup caps, a fixed display, and userdata. Absent fields leave the runtime default.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WaydroidOptions {
+    /// cgroup memory cap, MiB.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_limit_mib: Option<u32>,
+    /// cgroup CPU cap, whole cores.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cpu_limit: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pids_limit: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lcd_density: Option<u32>,
+    /// Optional fixed-size ext4 userdata image, MiB.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data_size_mib: Option<u32>,
+    /// Absolute custom userdata path.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user_data: Option<String>,
+    /// Per-instance NVIDIA mode: angle (A) leaves `nvidia_native_gl=off`, native (B) sets
+    /// `nvidia_native_gl=on`; both keep `nvidia-prolapse` with the gated vendor image.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gpu_mode: Option<GpuMode>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InstanceConfig {
     pub schema_version: u32,
     pub instance: InstanceSection,
     pub display: DisplaySection,
+    #[serde(default)]
+    pub waydroid: WaydroidOptions,
     #[serde(default)]
     pub adb: AdbSection,
     #[serde(default)]
@@ -548,6 +592,7 @@ impl InstanceConfig {
                 mode: DisplayMode::Shell,
                 scale: WindowScale::Stretch,
             },
+            waydroid: WaydroidOptions::default(),
             adb: AdbSection::default(),
             translator: ArmTranslator::None,
             runtime_id: None,

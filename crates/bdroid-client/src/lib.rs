@@ -20,6 +20,7 @@ use std::path::{Path, PathBuf};
 
 use serde::de::DeserializeOwned;
 
+use bdroid_proto::WaydroidOptions;
 use bdroid_proto::{
     AdbInstallParams, AdbOpParams, AdbOutput, AdbPackageParams, AdbResult, AdbShellParams,
     DaemonStatus, DisplayMode, ErrorKind, HelloParams, HelloResult, ImageBindingResult,
@@ -132,8 +133,9 @@ impl Client {
         mode: DisplayMode,
         scale: WindowScale,
         runtime: Option<&str>,
+        waydroid: &WaydroidOptions,
     ) -> Result<PrepareInstanceResult, ClientError> {
-        self.instance_call("instance.prepare", name, mode, scale, runtime)
+        self.instance_call("instance.prepare", name, mode, scale, runtime, waydroid)
     }
 
     pub fn create_instance(
@@ -142,8 +144,9 @@ impl Client {
         mode: DisplayMode,
         scale: WindowScale,
         runtime: Option<&str>,
+        waydroid: &WaydroidOptions,
     ) -> Result<PrepareInstanceResult, ClientError> {
-        self.instance_call("instance.create", name, mode, scale, runtime)
+        self.instance_call("instance.create", name, mode, scale, runtime, waydroid)
     }
 
     pub fn delete_instance(
@@ -359,12 +362,14 @@ impl Client {
         mode: DisplayMode,
         scale: WindowScale,
         runtime: Option<&str>,
+        waydroid: &WaydroidOptions,
     ) -> Result<PrepareInstanceResult, ClientError> {
         let params = PrepareInstanceParams {
             name: name.to_owned(),
             mode,
             scale,
             runtime_id: runtime.map(str::to_owned),
+            waydroid: waydroid.clone(),
         };
         let value = serde_json::to_value(params).map_err(ClientError::Json)?;
         let response = self.call(method, Some(value))?;

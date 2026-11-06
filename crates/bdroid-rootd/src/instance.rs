@@ -28,6 +28,7 @@ impl RootdServer {
     ) -> Result<PrepareInstanceResult, bdroid_core::CoreError> {
         let name = InstanceName::new(&params.name)?;
         self.log("instance.prepare.start", name.as_str());
+        self.ensure_base_cfg();
         let runtime_id = match params.runtime_id.as_deref() {
             Some(id) => {
                 bdroid_core::load_runtime_manifest(&self.runtimes_dir, id).map_err(|e| {
@@ -54,6 +55,7 @@ impl RootdServer {
         let mut config = default_config(&name);
         config.display.mode = params.mode;
         config.display.scale = params.scale;
+        config.waydroid = params.waydroid.clone();
         config.adb.port = self.allocate_adb_port(name.as_str())?;
         config.runtime_id = runtime_id;
         config.runtime = if config.runtime_id.is_none() {
@@ -79,6 +81,24 @@ impl RootdServer {
             Ok(runtime) => {
                 self.log("instance.prepare.init", name.as_str());
                 self.init_runtime(&runtime, name.as_str())?;
+                // The host suspend must not freeze a guest; without a base cfg the tools
+                // default is `freeze`, which looks exactly like a dead instance.
+                let cfg = bdroid_core::runtime_instance_dir(&self.home, name.as_str())
+                    .join("waydroid.cfg");
+                if cfg.is_file() {
+                    self.apply_waydroid_options(&cfg, &config.waydroid)?;
+                    bdroid_core::set_cfg_value(&cfg, "waydroid", "suspend_action", "none")?;
+                } else {
+                    self.log("instance.suspend.no_cfg", name.as_str());
+                }
+                if let Some(size) = config.waydroid.data_size_mib {
+                    self.prepare_data_image(name.as_str(), size)?;
+                }
+                // Regenerate the base prop and LXC config from the keys just written;
+                // `upgrade -o` is offline and runs with the container stopped. Without it a
+                // fresh guest keeps the stock ANGLE prop and the nvidia_native_gl=on request
+                // is refused, and the cgroup caps never reach the first boot.
+                self.upgrade_runtime(&runtime, name.as_str())?;
             }
             Err(e) if config.runtime_id.is_none() && self.runtime.is_none() => {
                 let _ = e;
@@ -90,6 +110,78 @@ impl RootdServer {
             id: name.as_str().to_owned(),
             name: name.as_str().to_owned(),
         })
+    }
+
+    /// Describe the host NVIDIA deployment for a private root.
+    ///
+    /// A named instance inherits the mode from the base cfg; a fresh private root (the product
+    /// uses /var/lib/bdroid) has none, so copy the stock root's base cfg once, pointing the
+    /// paths at this root. The stock root is the host deployment written by waydroid-nvidia-setup.
+    fn ensure_base_cfg(&self) {
+        match bdroid_core::ensure_base_deployment(&self.home) {
+            Ok(actions) => {
+                for action in actions {
+                    self.log("deployment.ensure", &action);
+                }
+            }
+            Err(e) => self.log("deployment.ensure.failed", &e.to_string()),
+        }
+    }
+
+    /// Write the per-instance keys the patched runtime reads. Empty values unset a key so a
+    /// re-prepare with fewer options does not keep the old cap.
+    fn apply_waydroid_options(
+        &self,
+        cfg: &Path,
+        options: &bdroid_proto::WaydroidOptions,
+    ) -> Result<(), bdroid_core::CoreError> {
+        if let Some(path) = &options.user_data
+            && !path.starts_with('/')
+        {
+            return Err(bdroid_core::CoreError::Config(format!(
+                "user_data must be an absolute path, got {path:?}"
+            )));
+        }
+        for (key, value) in [
+            ("memory_limit", options.memory_limit_mib),
+            ("cpu_limit", options.cpu_limit),
+            ("pids_limit", options.pids_limit),
+            ("width", options.width),
+            ("height", options.height),
+            ("lcd_density", options.lcd_density),
+            ("data_size", options.data_size_mib),
+        ] {
+            let value = match value {
+                Some(0) => {
+                    return Err(bdroid_core::CoreError::Config(format!(
+                        "{key} must be a positive integer"
+                    )));
+                }
+                Some(value) => value.to_string(),
+                None => String::new(),
+            };
+            bdroid_core::set_cfg_value(cfg, "waydroid", key, &value)?;
+        }
+        bdroid_core::set_cfg_value(
+            cfg,
+            "waydroid",
+            "user_data",
+            options.user_data.as_deref().unwrap_or(""),
+        )?;
+        if let Some(mode) = options.gpu_mode {
+            let gl = match mode {
+                bdroid_proto::GpuMode::Angle => "off",
+                bdroid_proto::GpuMode::Native => "on",
+            };
+            for (key, value) in [
+                ("nvidia_driver_mode", "nvidia-prolapse"),
+                ("nvidia_native_gl", gl),
+                ("nvidia_prolapse_install", "vendor-image"),
+            ] {
+                bdroid_core::set_cfg_value(cfg, "waydroid", key, value)?;
+            }
+        }
+        Ok(())
     }
 
     pub(crate) fn delete_instance(
@@ -118,6 +210,11 @@ impl RootdServer {
             self.kill_stale(name.as_str(), true);
         }
         let bridge = bdroid_core::instance_bridge(&self.home, name.as_str());
+        if status.state == bdroid_proto::InstanceState::Stopped && bridge.is_some() {
+            // A stopped instance can still have a bridge and its dnsmasq (for example after
+            // an interrupted run). `container stop` runs waydroid-net.sh stop, which kills it.
+            let _ = self.container(name.as_str(), false);
+        }
         if bridge.is_some() {
             self.bridge_rules(name.as_str(), false);
         }
@@ -146,6 +243,15 @@ impl RootdServer {
         }
         let _ = fs::remove_file(self.home.join(".octets").join(name.as_str()));
         fs::remove_dir_all(&dir)?;
+        let runtime_dir = bdroid_core::runtime_instance_dir(&self.home, name.as_str());
+        for mount in [
+            runtime_dir.join("rootfs/vendor/waydroid.prop"),
+            runtime_dir.join("rootfs/vendor"),
+            runtime_dir.join("rootfs"),
+        ] {
+            let _ = Command::new("umount").arg("-l").arg(mount).status();
+        }
+        let _ = fs::remove_dir_all(&runtime_dir);
         if let Ok(Some(user)) = User::from_uid(Uid::from_raw(uid)) {
             let data = user
                 .dir
@@ -211,10 +317,7 @@ impl RootdServer {
             }
         }
         for file in ["system.img", "vendor.img"] {
-            let view = self
-                .home
-                .join("instances")
-                .join(&config.instance.name)
+            let view = bdroid_core::runtime_instance_dir(&self.home, &config.instance.name)
                 .join(".bdroid-images")
                 .join(file);
             if !view.is_file() {
@@ -305,6 +408,25 @@ mod tests {
     use crate::test_support::*;
     use bdroid_proto::{DisplayMode, WindowScale};
     use bdroid_proto::{ErrorKind, PrepareInstanceResult, Request};
+
+    #[test]
+    fn seeds_a_private_base_cfg_from_the_host_deployment() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        let stock = dir.path().join("stock");
+        std::fs::create_dir_all(stock.join("images")).unwrap();
+        std::fs::create_dir_all(home.join("images")).unwrap();
+        std::fs::write(
+            stock.join("waydroid.cfg"),
+            "[waydroid]\nimages_path = /var/lib/waydroid/images\nnvidia_driver_mode = nvidia-prolapse\n",
+        )
+        .unwrap();
+        let actions = bdroid_core::ensure_base_deployment_from(&home, &stock).unwrap();
+        let text = std::fs::read_to_string(home.join("waydroid.cfg")).unwrap();
+        assert!(text.contains(&format!("images_path = {}/images", home.display())));
+        assert!(text.contains("nvidia_driver_mode = nvidia-prolapse"));
+        assert_eq!(actions.len(), 1);
+    }
 
     #[test]
     fn prepare_writes_a_validated_instance_file() {
@@ -446,6 +568,60 @@ mod tests {
         let policy = std::fs::read_to_string(dir.path().join("bdroid-live.conf")).unwrap();
         assert!(policy.contains("id.waydro.Container-live"));
         assert!(policy.contains("user=\"root\""));
+    }
+
+    #[test]
+    fn applies_waydroid_options_to_the_instance_cfg() {
+        let dir = tempfile::tempdir().unwrap();
+        let cfg = dir.path().join("waydroid.cfg");
+        std::fs::write(&cfg, "[waydroid]\nfoo = 1\n").unwrap();
+        let home = dir.path().join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        let server = crate::RootdServer::new(home, dir.path().join("run/sock"), vec![1000]);
+        server
+            .apply_waydroid_options(
+                &cfg,
+                &bdroid_proto::WaydroidOptions {
+                    memory_limit_mib: Some(1024),
+                    cpu_limit: Some(2),
+                    pids_limit: Some(512),
+                    width: Some(1280),
+                    height: Some(720),
+                    lcd_density: Some(240),
+                    data_size_mib: Some(2048),
+                    user_data: None,
+                    gpu_mode: Some(bdroid_proto::GpuMode::Native),
+                },
+            )
+            .unwrap();
+        let text = std::fs::read_to_string(&cfg).unwrap();
+        for (key, value) in [
+            ("memory_limit", "1024"),
+            ("cpu_limit", "2"),
+            ("pids_limit", "512"),
+            ("width", "1280"),
+            ("height", "720"),
+            ("lcd_density", "240"),
+            ("data_size", "2048"),
+            ("nvidia_driver_mode", "nvidia-prolapse"),
+            ("nvidia_native_gl", "on"),
+            ("nvidia_prolapse_install", "vendor-image"),
+        ] {
+            assert!(text.contains(&format!("{key} = {value}")), "{text}");
+        }
+        assert!(text.contains("user_data ="));
+        assert!(text.contains("foo = 1"));
+        assert!(
+            server
+                .apply_waydroid_options(
+                    &cfg,
+                    &bdroid_proto::WaydroidOptions {
+                        memory_limit_mib: Some(0),
+                        ..Default::default()
+                    },
+                )
+                .is_err()
+        );
     }
 
     #[test]

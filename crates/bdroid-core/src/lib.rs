@@ -15,6 +15,7 @@
 )]
 
 mod config;
+mod deployment;
 mod error;
 mod firewall;
 mod guest_cfg;
@@ -28,6 +29,7 @@ pub(crate) mod test_support;
 pub use config::{
     CONFIG_SCHEMA_VERSION, UserConfig, config_path, load_user_config, save_user_config,
 };
+pub use deployment::{STOCK_ROOT, ensure_base_deployment, ensure_base_deployment_from};
 pub use error::CoreError;
 pub use firewall::{FORWARD_CHAIN, INPUT_CHAIN, forward_rules, input_rules, mangle_rule};
 pub use guest_cfg::{dbus_policy, set_cfg_value, update_cfg_properties, update_prop_file};
@@ -41,7 +43,7 @@ pub use instance::{
 };
 pub use paths::{
     ensure_disk_space, ensure_private_dir, free_space, home, instance_dir, instance_file,
-    instances_dir, runtime_dir, socket_path,
+    instances_dir, runtime_dir, runtime_instance_dir, socket_path,
 };
 pub use runtime::{
     RUNTIME_SCHEMA_VERSION, RuntimeManifest, RuntimeManifestResult, RuntimePatchSet, RuntimeWdn,

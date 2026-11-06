@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Runtime binding, switching and rollback.
 
-use bdroid_core::{InstanceName, instance_dir};
+use bdroid_core::InstanceName;
 use bdroid_proto::{InstanceState, RuntimeBindingResult};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -46,6 +46,35 @@ impl RootdServer {
         })
     }
 
+    /// Rebuild the LXC config (and the per-instance props) from the cfg. `init` writes the
+    /// config before the product sets per-instance keys, so the cgroup limits only land with
+    /// this second pass. The runtime patch 0030 hooks `set_lxc_config` into `upgrade -o`.
+    pub(crate) fn upgrade_runtime(
+        &self,
+        runtime: &Runtime,
+        name: &str,
+    ) -> Result<(), bdroid_core::CoreError> {
+        let output = Command::new(&runtime.python)
+            .arg(&runtime.waydroid)
+            .arg("-n")
+            .arg(name)
+            .args(["upgrade", "-o"])
+            .env("WAYDROID_ROOT", &self.home)
+            .output()
+            .map_err(bdroid_core::CoreError::Io)?;
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+        self.log(
+            "waydroid.upgrade",
+            &format!("{name} status={:?} stderr={stderr:?}", output.status.code()),
+        );
+        if !output.status.success() {
+            return Err(bdroid_core::CoreError::Config(format!(
+                "waydroid upgrade -o failed for {name}: {stderr}"
+            )));
+        }
+        Ok(())
+    }
+
     pub(crate) fn init_runtime(
         &self,
         runtime: &Runtime,
@@ -70,7 +99,8 @@ impl RootdServer {
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
         let stdout = String::from_utf8_lossy(&output.stdout).trim().to_owned();
         let init_log = self.log_tail(name, "waydroid.log", 80);
-        let dir = instance_dir(&self.home, name);
+        let dir = bdroid_core::runtime_instance_dir(&self.home, name);
+        let _ = fs::create_dir_all(&dir);
         let _ = fs::write(dir.join("init.log"), &init_log);
         self.log(
             "waydroid.init",

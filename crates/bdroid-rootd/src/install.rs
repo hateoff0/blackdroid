@@ -243,7 +243,7 @@ pub fn install_image(bundle: &Path, images: &Path) -> Result<(), bdroid_core::Co
     result
 }
 
-fn sha256_file(path: &Path) -> Result<String, bdroid_core::CoreError> {
+pub(crate) fn sha256_file(path: &Path) -> Result<String, bdroid_core::CoreError> {
     use sha2::Digest;
     let mut file = fs::File::open(path)?;
     let mut hasher = sha2::Sha256::new();

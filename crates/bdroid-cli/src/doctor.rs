@@ -162,6 +162,88 @@ pub(crate) fn doctor(socket: &Path, json: bool) -> Result<ExitCode, Box<dyn std:
             remedy: "sudo bdroid setup".to_owned(),
         });
     }
+    let images = Path::new("/var/lib/bdroid/images");
+    let base_cfg = Path::new("/var/lib/bdroid/waydroid.cfg");
+    let system = images.join("system.img");
+    let vendor = images.join("vendor.img");
+    let vendor_target = std::fs::read_link(&vendor).ok();
+    // The host deployment is root-only, so a symlink to it does not resolve for this user;
+    // rootd re-checks the inode before it starts a guest. The doctor checks the shape.
+    let vendor_ok = match &vendor_target {
+        Some(target) => {
+            target.starts_with("/var/lib/waydroid/")
+                || target.starts_with("/var/lib/bdroid/images/")
+        }
+        None => vendor.is_file(),
+    };
+    let system_ok = system.is_symlink() || system.is_file();
+    checks.push(Check {
+        name: "image-base",
+        ok: base_cfg.is_file() && system_ok && vendor_ok,
+        detail: match (&vendor_target, system_ok) {
+            (Some(target), true) => {
+                format!("{}; vendor -> {}", base_cfg.display(), target.display())
+            }
+            (Some(target), false) => {
+                format!(
+                    "{}; system missing; vendor -> {}",
+                    base_cfg.display(),
+                    target.display()
+                )
+            }
+            (None, true) => format!("{}; vendor missing", base_cfg.display()),
+            (None, false) => format!("{}; system/vendor missing", base_cfg.display()),
+        },
+        remedy: "sudo bdroid setup".to_owned(),
+    });
+    let set = Path::new("/var/lib/bdroid/images/local-a13");
+    let set_ok =
+        match bdroid_core::load_image_manifest(Path::new("/var/lib/bdroid/images"), "local-a13") {
+            Ok(manifest) => {
+                let vendor = set.join("vendor.img");
+                let size = std::fs::metadata(&vendor)
+                    .map(|meta| meta.len())
+                    .unwrap_or_default();
+                let hash = sha256_file(&vendor).unwrap_or_default();
+                size == manifest.vendor_size && hash == manifest.vendor_sha256
+            }
+            Err(_) => false,
+        };
+    checks.push(Check {
+        name: "image-set",
+        ok: set_ok,
+        detail: format!("{} (vendor size/hash vs image.toml)", set.display()),
+        remedy: "sudo bdroid setup".to_owned(),
+    });
+    let official = Path::new("/var/lib/bdroid/images/official-a13");
+    let official_ok =
+        match bdroid_core::load_image_manifest(Path::new("/var/lib/bdroid/images"), "official-a13")
+        {
+            Ok(manifest) => {
+                let system = official.join("system.img");
+                let vendor = official.join("vendor.img");
+                let system_size = std::fs::metadata(&system)
+                    .map(|meta| meta.len())
+                    .unwrap_or_default();
+                let vendor_size = std::fs::metadata(&vendor)
+                    .map(|meta| meta.len())
+                    .unwrap_or_default();
+                let vendor_hash = sha256_file(&vendor).unwrap_or_default();
+                system_size == manifest.system_size
+                    && vendor_size == manifest.vendor_size
+                    && vendor_hash == manifest.vendor_sha256
+            }
+            Err(_) => false,
+        };
+    checks.push(Check {
+        name: "image-official",
+        ok: official_ok,
+        detail: format!(
+            "{} (system size, vendor size/hash vs image.toml)",
+            official.display()
+        ),
+        remedy: "sudo bdroid setup".to_owned(),
+    });
     let report = Doctor {
         ok: checks.iter().all(|c| c.ok),
         socket: socket.display().to_string(),
@@ -219,6 +301,21 @@ fn wayland_ready(display: Option<&str>, runtime_dir: Option<&Path>) -> bool {
 }
 
 /// `renderD*` nodes under `dri` and their driver from the DRM sysfs uevent.
+fn sha256_file(path: &Path) -> Option<String> {
+    use sha2::{Digest, Sha256};
+    let mut file = std::fs::File::open(path).ok()?;
+    let mut hasher = Sha256::new();
+    let mut buffer = [0_u8; 64 * 1024];
+    loop {
+        let read = std::io::Read::read(&mut file, &mut buffer).ok()?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+    }
+    Some(format!("{:x}", hasher.finalize()))
+}
+
 fn render_nodes(dri: &Path, drm: &Path) -> (bool, String) {
     let mut nodes = Vec::new();
     if let Ok(entries) = std::fs::read_dir(dri) {

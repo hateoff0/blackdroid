@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! `RootdServer` identity, paths, tunneled dirs and the event log.
 
-use bdroid_core::instance_dir;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use crate::config::{
     ALLOWLIST, DEFAULT_HOME, DEFAULT_IMAGES, DEFAULT_RUNTIMES, DEFAULT_SOCKET, Runtime,
@@ -23,6 +23,8 @@ pub struct RootdServer {
     pub(crate) dbus_dir: Option<PathBuf>,
     pub(crate) port_lock: Arc<Mutex<()>>,
     pub(crate) version: String,
+    /// How long `container.start` waits for the supervisor's bus name; tests set zero.
+    pub(crate) bus_wait: Duration,
 }
 
 impl RootdServer {
@@ -46,6 +48,7 @@ impl RootdServer {
             dbus_dir: None,
             port_lock: Arc::new(Mutex::new(())),
             version: env!("CARGO_PKG_VERSION").to_owned(),
+            bus_wait: Duration::from_secs(20),
         }
     }
 
@@ -76,6 +79,12 @@ impl RootdServer {
         self
     }
 
+    #[cfg(test)]
+    pub(crate) fn with_bus_wait(mut self, wait: Duration) -> Self {
+        self.bus_wait = wait;
+        self
+    }
+
     pub fn with_dbus_dir(mut self, dir: PathBuf) -> Self {
         self.dbus_dir = Some(dir);
         self
@@ -98,7 +107,7 @@ impl RootdServer {
     }
 
     pub(crate) fn log_tail(&self, name: &str, file: &str, lines: usize) -> String {
-        let path = instance_dir(&self.home, name).join(file);
+        let path = bdroid_core::runtime_instance_dir(&self.home, name).join(file);
         let text = fs::read_to_string(path).unwrap_or_default();
         let mut tail: Vec<&str> = text.lines().rev().take(lines).collect();
         tail.reverse();

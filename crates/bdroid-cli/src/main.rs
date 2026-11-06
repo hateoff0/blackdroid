@@ -21,7 +21,7 @@ mod instance;
 mod runtime;
 mod translator;
 
-use bdroid_proto::{ArmTranslator, DisplayMode, WindowScale};
+use bdroid_proto::{ArmTranslator, DisplayMode, GpuMode, WaydroidOptions, WindowScale};
 use clap::{Parser, Subcommand, ValueEnum};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -32,7 +32,9 @@ use crate::doctor::{daemon_status, doctor};
 use crate::images::{
     ImageInstallOptions, download_official_image, install_image, list_image_catalog, use_image,
 };
-use crate::instance::{container_op, create_instance, delete_instance, list_instances, session};
+use crate::instance::{
+    container_op, create_instance, delete_instance, list_instances, prepare_instance, session,
+};
 use crate::runtime::{
     ensure_not_default, list_runtimes, rollback_runtime, set_runtime_default, use_runtime,
 };
@@ -77,6 +79,71 @@ enum CliCommand {
         /// Runtime bundle id; defaults to the user default, then rootd's bootstrap.
         #[arg(long)]
         runtime: Option<String>,
+        /// cgroup memory cap, MiB.
+        #[arg(long)]
+        memory_limit: Option<u32>,
+        /// cgroup CPU cap, whole cores.
+        #[arg(long)]
+        cpu_limit: Option<u32>,
+        /// cgroup process/thread cap.
+        #[arg(long)]
+        pids_limit: Option<u32>,
+        /// Fixed guest display width.
+        #[arg(long)]
+        width: Option<u32>,
+        /// Fixed guest display height.
+        #[arg(long)]
+        height: Option<u32>,
+        /// Fixed guest display density (dpi).
+        #[arg(long)]
+        density: Option<u32>,
+        /// Fixed-size ext4 userdata image, MiB.
+        #[arg(long)]
+        data_size: Option<u32>,
+        /// Absolute custom userdata path.
+        #[arg(long)]
+        user_data: Option<String>,
+        /// Per-instance NVIDIA mode: angle (A) or native (B).
+        #[arg(long, value_enum)]
+        gpu_mode: Option<GpuArg>,
+    },
+    /// Re-run prepare for an existing instance (migration after a runtime/base update).
+    Prepare {
+        name: String,
+        #[arg(long, value_enum, default_value_t = ModeArg::Shell)]
+        mode: ModeArg,
+        #[arg(long, value_enum, default_value_t = ScaleArg::Stretch)]
+        scale: ScaleArg,
+        /// Runtime bundle id; defaults to the user default, then rootd's bootstrap.
+        #[arg(long)]
+        runtime: Option<String>,
+        /// cgroup memory cap, MiB.
+        #[arg(long)]
+        memory_limit: Option<u32>,
+        /// cgroup CPU cap, whole cores.
+        #[arg(long)]
+        cpu_limit: Option<u32>,
+        /// cgroup process/thread cap.
+        #[arg(long)]
+        pids_limit: Option<u32>,
+        /// Fixed guest display width.
+        #[arg(long)]
+        width: Option<u32>,
+        /// Fixed guest display height.
+        #[arg(long)]
+        height: Option<u32>,
+        /// Fixed guest display density (dpi).
+        #[arg(long)]
+        density: Option<u32>,
+        /// Fixed-size ext4 userdata image, MiB.
+        #[arg(long)]
+        data_size: Option<u32>,
+        /// Absolute custom userdata path.
+        #[arg(long)]
+        user_data: Option<String>,
+        /// Per-instance NVIDIA mode: angle (A) or native (B).
+        #[arg(long, value_enum)]
+        gpu_mode: Option<GpuArg>,
     },
     /// Delete an instance: container, bridges, firewall rules, binderfs and the data dir.
     Delete {
@@ -119,6 +186,23 @@ enum CliCommand {
 enum ModeArg {
     Shell,
     Direct,
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum GpuArg {
+    /// ANGLE on the NVK Vulkan HAL (mode A).
+    Angle,
+    /// The driver mode's own GLES, NVIDIA NVRM (mode B).
+    Native,
+}
+
+impl From<GpuArg> for GpuMode {
+    fn from(value: GpuArg) -> Self {
+        match value {
+            GpuArg::Angle => Self::Angle,
+            GpuArg::Native => Self::Native,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -312,12 +396,65 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
             mode,
             scale,
             runtime,
+            memory_limit,
+            cpu_limit,
+            pids_limit,
+            width,
+            height,
+            density,
+            data_size,
+            user_data,
+            gpu_mode,
         } => create_instance(
             &socket,
             &name,
             mode.into(),
             scale.into(),
             runtime.as_deref(),
+            &WaydroidOptions {
+                memory_limit_mib: memory_limit,
+                cpu_limit,
+                pids_limit,
+                width,
+                height,
+                lcd_density: density,
+                data_size_mib: data_size,
+                user_data,
+                gpu_mode: gpu_mode.map(Into::into),
+            },
+            cli.json,
+        ),
+        CliCommand::Prepare {
+            name,
+            mode,
+            scale,
+            runtime,
+            memory_limit,
+            cpu_limit,
+            pids_limit,
+            width,
+            height,
+            density,
+            data_size,
+            user_data,
+            gpu_mode,
+        } => prepare_instance(
+            &socket,
+            &name,
+            mode.into(),
+            scale.into(),
+            runtime.as_deref(),
+            &WaydroidOptions {
+                memory_limit_mib: memory_limit,
+                cpu_limit,
+                pids_limit,
+                width,
+                height,
+                lcd_density: density,
+                data_size_mib: data_size,
+                user_data,
+                gpu_mode: gpu_mode.map(Into::into),
+            },
             cli.json,
         ),
         CliCommand::Delete { name, force } => delete_instance(&socket, &name, force, cli.json),
