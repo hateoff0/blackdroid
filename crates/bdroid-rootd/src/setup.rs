@@ -21,6 +21,8 @@ pub struct SetupPaths {
     pub install_dir: PathBuf,
     pub udev_rules: PathBuf,
     pub user_enable: PathBuf,
+    pub cli_source: Option<PathBuf>,
+    pub cli_target: PathBuf,
 }
 
 impl Default for SetupPaths {
@@ -36,6 +38,8 @@ impl Default for SetupPaths {
             install_dir: PathBuf::from("/usr/libexec/bdroid"),
             udev_rules: PathBuf::from("/etc/udev/rules.d"),
             user_enable: PathBuf::from("/etc/systemd/user/default.target.wants/bdroidd.service"),
+            cli_source: None,
+            cli_target: PathBuf::from("/usr/local/bin/bdroid"),
         }
     }
 }
@@ -106,29 +110,19 @@ pub fn setup(uid: u32, paths: &SetupPaths) -> Result<Vec<String>, bdroid_core::C
     actions.push(format!("allowlist: {}", config.display()));
 
     fs::create_dir_all(&paths.install_dir)?;
-    let rootd_binary = paths.install_dir.join("bdroid-rootd");
-    let daemon_binary = paths.install_dir.join("bdroidd");
     for (source, target) in [
-        (&paths.rootd_binary, &rootd_binary),
-        (&paths.daemon_binary, &daemon_binary),
+        (&paths.rootd_binary, paths.install_dir.join("bdroid-rootd")),
+        (&paths.daemon_binary, paths.install_dir.join("bdroidd")),
     ] {
-        if source != target {
-            let temporary = target.with_extension("new");
-            let _ = fs::remove_file(&temporary);
-            fs::copy(source, &temporary)?;
-            use std::os::unix::fs::PermissionsExt;
-            let mut permissions = fs::metadata(&temporary)?.permissions();
-            permissions.set_mode(0o755);
-            fs::set_permissions(&temporary, permissions)?;
-            fs::rename(&temporary, target)?;
-        } else {
-            use std::os::unix::fs::PermissionsExt;
-            let mut permissions = fs::metadata(target)?.permissions();
-            permissions.set_mode(0o755);
-            fs::set_permissions(target, permissions)?;
-        }
+        install_binary(source, &target)?;
     }
     actions.push(format!("binaries: {}", paths.install_dir.display()));
+    let rootd_binary = paths.install_dir.join("bdroid-rootd");
+    let daemon_binary = paths.install_dir.join("bdroidd");
+    if let Some(source) = &paths.cli_source {
+        install_binary(source, &paths.cli_target)?;
+        actions.push(format!("cli: {}", paths.cli_target.display()));
+    }
     let rootd_unit = include_str!("../../../packaging/systemd/bdroid-rootd.service")
         .replace("/usr/bin/bdroid-rootd", &rootd_binary.display().to_string());
     let user_unit = include_str!("../../../packaging/systemd/bdroidd.service")
@@ -158,6 +152,17 @@ pub fn setup(uid: u32, paths: &SetupPaths) -> Result<Vec<String>, bdroid_core::C
     fs::write(&rule, contents)?;
     actions.push(format!("udev: {}", rule.display()));
     reload_udev();
+    let firewall = Command::new("iptables")
+        .args(["-S", bdroid_core::INPUT_CHAIN])
+        .output();
+    match firewall {
+        Ok(output) if output.status.success() => {
+            actions.push(format!("firewall: {} present", bdroid_core::INPUT_CHAIN))
+        }
+        _ => actions.push(
+            "firewall: ufw-before-input missing; per-bridge accepts will be skipped".to_owned(),
+        ),
+    }
     Ok(actions)
 }
 
@@ -196,6 +201,10 @@ pub fn uninstall(paths: &SetupPaths, purge: bool) -> Result<Vec<String>, bdroid_
             fs::remove_file(&binary)?;
             actions.push(format!("removed {}", binary.display()));
         }
+    }
+    if paths.cli_target.exists() {
+        fs::remove_file(&paths.cli_target)?;
+        actions.push(format!("removed {}", paths.cli_target.display()));
     }
     if fs::symlink_metadata(&paths.user_enable).is_ok() {
         fs::remove_file(&paths.user_enable)?;
@@ -332,6 +341,27 @@ fn repair_local_image_set(
     Ok(actions)
 }
 
+fn install_binary(source: &Path, target: &Path) -> Result<(), bdroid_core::CoreError> {
+    use std::os::unix::fs::PermissionsExt;
+    if source == target {
+        let mut permissions = fs::metadata(target)?.permissions();
+        permissions.set_mode(0o755);
+        fs::set_permissions(target, permissions)?;
+        return Ok(());
+    }
+    if let Some(parent) = target.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let temporary = target.with_extension("new");
+    let _ = fs::remove_file(&temporary);
+    fs::copy(source, &temporary)?;
+    let mut permissions = fs::metadata(&temporary)?.permissions();
+    permissions.set_mode(0o755);
+    fs::set_permissions(&temporary, permissions)?;
+    fs::rename(&temporary, target)?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use crate::{SetupPaths, setup, uninstall};
@@ -420,10 +450,13 @@ mod tests {
             user_enable: dir
                 .path()
                 .join("etc/systemd/user/default.target.wants/bdroidd.service"),
+            cli_source: Some(dir.path().join("source/bdroid")),
+            cli_target: dir.path().join("usr/local/bin/bdroid"),
         };
         std::fs::create_dir_all(dir.path().join("source")).unwrap();
         std::fs::write(&paths.rootd_binary, b"rootd").unwrap();
         std::fs::write(&paths.daemon_binary, b"daemon").unwrap();
+        std::fs::write(paths.cli_source.as_ref().unwrap(), b"cli").unwrap();
         setup(1000, &paths).unwrap();
         setup(1001, &paths).unwrap();
         let config = std::fs::read_to_string(paths.etc.join("rootd.toml")).unwrap();
@@ -437,6 +470,8 @@ mod tests {
             std::fs::read_link(&paths.user_enable).unwrap(),
             paths.user_unit
         );
+        assert_eq!(std::fs::read(&paths.cli_target).unwrap(), b"cli");
+        assert_eq!(mode(&paths.cli_target), 0o755);
         let rule = paths.udev_rules.join("70-bdroid-udmabuf.rules");
         let text = std::fs::read_to_string(&rule).unwrap();
         assert!(text.contains("KERNEL==\"udmabuf\""));
@@ -446,6 +481,7 @@ mod tests {
         assert!(!paths.system_unit.exists());
         assert!(!rule.exists());
         assert!(!paths.user_enable.exists());
+        assert!(!paths.cli_target.exists());
         assert!(!paths.etc.join("rootd.toml").exists());
         assert!(paths.data.join("images/keep").is_file());
         uninstall(&paths, true).unwrap();

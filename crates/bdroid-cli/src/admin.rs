@@ -12,8 +12,16 @@ pub(crate) fn admin_operation(
 }
 
 pub(crate) fn admin_args(args: &[&str]) -> Result<ExitCode, Box<dyn std::error::Error>> {
+    let installed = Path::new("/usr/libexec/bdroid/bdroid-rootd");
+    let sibling = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|parent| parent.join("bdroid-rootd")));
     let binary = std::env::var("BDROID_ROOTD").unwrap_or_else(|_| {
-        let installed = Path::new("/usr/libexec/bdroid/bdroid-rootd");
+        if let Some(sibling) = &sibling
+            && sibling.is_file()
+        {
+            return sibling.display().to_string();
+        }
         if installed.is_file() {
             installed.display().to_string()
         } else {
@@ -26,18 +34,19 @@ pub(crate) fn admin_args(args: &[&str]) -> Result<ExitCode, Box<dyn std::error::
         .ok()
         .and_then(|output| String::from_utf8(output.stdout).ok())
         .is_some_and(|text| text.trim() == "0");
-    let status = if root {
-        ProcessCommand::new(binary)
-            .arg("admin")
-            .args(args)
-            .status()?
+    let mut command = if root {
+        let mut command = ProcessCommand::new(binary);
+        command.arg("admin").args(args);
+        command
     } else {
-        ProcessCommand::new("pkexec")
-            .arg(binary)
-            .arg("admin")
-            .args(args)
-            .status()?
+        let mut command = ProcessCommand::new("pkexec");
+        command.arg(binary).arg("admin").args(args);
+        command
     };
+    if let Ok(cli) = std::env::current_exe() {
+        command.arg("--cli").arg(cli);
+    }
+    let status = command.status()?;
     Ok(if status.success() {
         ExitCode::SUCCESS
     } else {

@@ -83,10 +83,15 @@ Planned: `bdroid delete`, `bdroid create --quick` presets, `bdroid show-full-ui`
 
 ## 🚀 Quick Start
 
-There is no packaged `install.sh` yet. Production first-run is `sudo bdroid setup`:
-allowlist, `/var/lib/bdroid`, rootd and user units, rootd activation. Run the user unit once
-with `systemctl --user enable --now bdroidd`. `sudo bdroid uninstall` removes owned
-units/allowlist/binaries and preserves data; `--purge` removes data too.
+Production install is `sudo bdroid setup` from the built CLI: it installs `bdroid` into
+`/usr/local/bin`, copies rootd/daemon into `/usr/libexec/bdroid`, seeds the images/vendor,
+writes the units/allowlist/udev, enables and starts the rootd, and best-effort enables the
+user daemon (if the user manager is not running it prints the exact `systemctl --user enable
+--now bdroidd` command). `bdroid doctor` checks host, rootd, daemon, images and ufw.
+`sudo bdroid uninstall [--purge]` stops running instances, disables both services, removes
+the owned units/allowlist/binaries/CLI/udev and preserves `/var/lib/bdroid`; `--purge`
+removes the data too. The per-bridge UFW accepts (DHCP/DNS/forward) are added by rootd on
+container start and removed on stop/delete; setup warns when `ufw-before-input` is absent.
 
 Developer flow:
 

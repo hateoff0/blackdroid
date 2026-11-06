@@ -132,6 +132,7 @@ fn admin(argv: &[String]) -> ExitCode {
     let mut argument: Option<PathBuf> = None;
     let mut uid: Option<u32> = None;
     let mut purge = false;
+    let mut cli: Option<PathBuf> = None;
     let mut args = argv.iter().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -152,6 +153,10 @@ fn admin(argv: &[String]) -> ExitCode {
                 None => return admin_usage(),
             },
             "--purge" => purge = true,
+            "--cli" => match args.next() {
+                Some(value) => cli = Some(PathBuf::from(value)),
+                None => return admin_usage(),
+            },
             value => {
                 if argument.is_some() {
                     return admin_usage();
@@ -170,12 +175,16 @@ fn admin(argv: &[String]) -> ExitCode {
         data: home.clone(),
         rootd_binary,
         daemon_binary,
+        cli_source: cli,
         ..SetupPaths::default()
     };
     if matches!(command.as_str(), "uninstall") {
         let _ = std::process::Command::new("systemctl")
             .args(["disable", "--now", "bdroid-rootd.service"])
             .status();
+        if let Some(uid) = resolve_uid(uid) {
+            let _ = user_systemctl(uid, &["disable", "--now", "bdroidd.service"]);
+        }
     }
     let result: Result<Vec<String>, bdroid_core::CoreError> = match command.as_str() {
         "setup" => {
@@ -250,6 +259,13 @@ fn admin(argv: &[String]) -> ExitCode {
                         "bdroid-rootd: warning: systemd rootd unit was written but not activated"
                     );
                 }
+                if let Some(uid) = resolve_uid(uid)
+                    && user_systemctl(uid, &["enable", "--now", "bdroidd.service"]) != Some(true)
+                {
+                    eprintln!(
+                        "bdroid-rootd: user daemon not started; as that user run: systemctl --user enable --now bdroidd.service (loginctl enable-linger <user> for boot)"
+                    );
+                }
             }
             if command == "uninstall" {
                 let _ = std::process::Command::new("systemctl")
@@ -266,13 +282,45 @@ fn admin(argv: &[String]) -> ExitCode {
     }
 }
 
+fn resolve_uid(uid: Option<u32>) -> Option<u32> {
+    uid.or_else(|| {
+        std::env::var("PKEXEC_UID")
+            .ok()
+            .and_then(|v| v.parse().ok())
+    })
+    .or_else(|| std::env::var("SUDO_UID").ok().and_then(|v| v.parse().ok()))
+}
+
+fn user_systemctl(uid: u32, args: &[&str]) -> Option<bool> {
+    let user = nix::unistd::User::from_uid(nix::unistd::Uid::from_raw(uid))
+        .ok()
+        .flatten()?;
+    let runtime = format!("/run/user/{uid}");
+    let bus = format!("unix:path={runtime}/bus");
+    let status = std::process::Command::new("runuser")
+        .args([
+            "-u",
+            &user.name,
+            "--",
+            "env",
+            &format!("XDG_RUNTIME_DIR={runtime}"),
+            &format!("DBUS_SESSION_BUS_ADDRESS={bus}"),
+            "systemctl",
+            "--user",
+        ])
+        .args(args)
+        .status()
+        .ok()?;
+    Some(status.success())
+}
+
 fn admin_usage() -> ExitCode {
     eprintln!(
         "bdroid-rootd admin runtime.install <bundle> [--runtimes-dir DIR] [--home DIR]\n\
          bdroid-rootd admin runtime.remove <id> [--runtimes-dir DIR] [--home DIR]\n\
          bdroid-rootd admin image.install <bundle> [--images-dir DIR] [--home DIR]\n\
          bdroid-rootd admin image.remove <id> [--images-dir DIR] [--home DIR]\n\
-         bdroid-rootd admin setup [--uid UID]\n\
+         bdroid-rootd admin setup [--uid UID] [--cli PATH]\n\
          bdroid-rootd admin uninstall [--purge]"
     );
     ExitCode::from(2)

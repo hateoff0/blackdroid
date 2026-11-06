@@ -215,6 +215,20 @@ pub(crate) fn doctor(socket: &Path, json: bool) -> Result<ExitCode, Box<dyn std:
         detail: format!("{} (vendor size/hash vs image.toml)", set.display()),
         remedy: "sudo bdroid setup".to_owned(),
     });
+    let ufw = ProcessCommand::new("systemctl")
+        .args(["is-active", "ufw"])
+        .output();
+    checks.push(Check {
+        name: "firewall",
+        ok: ufw
+            .as_ref()
+            .is_ok_and(|output| String::from_utf8_lossy(&output.stdout).trim() == "active"),
+        detail: match ufw {
+            Ok(output) => String::from_utf8_lossy(&output.stdout).trim().to_owned(),
+            Err(e) => e.to_string(),
+        },
+        remedy: "enable ufw; rootd adds the per-bridge DHCP/DNS/forward accepts".to_owned(),
+    });
     let official = Path::new("/var/lib/bdroid/images/official-a13");
     let official_ok =
         match bdroid_core::load_image_manifest(Path::new("/var/lib/bdroid/images"), "official-a13")

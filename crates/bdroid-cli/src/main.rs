@@ -382,6 +382,15 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
         CliCommand::Doctor => doctor(&socket, cli.json),
         CliCommand::Setup => admin_args(&["setup"]),
         CliCommand::Uninstall { purge } => {
+            if let Ok(mut client) = bdroid_client::Client::connect(&socket)
+                && let Ok(list) = client.list_instances()
+            {
+                for instance in list.instances {
+                    if instance.state != bdroid_proto::InstanceState::Stopped {
+                        let _ = client.stop_container(&instance.id);
+                    }
+                }
+            }
             if purge {
                 admin_args(&["uninstall", "--purge"])
             } else {
