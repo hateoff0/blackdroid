@@ -19,6 +19,7 @@
 
 mod admin;
 mod config;
+mod data_image;
 mod images;
 mod install;
 mod instance;

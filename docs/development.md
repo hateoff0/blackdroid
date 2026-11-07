@@ -114,16 +114,17 @@ It validates `runtime.toml` and `SHA256SUMS`, stages atomically and refuses a re
 bundle. CLI install/use/rollback and image install/download/use are implemented.
 
 A bundle is the harness runtime tree plus a manifest. For example, the current
-`nvidia-multi-1.6.3-mi43` (set `s1-on-wdn-v5`, 43 patches, tree `04500ef5`) was assembled
+`nvidia-multi-1.6.3-mi45` (set `s1-on-wdn-v7`, 45 patches, tree `b0a0997b`) was assembled
 from `blackdroid-harness/runtime/waydroid`:
 
 ```sh
-b=/tmp/opencode/bundle-mi43
+b=/tmp/opencode/bundle-mi45
 mkdir -p "$b/waydroid"
 cp -a ../blackdroid-harness/runtime/waydroid/. "$b/waydroid/"
 rm -rf "$b/waydroid/.git"
 find "$b/waydroid" -type d -name __pycache__ -prune -exec rm -rf {} +
-(cd "$b" && find waydroid -type f -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+find "$b/waydroid" -name '*.pyc' -delete
+(cd "$b" && find waydroid -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS)
 ```
 
 Then write `runtime.toml` (`bundle_sha256` is the sha256 of `SHA256SUMS`, not of the tree;

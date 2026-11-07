@@ -135,6 +135,19 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
   inside the guest took 3.32 s against 0.13 s with `io.max` temporarily set to `max`, and
   `io.stat` charged the writes to the whole disk. mi43 is installed but not the default;
   existing instances keep their `runtime_id`.
+- Runtime bundle `nvidia-multi-1.6.3-mi45` (45 patches, set `s1-on-wdn-v7`) adds the
+  `data.img` lifecycle: every start clears a crash-time loop mount found by its backing file,
+  runs `e2fsck -p` on the image, and a raised `data_size` grows the file and forces
+  `e2fsck -f` plus `resize2fs` (resize2fs refuses a filesystem mounted after its last check).
+  A lower `data_size` only logs a warning, and the filesystem size is read with `dumpe2fs` so
+  a failed resize is retried when the file already has the new size. Live on an angle
+  instance: 64→128 MiB grew `/data` from 54 to 117 MiB with a marker file intact after a
+  mount later than the last check (the case that failed on mi44); truncating the file alone
+  to 192 MiB was detected and resized to 178 MiB on the next prepare; `--data-size 32` kept
+  the 192 MiB image and logged the warning. A killed supervisor and session plus
+  `lxc-stop -k` left the loop mount behind; the next start cleared it and booted with one
+  mount and the data intact. mi45 is installed but not the default; existing instances keep
+  their `runtime_id`.
 - The vendor image path is owned by `bdroid setup`/`doctor`: the setup seeds the private base
   cfg from the stock and links `images/vendor.img` to the host-gated stock (the runtime's
   `check_vendor_image` compares by inode) and `images/system.img` to the local image set; the

@@ -315,6 +315,9 @@ impl RootdServer {
             }
         }
         let _ = fs::remove_file(self.home.join(".octets").join(name.as_str()));
+        // A crash can leave the data image mounted after the guest is gone; clear it before
+        // the tree (and the image inside it) is removed.
+        let _ = self.unmount_data_image(name.as_str());
         fs::remove_dir_all(&dir)?;
         let runtime_dir = bdroid_core::runtime_instance_dir(&self.home, name.as_str());
         for mount in [
