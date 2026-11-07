@@ -88,6 +88,9 @@ enum CliCommand {
         /// cgroup process/thread cap.
         #[arg(long)]
         pids_limit: Option<u32>,
+        /// cgroup block I/O cap, MiB/s.
+        #[arg(long)]
+        io_limit: Option<u32>,
         /// Fixed guest display width.
         #[arg(long)]
         width: Option<u32>,
@@ -127,6 +130,9 @@ enum CliCommand {
         /// cgroup process/thread cap.
         #[arg(long)]
         pids_limit: Option<u32>,
+        /// cgroup block I/O cap, MiB/s.
+        #[arg(long)]
+        io_limit: Option<u32>,
         /// Fixed guest display width.
         #[arg(long)]
         width: Option<u32>,
@@ -419,6 +425,7 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
             memory_limit,
             cpu_limit,
             pids_limit,
+            io_limit,
             width,
             height,
             density,
@@ -435,6 +442,7 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
                 memory_limit_mib: memory_limit,
                 cpu_limit,
                 pids_limit,
+                io_limit_mib: io_limit,
                 width,
                 height,
                 lcd_density: density,
@@ -452,6 +460,7 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
             memory_limit,
             cpu_limit,
             pids_limit,
+            io_limit,
             width,
             height,
             density,
@@ -468,6 +477,7 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
                 memory_limit_mib: memory_limit,
                 cpu_limit,
                 pids_limit,
+                io_limit_mib: io_limit,
                 width,
                 height,
                 lcd_density: density,

@@ -321,6 +321,9 @@ pub struct WaydroidOptions {
     pub cpu_limit: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pids_limit: Option<u32>,
+    /// cgroup block I/O cap, MiB/s.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub io_limit_mib: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub width: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -116,7 +116,8 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
   symlink under a private root (0041). With the product base cfg seeded from the host
   deployment and `/var/lib/bdroid/images/vendor.img` pointing at the host-gated image, q10
   booted with GLES `ANGLE (NVIDIA … NVK)` and ADB `shell` returned 1.
-- `bdroid prepare <name> [--memory-limit N] [--cpu-limit N] [--pids-limit N] [--width N]
+- `bdroid prepare <name> [--memory-limit N] [--cpu-limit N] [--pids-limit N] [--io-limit N]
+  [--width N]
   [--height N] [--density N] [--data-size MiB] [--user-data PATH]` (CLI + daemon
   `instance.prepare`) re-runs rootd prepare, writes `[waydroid]` into the instance cfg and
   runs `waydroid upgrade -o`; rootd seeds a private root's base cfg from
@@ -124,6 +125,16 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
   q1..q10 were rebound to mi41 and prepared: all ten run, q1 and q10 render ANGLE/NVK, and
   ADB `shell` for q1 returned 1. The rebuilt CLI also exposes the existing `delete`
   (`delete gaming-long-name` removed the tree).
+- Runtime bundle `nvidia-multi-1.6.3-mi43` (43 patches, set `s1-on-wdn-v5`) adds the
+  per-instance block I/O cap: `[waydroid] io_limit` (MiB/s) becomes `io.max` on the disk that
+  owns the work dir's request queue (v2) or `blkio.throttle` read/write bps (v1).
+  `create`/`prepare` expose `--io-limit`; an absent key keeps I/O unlimited and a non-block
+  work dir logs a warning instead of refusing the instance. Live: a product instance created
+  with `--runtime nvidia-multi-1.6.3-mi43 --io-limit 10` had `io_limit = 10` in the cfg and
+  `io.max = 259:0 rbps=10485760 wbps=10485760` in its live cgroup; a 32 MiB random write
+  inside the guest took 3.32 s against 0.13 s with `io.max` temporarily set to `max`, and
+  `io.stat` charged the writes to the whole disk. mi43 is installed but not the default;
+  existing instances keep their `runtime_id`.
 - The vendor image path is owned by `bdroid setup`/`doctor`: the setup seeds the private base
   cfg from the stock and links `images/vendor.img` to the host-gated stock (the runtime's
   `check_vendor_image` compares by inode) and `images/system.img` to the local image set; the
