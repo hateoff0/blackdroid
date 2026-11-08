@@ -165,6 +165,18 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
   `~/.local/share/applications`, removes only files whose name and `Exec` line belong to
   this instance, and skips symlinks. Live: a session wrote 12 entries, delete removed all
   12 and left no tree, bus name or bridge.
+- Runtime bundle `nvidia-multi-1.6.3-mi47` (47 patches, set `s1-on-wdn-v9`) adds a dynamic
+  I/O budget. `[waydroid] io_budget` (MiB/s) in the base cfg is split between the running
+  guests that have no `io_limit`: one guest stays unlimited, two or more get `budget / N`
+  through `lxc-cgroup … io.max` on every container start and stop, and a stop lifts the
+  survivor back to `max`. An instance with its own `io_limit` keeps that cap and is
+  excluded. The live update needs cgroup v2; `io_limit` still works on v1. Live on mode A
+  with a 100 MiB/s budget: `io2a` alone had no cap; with a third uncapped guest the three
+  showed 33 MiB/s each; a manual `io_limit = 20` instance kept 20 and did not change the
+  split; stopping one lifted the survivor to `max`; restarting it returned both to 50. An
+  instance still bound to mi46 does not recompute on its own stop (it lacks 0047); rebind
+  or re-prepare it to mi47. mi47 is installed but not the default; existing instances keep
+  their `runtime_id`.
 - ADB ports are now a property of a running guest (ADR-0007). Create writes
   `[adb] port = 0` and `enabled = true` (or false with `--no-adb`); starting an instance
   allocates the first free `5555..=5599`, runs `adb -P <port> start-server` and records the
