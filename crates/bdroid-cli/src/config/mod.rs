@@ -1,0 +1,442 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! `bdroid config`: a typed registry of global settings.
+//!
+//! The tool deliberately does not edit arbitrary TOML/INI: every exposed key has a scope,
+//! a validation rule, an apply point and a source file. Per-instance options stay on
+//! `create`/`prepare`; `config instance` only shows them and the command that changes them.
+
+mod ini;
+mod instance;
+mod output;
+
+use bdroid_core::{config_path, load_runtime_manifest, load_user_config, save_user_config};
+use clap::Subcommand;
+use serde_json::{Value, json};
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode};
+
+const ROOT_HOME: &str = "/var/lib/bdroid";
+const ROOTD_CONFIG: &str = "/etc/bdroid/rootd.toml";
+
+#[derive(Debug, Subcommand)]
+pub(crate) enum ConfigCommand {
+    /// Show every global setting (default when no subcommand is given).
+    List,
+    /// Show one setting and where it applies.
+    Get {
+        /// Registry key, for example `waydroid.io_budget`.
+        key: String,
+    },
+    /// Change one setting. Host settings need root.
+    Set {
+        /// Registry key, for example `waydroid.io_budget`.
+        key: String,
+        /// New value; lists accept commas or spaces.
+        value: String,
+    },
+    /// Return a setting to its default.
+    Unset {
+        /// Registry key, for example `waydroid.io_budget`.
+        key: String,
+    },
+    /// Explain a setting, its scope, source and an example.
+    Describe {
+        /// Registry key, for example `waydroid.io_budget`.
+        key: String,
+    },
+    /// Show an instance's effective settings without changing them.
+    Instance {
+        /// Instance name.
+        name: String,
+    },
+}
+
+struct Spec {
+    key: &'static str,
+    scope: &'static str,
+    root: bool,
+    applies: &'static str,
+    default: &'static str,
+    description: &'static str,
+    example: &'static str,
+}
+
+const SPECS: &[Spec] = &[
+    Spec {
+        key: "user.runtime_default",
+        scope: "user",
+        root: false,
+        applies: "new instances",
+        default: "(unset)",
+        description: "Runtime bundle used by create when --runtime is omitted.",
+        example: "bdroid config set user.runtime_default nvidia-multi-1.6.3-mi47",
+    },
+    Spec {
+        key: "waydroid.io_budget",
+        scope: "host",
+        root: true,
+        applies: "on the next instance start or stop",
+        default: "0 (off)",
+        description: "Host I/O budget in MiB/s. One running guest stays unlimited; two or \
+                      more without their own io_limit split it equally. 0 disables the split.",
+        example: "sudo bdroid config set waydroid.io_budget 100",
+    },
+    Spec {
+        key: "host.access_uids",
+        scope: "host",
+        root: true,
+        applies: "after restarting bdroid-rootd",
+        default: "(empty)",
+        description: "Local uids allowed to talk to bdroid-rootd. Keep at least one uid.",
+        example: "sudo bdroid config set host.access_uids 1000,1001",
+    },
+];
+
+struct Paths {
+    user: PathBuf,
+    root_home: PathBuf,
+    host: PathBuf,
+}
+
+impl Paths {
+    fn defaults() -> Self {
+        Self {
+            user: config_path(),
+            root_home: PathBuf::from(ROOT_HOME),
+            host: PathBuf::from(ROOTD_CONFIG),
+        }
+    }
+
+    fn base_cfg(&self) -> PathBuf {
+        self.root_home.join("waydroid.cfg")
+    }
+
+    fn runtimes(&self) -> PathBuf {
+        self.root_home.join("runtimes")
+    }
+}
+
+fn spec(key: &str) -> Option<&'static Spec> {
+    SPECS.iter().find(|spec| spec.key == key)
+}
+
+fn is_root() -> bool {
+    Command::new("id")
+        .arg("-u")
+        .output()
+        .ok()
+        .is_some_and(|out| String::from_utf8_lossy(&out.stdout).trim() == "0")
+}
+
+fn read_text(path: &Path) -> Result<String, Box<dyn std::error::Error>> {
+    match fs::read_to_string(path) {
+        Ok(text) => Ok(text),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(error) => Err(format!("cannot read {}: {error}", path.display()).into()),
+    }
+}
+
+fn write_private(path: &Path, text: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let parent = path
+        .parent()
+        .ok_or_else(|| format!("{} has no parent directory", path.display()))?;
+    fs::create_dir_all(parent)?;
+    let mode = fs::metadata(path)
+        .map(|meta| meta.permissions().mode())
+        .unwrap_or(0o644);
+    let temporary = path.with_extension("tmp");
+    fs::write(&temporary, text)?;
+    fs::set_permissions(&temporary, fs::Permissions::from_mode(mode))?;
+    fs::rename(&temporary, path)?;
+    Ok(())
+}
+
+fn read_io_budget(paths: &Paths) -> Result<u32, Box<dyn std::error::Error>> {
+    let text = read_text(&paths.base_cfg())?;
+    match ini::get(&text, "waydroid", "io_budget") {
+        Some(value) => value.parse().map_err(|_| {
+            format!(
+                "io_budget in {} is not a number: {value:?}",
+                paths.base_cfg().display()
+            )
+            .into()
+        }),
+        None => Ok(0),
+    }
+}
+
+fn read_uids(paths: &Paths) -> Result<Vec<u32>, Box<dyn std::error::Error>> {
+    let text = read_text(&paths.host)?;
+    let Some(value) = ini::get(&text, "access", "uids") else {
+        return Ok(Vec::new());
+    };
+    parse_uids(&value)
+}
+
+fn parse_uids(raw: &str) -> Result<Vec<u32>, Box<dyn std::error::Error>> {
+    let inner = raw.trim().trim_start_matches('[').trim_end_matches(']');
+    let mut uids = Vec::new();
+    for part in inner.split([',', ' ', '\t', '\n']) {
+        let part = part.trim();
+        if part.is_empty() {
+            continue;
+        }
+        let uid: u32 = part
+            .parse()
+            .map_err(|_| format!("{part:?} is not a uid; use numbers like 1000,1001"))?;
+        uids.push(uid);
+    }
+    Ok(uids)
+}
+
+fn read_value(paths: &Paths, spec: &Spec) -> Result<Value, Box<dyn std::error::Error>> {
+    match spec.key {
+        "user.runtime_default" => Ok(match load_user_config(&paths.user)?.runtime_default {
+            Some(id) => Value::String(id),
+            None => Value::Null,
+        }),
+        "waydroid.io_budget" => Ok(Value::from(read_io_budget(paths)?)),
+        "host.access_uids" => Ok(json!(read_uids(paths)?)),
+        _ => Err(format!("unknown setting {}", spec.key).into()),
+    }
+}
+
+fn set_value(paths: &Paths, spec: &Spec, raw: &str) -> Result<String, Box<dyn std::error::Error>> {
+    if spec.root && !is_root() {
+        return Err(format!(
+            "{} is a host setting; run: sudo bdroid config set {} {}",
+            spec.key, spec.key, raw
+        )
+        .into());
+    }
+    match spec.key {
+        "user.runtime_default" => {
+            let id = raw.trim();
+            if id.is_empty() {
+                return Err("runtime_default must not be empty".into());
+            }
+            load_runtime_manifest(&paths.runtimes(), id)
+                .map_err(|e| format!("runtime {id} is not installed: {e}"))?;
+            let mut config = load_user_config(&paths.user)?;
+            config.runtime_default = Some(id.to_owned());
+            save_user_config(&paths.user, &config)?;
+            Ok(id.to_owned())
+        }
+        "waydroid.io_budget" => {
+            let value: u32 = raw
+                .trim()
+                .parse()
+                .map_err(|_| "io_budget is a non-negative integer in MiB/s; 0 disables it")?;
+            let path = paths.base_cfg();
+            let text = fs::read_to_string(&path).map_err(|e| {
+                format!(
+                    "cannot read {}: {e}; run bdroid setup first",
+                    path.display()
+                )
+            })?;
+            write_private(
+                &path,
+                &ini::set(&text, "waydroid", "io_budget", &value.to_string()),
+            )?;
+            Ok(value.to_string())
+        }
+        "host.access_uids" => {
+            let uids = parse_uids(raw)?;
+            if uids.is_empty() {
+                return Err("access_uids cannot be empty; that would lock every user out".into());
+            }
+            let text = fs::read_to_string(&paths.host).map_err(|e| {
+                format!(
+                    "cannot read {}: {e}; run bdroid setup first",
+                    paths.host.display()
+                )
+            })?;
+            let list = uids
+                .iter()
+                .map(u32::to_string)
+                .collect::<Vec<_>>()
+                .join(", ");
+            write_private(
+                &paths.host,
+                &ini::set(&text, "access", "uids", &format!("[{list}]")),
+            )?;
+            Ok(list)
+        }
+        _ => Err(format!("unknown setting {}", spec.key).into()),
+    }
+}
+
+fn unset_value(paths: &Paths, spec: &Spec) -> Result<String, Box<dyn std::error::Error>> {
+    if spec.key == "host.access_uids" {
+        return Err("access_uids cannot be unset; set an explicit list, for example 1000".into());
+    }
+    if spec.root && !is_root() {
+        return Err(format!(
+            "{} is a host setting; run: sudo bdroid config unset {}",
+            spec.key, spec.key
+        )
+        .into());
+    }
+    match spec.key {
+        "user.runtime_default" => {
+            let mut config = load_user_config(&paths.user)?;
+            config.runtime_default = None;
+            save_user_config(&paths.user, &config)?;
+            Ok(spec.default.to_owned())
+        }
+        "waydroid.io_budget" => {
+            let path = paths.base_cfg();
+            let text = fs::read_to_string(&path).map_err(|e| {
+                format!(
+                    "cannot read {}: {e}; run bdroid setup first",
+                    path.display()
+                )
+            })?;
+            write_private(&path, &ini::unset(&text, "waydroid", "io_budget"))?;
+            Ok(spec.default.to_owned())
+        }
+        "host.access_uids" => {
+            Err("access_uids cannot be unset; set an explicit list, for example 1000".into())
+        }
+        _ => Err(format!("unknown setting {}", spec.key).into()),
+    }
+}
+
+pub(crate) fn run(
+    command: Option<ConfigCommand>,
+    json_output: bool,
+) -> Result<ExitCode, Box<dyn std::error::Error>> {
+    let paths = Paths::defaults();
+    match command.unwrap_or(ConfigCommand::List) {
+        ConfigCommand::List => output::list(&paths, json_output)?,
+        ConfigCommand::Get { key } => {
+            let spec = spec(&key).ok_or_else(|| unknown(&key))?;
+            output::get(&paths, spec, json_output)?;
+        }
+        ConfigCommand::Describe { key } => {
+            let spec = spec(&key).ok_or_else(|| unknown(&key))?;
+            output::describe(&paths, spec, json_output)?;
+        }
+        ConfigCommand::Set { key, value } => {
+            let spec = spec(&key).ok_or_else(|| unknown(&key))?;
+            let applied = set_value(&paths, spec, &value)?;
+            if json_output {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({
+                        "key": spec.key, "value": applied, "applies": spec.applies
+                    }))?
+                );
+            } else {
+                println!("{} = {} ({})", spec.key, applied, spec.applies);
+            }
+        }
+        ConfigCommand::Unset { key } => {
+            let spec = spec(&key).ok_or_else(|| unknown(&key))?;
+            let applied = unset_value(&paths, spec)?;
+            if json_output {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({
+                        "key": spec.key, "value": applied, "applies": spec.applies
+                    }))?
+                );
+            } else {
+                println!("{} unset; default {}", spec.key, spec.default);
+            }
+        }
+        ConfigCommand::Instance { name } => instance::print(&paths.root_home, &name, json_output)?,
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn unknown(key: &str) -> Box<dyn std::error::Error> {
+    format!("unknown setting {key}; run `bdroid config` to list them").into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn paths(dir: &Path) -> Paths {
+        Paths {
+            user: dir.join("user/config.toml"),
+            root_home: dir.join("root"),
+            host: dir.join("host/rootd.toml"),
+        }
+    }
+
+    #[test]
+    fn uids_roundtrip_and_reject_junk() {
+        assert_eq!(parse_uids("[1000, 1001]").unwrap(), vec![1000, 1001]);
+        assert_eq!(parse_uids("1000 1001").unwrap(), vec![1000, 1001]);
+        assert!(parse_uids("1000, nope").is_err());
+    }
+
+    #[test]
+    fn user_runtime_default_requires_an_installed_runtime() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = paths(dir.path());
+        let spec = spec("user.runtime_default").unwrap();
+        // No runtimes dir: validation must fail, not write a broken default.
+        assert!(set_value(&paths, spec, "mi47").is_err());
+        std::fs::create_dir_all(paths.runtimes()).unwrap();
+        // A manifest is only needed for validation; a fake id still fails.
+        assert!(set_value(&paths, spec, "mi47").is_err());
+        assert!(unset_value(&paths, spec).is_ok());
+    }
+
+    #[test]
+    fn base_budget_roundtrips_and_preserves_keys() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = paths(dir.path());
+        std::fs::create_dir_all(&paths.root_home).unwrap();
+        std::fs::write(
+            paths.base_cfg(),
+            "[waydroid]\nimages_path = /images\n\n[properties]\nro.x = 1\n",
+        )
+        .unwrap();
+        let spec = spec("waydroid.io_budget").unwrap();
+        assert_eq!(read_io_budget(&paths).unwrap(), 0);
+        // Root is required on the real host; in the test the file is writable.
+        if is_root() {
+            set_value(&paths, spec, "100").unwrap();
+        } else {
+            assert!(set_value(&paths, spec, "100").is_err());
+            let text = std::fs::read_to_string(paths.base_cfg()).unwrap();
+            std::fs::write(
+                paths.base_cfg(),
+                ini::set(&text, "waydroid", "io_budget", "100"),
+            )
+            .unwrap();
+        }
+        assert_eq!(read_io_budget(&paths).unwrap(), 100);
+        if is_root() {
+            unset_value(&paths, spec).unwrap();
+            assert_eq!(read_io_budget(&paths).unwrap(), 0);
+        }
+        let text = std::fs::read_to_string(paths.base_cfg()).unwrap();
+        assert!(text.contains("images_path = /images"));
+        assert!(text.contains("[properties]"));
+    }
+
+    #[test]
+    fn access_uids_needs_root_and_never_goes_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = paths(dir.path());
+        std::fs::create_dir_all(paths.host.parent().unwrap()).unwrap();
+        std::fs::write(&paths.host, "[access]\nuids = [1000]\n").unwrap();
+        assert_eq!(read_uids(&paths).unwrap(), vec![1000]);
+        let spec = spec("host.access_uids").unwrap();
+        let error = unset_value(&paths, spec).unwrap_err();
+        assert!(error.to_string().contains("cannot be unset"));
+        if is_root() {
+            set_value(&paths, spec, "1000,1001").unwrap();
+            assert_eq!(read_uids(&paths).unwrap(), vec![1000, 1001]);
+        } else {
+            assert!(set_value(&paths, spec, "1000").is_err());
+        }
+    }
+}

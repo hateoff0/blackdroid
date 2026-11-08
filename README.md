@@ -73,6 +73,9 @@ bdroid adb install gaming app.apk
 bdroid translator install gaming --translator libndk
 bdroid translator verify gaming
 bdroid runtime list
+bdroid config                 # global settings: runtime default, io_budget, allowlist
+sudo bdroid config set waydroid.io_budget 100
+bdroid config instance gaming  # effective per-instance values (read-only)
 bdroid ls
 gaming    running   shell    5555
 bdroid stop gaming

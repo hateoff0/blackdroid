@@ -8,7 +8,7 @@
 
 | Area | What works | Where |
 |---|---|---|
-| CLI | `doctor`, `daemon status`, `create`, `start`, `session`, `stop`, `ls`, `adb …`, `translator …`, `runtime …`, `image list/download/install/remove/use`, `setup`, `uninstall` | `crates/bdroid-cli` |
+| CLI | `doctor`, `daemon status`, `config`, `create`, `start`, `session`, `stop`, `ls`, `adb …`, `translator …`, `runtime …`, `image list/download/install/remove/use`, `setup`, `uninstall` | `crates/bdroid-cli` |
 | Daemon | JSON-RPC/NDJSON over UDS, hello-first, instance list, live state, runtime/image listing and selection, per-instance runtime resolution, ADB serial selection, translator | `crates/bdroidd` |
 | Root service | uid allowlist (`SO_PEERCRED`), instance prepare, container start/stop/status, guest network (DHCP lease, static fallback, per-bridge DHCP/DNS/forward firewall rules), runtime/image binding and use, install preflight (tree version + 0021/0027 markers, duplicate-id policy), DBus policy, translator apply/remove, ADB key staging, stale-process cleanup | `crates/bdroid-rootd` |
 | Protocol | JSON-RPC envelope, stable error kinds, instance/runtime/image/translator/ADB DTOs | `crates/bdroid-proto` |
@@ -177,6 +177,16 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
   instance still bound to mi46 does not recompute on its own stop (it lacks 0047); rebind
   or re-prepare it to mi47. mi47 is installed but not the default; existing instances keep
   their `runtime_id`.
+- `bdroid config` is the typed settings surface (ADR-0024). It lists `user.runtime_default`,
+  `waydroid.io_budget` and `host.access_uids` with value, default, scope, apply point and
+  source; `get`/`set`/`unset`/`describe` validate before writing, and host keys need root
+  and print the exact `sudo` command otherwise. `config instance <name>` shows the
+  effective per-instance values read-only and points at `prepare` for changes.
+  `config --json` exposes the same rows. Live: the user default was switched to mi46 and
+  back to mi41; `io_budget` was set to 100 for root and removed; `access_uids` was rewritten
+  as `[1000]` and an empty/unset list was refused; `config instance q1` printed the runtime,
+  display, ADB and limits. The editor keeps comments and unrelated lines, writes atomically
+  and refuses a non-root host write.
 - ADB ports are now a property of a running guest (ADR-0007). Create writes
   `[adb] port = 0` and `enabled = true` (or false with `--no-adb`); starting an instance
   allocates the first free `5555..=5599`, runs `adb -P <port> start-server` and records the

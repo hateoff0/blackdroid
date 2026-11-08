@@ -15,6 +15,7 @@
 
 mod adb;
 mod admin;
+mod config;
 mod doctor;
 mod images;
 mod instance;
@@ -28,6 +29,7 @@ use std::process::ExitCode;
 
 use crate::adb::{adb_connect, adb_op, adb_package, adb_shell};
 use crate::admin::{admin_args, admin_operation};
+use crate::config::{ConfigCommand, run as run_config};
 use crate::doctor::{daemon_status, doctor};
 use crate::images::{
     ImageInstallOptions, download_official_image, install_image, list_image_catalog, use_image,
@@ -68,6 +70,11 @@ enum CliCommand {
     Daemon {
         #[command(subcommand)]
         command: DaemonCommand,
+    },
+    /// Show or change global settings (user, host and runtime base).
+    Config {
+        #[command(subcommand)]
+        command: Option<ConfigCommand>,
     },
     /// Create an instance through bdroidd and bdroid-rootd.
     Create {
@@ -497,6 +504,7 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
             },
             cli.json,
         ),
+        CliCommand::Config { command } => run_config(command, cli.json),
         CliCommand::Delete { name, force } => delete_instance(&socket, &name, force, cli.json),
         CliCommand::Start { name } => container_op(&socket, &name, true, cli.json),
         CliCommand::Stop { name } => container_op(&socket, &name, false, cli.json),

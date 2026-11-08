@@ -145,6 +145,15 @@ waydroid-nvidia precondition) and install it. `runtime.toml` itself is not cover
   adb start/connect/install/shell → translator verify → ls → stop → translator remove →
   runtime list.
 
+## Settings
+
+Global settings are a typed registry in `crates/bdroid-cli/src/config/`: each entry names
+its scope, owner file, default, apply point and parser. `bdroid config` renders it; host
+keys require root and write the file atomically while preserving unrelated lines. A new
+global setting is one registry entry, a parser and a test. Per-instance options are not
+part of this registry: `create`/`prepare` own them, and `config instance` only shows the
+effective values. The decision is [ADR-0024](adr/0024-settings-registry.md).
+
 ## Conventions that bite
 
 - Crate roots deny `unwrap`/`expect`/`panic`/`todo`/`dbg!` outside tests; `unsafe_code` is

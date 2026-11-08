@@ -14,6 +14,7 @@
 | 0021 | Runtime and patch manager | accepted (C1 implemented; C2–C5 pending) | C1–C5 |
 | 0022 | LOC budget metric | accepted | — |
 | 0023 | Per-instance network namespace | proposed (spike complete; deferred) | ADB-over-namespace + rootd veth/NAT policy |
+| 0024 | Settings: typed global registry | accepted | desktop settings surface grows |
 
 Planned as phases land: 0006 input path (D6) · 0008 JSON-RPC transport (D10) · 0009 files-as-database (D11) · 0010 data layout (D12) ·
 0011 install method (D13) · 0012 v1.0 boundary (D14/D15) · 0013 Conventional Commits +
