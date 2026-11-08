@@ -8,18 +8,52 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use crate::server::RootdServer;
+use crate::stale::{StaleMode, kill_stale};
 
 /// Is the supervisor's bus name owned on the system bus?
-fn bus_owned(bus: &str) -> bool {
-    Command::new("busctl")
+///
+/// `None` means the bus could not be asked. A caller that is about to signal a process must
+/// treat that as owned: killing a live owner is worse than leaving a stale process behind.
+pub(crate) fn bus_owned(bus: &str) -> Option<bool> {
+    let output = Command::new("busctl")
         .args(["--system", "list"])
         .output()
-        .map(|output| {
-            String::from_utf8_lossy(&output.stdout)
-                .lines()
-                .any(|line| line.split_whitespace().next() == Some(bus))
-        })
-        .unwrap_or(false)
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    Some(
+        String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .any(|line| line.split_whitespace().next() == Some(bus)),
+    )
+}
+
+/// Wait for an instance's supervisor to release its bus name after a delete.
+///
+/// A `SIGTERM` runs the supervisor's stop handler first, so the name can stay owned for a
+/// few seconds. Removing the tree underneath it would leave it reading a config that is
+/// already gone; the caller waits for the name instead. Returns false when it never leaves.
+pub(crate) fn wait_bus_released(name: &str) -> bool {
+    wait_released(
+        &format!("id.waydro.Container-{name}"),
+        Duration::from_secs(10),
+        bus_owned,
+    )
+}
+
+fn wait_released<F>(bus: &str, timeout: Duration, probe: F) -> bool
+where
+    F: Fn(&str) -> Option<bool>,
+{
+    let deadline = Instant::now() + timeout;
+    while Instant::now() < deadline {
+        if probe(bus) != Some(true) {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    probe(bus) != Some(true)
 }
 
 impl RootdServer {
@@ -89,7 +123,7 @@ impl RootdServer {
         let runtime = self.runtime_for_config(&record.config)?;
         let action = if start { "start" } else { "stop" };
         if start {
-            self.kill_stale(name.as_str(), false);
+            kill_stale(self, name.as_str(), StaleMode::Start);
             match record.config.waydroid.data_size_mib {
                 Some(size) => self.prepare_data_image(name.as_str(), size)?,
                 None => {
@@ -104,6 +138,16 @@ impl RootdServer {
             fs::create_dir_all(parent)?;
         }
         if start {
+            let bus = format!("id.waydro.Container-{}", name.as_str());
+            if bus_owned(&bus) == Some(true) {
+                // This instance's supervisor is already alive and owns its name. Spawning a
+                // second one only logs "Container service is already running", exits and
+                // leaves a zombie; the session can use the live supervisor as it is.
+                return Ok(InstanceOpResult {
+                    id: name.as_str().to_owned(),
+                    state: "running".to_owned(),
+                });
+            }
             let out = fs::OpenOptions::new()
                 .create(true)
                 .append(true)
@@ -121,16 +165,23 @@ impl RootdServer {
                 .stderr(Stdio::from(errors))
                 .spawn()
                 .map_err(bdroid_core::CoreError::Io)?;
+            let pid = child.id();
+            // The supervisor is long-lived and can be signalled by the runtime or an operator.
+            // A waiter thread reaps it whenever it exits; otherwise every stopped instance
+            // leaves a zombie in rootd's process table for the rest of the daemon's life.
+            std::thread::spawn(move || {
+                let mut child = child;
+                let _ = child.wait();
+            });
             // The daemon starts the session as soon as this returns, and the session exits
             // immediately when the supervisor does not own its bus name yet. With several
             // instances started back to back that race reported "session is Stopped".
-            let bus = format!("id.waydro.Container-{}", name.as_str());
             if !self.bus_wait.is_zero() {
                 let deadline = Instant::now() + self.bus_wait;
-                while Instant::now() < deadline && !bus_owned(&bus) {
+                while Instant::now() < deadline && bus_owned(&bus) != Some(true) {
                     std::thread::sleep(Duration::from_millis(250));
                 }
-                if !bus_owned(&bus) {
+                if bus_owned(&bus) != Some(true) {
                     return Err(bdroid_core::CoreError::Config(format!(
                         "container service {bus} did not appear; inspect {}",
                         log.display()
@@ -139,10 +190,10 @@ impl RootdServer {
             }
             Ok(InstanceOpResult {
                 id: name.as_str().to_owned(),
-                state: format!("starting pid {}", child.id()),
+                state: format!("starting pid {pid}"),
             })
         } else {
-            self.kill_stale(name.as_str(), true);
+            kill_stale(self, name.as_str(), StaleMode::Stop);
             let output = Command::new("timeout")
                 .arg("35")
                 .arg(&runtime.python)
@@ -171,7 +222,26 @@ impl RootdServer {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
     use crate::RootdServer;
+
+    #[test]
+    fn a_released_bus_finishes_a_delete_wait() {
+        assert!(wait_released("bus", Duration::ZERO, |_| Some(false)));
+        assert!(wait_released("bus", Duration::ZERO, |_| None));
+        assert!(!wait_released("bus", Duration::ZERO, |_| Some(true)));
+
+        let probes = std::cell::Cell::new(0);
+        let eventually = |_: &str| {
+            probes.set(probes.get() + 1);
+            if probes.get() > 2 {
+                Some(false)
+            } else {
+                Some(true)
+            }
+        };
+        assert!(wait_released("bus", Duration::from_secs(2), eventually));
+    }
     use crate::config::Runtime;
     use crate::test_support::*;
     use bdroid_proto::Request;

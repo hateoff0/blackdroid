@@ -148,6 +148,17 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
   `lxc-stop -k` left the loop mount behind; the next start cleared it and booted with one
   mount and the data intact. mi45 is installed but not the default; existing instances keep
   their `runtime_id`.
+- Runtime bundle `nvidia-multi-1.6.3-mi46` (46 patches, set `s1-on-wdn-v8`) adds supervisor
+  ownership to the start/stop/delete path. A start never signals a process that still owns
+  `id.waydro.Container-NAME` (0046 gives the runtime the same rule through its `.supervisor`
+  marker); it returns `running` without spawning a duplicate. `stop` stops the guest and
+  leaves the long-lived supervisor; `delete` retires it, waits up to 10 s for the bus name
+  and only then removes the tree and binderfs. An unreadable bus counts as owned, and a
+  waiter thread reaps the supervisor when it exits. Live on mi46: a repeated start left the
+  supervisor pid and marker unchanged; stop left the name owned; a live process whose name
+  was unowned was reaped by the start (`process.stale`, new marker), the guest booted, and
+  delete left no name, tree, mount or bridge. mi46 is installed but not the default;
+  existing instances keep their `runtime_id`.
 - The vendor image path is owned by `bdroid setup`/`doctor`: the setup seeds the private base
   cfg from the stock and links `images/vendor.img` to the host-gated stock (the runtime's
   `check_vendor_image` compares by inode) and `images/system.img` to the local image set; the

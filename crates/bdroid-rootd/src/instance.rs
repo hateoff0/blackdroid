@@ -11,6 +11,7 @@ use std::path::Path;
 use std::process::Command;
 
 use crate::server::RootdServer;
+use crate::stale::{StaleMode, kill_stale};
 
 fn write_dbus_policy(dir: &Path, name: &str) -> Result<(), bdroid_core::CoreError> {
     fs::create_dir_all(dir)?;
@@ -280,13 +281,23 @@ impl RootdServer {
                 )));
             }
             let _ = self.container(name.as_str(), false);
-            self.kill_stale(name.as_str(), true);
         }
         let bridge = bdroid_core::instance_bridge(&self.home, name.as_str());
         if status.state == bdroid_proto::InstanceState::Stopped && bridge.is_some() {
             // A stopped instance can still have a bridge and its dnsmasq (for example after
             // an interrupted run). `container stop` runs waydroid-net.sh stop, which kills it.
             let _ = self.container(name.as_str(), false);
+        }
+        // The container service is long-lived, so a stopped instance can still hold its bus
+        // name. Its config is about to disappear, and the binderfs is unmounted below; retire
+        // the process before either happens, and wait for the name to be released so the next
+        // create does not meet a supervisor that belongs to a tree that no longer exists.
+        kill_stale(self, name.as_str(), StaleMode::Delete);
+        if !crate::lifecycle::wait_bus_released(name.as_str()) {
+            self.log(
+                "process.stale",
+                &format!("{} still owns its bus name", name.as_str()),
+            );
         }
         if bridge.is_some() {
             self.bridge_rules(name.as_str(), false);
@@ -430,50 +441,6 @@ impl RootdServer {
             .status();
         self.log("adb.key", &format!("{}", path.display()));
         Ok(())
-    }
-
-    pub(crate) fn kill_stale(&self, name: &str, include_session: bool) {
-        let Ok(entries) = fs::read_dir("/proc") else {
-            return;
-        };
-        for entry in entries.flatten() {
-            let Some(pid) = entry
-                .file_name()
-                .to_str()
-                .and_then(|s| s.parse::<u32>().ok())
-            else {
-                continue;
-            };
-            if pid == std::process::id() {
-                continue;
-            }
-            let Ok(raw) = fs::read(entry.path().join("cmdline")) else {
-                continue;
-            };
-            let args: Vec<String> = raw
-                .split(|b| *b == 0)
-                .filter(|part| !part.is_empty())
-                .map(|part| String::from_utf8_lossy(part).into_owned())
-                .collect();
-            if !args.iter().any(|arg| arg.contains("waydroid")) {
-                continue;
-            }
-            let named = args
-                .windows(2)
-                .any(|pair| (pair[0] == "-n" || pair[0] == "--name") && pair[1] == name);
-            if !named {
-                continue;
-            }
-            let container = args.iter().any(|arg| arg == "container");
-            let session = args.iter().any(|arg| arg == "session");
-            if container || (include_session && session) {
-                self.log("process.stale", &format!("pid={pid} args={args:?}"));
-                let _ = Command::new("kill")
-                    .arg("-TERM")
-                    .arg(pid.to_string())
-                    .status();
-            }
-        }
     }
 }
 
