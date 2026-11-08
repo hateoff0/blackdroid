@@ -159,6 +159,12 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
   was unowned was reaped by the start (`process.stale`, new marker), the guest booted, and
   delete left no name, tree, mount or bridge. mi46 is installed but not the default;
   existing instances keep their `runtime_id`.
+- `bdroid delete` also removes the instance's application shortcuts: the runtime writes one
+  `waydroid-<name>.<pkg>.desktop` per package into the shared applications directory, so a
+  deleted guest used to leave menu entries behind. Rootd resolves the owner's
+  `~/.local/share/applications`, removes only files whose name and `Exec` line belong to
+  this instance, and skips symlinks. Live: a session wrote 12 entries, delete removed all
+  12 and left no tree, bus name or bridge.
 - The vendor image path is owned by `bdroid setup`/`doctor`: the setup seeds the private base
   cfg from the stock and links `images/vendor.img` to the host-gated stock (the runtime's
   `check_vendor_image` compares by inode) and `images/system.img` to the local image set; the

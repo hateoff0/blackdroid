@@ -29,6 +29,7 @@ mod network;
 mod runtime;
 mod server;
 mod setup;
+mod shortcuts;
 mod stale;
 #[cfg(test)]
 pub(crate) mod test_support;

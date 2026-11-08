@@ -299,6 +299,7 @@ impl RootdServer {
                 &format!("{} still owns its bus name", name.as_str()),
             );
         }
+        crate::shortcuts::remove(self, name.as_str(), uid);
         if bridge.is_some() {
             self.bridge_rules(name.as_str(), false);
         }
