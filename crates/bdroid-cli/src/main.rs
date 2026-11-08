@@ -110,6 +110,9 @@ enum CliCommand {
         /// glibc-shim-native (F) or venus (G).
         #[arg(long, value_enum)]
         gpu_mode: Option<GpuArg>,
+        /// Do not start a host ADB server for this instance.
+        #[arg(long)]
+        no_adb: bool,
     },
     /// Re-run prepare for an existing instance (migration after a runtime/base update).
     Prepare {
@@ -152,6 +155,9 @@ enum CliCommand {
         /// glibc-shim-native (F) or venus (G).
         #[arg(long, value_enum)]
         gpu_mode: Option<GpuArg>,
+        /// Do not start a host ADB server for this instance.
+        #[arg(long)]
+        no_adb: bool,
     },
     /// Delete an instance: container, bridges, firewall rules, binderfs and the data dir.
     Delete {
@@ -432,6 +438,7 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
             data_size,
             user_data,
             gpu_mode,
+            no_adb,
         } => create_instance(
             &socket,
             &name,
@@ -449,6 +456,7 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
                 data_size_mib: data_size,
                 user_data,
                 gpu_mode: gpu_mode.map(Into::into),
+                adb: no_adb.then_some(false),
             },
             cli.json,
         ),
@@ -467,6 +475,7 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
             data_size,
             user_data,
             gpu_mode,
+            no_adb,
         } => prepare_instance(
             &socket,
             &name,
@@ -484,6 +493,7 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
                 data_size_mib: data_size,
                 user_data,
                 gpu_mode: gpu_mode.map(Into::into),
+                adb: no_adb.then_some(false),
             },
             cli.json,
         ),

@@ -4,7 +4,6 @@
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crate::config::{
@@ -21,7 +20,6 @@ pub struct RootdServer {
     pub(crate) runtimes_dir: PathBuf,
     pub(crate) images_dir: PathBuf,
     pub(crate) dbus_dir: Option<PathBuf>,
-    pub(crate) port_lock: Arc<Mutex<()>>,
     pub(crate) version: String,
     /// How long `container.start` waits for the supervisor's bus name; tests set zero.
     pub(crate) bus_wait: Duration,
@@ -46,7 +44,6 @@ impl RootdServer {
             runtimes_dir: PathBuf::from(DEFAULT_RUNTIMES),
             images_dir: PathBuf::from(DEFAULT_IMAGES),
             dbus_dir: None,
-            port_lock: Arc::new(Mutex::new(())),
             version: env!("CARGO_PKG_VERSION").to_owned(),
             bus_wait: Duration::from_secs(20),
         }

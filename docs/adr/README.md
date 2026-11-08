@@ -7,6 +7,7 @@
 | 0003 | Image catalog: official A13 channels only in v1 | accepted | — |
 | 0004 | Instance window drawn by bdroid-shell (Smithay) | accepted (conditional) | S3 |
 | 0005 | UI stack: Tauri 2 + Vue 3 | accepted (conditional) | S4 |
+| 0007 | ADB: one host server per running instance | accepted | shared-server decision or port ceiling |
 | 0018 | Multi-instance = instance-name patch set (S1) | accepted, amended 2026-10-22 (patch set v0 exported; static-address applier withdrawn — superseded by 0019) | S1 acceptance |
 | 0019 | Guest network: DHCP on the bridge, host firewall integration required | accepted | S1 acceptance (two guests) · firewalld/nft hosts |
 | 0020 | Universal runtime families, GPU-mode mixing and delivery order | accepted | S1 A/B · S2 A/B |
@@ -14,8 +15,7 @@
 | 0022 | LOC budget metric | accepted | — |
 | 0023 | Per-instance network namespace | proposed (spike complete; deferred) | ADB-over-namespace + rootd veth/NAT policy |
 
-Planned as phases land: 0006 input path (D6) · 0007 no SSH, ADB first-class (D7) ·
-0008 JSON-RPC transport (D10) · 0009 files-as-database (D11) · 0010 data layout (D12) ·
+Planned as phases land: 0006 input path (D6) · 0008 JSON-RPC transport (D10) · 0009 files-as-database (D11) · 0010 data layout (D12) ·
 0011 install method (D13) · 0012 v1.0 boundary (D14/D15) · 0013 Conventional Commits +
 generated changelog (D16) · 0014 wrap upstream NVIDIA setup (D18) · 0015 trust model and
 catalogs (D19/D20) · 0016 trait rule (principles) · 0017 keymap profile format (D21);

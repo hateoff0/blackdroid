@@ -8,6 +8,10 @@ PartOf=graphical-session.target
 Type=simple
 ExecStart=/usr/bin/bdroidd
 Restart=on-failure
+# The per-instance adb servers are delegated children of this service. A daemon restart
+# (an update) must not kill them: their ports stay held while the guest runs. A user
+# logout tears the whole user session down, servers included.
+KillMode=process
 
 [Install]
 WantedBy=default.target

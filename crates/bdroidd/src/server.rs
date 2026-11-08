@@ -39,6 +39,7 @@ pub struct Server {
     pub(crate) adb_bin: PathBuf,
     pub(crate) config: PathBuf,
     pub(crate) states: Arc<Mutex<HashMap<String, InstanceState>>>,
+    pub(crate) adb_lock: Arc<Mutex<()>>,
     pub(crate) version: String,
 }
 
@@ -62,6 +63,7 @@ impl Server {
             adb_bin: PathBuf::from("adb"),
             config: bdroid_core::config_path(),
             states: Arc::new(Mutex::new(HashMap::new())),
+            adb_lock: Arc::new(Mutex::new(())),
             version: env!("CARGO_PKG_VERSION").to_owned(),
         }
     }

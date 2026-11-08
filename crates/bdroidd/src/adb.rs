@@ -3,22 +3,112 @@
 
 use bdroid_core::load_instance;
 use bdroid_proto::{AdbOutput, AdbResult, ErrorKind, RpcError};
+use std::fs;
+use std::path::PathBuf;
 use std::process::Command;
 
 use crate::server::Server;
 
 impl Server {
+    fn adb_state_path(&self, name: &str) -> PathBuf {
+        self.home.join("adb").join(format!("{name}.port"))
+    }
+
+    fn read_adb_port(&self, name: &str) -> Option<u16> {
+        let text = fs::read_to_string(self.adb_state_path(name)).ok()?;
+        text.trim().parse().ok().filter(|port| *port != 0)
+    }
+
+    fn write_adb_port(&self, name: &str, port: u16) -> Result<(), RpcError> {
+        let path = self.adb_state_path(name);
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)
+                .map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string()))?;
+        }
+        fs::write(&path, format!("{port}\n"))
+            .map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string()))
+    }
+
+    fn clear_adb_port(&self, name: &str) {
+        let _ = fs::remove_file(self.adb_state_path(name));
+    }
+
+    pub(crate) fn adb_enabled(&self, name: &str) -> bool {
+        load_instance(self.root_home(), name)
+            .map(|record| record.config.adb.enabled)
+            .unwrap_or(true)
+    }
+
     pub(crate) fn adb_port(&self, name: &str) -> Result<u16, RpcError> {
         let record = load_instance(self.root_home(), name)
             .map_err(|e| RpcError::new(ErrorKind::NotFound, e.to_string()))?;
-        let port = record.config.adb.port;
-        if port == 0 {
+        if !record.config.adb.enabled {
             return Err(RpcError::new(
                 ErrorKind::Precondition,
-                "instance has no adb port; recreate or re-prepare it",
+                "adb is disabled for this instance",
             ));
         }
-        Ok(port)
+        self.read_adb_port(name).ok_or_else(|| {
+            RpcError::new(
+                ErrorKind::Precondition,
+                "adb is not running for this instance; start the instance first",
+            )
+        })
+    }
+
+    /// Start this instance's ADB server, allocating a free port the first time.
+    ///
+    /// A port is held only while the instance runs: stop kills the server and removes the
+    /// state file. The bind check skips a port another ADB server already listens on, so two
+    /// instances (or two users) cannot share one server by accident.
+    pub(crate) fn start_adb(&self, name: &str) -> Result<u16, RpcError> {
+        let _guard = self
+            .adb_lock
+            .lock()
+            .map_err(|_| RpcError::new(ErrorKind::Internal, "adb port lock poisoned"))?;
+        if !self.adb_enabled(name) {
+            return Err(RpcError::new(
+                ErrorKind::Precondition,
+                "adb is disabled for this instance",
+            ));
+        }
+        if let Some(port) = self.read_adb_port(name) {
+            if self.adb_output(port, &["start-server"], None, 30).is_ok() {
+                return Ok(port);
+            }
+            // The recorded port was taken or its server cannot start; allocate a new one.
+            self.clear_adb_port(name);
+        }
+        for port in 5555..=5599u16 {
+            if std::net::TcpListener::bind(("127.0.0.1", port)).is_err() {
+                continue;
+            }
+            if self.adb_output(port, &["start-server"], None, 30).is_ok() {
+                self.write_adb_port(name, port)?;
+                return Ok(port);
+            }
+        }
+        Err(RpcError::new(
+            ErrorKind::StartFailed,
+            "no free adb port in 5555..=5599",
+        ))
+    }
+
+    /// Kill this instance's ADB server and release its port.
+    pub(crate) fn stop_adb(&self, name: &str) -> u16 {
+        let port = self.read_adb_port(name).unwrap_or(0);
+        if port != 0 {
+            let _ = self.adb_output(port, &["kill-server"], None, 15);
+        }
+        // A file written by the old fixed-port scheme can still have a live server.
+        if let Ok(record) = load_instance(self.root_home(), name) {
+            let legacy = record.config.adb.port;
+            if legacy != 0 && legacy != port {
+                let _ = self.adb_output(legacy, &["kill-server"], None, 15);
+            }
+        }
+        self.clear_adb_port(name);
+        port
     }
 
     pub(crate) fn guest_ip(&self, name: &str) -> Result<String, RpcError> {
@@ -84,13 +174,49 @@ impl Server {
     }
 
     pub(crate) fn adb_op(&self, name: &str, start: bool) -> Result<AdbResult, RpcError> {
-        let port = self.adb_port(name)?;
-        let action = if start { "start-server" } else { "kill-server" };
-        self.adb_output(port, &[action], None, 30)?;
+        if start {
+            if !self.adb_enabled(name) {
+                return Err(RpcError::new(
+                    ErrorKind::Precondition,
+                    "adb is disabled for this instance",
+                ));
+            }
+            // A port is a property of the running guest, not of the instance file. `start`
+            // marks the instance as starting before the guest boots, so the daemon's own
+            // state answers for a supervisor that is already up.
+            // A recorded port proves the server was allocated for a started instance; it
+            // also survives a daemon restart, when the in-memory state map is empty.
+            let started = self.read_adb_port(name).is_some()
+                || matches!(
+                    self.state(name),
+                    Some(
+                        bdroid_proto::InstanceState::Starting
+                            | bdroid_proto::InstanceState::Running
+                    )
+                );
+            let stopped = !started
+                && matches!(
+                    self.container_status(name)?.state,
+                    bdroid_proto::InstanceState::Stopped | bdroid_proto::InstanceState::Broken
+                );
+            if stopped {
+                return Err(RpcError::new(
+                    ErrorKind::Precondition,
+                    "start the instance before starting its adb server",
+                ));
+            }
+            let port = self.start_adb(name)?;
+            return Ok(AdbResult {
+                id: name.to_owned(),
+                port,
+                state: "started".to_owned(),
+            });
+        }
+        let port = self.stop_adb(name);
         Ok(AdbResult {
             id: name.to_owned(),
             port,
-            state: if start { "started" } else { "stopped" }.to_owned(),
+            state: "stopped".to_owned(),
         })
     }
 
@@ -177,14 +303,14 @@ mod tests {
         let root_home = dir.path().join("root");
         let instances = root_home.join("instances/gaming");
         std::fs::create_dir_all(&instances).unwrap();
-        let mut cfg =
-            bdroid_core::default_config(&bdroid_core::InstanceName::new("gaming").unwrap());
-        cfg.adb.port = 5555;
+        let cfg = bdroid_core::default_config(&bdroid_core::InstanceName::new("gaming").unwrap());
         std::fs::write(
             instances.join("instance.toml"),
             toml::to_string(&cfg).unwrap(),
         )
         .unwrap();
+        std::fs::create_dir_all(user_home.join("adb")).unwrap();
+        std::fs::write(user_home.join("adb/gaming.port"), "5555").unwrap();
         let leases = dir.path().join("leases");
         std::fs::create_dir_all(&leases).unwrap();
         std::fs::write(
@@ -258,5 +384,102 @@ mod tests {
         assert!(text.contains("-P 5555 install -r /tmp/app.apk"));
         assert!(text.contains("-P 5555 uninstall com.example"));
         assert!(text.contains("-P 5555 shell getprop sys.boot_completed"));
+    }
+
+    fn fake_server(dir: &std::path::Path, enabled: bool) -> Server {
+        use std::os::unix::fs::PermissionsExt;
+        let root_home = dir.join("root");
+        let instances = root_home.join("instances/gaming");
+        std::fs::create_dir_all(&instances).unwrap();
+        let mut cfg =
+            bdroid_core::default_config(&bdroid_core::InstanceName::new("gaming").unwrap());
+        cfg.adb.enabled = enabled;
+        std::fs::write(
+            instances.join("instance.toml"),
+            toml::to_string(&cfg).unwrap(),
+        )
+        .unwrap();
+        let adb = dir.join("adb-bin");
+        std::fs::write(&adb, "#!/bin/sh\nexit 0\n").unwrap();
+        std::fs::set_permissions(&adb, std::fs::Permissions::from_mode(0o755)).unwrap();
+        Server::with_root_home(
+            dir.join("user"),
+            root_home,
+            dir.join("run/bd.sock"),
+            dir.join("run/rootd.sock"),
+        )
+        .with_adb_bin(adb)
+    }
+
+    #[test]
+    fn a_start_allocates_a_running_port_and_stop_releases_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let server = fake_server(dir.path(), true);
+        let port = server.start_adb("gaming").unwrap();
+        assert!((5555..=5599).contains(&port), "{port}");
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("user/adb/gaming.port"))
+                .unwrap()
+                .trim(),
+            port.to_string()
+        );
+        assert_eq!(server.adb_port("gaming").unwrap(), port);
+        assert_eq!(server.stop_adb("gaming"), port);
+        assert!(!dir.path().join("user/adb/gaming.port").exists());
+        assert!(server.adb_port("gaming").is_err());
+    }
+
+    #[test]
+    fn a_taken_recorded_port_is_reallocated() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let root_home = dir.path().join("root");
+        let instances = root_home.join("instances/gaming");
+        std::fs::create_dir_all(&instances).unwrap();
+        let cfg = bdroid_core::default_config(&bdroid_core::InstanceName::new("gaming").unwrap());
+        std::fs::write(
+            instances.join("instance.toml"),
+            toml::to_string(&cfg).unwrap(),
+        )
+        .unwrap();
+        std::fs::create_dir_all(dir.path().join("user/adb")).unwrap();
+        std::fs::write(dir.path().join("user/adb/gaming.port"), "5555").unwrap();
+        // 5555 never starts; every other port succeeds.
+        let adb = dir.path().join("adb-bin");
+        std::fs::write(
+            &adb,
+            "#!/bin/sh\ncase \"$*\" in \"-P 5555 start-server\") exit 1;; esac\nexit 0\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&adb, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let server = Server::with_root_home(
+            dir.path().join("user"),
+            root_home,
+            dir.path().join("run/bd.sock"),
+            dir.path().join("run/rootd.sock"),
+        )
+        .with_adb_bin(adb);
+
+        assert_eq!(server.start_adb("gaming").unwrap(), 5556);
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("user/adb/gaming.port"))
+                .unwrap()
+                .trim(),
+            "5556"
+        );
+    }
+
+    #[test]
+    fn a_disabled_instance_has_no_adb_server() {
+        let dir = tempfile::tempdir().unwrap();
+        let server = fake_server(dir.path(), false);
+        let error = server.start_adb("gaming").unwrap_err();
+        assert!(error.message.contains("disabled"), "{error:?}");
+        let error = server.adb_port("gaming").unwrap_err();
+        assert!(error.message.contains("disabled"), "{error:?}");
+        // The enabled check runs before any rootd call, so this works without a daemon.
+        let error = server.adb_op("gaming", true).unwrap_err();
+        assert!(error.message.contains("disabled"), "{error:?}");
+        assert!(!dir.path().join("user/adb/gaming.port").exists());
     }
 }

@@ -112,19 +112,13 @@ impl Server {
         &self,
         params: bdroid_proto::InstanceDeleteParams,
     ) -> Result<InstanceOpResult, RpcError> {
-        let port = load_instance(self.root_home(), &params.name)
-            .ok()
-            .map(|record| record.config.adb.port);
+        // The per-instance server outlives the guest; kill it before rootd removes the
+        // instance file that still names a legacy fixed port.
+        self.stop_adb(&params.name);
         let mut client = self.rootd()?;
-        let result = client
+        client
             .delete_instance(&params.name, params.force)
-            .map_err(|e| RpcError::new(ErrorKind::Precondition, e.to_string()))?;
-        // The per-instance server outlives the guest; kill it or the port and its stale
-        // transport leak into the next instance.
-        if let Some(port) = port.filter(|port| *port != 0) {
-            let _ = self.adb_output(port, &["kill-server"], None, 15);
-        }
-        Ok(result)
+            .map_err(|e| RpcError::new(ErrorKind::Precondition, e.to_string()))
     }
 
     pub(crate) fn start_session(&self, name: &str) -> Result<InstanceOpResult, RpcError> {
@@ -205,13 +199,22 @@ impl Server {
             },
         );
         if start {
-            client
+            let result = client
                 .start_container(name)
-                .map_err(|e| RpcError::new(ErrorKind::StartFailed, e.to_string()))
+                .map_err(|e| RpcError::new(ErrorKind::StartFailed, e.to_string()))?;
+            if self.adb_enabled(name)
+                && let Err(e) = self.start_adb(name)
+            {
+                // ADB is auxiliary: a missing binary or a full port range must not fail the
+                // guest start. The user can retry with `bdroid adb start`.
+                eprintln!("bdroidd: adb for {name}: {e:?}");
+            }
+            Ok(result)
         } else {
             let result = client
                 .stop_container(name)
                 .map_err(|e| RpcError::new(ErrorKind::State, e.to_string()))?;
+            self.stop_adb(name);
             self.set_state(name, InstanceState::Stopped);
             Ok(result)
         }

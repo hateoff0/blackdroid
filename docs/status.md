@@ -15,7 +15,7 @@
 | Core | paths, instance names, `instance.toml` schema 2, registry, runtime/image manifests | `crates/bdroid-core` |
 | Client | sync NDJSON client with socket-startup retry | `crates/bdroid-client` |
 | Setup | privileged allowlist/dirs/systemd units, udmabuf udev rule, rootd activation, `uninstall [--purge]`, expanded `doctor` (binderfs registration, Wayland socket, GPU render node) | rootd admin + CLI |
-| ADB | per-instance server port 5555–5599, static guest IP via rootd, automatic key staging, `-s <ip>:5555`, install/uninstall/shell | rootd + daemon + CLI |
+| ADB | per-instance server on a port allocated while the instance runs (5555–5599) and released on stop, `--no-adb`, static guest IP via rootd, automatic key staging, `-s <ip>:5555`, install/uninstall/shell | rootd + daemon + CLI |
 | Translators | default `none`; on-demand libndk/libhoudini or local source; props in `waydroid.cfg` **and** `waydroid_base.prop`; verify ABI; remove | rootd + daemon + CLI |
 | Runtime registry | admin install/remove with hashes/atomic staging, list, per-instance `use`/`rollback` | rootd + daemon + CLI |
 | Images | official OTA catalog/list/download, local/URL bundle install, remove, per-instance view/`images_path`, runtime-requirement checks | rootd + daemon + CLI |
@@ -165,6 +165,16 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
   `~/.local/share/applications`, removes only files whose name and `Exec` line belong to
   this instance, and skips symlinks. Live: a session wrote 12 entries, delete removed all
   12 and left no tree, bus name or bridge.
+- ADB ports are now a property of a running guest (ADR-0007). Create writes
+  `[adb] port = 0` and `enabled = true` (or false with `--no-adb`); starting an instance
+  allocates the first free `5555..=5599`, runs `adb -P <port> start-server` and records the
+  port in `~/.local/share/bdroid/adb/<name>.port`; stop/delete kill the server and remove
+  the record. The user unit sets `KillMode=process` so a daemon update does not kill the
+  delegated servers. Live: create bound nothing; two running instances held 5555 and 5556;
+  a daemon restart kept both; stopping one released only its port and the next start reused
+  it; `--no-adb` allocated nothing and refused an explicit start; `adb connect` + `adb shell
+  getprop sys.boot_completed` returned 1 through the allocated port; delete left no state
+  file, listener, bus name or tree.
 - The vendor image path is owned by `bdroid setup`/`doctor`: the setup seeds the private base
   cfg from the stock and links `images/vendor.img` to the host-gated stock (the runtime's
   `check_vendor_image` compares by inode) and `images/system.img` to the local image set; the

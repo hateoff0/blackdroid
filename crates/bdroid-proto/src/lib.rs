@@ -340,6 +340,10 @@ pub struct WaydroidOptions {
     /// `nvidia_native_gl=on`; both keep `nvidia-prolapse` with the gated vendor image.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gpu_mode: Option<GpuMode>,
+    /// Per-instance ADB server. Absent keeps it enabled; `Some(false)` starts the guest
+    /// without a host ADB server or a reserved port.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub adb: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -383,9 +387,27 @@ pub struct RuntimeSection {
     pub waydroid: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AdbSection {
+    /// Host ADB server port while this instance is running; 0 when stopped or disabled.
+    #[serde(default)]
     pub port: u16,
+    /// Whether a start allocates a host ADB server. Older files omit it and keep it on.
+    #[serde(default = "adb_enabled_default")]
+    pub enabled: bool,
+}
+
+fn adb_enabled_default() -> bool {
+    true
+}
+
+impl Default for AdbSection {
+    fn default() -> Self {
+        Self {
+            port: 0,
+            enabled: true,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
