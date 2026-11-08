@@ -56,6 +56,19 @@ where
     probe(bus) != Some(true)
 }
 
+/// A host without LXC has no running container. `doctor` reports the missing dependency;
+/// a status query still answers instead of turning every instance operation into an I/O
+/// error (the unit tests run without lxc installed).
+fn lxc_output(
+    result: std::io::Result<std::process::Output>,
+) -> Result<Option<std::process::Output>, bdroid_core::CoreError> {
+    match result {
+        Ok(output) => Ok(Some(output)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(bdroid_core::CoreError::Io(error)),
+    }
+}
+
 impl RootdServer {
     pub(crate) fn status(&self, name: &str) -> Result<InstanceStatus, bdroid_core::CoreError> {
         let name = InstanceName::new(name)?;
@@ -68,8 +81,15 @@ impl RootdServer {
             .arg("-n")
             .arg(&container)
             .arg("-sH")
-            .output()
-            .map_err(bdroid_core::CoreError::Io)?;
+            .output();
+        let Some(info) = lxc_output(info)? else {
+            self.log("container.status", "lxc-info not found; assuming stopped");
+            return Ok(InstanceStatus {
+                id: name.as_str().to_owned(),
+                state: InstanceState::Stopped,
+                boot_completed: false,
+            });
+        };
         let state_text = String::from_utf8_lossy(&info.stdout).trim().to_owned();
         if state_text != "RUNNING" {
             let state = match state_text.as_str() {
@@ -224,6 +244,14 @@ impl RootdServer {
 mod tests {
     use super::*;
     use crate::RootdServer;
+
+    #[test]
+    fn a_missing_lxc_binary_means_stopped() {
+        let error = std::io::Error::from(std::io::ErrorKind::NotFound);
+        assert!(lxc_output(Err(error)).unwrap().is_none());
+        let error = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+        assert!(lxc_output(Err(error)).is_err());
+    }
 
     #[test]
     fn a_released_bus_finishes_a_delete_wait() {
