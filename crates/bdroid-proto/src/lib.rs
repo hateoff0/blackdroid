@@ -316,6 +316,9 @@ pub struct WaydroidOptions {
     /// cgroup memory cap, MiB.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memory_limit_mib: Option<u32>,
+    /// Soft cgroup memory cap, MiB: reclaim and throttle above it without an OOM kill.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_high_mib: Option<u32>,
     /// cgroup CPU cap, whole cores.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cpu_limit: Option<u32>,

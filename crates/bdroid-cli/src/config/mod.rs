@@ -71,7 +71,7 @@ const SPECS: &[Spec] = &[
         applies: "new instances",
         default: "(unset)",
         description: "Runtime bundle used by create when --runtime is omitted.",
-        example: "bdroid config set user.runtime_default nvidia-multi-1.6.3-mi47",
+        example: "bdroid config set user.runtime_default nvidia-multi-1.6.3-mi48",
     },
     Spec {
         key: "waydroid.io_budget",

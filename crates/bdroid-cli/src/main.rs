@@ -89,6 +89,9 @@ enum CliCommand {
         /// cgroup memory cap, MiB.
         #[arg(long)]
         memory_limit: Option<u32>,
+        /// Soft cgroup memory cap, MiB: reclaim/throttle above it, no OOM kill.
+        #[arg(long)]
+        memory_high: Option<u32>,
         /// cgroup CPU cap, whole cores.
         #[arg(long)]
         cpu_limit: Option<u32>,
@@ -134,6 +137,9 @@ enum CliCommand {
         /// cgroup memory cap, MiB.
         #[arg(long)]
         memory_limit: Option<u32>,
+        /// Soft cgroup memory cap, MiB: reclaim/throttle above it, no OOM kill.
+        #[arg(long)]
+        memory_high: Option<u32>,
         /// cgroup CPU cap, whole cores.
         #[arg(long)]
         cpu_limit: Option<u32>,
@@ -436,6 +442,7 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
             scale,
             runtime,
             memory_limit,
+            memory_high,
             cpu_limit,
             pids_limit,
             io_limit,
@@ -454,6 +461,7 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
             runtime.as_deref(),
             &WaydroidOptions {
                 memory_limit_mib: memory_limit,
+                memory_high_mib: memory_high,
                 cpu_limit,
                 pids_limit,
                 io_limit_mib: io_limit,
@@ -473,6 +481,7 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
             scale,
             runtime,
             memory_limit,
+            memory_high,
             cpu_limit,
             pids_limit,
             io_limit,
@@ -491,6 +500,7 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
             runtime.as_deref(),
             &WaydroidOptions {
                 memory_limit_mib: memory_limit,
+                memory_high_mib: memory_high,
                 cpu_limit,
                 pids_limit,
                 io_limit_mib: io_limit,

@@ -51,6 +51,7 @@ pub(crate) fn rows(config: &InstanceConfig) -> Vec<(&'static str, String)> {
             },
         ),
         ("memory_limit", text(&config.waydroid.memory_limit_mib)),
+        ("memory_high", text(&config.waydroid.memory_high_mib)),
         ("cpu_limit", text(&config.waydroid.cpu_limit)),
         ("pids_limit", text(&config.waydroid.pids_limit)),
         ("io_limit", text(&config.waydroid.io_limit_mib)),

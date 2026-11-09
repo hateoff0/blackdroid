@@ -116,7 +116,7 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
   symlink under a private root (0041). With the product base cfg seeded from the host
   deployment and `/var/lib/bdroid/images/vendor.img` pointing at the host-gated image, q10
   booted with GLES `ANGLE (NVIDIA … NVK)` and ADB `shell` returned 1.
-- `bdroid prepare <name> [--memory-limit N] [--cpu-limit N] [--pids-limit N] [--io-limit N]
+- `bdroid prepare <name> [--memory-limit N] [--memory-high N] [--cpu-limit N] [--pids-limit N] [--io-limit N]
   [--width N]
   [--height N] [--density N] [--data-size MiB] [--user-data PATH]` (CLI + daemon
   `instance.prepare`) re-runs rootd prepare, writes `[waydroid]` into the instance cfg and
@@ -177,6 +177,15 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
   instance still bound to mi46 does not recompute on its own stop (it lacks 0047); rebind
   or re-prepare it to mi47. mi47 is installed but not the default; existing instances keep
   their `runtime_id`.
+- Runtime bundle `nvidia-multi-1.6.3-mi48` (48 patches, set `s1-on-wdn-v10`) adds a soft
+  memory cap. `[waydroid] memory_high` (MiB) becomes `memory.high` (v1:
+  `memory.soft_limit_in_bytes`): above it the kernel reclaims and throttles without an OOM
+  kill, while `memory_limit` stays the hard cap, so a guest can use idle host RAM and still
+  yield under pressure. `create`/`prepare` expose `--memory-high`, and `config instance`
+  shows it. Live on mode A: `mhp` with 4096 hard / 2048 soft had `memory.max=4294967296`,
+  `memory.high=2147483648`, `memory.current` ~1992 MiB and `memory.events high 5485,
+  oom_kill 0` after boot; stop/delete left no tree, cgroup, mount or bridge. mi48 is
+  installed but not the default; existing instances keep their `runtime_id`.
 - `bdroid config` is the typed settings surface (ADR-0024). It lists `user.runtime_default`,
   `waydroid.io_budget` and `host.access_uids` with value, default, scope, apply point and
   source; `get`/`set`/`unset`/`describe` validate before writing, and host keys need root

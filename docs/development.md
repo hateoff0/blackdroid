@@ -114,11 +114,11 @@ It validates `runtime.toml` and `SHA256SUMS`, stages atomically and refuses a re
 bundle. CLI install/use/rollback and image install/download/use are implemented.
 
 A bundle is the harness runtime tree plus a manifest. For example, the current
-`nvidia-multi-1.6.3-mi47` (set `s1-on-wdn-v9`, 47 patches, tree `c892fe2e`) was assembled
+`nvidia-multi-1.6.3-mi48` (set `s1-on-wdn-v10`, 48 patches, tree `20424e59`) was assembled
 from `blackdroid-harness/runtime/waydroid`:
 
 ```sh
-b=/tmp/opencode/bundle-mi47
+b=/tmp/opencode/bundle-mi48
 mkdir -p "$b/waydroid"
 cp -a ../blackdroid-harness/runtime/waydroid/. "$b/waydroid/"
 rm -rf "$b/waydroid/.git"

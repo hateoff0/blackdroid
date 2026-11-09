@@ -211,6 +211,7 @@ impl RootdServer {
         }
         for (key, value) in [
             ("memory_limit", options.memory_limit_mib),
+            ("memory_high", options.memory_high_mib),
             ("cpu_limit", options.cpu_limit),
             ("pids_limit", options.pids_limit),
             ("io_limit", options.io_limit_mib),
@@ -597,6 +598,7 @@ mod tests {
                 &cfg,
                 &bdroid_proto::WaydroidOptions {
                     memory_limit_mib: Some(1024),
+                    memory_high_mib: Some(768),
                     cpu_limit: Some(2),
                     pids_limit: Some(512),
                     io_limit_mib: Some(64),
@@ -613,6 +615,7 @@ mod tests {
         let text = std::fs::read_to_string(&cfg).unwrap();
         for (key, value) in [
             ("memory_limit", "1024"),
+            ("memory_high", "768"),
             ("cpu_limit", "2"),
             ("pids_limit", "512"),
             ("io_limit", "64"),
@@ -628,17 +631,18 @@ mod tests {
         }
         assert!(text.contains("user_data ="));
         assert!(text.contains("foo = 1"));
-        assert!(
-            server
-                .apply_waydroid_options(
-                    &cfg,
-                    &bdroid_proto::WaydroidOptions {
-                        memory_limit_mib: Some(0),
-                        ..Default::default()
-                    },
-                )
-                .is_err()
-        );
+        for options in [
+            bdroid_proto::WaydroidOptions {
+                memory_limit_mib: Some(0),
+                ..Default::default()
+            },
+            bdroid_proto::WaydroidOptions {
+                memory_high_mib: Some(0),
+                ..Default::default()
+            },
+        ] {
+            assert!(server.apply_waydroid_options(&cfg, &options).is_err());
+        }
     }
 
     #[test]
