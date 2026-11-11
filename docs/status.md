@@ -14,7 +14,7 @@
 | Protocol | JSON-RPC envelope, stable error kinds, instance/runtime/image/translator/ADB DTOs | `crates/bdroid-proto` |
 | Core | paths, instance names, `instance.toml` schema 2, registry, runtime/image manifests | `crates/bdroid-core` |
 | Client | sync NDJSON client with socket-startup retry | `crates/bdroid-client` |
-| Setup | privileged allowlist/dirs/systemd units, udmabuf udev rule, rootd activation, `uninstall [--purge]`, expanded `doctor` (binderfs registration, Wayland socket, GPU render node) | rootd admin + CLI |
+| Setup | privileged allowlist/dirs/systemd units, udmabuf udev rule, rootd activation, `uninstall [--purge]`, expanded `doctor` (binderfs registration, Wayland socket, GPU render node); host setup only | rootd admin + CLI |
 | ADB | per-instance server on a port allocated while the instance runs (5555–5599) and released on stop, `--no-adb`, static guest IP via rootd, automatic key staging, `-s <ip>:5555`, install/uninstall/shell | rootd + daemon + CLI |
 | Translators | default `none`; on-demand libndk/libhoudini or local source; props in `waydroid.cfg` **and** `waydroid_base.prop`; verify ABI; remove | rootd + daemon + CLI |
 | Runtime registry | admin install/remove with hashes/atomic staging, list, per-instance `use`/`rollback` | rootd + daemon + CLI |
@@ -292,7 +292,7 @@ Fake-boundary evidence still covers runtime/image hash failures, tamper refusal,
 | Runtime defaults | per-instance binding; user default (`runtime default`); rootd bootstrap fallback; `runtime list` shows default/instances | live running-container switch not exercised |
 | Images | official catalog, per-instance binding, disk preflight for install/downloads | older-build selection, mixed A/B + C–G, live vendor matrix |
 | Translator | libndk live install/verify/remove | libhoudini live, auto-verify after boot, size/hash hardening |
-| Setup | units/allowlist/dirs, udmabuf udev rule, user-unit activation, rootd activation | `install.sh`/packaged binaries, firewall/GPU setup |
+| Setup | units/allowlist/dirs, udmabuf udev rule, user-unit activation, rootd activation | clean-host preflight/bootstrap, firewall backend verification, GPU prerequisite checks, rollback/next commands, `install.sh`/packaged binaries |
 | Lifecycle | start/session/stop, `delete [--force]` (container, bridge/firewall, binderfs, D-Bus policy, tree, user data), stale cleanup | no product soak runner; the harness soak is the executable spec |
 | State | in-memory daemon map + rootd status/lxc | persistence and crash adoption |
 | Logging | phase logs + 8 MiB rotation | JSONL, `bdroid logs`, correlation IDs, argv/exit/duration |
@@ -304,7 +304,7 @@ Fake-boundary evidence still covers runtime/image hash failures, tamper refusal,
 - C/D GPU modes, mixed A/B + C–G, GPU capability resolution.
 - `bdroid-shell`, desktop UI, keymaps, F11, in-shell scaling.
 - `show-full-ui`, GPU status.
-- `install.sh`, packaged binaries, firewall/GPU setup.
+- `install.sh`, packaged binaries, firewall-backend setup and verification, GPU prerequisite checks, clean-host setup preflight/bootstrap.
 - Events/subscriptions, `bugreport`, generated protocol docs.
 - `uninstall --purge` live test.
 - Product soak runner (the harness soak is the executable spec) and logging P1.

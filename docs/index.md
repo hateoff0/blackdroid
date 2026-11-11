@@ -15,7 +15,7 @@ short, written when the feature works).
 | `protocol.md` | integrators — intro + generated method reference | P1 (generator) |
 | `data-formats.md` | users/integrators — schemas, tables from `schemars` | P1 (generator) |
 | `cli.md`, man pages, completions | users — from clap | P1 (generator) |
-| `install.md` | users | P1 |
+| [`install.md`](install.md) | users — clean-host prerequisites, setup, first guest | ✅ current (setup gaps in [`plan/setup-testing.md`](plan/setup-testing.md)) |
 | `troubleshooting.md` | users — table from error/doctor catalog + notes | P1 (generator + C) |
 | `gpu.md` | users — backends, NVIDIA modes, compat matrix from `data/compat.toml` | P1 (generator + C) |
 | `runtime-bundles.md` | maintainers — bundle build, patch rebase, drift watch | P1 |

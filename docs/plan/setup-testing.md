@@ -1,39 +1,120 @@
 # Setup, packaging and testing plan
 
-## Setup (E)
+## First-run contract
 
-`bdroid setup` is the only first-run path. It is a visible admin operation, not a silent
-daemon action. Implemented and live-tested: allowlist merge, data dirs, systemd units,
-installed binary staging (`/usr/libexec/bdroid`), rootd activation; plain uninstall is live.
-Pending: firewall/GPU writes, packaged binaries/`install.sh`, `--purge` live. The udmabuf udev rule (`70-bdroid-udmabuf.rules`, carried from waydroid-nvidia)
-is installed by setup and removed by uninstall. `doctor` already runs the read-only preflight (binderfs
-registration, LXC/python/curl/unzip, Wayland socket, GPU render node and driver, daemon/rootd,
-allowlist, dirs).
+`bdroid setup` is the only product-owned first-run path. It is a **host setup**, not a package
+manager and not a bootstrap: the host packages and the Waydroid/waydroid-nvidia deployment
+must already exist. The split matters because a clean-machine failure reported as "setup is
+broken" is usually a missing host prerequisite, not a missing `setup` action.
 
-### Steps
+| Step | Owner | What it provides |
+|---|---|---|
+| Host packages | user / distro | kernel `binder`/`binderfs`, LXC, Wayland, `python3`, `curl`, `unzip`, GPU driver, a firewall backend |
+| Waydroid + waydroid-nvidia | user / upstream installer | shared `system.img`/`vendor.img`, the gated vendor image, staged NVIDIA roots for C–F and the Venus socket for G |
+| Build or package | developer / package | `bdroid`, `bdroidd`, `bdroid-rootd`; `setup` can stage a CLI only when it can see the binary |
+| `bdroid setup` | product, root via `pkexec` | allowlist, directories, systemd units, udmabuf udev rule, rootd activation, image seeds |
+| `bdroid doctor` | product, unprivileged | read-only preflight, PASS/FAIL, one remedy per failed check |
+| Runtime + images | product admin | versioned runtime bundle and image set; download or local bundle |
+| Instance | product + daemon | create, start, session, ADB, translators, per-bridge firewall |
 
-1. **Preflight**: distro/kernel, binder/binderfs, LXC, Wayland, GPU/render node, disk, existing
-   install; no writes on failure.
+### What `setup` does today
+
+- merges the invoking uid into `/etc/bdroid/rootd.toml` (`pkexec`/`sudo` uid is preserved);
+- creates `/etc/bdroid`, `/var/lib/bdroid` and `/run/bdroid`, plus the runtime/image/instance
+  subdirectories;
+- seeds the private base cfg and the local/official image sets when the stock Waydroid
+  deployment is present (hardlinks where possible);
+- stages `bdroid-rootd` and `bdroidd` under `/usr/libexec/bdroid`, optionally installs the CLI,
+  writes both systemd units and the udmabuf udev rule, reloads udev;
+- activates `bdroid-rootd.service`, enables `bdroidd.service` for the invoking user, and warns
+  when the user manager is not available;
+- checks whether the `ufw-before-input` chain exists. When it does not, it prints a warning and
+  continues; per-bridge rules are added later by rootd at container start.
+
+### What it does not do
+
+- install distro packages, kernel modules or LXC;
+- install or initialize Waydroid, waydroid-nvidia, the vendor image or NVIDIA staged roots;
+- download a runtime bundle or an image set, or choose a default runtime;
+- run a no-write preflight before changing the host;
+- verify the firewall backend, the per-bridge rules, or guest DNS/forwarding;
+- roll back files created by a failed run;
+- print the exact next commands when no runtime or image is installed.
+
+## Bootstrap gap (live-bench findings)
+
+Bringing the bench up for the 2026-11-11 patch work exposed the same order every time: host
+packages and WDN assets first, then runtime/image staging, then per-bridge network rules, then
+the instance. The product-side setup commands did not replace any of those steps. The expensive
+parts were:
+
+1. **No single prerequisite report.** `doctor` runs after setup and checks some host tools,
+   but setup itself writes first. A missing kernel feature, LXC binary, Waydroid image or WDN
+   root is discovered at the first `create`/`start`, not before the writes.
+2. **The firewall split is the top first-boot support cost.** `waydroid-net.sh` prefers
+   `iptables-legacy`; UFW on current Arch uses nft. A guest can get a DHCP lease and
+   ping `1.1.1.1`, then fail every page with `ERR_NAME_NOT_RESOLVED` until input `53` rules
+   exist; with DNS fixed it still cannot reach the web until forward rules exist. `setup`
+   currently warns and skips when `ufw-before-input` is absent, and `doctor` only checks that
+   `ufw` is active, so the failure looks like an Android or DNS bug.
+3. **Setup can "succeed" without a usable stack.** Unit activation failure and a missing user
+   daemon are warnings; a host without stock images continues without a runtime or image. The
+   user gets `setup: ok` and no next command.
+4. **Root access is inconsistent in the docs.** The CLI re-execs through `pkexec`; the README
+   and several remedies still say `sudo`. On a host without a TTY a plain `sudo` flow fails
+   before the product is reached.
+5. **A runtime switch leaves existing instances stale.** The base prop is regenerated by
+   `prepare`/`upgrade -o`; after the bench runtime changed, `net.hostname` stayed empty until
+   `prepare --force`. The product already has `bdroid prepare NAME`, but `runtime use` and
+   `doctor` do not point at it when an instance's generated props predate the selected runtime.
+   The missing piece is stale detection and a remedy, not another refresh operation.
+
+## Hardening backlog
+
+Ordered by value for a clean-machine first run. Each item is accepted only with a runnable
+check and, where it touches the host, live evidence.
+
+| # | Change | Why it matters | Acceptance |
+|---|---|---|---|
+| S1 | `bdroid setup --check` / `doctor --preflight`, no writes, `--json` | fail before touching the host; one machine-readable contract for setup, doctor and tests | missing package, kernel feature, Waydroid image, WDN root, disk or socket is named before any file is written |
+| S2 | A clean-host install guide and package remedies | setup is not a package manager; users need the exact prerequisite list and distro examples | `docs/install.md` walks a neutral host from packages to first guest; every setup/doctor remedy links to it |
+| S3 | Firewall backend abstraction and persistent per-bridge rules | DHCP+ICMP without DNS/web is the most misleading first-run failure | detect UFW-nft/iptables-legacy, write one rule set, verify input `53/udp+tcp`, `67/68` and forward in/out; doctor fails on a missing rule |
+| S4 | Setup journal, `--dry-run`, rollback on failure | partial units/allowlist are hard to diagnose and re-run | every created file is listed; a mid-run failure restores the prior state; repeat setup is a no-op |
+| S5 | Activation is part of the result | "setup: ok" with an inactive rootd is a false success | non-zero exit or a copyable `doctor`/`systemctl` next step when rootd or the user daemon is inactive; `--json` carries it |
+| S6 | Print the exact first-run next commands | setup cannot install a runtime/image, so the user must be handed the path | after setup: `runtime install`, `image download|install`, `image use`, `create`, `start`, `session`; omitted when already satisfied |
+| S7 | Download/offline preflight | image/runtime downloads are the other network-dependent step | resumable/retryable download, mirror/offline override, clear network error with a remedy; no silent fallback |
+| S8 | Root helper consistency | `pkexec` works without a TTY; docs and remedies say `sudo` | one documented entry point (`bdroid setup`, pkexec by default); `sudo` remains supported; tests cover both uid sources |
+| S9 | Clean-host matrix | setup is currently live-tested only on an already-working host | VM/container matrix: no Waydroid, stock Waydroid, UFW-nft, iptables-legacy, no NVIDIA, NVIDIA; setup twice; injected failure; plain and `--purge` uninstall |
+
+Until S1 and S3 land, a first-run failure should be treated as a prerequisite bug, not as an
+instance bug, and the raw logs belong in the evidence directory.
+
+## Setup steps
+
+1. **Preflight** (S1, pending): distro/kernel, binder/binderfs, LXC, Wayland, GPU/render node,
+   disk, firewall backend, existing install, Waydroid/WDN assets; no writes on failure.
 2. **Allowlist**: write `/etc/bdroid/rootd.toml` with `[access] uids = [<invoking uid>]`;
    preserve existing entries; explicit `--user` override. Live setup/doctor/allowlist passed.
 3. **Root files**: `/var/lib/bdroid/{runtimes,images,instances}`, `/run/bdroid`, systemd units,
    installed rootd/daemon binaries; ownership/modes.
-4. **Units**: `bdroid-rootd.service` (system), `bdroidd.service` (user), optional
-   `wd-venus.service` when NVIDIA; enable/start; `KillMode=control-group`. The user unit is
-   enabled for all sessions with a `default.target.wants` symlink under `/etc/systemd/user`.
-5. **Network/firewall**: UFW/nft input 53/udp+tcp, 67/68, route in/out per bridge; verify
-   `waydroid-net.sh` legacy rules are not the only path. Host backend detection; no blanket
-   disable.
+4. **Units**: `bdroid-rootd.service` (system), `bdroidd.service` (user). The user unit is
+   enabled for all sessions through a `default.target.wants` symlink; `KillMode` keeps running
+   guests across a rootd restart. Activation result is reported (S5).
+5. **Network/firewall** (S3, pending): detect UFW-nft vs iptables-legacy, input `53/udp+tcp`,
+   `67/68`, route in/out per bridge; verify `waydroid-net.sh` legacy rules are not the only
+   path; no blanket disable.
 6. **GPU prerequisites**: NVIDIA render node, `/dev/udmabuf` udev (rule installed), WDN assets;
-   stock Mesa otherwise.
-7. **Runtime/images**: install a runtime and required images through admin; or print exact
-   next commands. No silent download.
-8. **Doctor**: run the same checks, show PASS/FAIL, exit non-zero on required failure.
+   stock Mesa otherwise. Modes C–F need staged roots, G needs the official vendor image and
+   the Venus socket.
+7. **Runtime/images**: install a runtime and required images through admin; or print the exact
+   next commands (S6). No silent download.
+8. **Doctor**: run the same checks as the preflight, show PASS/FAIL, exit non-zero on required
+   failure, and name the missing host package or rule.
 
 All steps are idempotent. On failure, roll back units/files created in this run; preserve
-existing runtime/images.
+existing runtime/images (S4).
 
-### Uninstall
+## Uninstall
 
 - stop `bdroidd`/rootd, remove units/socket/policy/firewall rules created by setup, allowlist;
 - remove installed binaries and config; plain uninstall removes owned units/allowlist/binaries
@@ -42,7 +123,7 @@ existing runtime/images.
 - never remove another package's rules or files;
 - leave a report of what was kept.
 
-### Packaging
+## Packaging
 
 - `install.sh`/package layout: `/usr/bin/bdroid`, `/usr/bin/bdroidd`, `/usr/bin/bdroid-rootd`,
   `/usr/lib/bdroid` assets, units, udev, completions, docs.
@@ -73,8 +154,8 @@ existing runtime/images.
 ### Live acceptance (F)
 
 1. `cargo xtask ci`.
-2. clean host setup → doctor.
-3. runtime/image install; tampered asset refusal.
+2. clean host: prerequisites → `bdroid setup --check` → setup → `doctor`.
+3. runtime/image install; tampered asset refusal; missing-prerequisite refusal.
 4. create/start/session; boot time recorded (live passed).
 5. ADB connect/install/uninstall/shell (connect/authorized shell live passed).
 6. translator install/verify with ARM-only APK; remove (live libndk passed).
@@ -83,6 +164,7 @@ existing runtime/images.
 8. 20-cycle soak: binderfs, bridges, dnsmasq, lxc-start, mounts, iptables/nft, cgroups,
    sessions, supervisors; flat counters; independent stop (open).
 9. uninstall cleanup (plain live passed; `--purge` open).
+10. network matrix: DHCP, DNS and HTTP from a guest behind UFW-nft and iptables-legacy.
 
 Evidence: timestamped directory with commands, host facts, logs, counters, renderer strings.
 No claim without evidence; failures preserve logs.

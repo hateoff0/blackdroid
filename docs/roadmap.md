@@ -23,7 +23,7 @@ C2 runtime install/remove ─ done
 C3 instance runtime binding/use/rollback ─ live for A/B
 C4 images/binding ─ live; mixed A/B+C–G pending
 D  E/F/G live; C/D + mixed open
-E  setup, install, uninstall ─ core live; packaging/firewall/udev open
+E  setup, install, uninstall ─ core live; preflight/firewall/packaging open
 F  real CLI acceptance ─ core lifecycle/ADB/translator live; soak open
 G  shell, desktop, keymaps ─ open
 ```
@@ -165,8 +165,10 @@ Depends on: C4/D host assets. Risks: proprietary staging, builds, venus socket s
 binaries removed, data preserved) and restore. The udmabuf udev rule is written by setup and
 removed by uninstall (rule syntax checked with `udevadm verify`; live activation after a real
 `setup` not yet run; and `bdroidd` is enabled for user sessions through an
-`/etc/systemd/user/default.target.wants` symlink). Pending: packaged binaries/`install.sh`,
-firewall/GPU setup, `uninstall --purge` live.
+`/etc/systemd/user/default.target.wants` symlink). Pending: clean-host preflight/bootstrap,
+packaged binaries/`install.sh`, firewall-backend setup and verification, GPU prerequisite
+checks, setup rollback/next commands, `uninstall --purge` live. The live-bench findings and
+the S1–S9 hardening list are in [`plan/setup-testing.md`](plan/setup-testing.md).
 
 **Goal.** Clean machine → `bdroid setup` → runtime/image → create/start/session/ADB, and a
 removal that leaves no units/socket/policy.
@@ -174,15 +176,25 @@ removal that leaves no units/socket/policy.
 Work:
 
 - `bdroid setup` → `pkexec bdroid-rootd admin setup`: uid allowlist, `/etc/bdroid/rootd.toml`,
-  systemd units `bdroidd` (user) and `bdroid-rootd` (system), runtime dir, LXC/binder checks,
-  UFW/nft input 53/67/68 + route in/out (currently applied per bridge at container start),
-  udev for udmabuf (landed), image/runtime prerequisites;
+  systemd units `bdroidd` (user) and `bdroid-rootd` (system), runtime dir, image seeds, udev
+  for udmabuf (landed), and rootd/user activation;
+- no-write preflight (`setup --check` / `doctor --preflight`): kernel/binderfs, LXC,
+  Wayland, GPU/render node, disk, firewall backend, Waydroid/WDN assets, existing install;
+- GPU prerequisite reporting: render node, udmabuf, WDN staged roots and vendor image, with
+  the exact upstream setup command when one is missing;
+- network: detect UFW-nft vs iptables-legacy, write persistent input `53/udp+tcp`, `67/68`
+  and route in/out per bridge, verify DHCP/DNS/forward from a guest; no warning-and-skip;
+- first-run output: print the exact `runtime install`, `image download|install`, `image use`,
+  `create`, `start` and `session` commands; non-zero exit when activation or a required
+  prerequisite failed;
 - `install.sh`/package layout, `bdroid uninstall`, `bdroid doctor` per prerequisite;
-- idempotent setup; visible admin confirmation; rollback on partial failure; no silent root;
+- idempotent setup; journaled changes, `--dry-run`, rollback on partial failure; no silent root;
 - remove only owned rules/units/files; preserve user data unless asked.
 
-Acceptance: clean host → setup → create/start/ADB; repeat setup safe; uninstall leaves no
-units/socket/policy; UFW/nft host verified.
+Acceptance: clean host with the documented prerequisites → `setup --check` → setup → doctor →
+runtime/image → create/start/ADB; every missing prerequisite is named before writes; guest DNS
+and HTTP work behind both UFW-nft and iptables-legacy; repeat setup safe; failed setup rolls
+back; uninstall leaves no units/socket/policy.
 
 Depends on: C2–C4. Risks: distro-specific packaging, firewall backends, security review.
 

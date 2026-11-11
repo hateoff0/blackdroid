@@ -7,6 +7,8 @@
 - `bun` — only when `apps/desktop` lands (P2).
 - Runtime tools for live work: LXC, binder kernel support, `adb`, `curl`, `unzip`/`md5sum`
   (translators), and for NVIDIA modes the WDN host stack.
+- A clean-host install is in [`install.md`](install.md); `bdroid setup` configures the product,
+  it does not install these packages.
 
 ## Commands
 

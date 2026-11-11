@@ -86,15 +86,18 @@ Planned: `bdroid delete`, `bdroid create --quick` presets, `bdroid show-full-ui`
 
 ## 🚀 Quick Start
 
-Production install is `sudo bdroid setup` from the built CLI: it installs `bdroid` into
-`/usr/local/bin`, copies rootd/daemon into `/usr/libexec/bdroid`, seeds the images/vendor,
-writes the units/allowlist/udev, enables and starts the rootd, and best-effort enables the
-user daemon (if the user manager is not running it prints the exact `systemctl --user enable
---now bdroidd` command). `bdroid doctor` checks host, rootd, daemon, images and ufw.
-`sudo bdroid uninstall [--purge]` stops running instances, disables both services, removes
-the owned units/allowlist/binaries/CLI/udev and preserves `/var/lib/bdroid`; `--purge`
-removes the data too. The per-bridge UFW accepts (DHCP/DNS/forward) are added by rootd on
-container start and removed on stop/delete; setup warns when `ufw-before-input` is absent.
+Production install is `bdroid setup` from the built CLI (the CLI re-execs through `pkexec`;
+`sudo bdroid setup` also works). It is host setup, not a package manager: install the host
+packages and the Waydroid/waydroid-nvidia deployment first — [`docs/install.md`](docs/install.md)
+walks that path. Setup installs `bdroid` into `/usr/local/bin`, copies rootd/daemon into
+`/usr/libexec/bdroid`, seeds the images/vendor, writes the units/allowlist/udev, enables and
+starts the rootd, and best-effort enables the user daemon (if the user manager is not running
+it prints the exact `systemctl --user enable --now bdroidd` command). `bdroid doctor` checks
+host, rootd, daemon, images and ufw. `sudo bdroid uninstall [--purge]` stops running
+instances, disables both services, removes the owned units/allowlist/binaries/CLI/udev and
+preserves `/var/lib/bdroid`; `--purge` removes the data too. The per-bridge UFW accepts
+(DHCP/DNS/forward) are added by rootd on container start and removed on stop/delete; setup
+warns when `ufw-before-input` is absent.
 
 Developer flow:
 
@@ -156,19 +159,19 @@ images = "/var/lib/bdroid/images"
 
 ## 🧩 Capabilities
 
-- **Multi-instance** (S1): a parameterized Waydroid patch-set runs several containers side by side — separate `/data`, network, binder nodes. A/B was validated during development; product lifecycle exists, real runtime install is C2.
-- **Runtime bundles** (D1): the exact Waydroid tag + patches, hash-verified, installed under a private prefix; switch and roll back versions. **C1 read-only listing landed; install/use/rollback are next.**
-- **Image catalog** (D3): official A13 system/vendor channels, resumable downloads, sha256 verification. **Not implemented.**
-- **ARM translators** (D7/WS pins): per-instance Houdini/NDK, default off, downloaded on request or local bundle, applied by rootd, `abilist` verified through ADB. **Implemented; real guest validation pending.**
-- **GPU modes** (D18): Mesa on AMD/Intel; NVIDIA via a wrapped upstream setup — A/B were validated during development; E/F/G are live; C/D need host assets and per-instance images. **Product image/mode matrix is C4/D.**
+- **Multi-instance** (S1): a parameterized Waydroid patch-set runs several containers side by side — separate `/data`, network, binder nodes. A/B is live; the product lifecycle, runtime install and per-instance bindings exist. C/D and mixed A/B + C–G remain open.
+- **Runtime bundles** (D1): the exact Waydroid tag + patches, hash-verified, installed under a private prefix; switch and roll back versions. **Implemented; live-tested with the carried bundle.**
+- **Image catalog** (D3): official A13 system/vendor channels, resumable downloads, sha256 verification. **Implemented; older-build selection is open.**
+- **ARM translators** (D7/WS pins): per-instance Houdini/NDK, default off, downloaded on request or local bundle, applied by rootd, `abilist` verified through ADB. **libndk live; libhoudini pending.**
+- **GPU modes** (D18): Mesa on AMD/Intel; NVIDIA via a wrapped upstream setup — A/B and E/F/G are live; C/D need host assets and per-instance images. **Product image/mode matrix is C4/D.**
 - **Window & keymaps** (D4/D6): compositor-drawn window, `stretch`/`fit`/`native` scaling, F11, keymap profiles — **not implemented; shell/desktop are after C–F.**
 
 ### Delivery order
 
-1. Runtime + patch manager and container lifecycle. **Lifecycle done (A); runtime C1 done; C2/C3 next.**
-2. Per-instance ADB. **Done (A); live hardware pending.**
-3. ARM translators. **Done (B); live hardware pending.**
-4. Image catalog, setup, C/D; then `bdroid-shell` and the desktop UI. **Not implemented.**
+1. Runtime + patch manager and container lifecycle. **Done; runtime install/use/rollback live.**
+2. Per-instance ADB. **Done; live hardware passed.**
+3. ARM translators. **libndk live; libhoudini pending.**
+4. Image catalog, setup, C/D; then `bdroid-shell` and the desktop UI. **Images/setup live; clean-host bootstrap and C/D open.**
 
 The shell and desktop do not block ADB or translator work. Mixed A/B + C–G on one farm is
 gated on per-instance vendor image sets, not on the multi-instance patch (ADR-0020).
@@ -179,7 +182,8 @@ gated on per-instance vendor image sets, not on the multi-instance patch (ADR-00
 
 - Linux, kernel with `binder`/`binderfs` (Arch and Debian/Ubuntu kernels ship it)
 - Wayland session (KDE, GNOME, Hyprland)
-- LXC + networking primitives (managed by `bdroid setup`, root via `pkexec`)
+- LXC + networking primitives (distro packages; `bdroid setup` configures the product and
+  `doctor` checks the host)
 
 **Optional — each one unlocks exactly one feature**
 
@@ -200,7 +204,7 @@ gated on per-instance vendor image sets, not on the multi-instance patch (ADR-00
 
 ## 📚 Documentation
 
-[docs/index.md](docs/index.md) — map of everything. Current state: [docs/status.md](docs/status.md). Plan: [docs/roadmap.md](docs/roadmap.md). Decisions: [docs/adr/](docs/adr/). Dev setup: [docs/development.md](docs/development.md).
+[docs/index.md](docs/index.md) — map of everything. Current state: [docs/status.md](docs/status.md). Plan: [docs/roadmap.md](docs/roadmap.md). Decisions: [docs/adr/](docs/adr/). Install: [docs/install.md](docs/install.md). Dev setup: [docs/development.md](docs/development.md).
 
 ## 🤝 Contributing
 
