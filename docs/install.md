@@ -45,6 +45,20 @@ For a development run without installing units, use the `--home`/`--socket` flag
 
 ## 3. Run setup
 
+Check the host before writing anything:
+
+```sh
+bdroid setup --check
+bdroid setup --check --json     # same checks, machine-readable
+```
+
+`bdroid doctor --preflight` is the same read-only contract. It names a missing package,
+kernel feature, Waydroid asset, disk or socket before setup touches the host. Required
+failures exit non-zero; optional misses (stock Waydroid images, NVIDIA staged roots) are
+listed as warnings because an image set can be installed explicitly.
+
+Then run setup:
+
 ```sh
 bdroid setup
 ```
@@ -61,7 +75,7 @@ passes the invoking uid through `SUDO_UID`. Setup writes:
 It then enables/restarts `bdroid-rootd.service` and enables `bdroidd.service` for the user.
 Repeat setup is safe; existing allowlist entries and data are preserved.
 
-Current limit: setup does not preflight the host before writing, and a failed activation is a
+Current limit: setup itself still writes after the preflight, and a failed activation is a
 warning rather than a non-zero result. Run `bdroid doctor` immediately afterwards and treat a
 failure as a setup failure.
 
@@ -154,7 +168,7 @@ if the host also uses stock Waydroid.
 ## Known setup gaps
 
 The setup path is usable on a prepared host, but it is not yet a clean-machine installer. The
-open items — no-write preflight, persistent firewall backends, rollback, exact next-command
-output, `install.sh`, and a clean-host test matrix — are tracked as S1–S9 in
+open items — persistent firewall backends, rollback, exact next-command output, `install.sh`,
+and a clean-host test matrix — are tracked as S2–S9 in
 [`plan/setup-testing.md`](plan/setup-testing.md). Do not document a workaround there as a
 product feature.

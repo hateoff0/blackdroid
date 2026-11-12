@@ -23,7 +23,7 @@ C2 runtime install/remove ─ done
 C3 instance runtime binding/use/rollback ─ live for A/B
 C4 images/binding ─ live; mixed A/B+C–G pending
 D  E/F/G live; C/D + mixed open
-E  setup, install, uninstall ─ core live; preflight/firewall/packaging open
+E  setup, install, uninstall ─ core live; preflight landed; firewall/packaging open
 F  real CLI acceptance ─ core lifecycle/ADB/translator live; soak open
 G  shell, desktop, keymaps ─ open
 ```
@@ -166,10 +166,11 @@ Depends on: C4/D host assets. Risks: proprietary staging, builds, venus socket s
 binaries removed, data preserved) and restore. The udmabuf udev rule is written by setup and
 removed by uninstall (rule syntax checked with `udevadm verify`; live activation after a real
 `setup` not yet run; and `bdroidd` is enabled for user sessions through an
-`/etc/systemd/user/default.target.wants` symlink). Pending: clean-host preflight/bootstrap,
-packaged binaries/`install.sh`, firewall-backend setup and verification, GPU prerequisite
-checks, setup rollback/next commands, `uninstall --purge` live. The live-bench findings and
-the S1–S9 hardening list are in [`plan/setup-testing.md`](plan/setup-testing.md).
+`/etc/systemd/user/default.target.wants` symlink). Pending: clean-host bootstrap, packaged
+binaries/`install.sh`, persistent firewall-backend setup and verification, setup
+rollback/next commands, `uninstall --purge` live. The no-write preflight (`setup --check` /
+`doctor --preflight`) landed; the live-bench findings and the S1–S9 hardening list are in
+[`plan/setup-testing.md`](plan/setup-testing.md).
 
 **Goal.** Clean machine → `bdroid setup` → runtime/image → create/start/session/ADB, and a
 removal that leaves no units/socket/policy.
@@ -179,8 +180,9 @@ Work:
 - `bdroid setup` → `pkexec bdroid-rootd admin setup`: uid allowlist, `/etc/bdroid/rootd.toml`,
   systemd units `bdroidd` (user) and `bdroid-rootd` (system), runtime dir, image seeds, udev
   for udmabuf (landed), and rootd/user activation;
-- no-write preflight (`setup --check` / `doctor --preflight`): kernel/binderfs, LXC,
-  Wayland, GPU/render node, disk, firewall backend, Waydroid/WDN assets, existing install;
+- no-write preflight (`setup --check` / `doctor --preflight`) — landed; checks kernel/binderfs,
+  LXC, Wayland, GPU/render node, disk, firewall backend, Waydroid/WDN assets and the existing
+  install;
 - GPU prerequisite reporting: render node, udmabuf, WDN staged roots and vendor image, with
   the exact upstream setup command when one is missing;
 - network: detect UFW-nft vs iptables-legacy, write persistent input `53/udp+tcp`, `67/68`

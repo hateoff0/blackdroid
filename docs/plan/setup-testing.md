@@ -19,6 +19,8 @@ broken" is usually a missing host prerequisite, not a missing `setup` action.
 
 ### What `setup` does today
 
+- runs `bdroid setup --check` / `bdroid doctor --preflight` as a read-only prerequisite
+  report before any write;
 - merges the invoking uid into `/etc/bdroid/rootd.toml` (`pkexec`/`sudo` uid is preserved);
 - creates `/etc/bdroid`, `/var/lib/bdroid` and `/run/bdroid`, plus the runtime/image/instance
   subdirectories;
@@ -36,7 +38,6 @@ broken" is usually a missing host prerequisite, not a missing `setup` action.
 - install distro packages, kernel modules or LXC;
 - install or initialize Waydroid, waydroid-nvidia, the vendor image or NVIDIA staged roots;
 - download a runtime bundle or an image set, or choose a default runtime;
-- run a no-write preflight before changing the host;
 - verify the firewall backend, the per-bridge rules, or guest DNS/forwarding;
 - roll back files created by a failed run;
 - print the exact next commands when no runtime or image is installed.
@@ -49,8 +50,10 @@ the instance. The product-side setup commands did not replace any of those steps
 parts were:
 
 1. **No single prerequisite report.** `doctor` runs after setup and checks some host tools,
-   but setup itself writes first. A missing kernel feature, LXC binary, Waydroid image or WDN
-   root is discovered at the first `create`/`start`, not before the writes.
+   but setup itself writes first. The read-only `bdroid setup --check` / `doctor --preflight`
+   now names the missing kernel feature, LXC binary, Waydroid image or WDN root before the
+   first write; setup still writes after the report, so a user who skips it can still hit the
+   old order.
 2. **The firewall split is the top first-boot support cost.** `waydroid-net.sh` prefers
    `iptables-legacy`; UFW on current Arch uses nft. A guest can get a DHCP lease and
    ping `1.1.1.1`, then fail every page with `ERR_NAME_NOT_RESOLVED` until input `53` rules
@@ -76,7 +79,7 @@ check and, where it touches the host, live evidence.
 
 | # | Change | Why it matters | Acceptance |
 |---|---|---|---|
-| S1 | `bdroid setup --check` / `doctor --preflight`, no writes, `--json` | fail before touching the host; one machine-readable contract for setup, doctor and tests | missing package, kernel feature, Waydroid image, WDN root, disk or socket is named before any file is written |
+| S1 | **Landed 2026-11-12:** `bdroid setup --check` / `doctor --preflight`, no writes, `--json` | fail before touching the host; one machine-readable contract for setup, doctor and tests | missing package, kernel feature, Waydroid image, WDN root, disk or socket is named before any file is written |
 | S2 | A clean-host install guide and package remedies | setup is not a package manager; users need the exact prerequisite list and distro examples | `docs/install.md` walks a neutral host from packages to first guest; every setup/doctor remedy links to it |
 | S3 | Firewall backend abstraction and persistent per-bridge rules | DHCP+ICMP without DNS/web is the most misleading first-run failure | detect UFW-nft/iptables-legacy, write one rule set, verify input `53/udp+tcp`, `67/68` and forward in/out; doctor fails on a missing rule |
 | S4 | Setup journal, `--dry-run`, rollback on failure | partial units/allowlist are hard to diagnose and re-run | every created file is listed; a mid-run failure restores the prior state; repeat setup is a no-op |
@@ -91,7 +94,7 @@ instance bug, and the raw logs belong in the evidence directory.
 
 ## Setup steps
 
-1. **Preflight** (S1, pending): distro/kernel, binder/binderfs, LXC, Wayland, GPU/render node,
+1. **Preflight** (S1, landed): distro/kernel, binder/binderfs, LXC, Wayland, GPU/render node,
    disk, firewall backend, existing install, Waydroid/WDN assets; no writes on failure.
 2. **Allowlist**: write `/etc/bdroid/rootd.toml` with `[access] uids = [<invoking uid>]`;
    preserve existing entries; explicit `--user` override. Live setup/doctor/allowlist passed.

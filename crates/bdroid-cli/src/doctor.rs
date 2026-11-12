@@ -303,7 +303,7 @@ pub(crate) fn daemon_status(
     Ok(ExitCode::SUCCESS)
 }
 
-fn wayland_ready(display: Option<&str>, runtime_dir: Option<&Path>) -> bool {
+pub(crate) fn wayland_ready(display: Option<&str>, runtime_dir: Option<&Path>) -> bool {
     let Some(display) = display.filter(|value| !value.is_empty()) else {
         return false;
     };
@@ -330,7 +330,7 @@ fn sha256_file(path: &Path) -> Option<String> {
     Some(format!("{:x}", hasher.finalize()))
 }
 
-fn render_nodes(dri: &Path, drm: &Path) -> (bool, String) {
+pub(crate) fn render_nodes(dri: &Path, drm: &Path) -> (bool, String) {
     let mut nodes = Vec::new();
     if let Ok(entries) = std::fs::read_dir(dri) {
         for entry in entries.flatten() {

@@ -19,6 +19,7 @@ mod config;
 mod doctor;
 mod images;
 mod instance;
+mod preflight;
 mod runtime;
 mod translator;
 
@@ -37,6 +38,7 @@ use crate::images::{
 use crate::instance::{
     container_op, create_instance, delete_instance, list_instances, prepare_instance, session,
 };
+use crate::preflight::run as preflight;
 use crate::runtime::{
     ensure_not_default, list_runtimes, rollback_runtime, set_runtime_default, use_runtime,
 };
@@ -58,9 +60,17 @@ struct Cli {
 #[derive(Debug, Subcommand)]
 enum CliCommand {
     /// Check the host and the daemon without changing anything.
-    Doctor,
+    Doctor {
+        /// Host-only preflight: check prerequisites, not the installed daemon.
+        #[arg(long)]
+        preflight: bool,
+    },
     /// One-time privileged setup: allowlist, directories and systemd units.
-    Setup,
+    Setup {
+        /// Check the host without changing anything.
+        #[arg(long)]
+        check: bool,
+    },
     /// Remove units and allowlist; keep runtimes/images/instances by default.
     Uninstall {
         #[arg(long)]
@@ -415,8 +425,22 @@ fn main() -> ExitCode {
 fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
     let socket = cli.socket.unwrap_or_else(bdroid_core::socket_path);
     match cli.command {
-        CliCommand::Doctor => doctor(&socket, cli.json),
-        CliCommand::Setup => admin_args(&["setup"]),
+        CliCommand::Doctor {
+            preflight: host_only,
+        } => {
+            if host_only {
+                preflight(cli.json)
+            } else {
+                doctor(&socket, cli.json)
+            }
+        }
+        CliCommand::Setup { check } => {
+            if check {
+                preflight(cli.json)
+            } else {
+                admin_args(&["setup"])
+            }
+        }
         CliCommand::Uninstall { purge } => {
             if let Ok(mut client) = bdroid_client::Client::connect(&socket)
                 && let Ok(list) = client.list_instances()
@@ -631,6 +655,21 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parser_accepts_setup_check() {
+        let cli = Cli::try_parse_from(["bdroid", "setup", "--check"]).unwrap();
+        assert!(matches!(cli.command, CliCommand::Setup { check: true }));
+    }
+
+    #[test]
+    fn parser_accepts_doctor_preflight() {
+        let cli = Cli::try_parse_from(["bdroid", "doctor", "--preflight"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            CliCommand::Doctor { preflight: true }
+        ));
+    }
 
     #[test]
     fn parser_accepts_a_global_socket() {

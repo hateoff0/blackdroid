@@ -40,6 +40,12 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
   with `refresh=75` and the glibc-shim/ANGLE mode, took DHCP name `e1` and a unique MAC on
   `192.168.241.0/24`, answered ICMP, exposed its ADB port, and ran SurfaceFlinger. A fresh
   stop/start was not repeated because the tree is unchanged; no GPU matrix cell was rerun.
+- `bdroid setup --check` / `bdroid doctor --preflight` is the read-only host preflight
+  (S1): binder/binderfs, LXC tools, python3/curl/unzip, Wayland, GPU render node, runtime
+  directory, user systemd, root helper, disk, firewall backend, optional stock Waydroid and
+  WDN assets, and the existing install state. Text and `--json` output; only a required miss
+  exits non-zero. Live on the development host: all 14 required checks passed, stock Waydroid
+  and the glibc-shim root were reported as info, no files were written.
 
 ### 2026-11-06
 
@@ -307,7 +313,7 @@ Fake-boundary evidence still covers runtime/image hash failures, tamper refusal,
 | Runtime defaults | per-instance binding; user default (`runtime default`); rootd bootstrap fallback; `runtime list` shows default/instances | live running-container switch not exercised |
 | Images | official catalog, per-instance binding, disk preflight for install/downloads | older-build selection, mixed A/B + C–G, live vendor matrix |
 | Translator | libndk live install/verify/remove | libhoudini live, auto-verify after boot, size/hash hardening |
-| Setup | units/allowlist/dirs, udmabuf udev rule, user-unit activation, rootd activation | clean-host preflight/bootstrap, firewall backend verification, GPU prerequisite checks, rollback/next commands, `install.sh`/packaged binaries |
+| Setup | units/allowlist/dirs, udmabuf udev rule, user-unit activation, rootd activation, read-only `setup --check` preflight | clean-host bootstrap, firewall backend verification, rollback/next commands, `install.sh`/packaged binaries |
 | Lifecycle | start/session/stop, `delete [--force]` (container, bridge/firewall, binderfs, D-Bus policy, tree, user data), stale cleanup | no product soak runner; the harness soak is the executable spec |
 | State | in-memory daemon map + rootd status/lxc | persistence and crash adoption |
 | Logging | phase logs + 8 MiB rotation | JSONL, `bdroid logs`, correlation IDs, argv/exit/duration |
@@ -319,7 +325,7 @@ Fake-boundary evidence still covers runtime/image hash failures, tamper refusal,
 - C/D GPU modes, mixed A/B + C–G, GPU capability resolution.
 - `bdroid-shell`, desktop UI, keymaps, F11, in-shell scaling.
 - `show-full-ui`, GPU status.
-- `install.sh`, packaged binaries, firewall-backend setup and verification, GPU prerequisite checks, clean-host setup preflight/bootstrap.
+- `install.sh`, packaged binaries, persistent firewall-backend setup and verification, clean-host setup bootstrap.
 - Events/subscriptions, `bugreport`, generated protocol docs.
 - `uninstall --purge` live test.
 - Product soak runner (the harness soak is the executable spec) and logging P1.
