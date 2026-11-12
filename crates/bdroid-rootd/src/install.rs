@@ -268,6 +268,7 @@ mod tests {
     use crate::admin::{remove_image, remove_runtime};
     use crate::test_support::*;
     use crate::{install_image, install_runtime};
+    use std::path::Path;
 
     #[test]
     fn installs_and_removes_an_unreferenced_runtime() {
@@ -325,14 +326,9 @@ mod tests {
                 "no-private-root",
                 "version = \"1.6.3\"\n",
                 TEST_IMAGES,
-                "private-root (0027)",
+                "private-root",
             ),
-            (
-                "no-shared-images",
-                TEST_CONFIG,
-                "pass\n",
-                "shared-images (0021)",
-            ),
+            ("no-shared-images", TEST_CONFIG, "pass\n", "instance-images"),
         ] {
             let source = dir.path().join(id);
             std::fs::create_dir_all(&source).unwrap();
@@ -344,6 +340,42 @@ mod tests {
                 "unexpected error: {error}"
             );
         }
+    }
+
+    fn declare_features(bundle: &Path, features: &str) {
+        let manifest = std::fs::read_to_string(bundle.join("runtime.toml")).unwrap();
+        std::fs::write(
+            bundle.join("runtime.toml"),
+            manifest.replace(
+                "sha256 = \"abc\"\n",
+                &format!("sha256 = \"abc\"\nfeatures = {features}\n"),
+            ),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn refuses_a_declared_set_without_a_required_feature() {
+        let dir = tempfile::tempdir().unwrap();
+        let bundle = write_bundle(dir.path(), "test-runtime", false);
+        declare_features(&bundle, "[\"private-root\"]");
+        let error = install_runtime(&bundle, &dir.path().join("runtimes")).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("does not declare the instance-images feature"),
+            "unexpected error: {error}"
+        );
+        assert!(!dir.path().join("runtimes/test-runtime").exists());
+    }
+
+    #[test]
+    fn accepts_a_declared_set_with_the_required_features() {
+        let dir = tempfile::tempdir().unwrap();
+        let bundle = write_bundle(dir.path(), "test-runtime", false);
+        declare_features(&bundle, "[\"instance-images\", \"private-root\"]");
+        install_runtime(&bundle, &dir.path().join("runtimes")).unwrap();
+        assert!(dir.path().join("runtimes/test-runtime").exists());
     }
 
     #[test]

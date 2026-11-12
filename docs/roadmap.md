@@ -35,7 +35,7 @@ G  shell, desktop, keymaps ─ open
 | A | daemon/rootd/CLI lifecycle, boot wait, live state, lease IP, ADB start/connect/install/uninstall/shell | fake runtime/LXC/ADB CLI acceptance; `cargo xtask ci` |
 | B | default `none`; on-demand libndk/libhoudini download or local bundle; rootd apply/remove; props in cfg + base props; `abilist` verify | live libndk install/verify/remove; libhoudini pending |
 | C1 | runtime manifest + registry + `runtime list` | rootd manifest tests, CLI smoke |
-| C2 admin | rootd one-shot `runtime.install/remove`; SHA256SUMS, tamper/staging/reference tests; install preflight (version + 0021/0027 markers); duplicate-id policy; CLI pkexec wrapper | rootd tests; CLI wrapper compiles |
+| C2 admin | rootd one-shot `runtime.install/remove`; SHA256SUMS, tamper/staging/reference tests; install preflight (version + required feature IDs, legacy markers for older bundles); duplicate-id policy; CLI pkexec wrapper | rootd tests; CLI wrapper compiles |
 | C3 binding | schema 2 `runtime_id`/previous; rootd runtime use/rollback; per-instance runtime; CLI use/rollback; user default runtime; legacy previous derivation | live A/B lifecycle; default preference against a fake rootd |
 | C4 images | official catalog/download, local/URL install, per-instance view, static IP | live image use and three instances; mixed A/B + C–G pending |
 | E setup | allowlist/dirs/units, rootd activation, uninstall | live setup, doctor and plain uninstall |
@@ -49,7 +49,8 @@ G  shell, desktop, keymaps ─ open
 
 **Status:** implemented end to end: rootd admin, manifest/`SHA256SUMS`, tamper refusal, atomic
 staging, referenced removal, CLI install/remove, install preflight (tree version must match the
-manifest; 0021 shared-images and 0027 private-root markers required), duplicate-id policy
+manifest; the `instance-images` and `private-root` features are required, with legacy marker
+checks for bundles that predate the feature list), duplicate-id policy
 (same id + same hash → exists, other hash → refused) and last/default removal policy (rootd
 refuses the last runtime; the CLI refuses the user default before pkexec). Remaining: release
 asset wrapper, CLI progress.

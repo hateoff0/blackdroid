@@ -31,6 +31,7 @@ name = "s1-on-wdn-v3"
 patches = 27
 tree = "cec29ae…"
 sha256 = "…"
+features = ["instance-cli", "…"]   # optional; stable IDs the set declares
 
 [wdn]                             # nvidia only
 version = "0.2.0"
@@ -47,8 +48,8 @@ symlinks, no `..`, no absolute paths. The installer checks ownership and size li
 1. admin one-shot `bdroid-rootd admin runtime.install <bundle>` (no socket path);
 2. parse manifest and validate family/modes/WDN/entry;
 3. verify `SHA256SUMS`, bundle hash, every file, entry presence; require the tree's
-   `tools/config/__init__.py` version to equal `waydroid_version` and the 0021/0027 markers
-   (`def shared_with_base`, `WAYDROID_ROOT`) to be present;
+   `tools/config/__init__.py` version to equal `waydroid_version` and the `instance-images`
+   and `private-root` features (or their tree markers, for bundles without a feature list);
 4. copy to `runtimes/.staging/<id>-<pid>`, fsync, atomic rename to `runtimes/<id>`;
 5. same id + same hash → `E_EXISTS`; same id + other hash → refused; failure removes staging.
 

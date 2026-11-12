@@ -36,6 +36,10 @@ pub struct RuntimePatchSet {
     pub patches: u32,
     pub tree: String,
     pub sha256: String,
+    /// Stable feature IDs declared by the set. Older bundles have no list and are checked by
+    /// the legacy markers below.
+    #[serde(default)]
+    pub features: Vec<String>,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -115,8 +119,19 @@ pub fn validate_runtime_manifest(
     Ok(())
 }
 
+/// Features the daemon depends on, each with the tree marker that proves it was applied.
+const REQUIRED_FEATURES: [(&str, &str, &str); 2] = [
+    (
+        "instance-images",
+        "tools/helpers/images.py",
+        "def shared_with_base",
+    ),
+    ("private-root", "tools/config/__init__.py", "WAYDROID_ROOT"),
+];
+
 /// Host checks: the tree must report the version the manifest claims and carry the
-/// multi-instance and private-root markers the daemon depends on.
+/// features the daemon depends on. A bundle that declares `[patch_set] features` must name
+/// each required feature; a legacy bundle without the list is checked by markers alone.
 pub fn preflight_runtime(source: &Path, manifest: &RuntimeManifest) -> Result<(), CoreError> {
     let tree = source.join(
         Path::new(&manifest.entry)
@@ -136,22 +151,20 @@ pub fn preflight_runtime(source: &Path, manifest: &RuntimeManifest) -> Result<()
             manifest.waydroid_version
         )));
     }
-    for (relative, needle, marker) in [
-        (
-            "tools/helpers/images.py",
-            "def shared_with_base",
-            "shared-images (0021)",
-        ),
-        (
-            "tools/config/__init__.py",
-            "WAYDROID_ROOT",
-            "private-root (0027)",
-        ),
-    ] {
+    if !manifest.patch_set.features.is_empty() {
+        for (feature, _, _) in REQUIRED_FEATURES {
+            if !manifest.patch_set.features.iter().any(|f| f == feature) {
+                return Err(CoreError::Config(format!(
+                    "runtime patch set does not declare the {feature} feature"
+                )));
+            }
+        }
+    }
+    for (feature, relative, needle) in REQUIRED_FEATURES {
         let text = fs::read_to_string(tree.join(relative))?;
         if !text.contains(needle) {
             return Err(CoreError::Config(format!(
-                "runtime is missing the {marker} patch marker in {relative}"
+                "runtime is missing the {feature} patch marker in {relative}"
             )));
         }
     }

@@ -48,7 +48,8 @@ impl RootdServer {
 
     /// Rebuild the LXC config (and the per-instance props) from the cfg. `init` writes the
     /// config before the product sets per-instance keys, so the cgroup limits only land with
-    /// this second pass. The runtime patch 0030 hooks `set_lxc_config` into `upgrade -o`.
+    /// this second pass. The runtime `cgroup-limits` feature hooks `set_lxc_config` into
+    /// `upgrade -o`.
     pub(crate) fn upgrade_runtime(
         &self,
         runtime: &Runtime,

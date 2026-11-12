@@ -115,12 +115,12 @@ sudo ./target/debug/bdroid-rootd admin runtime.remove <id>
 It validates `runtime.toml` and `SHA256SUMS`, stages atomically and refuses a referenced
 bundle. CLI install/use/rollback and image install/download/use are implemented.
 
-A bundle is the harness runtime tree plus a manifest. For example, the current
-`nvidia-multi-1.6.3-mi48` (set `s1-on-wdn-v10`, 48 patches, tree `20424e59`) was assembled
-from `blackdroid-harness/runtime/waydroid`:
+A bundle is the harness runtime tree plus a manifest. For example,
+`bdroid-nvidia-1.6.3-v1` (set `bdroid-v1`, 32 patches, tree `81e7582f`) is assembled from an
+installed `blackdroid-harness` runtime:
 
 ```sh
-b=/tmp/opencode/bundle-mi48
+b=/tmp/opencode/bdroid-nvidia-1.6.3-v1
 mkdir -p "$b/waydroid"
 cp -a ../blackdroid-harness/runtime/waydroid/. "$b/waydroid/"
 rm -rf "$b/waydroid/.git"
@@ -129,10 +129,22 @@ find "$b/waydroid" -name '*.pyc' -delete
 (cd "$b" && find waydroid -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS)
 ```
 
-Then write `runtime.toml` (`bundle_sha256` is the sha256 of `SHA256SUMS`, not of the tree;
-`patch_set` comes from `waydroid/.bdh-runtime.json`, and `precondition_sha256` is the raw
-waydroid-nvidia precondition) and install it. `runtime.toml` itself is not covered by
-`SHA256SUMS`.
+Then write `runtime.toml` and install it. `bundle_sha256` is the sha256 of `SHA256SUMS`, not
+of the tree; `precondition_sha256` is the raw waydroid-nvidia precondition; `patch_set`
+comes from `waydroid/.bdh-runtime.json`, including its stable feature IDs:
+
+```toml
+[patch_set]
+name = "bdroid-v1"
+patches = 32
+tree = "81e7582fc3768199777a0683e0925dfa9af9a917"
+sha256 = "…harness SHA256SUMS…"
+features = ["instance-cli", "…", "guest-hostname"]
+```
+
+`runtime.toml` itself is not covered by `SHA256SUMS`. Install preflight requires the
+`instance-images` and `private-root` features when the list is present; a bundle without
+`features` (the pre-`bdroid-v1` shape) is still checked by the legacy tree markers.
 
 ## Tests
 

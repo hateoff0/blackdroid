@@ -1,6 +1,6 @@
 # Implementation status
 
-> Snapshot: 2026-11-06 · `main`. This page is the only implementation-status claim. Target
+> Snapshot: 2026-11-12 · `main`. This page is the only implementation-status claim. Target
 > contract: [`architecture.md`](architecture.md); plan: [`roadmap.md`](roadmap.md); budgets:
 > [`development.md`](development.md). Decisions: [`adr/`](adr/).
 
@@ -10,7 +10,7 @@
 |---|---|---|
 | CLI | `doctor`, `daemon status`, `config`, `create`, `start`, `session`, `stop`, `ls`, `adb …`, `translator …`, `runtime …`, `image list/download/install/remove/use`, `setup`, `uninstall` | `crates/bdroid-cli` |
 | Daemon | JSON-RPC/NDJSON over UDS, hello-first, instance list, live state, runtime/image listing and selection, per-instance runtime resolution, ADB serial selection, translator | `crates/bdroidd` |
-| Root service | uid allowlist (`SO_PEERCRED`), instance prepare, container start/stop/status, guest network (DHCP lease, static fallback, per-bridge DHCP/DNS/forward firewall rules), runtime/image binding and use, install preflight (tree version + 0021/0027 markers, duplicate-id policy), DBus policy, translator apply/remove, ADB key staging, stale-process cleanup | `crates/bdroid-rootd` |
+| Root service | uid allowlist (`SO_PEERCRED`), instance prepare, container start/stop/status, guest network (DHCP lease, static fallback, per-bridge DHCP/DNS/forward firewall rules), runtime/image binding and use, install preflight (tree version + required feature IDs or legacy markers, duplicate-id policy), DBus policy, translator apply/remove, ADB key staging, stale-process cleanup | `crates/bdroid-rootd` |
 | Protocol | JSON-RPC envelope, stable error kinds, instance/runtime/image/translator/ADB DTOs | `crates/bdroid-proto` |
 | Core | paths, instance names, `instance.toml` schema 2, registry, runtime/image manifests | `crates/bdroid-core` |
 | Client | sync NDJSON client with socket-startup retry | `crates/bdroid-client` |
@@ -25,6 +25,21 @@
 
 Host: 2026-11-04, NVIDIA example-gpu, LXC 7, WDN 0.2.0-1 (`nvidia-prolapse` vendor image
 v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
+
+### 2026-11-12
+
+- Runtime bundle `bdroid-nvidia-1.6.3-v1` records patch set `bdroid-v1`: 32 patches, tree
+  `81e7582fc376`, and the 32 stable feature IDs in `[patch_set] features`. The set is a pure
+  fold of `s1-on-wdn-v12`; the applied tree is unchanged and no GPU matrix was rerun.
+- `bdroid-rootd admin runtime.install` accepted the bundle into a disposable runtimes
+  directory. A copy whose `features` omitted `instance-images` was refused
+  (`runtime patch set does not declare the instance-images feature`), and a copy with no
+  `features` list was accepted through the legacy tree-marker checks. Install preflight now
+  requires `instance-images` and `private-root` by ID when the list is present.
+- Live mode E guest: the running tree is byte-identical to `bdroid-v1`. The guest booted
+  with `refresh=75` and the glibc-shim/ANGLE mode, took DHCP name `e1` and a unique MAC on
+  `192.168.241.0/24`, answered ICMP, exposed its ADB port, and ran SurfaceFlinger. A fresh
+  stop/start was not repeated because the tree is unchanged; no GPU matrix cell was rerun.
 
 ### 2026-11-06
 
@@ -297,7 +312,7 @@ Fake-boundary evidence still covers runtime/image hash failures, tamper refusal,
 | State | in-memory daemon map + rootd status/lxc | persistence and crash adoption |
 | Logging | phase logs + 8 MiB rotation | JSONL, `bdroid logs`, correlation IDs, argv/exit/duration |
 | Rootd security | allowlist + path checks; no private mount namespace | `openat2`, 0660 group, mount helper, sandbox restoration |
-| Rootd size | 3359 LOC vs 2500 budget (134%) | modules split; keep each file under 500 lines |
+| Rootd size | 3654 LOC vs 3000 budget (122%) | modules split; keep each file under 500 lines |
 
 ## Not implemented
 
