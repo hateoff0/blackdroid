@@ -152,16 +152,15 @@ pub fn setup(uid: u32, paths: &SetupPaths) -> Result<Vec<String>, bdroid_core::C
     fs::write(&rule, contents)?;
     actions.push(format!("udev: {}", rule.display()));
     reload_udev();
-    let firewall = Command::new("iptables")
-        .args(["-S", bdroid_core::INPUT_CHAIN])
-        .output();
-    match firewall {
-        Ok(output) if output.status.success() => {
-            actions.push(format!("firewall: {} present", bdroid_core::INPUT_CHAIN))
-        }
-        _ => actions.push(
-            "firewall: ufw-before-input missing; per-bridge accepts will be skipped".to_owned(),
-        ),
+    match crate::firewall::detect() {
+        Ok(plan) => actions.push(format!(
+            "firewall: {} backend via {} ({} / {}); per-bridge rules are installed at container start",
+            plan.backend.as_str(),
+            plan.program,
+            plan.input_chain,
+            plan.forward_chain
+        )),
+        Err(error) => actions.push(format!("firewall: {error}")),
     }
     Ok(actions)
 }

@@ -31,7 +31,11 @@ pub use config::{
 };
 pub use deployment::{STOCK_ROOT, ensure_base_deployment, ensure_base_deployment_from};
 pub use error::CoreError;
-pub use firewall::{FORWARD_CHAIN, INPUT_CHAIN, forward_rules, input_rules, mangle_rule};
+pub use firewall::{
+    Backend, BridgeStatus, FIREWALL_STATUS_SCHEMA_VERSION, FORWARD_CHAIN, FirewallStatus,
+    INPUT_CHAIN, Plan, PlanError, firewall_plan, forward_rules, input_rules, load_firewall_status,
+    mangle_rule, save_firewall_status,
+};
 pub use guest_cfg::{dbus_policy, set_cfg_value, update_cfg_properties, update_prop_file};
 pub use image::{
     IMAGE_SCHEMA_VERSION, ImageManifest, ImageManifestResult, list_image_manifests,
@@ -43,8 +47,8 @@ pub use instance::{
 };
 pub use paths::{
     NVIDIA_GLIBC_SHIM, NVIDIA_GUEST, VENUS_SOCKET, ensure_disk_space, ensure_private_dir,
-    free_space, home, instance_dir, instance_file, instances_dir, runtime_dir,
-    runtime_instance_dir, socket_path,
+    firewall_status_path, free_space, home, instance_dir, instance_file, instances_dir,
+    runtime_dir, runtime_instance_dir, socket_path,
 };
 pub use runtime::{
     RUNTIME_SCHEMA_VERSION, RuntimeManifest, RuntimeManifestResult, RuntimePatchSet, RuntimeWdn,

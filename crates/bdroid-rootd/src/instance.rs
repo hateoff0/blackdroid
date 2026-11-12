@@ -301,7 +301,7 @@ impl RootdServer {
         }
         crate::shortcuts::remove(self, name.as_str(), uid);
         if bridge.is_some() {
-            self.bridge_rules(name.as_str(), false);
+            let _ = self.bridge_rules(name.as_str(), false);
         }
         if let Some(bridge) = bridge {
             let _ = Command::new("ip").args(["link", "del", &bridge]).status();

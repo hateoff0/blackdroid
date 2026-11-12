@@ -23,7 +23,7 @@ C2 runtime install/remove ─ done
 C3 instance runtime binding/use/rollback ─ live for A/B
 C4 images/binding ─ live; mixed A/B+C–G pending
 D  E/F/G live; C/D + mixed open
-E  setup, install, uninstall ─ core live; preflight landed; firewall/packaging open
+E  setup, install, uninstall ─ core live; preflight+firewall landed; packaging open
 F  real CLI acceptance ─ core lifecycle/ADB/translator live; soak open
 G  shell, desktop, keymaps ─ open
 ```
@@ -167,9 +167,11 @@ binaries removed, data preserved) and restore. The udmabuf udev rule is written 
 removed by uninstall (rule syntax checked with `udevadm verify`; live activation after a real
 `setup` not yet run; and `bdroidd` is enabled for user sessions through an
 `/etc/systemd/user/default.target.wants` symlink). Pending: clean-host bootstrap, packaged
-binaries/`install.sh`, persistent firewall-backend setup and verification, setup
-rollback/next commands, `uninstall --purge` live. The no-write preflight (`setup --check` /
-`doctor --preflight`) landed; the live-bench findings and the S1–S9 hardening list are in
+binaries/`install.sh`, setup rollback/next commands, `uninstall --purge` live. A
+development-host guest run verified DNS/HTTP/HTTPS behind UFW-nft and direct
+`iptables-legacy`; the rootd start path still needs the S9 matrix. The no-write preflight
+(`setup --check` / `doctor --preflight`) and the firewall backend selection/per-bridge rules
+landed; the live-bench findings and the S1–S9 hardening list are in
 [`plan/setup-testing.md`](plan/setup-testing.md).
 
 **Goal.** Clean machine → `bdroid setup` → runtime/image → create/start/session/ADB, and a
@@ -185,8 +187,11 @@ Work:
   install;
 - GPU prerequisite reporting: render node, udmabuf, WDN staged roots and vendor image, with
   the exact upstream setup command when one is missing;
-- network: detect UFW-nft vs iptables-legacy, write persistent input `53/udp+tcp`, `67/68`
-  and route in/out per bridge, verify DHCP/DNS/forward from a guest; no warning-and-skip;
+- network (landed and live-checked): detect UFW-nft vs iptables-legacy, install input
+  `53/udp+tcp`, `67/68` and route in/out per bridge at container start, publish the rule
+  status for `doctor`, and refuse a start whose rules are incomplete; no warning-and-skip.
+  Guest DNS/HTTP/HTTPS passed behind UFW-nft and direct `iptables-legacy`; the product rootd
+  start path awaits S9;
 - first-run output: print the exact `runtime install`, `image download|install`, `image use`,
   `create`, `start` and `session` commands; non-zero exit when activation or a required
   prerequisite failed;

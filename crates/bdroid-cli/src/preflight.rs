@@ -252,17 +252,29 @@ fn firewall_check() -> Check {
         .ok()
         .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned())
         .unwrap_or_else(|| "unavailable".to_owned());
-    let iptables = command_exists("iptables");
+    let available: Vec<&str> = ["iptables", "iptables-nft", "iptables-legacy"]
+        .into_iter()
+        .filter(|program| command_exists(program))
+        .collect();
+    let chain = if ufw == "active" {
+        "UFW before chains, otherwise direct INPUT/FORWARD"
+    } else {
+        "direct INPUT/FORWARD"
+    };
     Check {
         name: "firewall",
         required: true,
-        ok: iptables,
+        ok: !available.is_empty(),
         detail: format!(
-            "iptables {}; ufw {}",
-            if iptables { "present" } else { "missing" },
-            ufw
+            "ufw {ufw}; {}; rootd selects {chain}",
+            if available.is_empty() {
+                "no iptables frontend".to_owned()
+            } else {
+                format!("{} present", available.join(", "))
+            }
         ),
-        remedy: "install iptables; S3 adds nft/iptables-legacy backend selection".to_owned(),
+        remedy: "install iptables (or iptables-legacy) so rootd can add the per-bridge rules"
+            .to_owned(),
     }
 }
 

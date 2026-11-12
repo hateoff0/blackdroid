@@ -8,6 +8,7 @@ use std::io;
 pub enum CoreError {
     Io(io::Error),
     Toml(String),
+    Json(String),
     Config(String),
     NotFound(String),
 }
@@ -17,6 +18,7 @@ impl fmt::Display for CoreError {
         match self {
             Self::Io(e) => write!(f, "{e}"),
             Self::Toml(e) => write!(f, "invalid instance.toml: {e}"),
+            Self::Json(e) => write!(f, "invalid JSON: {e}"),
             Self::Config(e) => write!(f, "invalid instance: {e}"),
             Self::NotFound(e) => write!(f, "not found: {e}"),
         }
@@ -28,5 +30,11 @@ impl std::error::Error for CoreError {}
 impl From<io::Error> for CoreError {
     fn from(value: io::Error) -> Self {
         Self::Io(value)
+    }
+}
+
+impl From<serde_json::Error> for CoreError {
+    fn from(value: serde_json::Error) -> Self {
+        Self::Json(value.to_string())
     }
 }

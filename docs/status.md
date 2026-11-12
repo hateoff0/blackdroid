@@ -10,7 +10,7 @@
 |---|---|---|
 | CLI | `doctor`, `daemon status`, `config`, `create`, `start`, `session`, `stop`, `ls`, `adb …`, `translator …`, `runtime …`, `image list/download/install/remove/use`, `setup`, `uninstall` | `crates/bdroid-cli` |
 | Daemon | JSON-RPC/NDJSON over UDS, hello-first, instance list, live state, runtime/image listing and selection, per-instance runtime resolution, ADB serial selection, translator | `crates/bdroidd` |
-| Root service | uid allowlist (`SO_PEERCRED`), instance prepare, container start/stop/status, guest network (DHCP lease, static fallback, per-bridge DHCP/DNS/forward firewall rules), runtime/image binding and use, install preflight (tree version + required feature IDs or legacy markers, duplicate-id policy), DBus policy, translator apply/remove, ADB key staging, stale-process cleanup | `crates/bdroid-rootd` |
+| Root service | uid allowlist (`SO_PEERCRED`), instance prepare, container start/stop/status, guest network (DHCP lease, static fallback, per-bridge DHCP/DNS/forward firewall rules with UFW/direct backend selection), runtime/image binding and use, install preflight (tree version + required feature IDs or legacy markers, duplicate-id policy), DBus policy, translator apply/remove, ADB key staging, stale-process cleanup | `crates/bdroid-rootd` |
 | Protocol | JSON-RPC envelope, stable error kinds, instance/runtime/image/translator/ADB DTOs | `crates/bdroid-proto` |
 | Core | paths, instance names, `instance.toml` schema 2, registry, runtime/image manifests | `crates/bdroid-core` |
 | Client | sync NDJSON client with socket-startup retry | `crates/bdroid-client` |
@@ -46,6 +46,19 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
   WDN assets, and the existing install state. Text and `--json` output; only a required miss
   exits non-zero. Live on the development host: all 14 required checks passed, stock Waydroid
   and the glibc-shim root were reported as info, no files were written.
+- S3 firewall backends landed and live-checked.
+  `bdroid-core` selects UFW's `ufw-before-input`/`ufw-before-forward` when UFW is active and a
+  frontend can list them, otherwise direct `INPUT`/`FORWARD` with `iptables-legacy` preferred.
+  `bdroid-rootd` installs the per-bridge DHCP (`67/68`), DNS (`53/udp,tcp`), forward in/out
+  and mangle CHECKSUM rules idempotently, publishes `/run/bdroid/firewall.json` (schema 1,
+  0644) for unprivileged `doctor`, and refuses a container start whose detection, rule or
+  status write fails. `doctor` names the missing input/forward/mangle group per running
+  instance; `setup` reports the detected backend. Tests cover both backend plans, legacy
+  preference, status roundtrip/schema/permissions, corrupt-status replacement and the
+  lifecycle refusal path. A development-host run installed the same rule set in the UFW
+  before-chains (UFW active on nft) and in direct `iptables-legacy`; the guest resolved DNS
+  and fetched HTTP/HTTPS in both modes, and the final live check reported 27/27. The rootd
+  start path itself still has fake-boundary coverage until the S9 clean-host matrix.
 
 ### 2026-11-06
 
@@ -313,19 +326,19 @@ Fake-boundary evidence still covers runtime/image hash failures, tamper refusal,
 | Runtime defaults | per-instance binding; user default (`runtime default`); rootd bootstrap fallback; `runtime list` shows default/instances | live running-container switch not exercised |
 | Images | official catalog, per-instance binding, disk preflight for install/downloads | older-build selection, mixed A/B + C–G, live vendor matrix |
 | Translator | libndk live install/verify/remove | libhoudini live, auto-verify after boot, size/hash hardening |
-| Setup | units/allowlist/dirs, udmabuf udev rule, user-unit activation, rootd activation, read-only `setup --check` preflight | clean-host bootstrap, firewall backend verification, rollback/next commands, `install.sh`/packaged binaries |
+| Setup | units/allowlist/dirs, udmabuf udev rule, user-unit activation, rootd activation, read-only `setup --check` preflight, firewall backend report | clean-host bootstrap, rollback/next commands, `install.sh`/packaged binaries |
 | Lifecycle | start/session/stop, `delete [--force]` (container, bridge/firewall, binderfs, D-Bus policy, tree, user data), stale cleanup | no product soak runner; the harness soak is the executable spec |
 | State | in-memory daemon map + rootd status/lxc | persistence and crash adoption |
 | Logging | phase logs + 8 MiB rotation | JSONL, `bdroid logs`, correlation IDs, argv/exit/duration |
 | Rootd security | allowlist + path checks; no private mount namespace | `openat2`, 0660 group, mount helper, sandbox restoration |
-| Rootd size | 3654 LOC vs 3000 budget (122%) | modules split; keep each file under 500 lines |
+| Rootd size | 3750 LOC vs 3000 budget (125%) | modules split; keep each file under 500 lines |
 
 ## Not implemented
 
 - C/D GPU modes, mixed A/B + C–G, GPU capability resolution.
 - `bdroid-shell`, desktop UI, keymaps, F11, in-shell scaling.
 - `show-full-ui`, GPU status.
-- `install.sh`, packaged binaries, persistent firewall-backend setup and verification, clean-host setup bootstrap.
+- `install.sh`, packaged binaries, clean-host setup bootstrap.
 - Events/subscriptions, `bugreport`, generated protocol docs.
 - `uninstall --purge` live test.
 - Product soak runner (the harness soak is the executable spec) and logging P1.

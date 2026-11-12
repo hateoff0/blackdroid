@@ -2,7 +2,7 @@
 //! `doctor`, daemon status and the binder preflight check.
 
 use bdroid_client::Client;
-use bdroid_proto::DaemonStatus;
+use bdroid_proto::{DaemonStatus, InstanceState};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::process::{Command as ProcessCommand, ExitCode};
@@ -73,10 +73,26 @@ pub(crate) fn doctor(socket: &Path, json: bool) -> Result<ExitCode, Box<dyn std:
     });
     let mut daemon_error = None;
     let mut daemon_ok = false;
+    let mut running = Vec::new();
     for _ in 0..10 {
         match Client::connect(socket) {
-            Ok(_) => {
+            Ok(mut client) => {
                 daemon_ok = true;
+                if let Ok(list) = client.list_instances() {
+                    running = list
+                        .instances
+                        .into_iter()
+                        .filter(|instance| {
+                            matches!(
+                                instance.state,
+                                InstanceState::Running
+                                    | InstanceState::Starting
+                                    | InstanceState::Frozen
+                            )
+                        })
+                        .map(|instance| instance.name)
+                        .collect();
+                }
                 break;
             }
             Err(e) => {
@@ -215,20 +231,7 @@ pub(crate) fn doctor(socket: &Path, json: bool) -> Result<ExitCode, Box<dyn std:
         detail: format!("{} (vendor size/hash vs image.toml)", set.display()),
         remedy: "sudo bdroid setup".to_owned(),
     });
-    let ufw = ProcessCommand::new("systemctl")
-        .args(["is-active", "ufw"])
-        .output();
-    checks.push(Check {
-        name: "firewall",
-        ok: ufw
-            .as_ref()
-            .is_ok_and(|output| String::from_utf8_lossy(&output.stdout).trim() == "active"),
-        detail: match ufw {
-            Ok(output) => String::from_utf8_lossy(&output.stdout).trim().to_owned(),
-            Err(e) => e.to_string(),
-        },
-        remedy: "enable ufw; rootd adds the per-bridge DHCP/DNS/forward accepts".to_owned(),
-    });
+    checks.push(firewall_check(&rootd_socket, &running));
     let official = Path::new("/var/lib/bdroid/images/official-a13");
     let official_ok =
         match bdroid_core::load_image_manifest(Path::new("/var/lib/bdroid/images"), "official-a13")
@@ -284,6 +287,101 @@ pub(crate) fn doctor(socket: &Path, json: bool) -> Result<ExitCode, Box<dyn std:
     } else {
         ExitCode::FAILURE
     })
+}
+
+/// The read-only side of S3: rootd publishes one entry per installed bridge, so `doctor` can
+/// name a missing input/forward/mangle rule without netfilter access. Hosts with no running
+/// guest need no rules yet; a running guest without a complete entry fails.
+fn firewall_check(rootd_socket: &str, running: &[String]) -> Check {
+    let Some(path) = Path::new(rootd_socket)
+        .parent()
+        .map(bdroid_core::firewall_status_path)
+    else {
+        return Check {
+            name: "firewall",
+            ok: false,
+            detail: format!("{rootd_socket} has no parent directory"),
+            remedy: "sudo bdroid setup".to_owned(),
+        };
+    };
+    let status = match bdroid_core::load_firewall_status(&path) {
+        Ok(status) => status,
+        Err(error) => {
+            return Check {
+                name: "firewall",
+                ok: false,
+                detail: format!("{}: {error}", path.display()),
+                remedy: "sudo systemctl restart bdroid-rootd".to_owned(),
+            };
+        }
+    };
+    let (ok, detail, remedy) = firewall_verdict(status.as_ref(), running, &path);
+    Check {
+        name: "firewall",
+        ok,
+        detail,
+        remedy,
+    }
+}
+
+fn firewall_verdict(
+    status: Option<&bdroid_core::FirewallStatus>,
+    running: &[String],
+    path: &Path,
+) -> (bool, String, String) {
+    let Some(status) = status else {
+        if running.is_empty() {
+            return (
+                true,
+                "no running guests; rules are installed at start".to_owned(),
+                String::new(),
+            );
+        }
+        return (
+            false,
+            format!(
+                "no rule status at {} for running: {}",
+                path.display(),
+                running.join(", ")
+            ),
+            running
+                .iter()
+                .map(|name| format!("bdroid start {name}"))
+                .collect::<Vec<_>>()
+                .join("; "),
+        );
+    };
+    let backend = format!("{} via {}", status.backend.as_str(), status.program);
+    let missing: Vec<String> = running
+        .iter()
+        .filter_map(|name| match status.for_instance(name) {
+            Some(entry) if entry.complete() => None,
+            Some(entry) => Some(format!(
+                "{name}: input {}, forward {}, mangle {}",
+                if entry.input { "ok" } else { "missing" },
+                if entry.forward { "ok" } else { "missing" },
+                if entry.mangle { "ok" } else { "missing" }
+            )),
+            None => Some(format!("{name}: no rules recorded")),
+        })
+        .collect();
+    if missing.is_empty() {
+        let bridges = match status.bridges.len() {
+            0 => "no bridges".to_owned(),
+            1 => "1 bridge verified".to_owned(),
+            n => format!("{n} bridges verified"),
+        };
+        return (true, format!("{backend}; {bridges}"), String::new());
+    }
+    (
+        false,
+        format!("{backend}; {}", missing.join("; ")),
+        running
+            .iter()
+            .map(|name| format!("bdroid start {name}"))
+            .collect::<Vec<_>>()
+            .join("; "),
+    )
 }
 
 pub(crate) fn daemon_status(
@@ -387,7 +485,34 @@ pub(crate) fn binder_ready() -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{binder_registered, render_nodes, wayland_ready};
+    use super::{binder_registered, firewall_verdict, render_nodes, wayland_ready};
+
+    #[test]
+    fn firewall_verdict_names_missing_rules_and_running_coverage() {
+        let running = vec!["gaming".to_owned()];
+        let path = std::path::Path::new("/run/bdroid/firewall.json");
+        let (ok, detail, _) = firewall_verdict(None, &running, path);
+        assert!(!ok);
+        assert!(detail.contains("no rule status"));
+
+        let (ok, _, _) = firewall_verdict(None, &[], path);
+        assert!(ok);
+
+        let plan = bdroid_core::Plan::ufw("iptables");
+        let mut status = bdroid_core::FirewallStatus::new(&plan);
+        status.record(bdroid_core::BridgeStatus {
+            instance: "gaming".to_owned(),
+            bridge: "waydroid-gaming".to_owned(),
+            input: true,
+            forward: false,
+            mangle: true,
+        });
+        let (ok, detail, remedy) = firewall_verdict(Some(&status), &running, path);
+        assert!(!ok);
+        assert!(detail.contains("forward missing"));
+        assert_eq!(remedy, "bdroid start gaming");
+        assert!(firewall_verdict(Some(&status), &[], path).0);
+    }
 
     #[test]
     fn binderfs_entries_are_recognised_with_their_nodev_prefix() {

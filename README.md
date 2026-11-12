@@ -93,11 +93,12 @@ walks that path. Setup installs `bdroid` into `/usr/local/bin`, copies rootd/dae
 `/usr/libexec/bdroid`, seeds the images/vendor, writes the units/allowlist/udev, enables and
 starts the rootd, and best-effort enables the user daemon (if the user manager is not running
 it prints the exact `systemctl --user enable --now bdroidd` command). `bdroid doctor` checks
-host, rootd, daemon, images and ufw. `sudo bdroid uninstall [--purge]` stops running
-instances, disables both services, removes the owned units/allowlist/binaries/CLI/udev and
-preserves `/var/lib/bdroid`; `--purge` removes the data too. The per-bridge UFW accepts
-(DHCP/DNS/forward) are added by rootd on container start and removed on stop/delete; setup
-warns when `ufw-before-input` is absent.
+host, rootd, daemon, images and the per-bridge rule status. `sudo bdroid uninstall [--purge]`
+stops running instances, disables both services, removes the owned units/allowlist/binaries/
+CLI/udev and preserves `/var/lib/bdroid`; `--purge` removes the data too. The per-bridge
+firewall accepts (DHCP/DNS/forward) are installed by rootd after the bridge appears; it uses
+UFW's before-chains when they are active and visible, otherwise direct `INPUT`/`FORWARD` with
+`iptables-legacy` preferred.
 
 Developer flow:
 

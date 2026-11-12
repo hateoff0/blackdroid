@@ -150,7 +150,7 @@ impl RootdServer {
                     let _ = self.install_adb_key(name.as_str());
                 }
             }
-            self.bridge_rules(name.as_str(), true);
+            self.bridge_rules(name.as_str(), true)?;
         }
         let log = instance_dir(&self.home, name.as_str()).join("container.log");
         self.log("container", &format!("{action} {}", name.as_str()));
@@ -231,7 +231,7 @@ impl RootdServer {
                     String::from_utf8_lossy(&output.stderr).trim()
                 )));
             }
-            self.bridge_rules(name.as_str(), false);
+            let _ = self.bridge_rules(name.as_str(), false);
             Ok(InstanceOpResult {
                 id: name.as_str().to_owned(),
                 state: "stopped".to_owned(),
@@ -286,7 +286,15 @@ mod tests {
         let script = dir.path().join("waydroid.sh");
         std::fs::write(
             &script,
-            format!("#!/bin/sh\nprintf '%s\\n' \"$*\" >> {}\n", log.display()),
+            format!(
+                "#!/bin/sh\nprintf '%s\\n' \"$*\" >> {}\n\
+                 if [ \"$3\" = init ]; then\n\
+                   d=\"$WAYDROID_ROOT/$2/lxc/waydroid-$2\"\n\
+                   mkdir -p \"$d\"\n\
+                   printf 'lxc.net.0.link = waydroid-%s\\n' \"$2\" > \"$d/config\"\n\
+                 fi\n",
+                log.display()
+            ),
         )
         .unwrap();
         let runtime = Runtime {
@@ -301,7 +309,8 @@ mod tests {
             vec![1000],
             Some(runtime),
         )
-        .with_bus_wait(std::time::Duration::ZERO);
+        .with_bus_wait(std::time::Duration::ZERO)
+        .with_firewall(bdroid_core::Plan::direct("true"));
         let mut seen = false;
         hello(&server, &mut seen);
         let response = server.handle(
@@ -323,7 +332,7 @@ mod tests {
             1000,
             &mut seen,
         );
-        assert!(response.error.is_none());
+        assert!(response.error.is_none(), "{:?}", response.error);
         let response = server.handle(
             &Request::new(
                 4,

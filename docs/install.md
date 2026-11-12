@@ -137,23 +137,33 @@ bdroid adb connect gaming
 bdroid adb shell gaming getprop sys.boot_completed
 ```
 
-Per-bridge firewall rules are installed by rootd when the container starts and removed on
-stop/delete. If the guest gets a DHCP lease and can ping `1.1.1.1` but every page fails with
-`ERR_NAME_NOT_RESOLVED`, the DNS input rules are missing. If names resolve but the web does not
-load, the forward rules are missing.
+Per-bridge firewall rules are installed by rootd after the bridge appears and removed on
+stop/delete. rootd selects the backend at each start:
 
-`waydroid-net.sh` prefers `iptables-legacy`; UFW on current Arch uses nft. `setup`
-currently only warns when the legacy `ufw-before-input` chain is absent, and `doctor` only
-checks that UFW is active. Until the firewall-backend work in
-[`plan/setup-testing.md`](plan/setup-testing.md) lands, verify the live rules on the bridge:
+- **UFW host:** when UFW is active and an iptables frontend can list `ufw-before-input`, the
+  DHCP/DNS/forward accepts go into `ufw-before-input` and `ufw-before-forward`.
+- **No UFW, or its chains are not visible:** the same accepts go directly into `INPUT` and
+  `FORWARD`, preferring `iptables-legacy` (what `waydroid-net.sh` uses) and falling back to
+  `iptables`.
+
+The set covers input `53/udp,tcp` and `67/68`, forward in/out, and the `mangle` CHECKSUM rule
+for DHCP replies. `bdroid doctor` reads the status rootd publishes next to its socket and
+names a missing input/forward/mangle group for every running instance. If `bdroid start`
+refuses because the rules are incomplete, fix the host firewall and start again; do not
+disable UFW.
+
+`waydroid-net.sh` prefers `iptables-legacy`; UFW on current Arch uses nft. That split
+is why a guest can get DHCP and ping `1.1.1.1` while every page fails with
+`ERR_NAME_NOT_RESOLVED`. To inspect live rules on the bridge:
 
 ```sh
 sudo nft list ruleset | grep -A8 waydroid
 sudo iptables-legacy -S | grep -E '53|67|68|waydroid'
+sudo iptables -S INPUT FORWARD | grep waydroid
 ```
 
-The product must persist these rules; the harness notes are a development reference, not a
-second setup path.
+The product owns these rules; the harness notes are a development reference, not a second
+setup path.
 
 ## 7. Uninstall
 
@@ -168,7 +178,6 @@ if the host also uses stock Waydroid.
 ## Known setup gaps
 
 The setup path is usable on a prepared host, but it is not yet a clean-machine installer. The
-open items — persistent firewall backends, rollback, exact next-command output, `install.sh`,
-and a clean-host test matrix — are tracked as S2–S9 in
-[`plan/setup-testing.md`](plan/setup-testing.md). Do not document a workaround there as a
-product feature.
+open items — rollback, exact next-command output, `install.sh`, and a clean-host test matrix —
+are tracked as S2–S9 in [`plan/setup-testing.md`](plan/setup-testing.md). Do not document a
+workaround there as a product feature.

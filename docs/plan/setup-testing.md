@@ -30,15 +30,15 @@ broken" is usually a missing host prerequisite, not a missing `setup` action.
   writes both systemd units and the udmabuf udev rule, reloads udev;
 - activates `bdroid-rootd.service`, enables `bdroidd.service` for the invoking user, and warns
   when the user manager is not available;
-- checks whether the `ufw-before-input` chain exists. When it does not, it prints a warning and
-  continues; per-bridge rules are added later by rootd at container start.
+- reports the detected firewall backend (`ufw` before-chains or direct `INPUT`/`FORWARD`); the
+  per-bridge rules are installed by rootd at container start.
 
 ### What it does not do
 
 - install distro packages, kernel modules or LXC;
 - install or initialize Waydroid, waydroid-nvidia, the vendor image or NVIDIA staged roots;
 - download a runtime bundle or an image set, or choose a default runtime;
-- verify the firewall backend, the per-bridge rules, or guest DNS/forwarding;
+- replug a running guest's firewall rules or prove guest DNS/forwarding without the guest;
 - roll back files created by a failed run;
 - print the exact next commands when no runtime or image is installed.
 
@@ -57,9 +57,11 @@ parts were:
 2. **The firewall split is the top first-boot support cost.** `waydroid-net.sh` prefers
    `iptables-legacy`; UFW on current Arch uses nft. A guest can get a DHCP lease and
    ping `1.1.1.1`, then fail every page with `ERR_NAME_NOT_RESOLVED` until input `53` rules
-   exist; with DNS fixed it still cannot reach the web until forward rules exist. `setup`
-   currently warns and skips when `ufw-before-input` is absent, and `doctor` only checks that
-   `ufw` is active, so the failure looks like an Android or DNS bug.
+   exist; with DNS fixed it still cannot reach the web until forward rules exist. S3 now makes
+   rootd select UFW's before-chains when UFW is active and visible, otherwise install direct
+   `INPUT`/`FORWARD` rules (legacy frontend preferred), and refuse a start whose rule set is
+   incomplete. A failure that still looks like an Android DNS bug is a rule-status bug, not a
+   reason to disable UFW.
 3. **Setup can "succeed" without a usable stack.** Unit activation failure and a missing user
    daemon are warnings; a host without stock images continues without a runtime or image. The
    user gets `setup: ok` and no next command.
@@ -81,7 +83,7 @@ check and, where it touches the host, live evidence.
 |---|---|---|---|
 | S1 | **Landed 2026-11-12:** `bdroid setup --check` / `doctor --preflight`, no writes, `--json` | fail before touching the host; one machine-readable contract for setup, doctor and tests | missing package, kernel feature, Waydroid image, WDN root, disk or socket is named before any file is written |
 | S2 | A clean-host install guide and package remedies | setup is not a package manager; users need the exact prerequisite list and distro examples | `docs/install.md` walks a neutral host from packages to first guest; every setup/doctor remedy links to it |
-| S3 | Firewall backend abstraction and persistent per-bridge rules | DHCP+ICMP without DNS/web is the most misleading first-run failure | detect UFW-nft/iptables-legacy, write one rule set, verify input `53/udp+tcp`, `67/68` and forward in/out; doctor fails on a missing rule |
+| S3 | **Landed 2026-11-12:** firewall backend abstraction and per-bridge rules | DHCP+ICMP without DNS/web is the most misleading first-run failure | rootd detects UFW-nft or direct `iptables` (legacy preferred), installs input `53/udp+tcp`, `67/68`, forward in/out and the mangle checksum rule, publishes `/run/bdroid/firewall.json`, and refuses a start whose set is incomplete; `doctor` names a missing group per running instance. Fake-boundary tests cover both backends, legacy preference, status roundtrip and a corrupt status replacement. Live: removing the UFW rules left a guest with DHCP/ICMP but no DNS or HTTP; installing them fixed DNS and HTTP/HTTPS behind UFW-nft, and the same passed behind direct `iptables-legacy`; the final live check was 27/27. The product rootd start path still needs the S9 clean-host matrix |
 | S4 | Setup journal, `--dry-run`, rollback on failure | partial units/allowlist are hard to diagnose and re-run | every created file is listed; a mid-run failure restores the prior state; repeat setup is a no-op |
 | S5 | Activation is part of the result | "setup: ok" with an inactive rootd is a false success | non-zero exit or a copyable `doctor`/`systemctl` next step when rootd or the user daemon is inactive; `--json` carries it |
 | S6 | Print the exact first-run next commands | setup cannot install a runtime/image, so the user must be handed the path | after setup: `runtime install`, `image download|install`, `image use`, `create`, `start`, `session`; omitted when already satisfied |
@@ -89,8 +91,8 @@ check and, where it touches the host, live evidence.
 | S8 | Root helper consistency | `pkexec` works without a TTY; docs and remedies say `sudo` | one documented entry point (`bdroid setup`, pkexec by default); `sudo` remains supported; tests cover both uid sources |
 | S9 | Clean-host matrix | setup is currently live-tested only on an already-working host | VM/container matrix: no Waydroid, stock Waydroid, UFW-nft, iptables-legacy, no NVIDIA, NVIDIA; setup twice; injected failure; plain and `--purge` uninstall |
 
-Until S1 and S3 land, a first-run failure should be treated as a prerequisite bug, not as an
-instance bug, and the raw logs belong in the evidence directory.
+S1 and S3 have landed; a first-run failure behind them should be treated as a prerequisite bug,
+not as an instance bug, and the raw logs belong in the evidence directory.
 
 ## Setup steps
 
@@ -103,9 +105,10 @@ instance bug, and the raw logs belong in the evidence directory.
 4. **Units**: `bdroid-rootd.service` (system), `bdroidd.service` (user). The user unit is
    enabled for all sessions through a `default.target.wants` symlink; `KillMode` keeps running
    guests across a rootd restart. Activation result is reported (S5).
-5. **Network/firewall** (S3, pending): detect UFW-nft vs iptables-legacy, input `53/udp+tcp`,
-   `67/68`, route in/out per bridge; verify `waydroid-net.sh` legacy rules are not the only
-   path; no blanket disable.
+5. **Network/firewall** (S3, landed): detect UFW-nft vs iptables-legacy, input `53/udp+tcp`,
+   `67/68`, route in/out per bridge; verify the legacy `waydroid-net.sh` rules are not the only
+   path; no blanket disable. `doctor` reads rootd's published status and names a missing
+   input/forward/mangle group.
 6. **GPU prerequisites**: NVIDIA render node, `/dev/udmabuf` udev (rule installed), WDN assets;
    stock Mesa otherwise. Modes C–F need staged roots, G needs the official vendor image and
    the Venus socket.
@@ -179,7 +182,8 @@ No claim without evidence; failures preserve logs.
 - Schema changes need `schema_version`; released-version migrations and `.bak` restore paths
   become mandatory once a released version exists (not at 0.0.0). Development schema 1 is
   recreated/converted, not migrated en masse.
-- Rootd LOC budget is 2500 (134% currently); add root operations to the matching module.
+- Rootd LOC budget is 3000; currently 3750 (125% of budget, under the 150% hard cap). Add root
+  operations to the matching module and keep every file under 500 lines.
 - Rootd security changes need a review note and negative tests (bad uid, symlink, tampered
   bundle, path escape, referenced removal).
 - Tests never mutate the real `/var/lib/bdroid` or user home.

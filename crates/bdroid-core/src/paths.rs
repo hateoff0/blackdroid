@@ -52,6 +52,12 @@ pub fn instance_file(home: &Path, id: &str) -> PathBuf {
     instance_dir(home, id).join(INSTANCE_FILE)
 }
 
+/// Rootd publishes the installed per-bridge rules next to its socket so unprivileged
+/// `doctor` can read them without netfilter access.
+pub fn firewall_status_path(run_dir: &Path) -> PathBuf {
+    run_dir.join("firewall.json")
+}
+
 /// Host-staged NVIDIA assets seeded into a private root: the glibc-shim link and the
 /// waydroid-nvidia guest payload (`nv/guest`).
 pub const NVIDIA_GLIBC_SHIM: &str = "nvidia-glibc-shim";
