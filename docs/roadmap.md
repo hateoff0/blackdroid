@@ -169,7 +169,8 @@ removed by uninstall (rule syntax checked with `udevadm verify`; live activation
 `/etc/systemd/user/default.target.wants` symlink). Pending: clean-host bootstrap, packaged
 binaries/`install.sh`, `uninstall --purge` live. The prerequisite/package guide landed (S2),
 the setup result now fails on an inactive rootd and prints the remaining first-run commands
-(S5/S6), and setup writes are journaled with `--dry-run` and reverse-order rollback (S4). A
+(S5/S6), setup writes are journaled with `--dry-run` and reverse-order rollback (S4), and
+`bdroid setup` is the single documented pkexec entry point (S8). A
 development-host guest run verified DNS/HTTP/HTTPS behind UFW-nft and direct
 `iptables-legacy`; the rootd start path still needs the S9 matrix. The no-write preflight
 (`setup --check` / `doctor --preflight`) and the firewall backend selection/per-bridge rules

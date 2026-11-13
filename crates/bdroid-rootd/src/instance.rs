@@ -149,7 +149,7 @@ impl RootdServer {
                 let root = self.home.join(bdroid_core::NVIDIA_GLIBC_SHIM);
                 if !root.is_dir() {
                     return Err(bdroid_core::CoreError::Config(format!(
-                        "glibc-shim GPU mode needs the host root {}; run `sudo waydroid-nvidia-setup --mode glibc-shim` and then `sudo bdroid setup` to link it",
+                        "glibc-shim GPU mode needs the host root {}; run `sudo waydroid-nvidia-setup --mode glibc-shim` and then `bdroid setup` to link it",
                         root.display()
                     )));
                 }
@@ -190,7 +190,7 @@ impl RootdServer {
             return Ok(());
         }
         Err(bdroid_core::CoreError::Config(format!(
-            "{setup} GPU mode needs the guest payload {}; run `sudo waydroid-nvidia-setup --mode {setup}` and then `sudo bdroid setup` to link it",
+            "{setup} GPU mode needs the guest payload {}; run `sudo waydroid-nvidia-setup --mode {setup}` and then `bdroid setup` to link it",
             guest.display()
         )))
     }

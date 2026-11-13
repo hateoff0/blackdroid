@@ -58,6 +58,15 @@ impl Default for SetupPaths {
     }
 }
 
+/// Resolve the uid that invoked setup. `pkexec` exports `PKEXEC_UID`, `sudo` exports
+/// `SUDO_UID`; this only decides whose uid is merged into the allowlist. An unparseable
+/// value falls through to the other source rather than aborting setup.
+pub fn invoking_uid(pkexec: Option<&str>, sudo: Option<&str>) -> Option<u32> {
+    pkexec
+        .and_then(|value| value.parse().ok())
+        .or_else(|| sudo.and_then(|value| value.parse().ok()))
+}
+
 /// Apply setup. Every change is recorded in a transaction; a fatal error rolls the run back
 /// in reverse order. The journal in the data directory keeps the result either way.
 pub fn setup(uid: u32, paths: &SetupPaths) -> Result<Vec<String>, CoreError> {
@@ -326,6 +335,15 @@ mod tests {
     fn read_journal(paths: &SetupPaths) -> serde_json::Value {
         let text = fs::read_to_string(paths.data.join(JOURNAL_FILE)).unwrap();
         serde_json::from_str(&text).unwrap()
+    }
+
+    #[test]
+    fn setup_uid_comes_from_pkexec_or_sudo() {
+        assert_eq!(invoking_uid(Some("1000"), None), Some(1000));
+        assert_eq!(invoking_uid(None, Some("1001")), Some(1001));
+        assert_eq!(invoking_uid(Some("1000"), Some("1001")), Some(1000));
+        assert_eq!(invoking_uid(Some("not-a-uid"), Some("1001")), Some(1001));
+        assert_eq!(invoking_uid(None, None), None);
     }
 
     #[test]

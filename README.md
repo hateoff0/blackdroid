@@ -56,7 +56,7 @@ and a BlueStacks-style window — no bloatware, no VM, real kernel speed.
 Working today:
 
 ```text
-sudo bdroid setup             # allowlist, dirs, systemd units
+bdroid setup                  # pkexec: allowlist, dirs, systemd units
 bdroid doctor                 # host, rootd, daemon, allowlist, dirs, units
 bdroid image list
 bdroid image download --android-version 13 --variant gapps
@@ -93,7 +93,7 @@ walks that path. Setup installs `bdroid` into `/usr/local/bin`, copies rootd/dae
 `/usr/libexec/bdroid`, seeds the images/vendor, writes the units/allowlist/udev, enables and
 starts the rootd, and best-effort enables the user daemon (if the user manager is not running
 it prints the exact `systemctl --user enable --now bdroidd` command). `bdroid doctor` checks
-host, rootd, daemon, images and the per-bridge rule status. `sudo bdroid uninstall [--purge]`
+host, rootd, daemon, images and the per-bridge rule status. `bdroid uninstall [--purge]`
 stops running instances, disables both services, removes the owned units/allowlist/binaries/
 CLI/udev and preserves `/var/lib/bdroid`; `--purge` removes the data too. The per-bridge
 firewall accepts (DHCP/DNS/forward) are installed by rootd after the bridge appears; it uses
@@ -109,7 +109,7 @@ Developer flow:
 ```sh
 cargo build -p bdroid-rootd -p bdroidd -p bdroid-cli
 # first-run: writes /etc/bdroid/rootd.toml, /var/lib/bdroid, systemd units
-sudo ./target/debug/bdroid setup
+./target/debug/bdroid setup   # pkexec when not root; sudo also works
 # then: systemctl --user enable --now bdroidd
 # for a throwaway dev run instead use --home/--socket/--config
 ./target/debug/bdroid-rootd --config /tmp/rootd.toml &

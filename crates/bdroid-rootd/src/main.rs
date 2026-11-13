@@ -17,8 +17,9 @@ use std::process::ExitCode;
 
 use bdroid_rootd::{
     ALLOWLIST, DEFAULT_HOME, DEFAULT_IMAGES, DEFAULT_RUNTIMES, DEFAULT_SOCKET, RootdServer,
-    SetupPaths, activate_rootd, install_image, install_runtime, load_allowlist, load_runtime,
-    next_steps, remove_image, remove_runtime, setup, setup_dry_run, uninstall, user_daemon_steps,
+    SetupPaths, activate_rootd, install_image, install_runtime, invoking_uid, load_allowlist,
+    load_runtime, next_steps, remove_image, remove_runtime, setup, setup_dry_run, uninstall,
+    user_daemon_steps,
 };
 
 fn main() -> ExitCode {
@@ -194,13 +195,12 @@ fn admin(argv: &[String]) -> ExitCode {
     }
     let result: Result<Vec<String>, bdroid_core::CoreError> = match command.as_str() {
         "setup" => {
-            let uid = uid
-                .or_else(|| {
-                    std::env::var("PKEXEC_UID")
-                        .ok()
-                        .and_then(|v| v.parse().ok())
-                })
-                .or_else(|| std::env::var("SUDO_UID").ok().and_then(|v| v.parse().ok()));
+            let uid = uid.or_else(|| {
+                invoking_uid(
+                    std::env::var("PKEXEC_UID").ok().as_deref(),
+                    std::env::var("SUDO_UID").ok().as_deref(),
+                )
+            });
             match uid {
                 Some(uid) if dry_run => setup_dry_run(uid, &setup_paths),
                 Some(uid) => setup(uid, &setup_paths),

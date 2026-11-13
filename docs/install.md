@@ -109,8 +109,9 @@ bdroid setup --dry-run
 
 Each planned change is prefixed with `dry-run:`; no file and no journal is written.
 
-The CLI re-execs the privileged rootd through `pkexec`; `sudo bdroid setup` also works and
-passes the invoking uid through `SUDO_UID`. Setup writes:
+The CLI re-execs the privileged rootd through `pkexec` when it is not already root, so the
+documented command is always `bdroid setup`. `sudo bdroid setup` also works: rootd reads
+`SUDO_UID` when `PKEXEC_UID` is absent. Setup writes:
 
 - `/etc/bdroid/rootd.toml` with the invoking uid in `[access].uids`;
 - `/var/lib/bdroid/{runtimes,images,instances}` and `/run/bdroid`;

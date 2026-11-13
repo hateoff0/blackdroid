@@ -135,7 +135,7 @@ pub(crate) fn doctor(socket: &Path, json: bool) -> Result<ExitCode, Box<dyn std:
             Ok(_) => format!("/etc/bdroid/rootd.toml includes uid {uid}"),
             Err(e) => e.to_string(),
         },
-        remedy: "sudo bdroid setup".to_owned(),
+        remedy: "bdroid setup".to_owned(),
     });
     let rootd_unit = ProcessCommand::new("systemctl")
         .args(["is-active", "bdroid-rootd.service"])
@@ -175,7 +175,7 @@ pub(crate) fn doctor(socket: &Path, json: bool) -> Result<ExitCode, Box<dyn std:
             },
             ok: dir.is_dir(),
             detail: dir.display().to_string(),
-            remedy: "sudo bdroid setup".to_owned(),
+            remedy: "bdroid setup".to_owned(),
         });
     }
     let images = Path::new("/var/lib/bdroid/images");
@@ -210,7 +210,7 @@ pub(crate) fn doctor(socket: &Path, json: bool) -> Result<ExitCode, Box<dyn std:
             (None, true) => format!("{}; vendor missing", base_cfg.display()),
             (None, false) => format!("{}; system/vendor missing", base_cfg.display()),
         },
-        remedy: "sudo bdroid setup".to_owned(),
+        remedy: "bdroid setup".to_owned(),
     });
     let set = Path::new("/var/lib/bdroid/images/local-a13");
     let set_ok =
@@ -229,7 +229,7 @@ pub(crate) fn doctor(socket: &Path, json: bool) -> Result<ExitCode, Box<dyn std:
         name: "image-set",
         ok: set_ok,
         detail: format!("{} (vendor size/hash vs image.toml)", set.display()),
-        remedy: "sudo bdroid setup".to_owned(),
+        remedy: "bdroid setup".to_owned(),
     });
     checks.push(firewall_check(&rootd_socket, &running));
     let official = Path::new("/var/lib/bdroid/images/official-a13");
@@ -259,7 +259,7 @@ pub(crate) fn doctor(socket: &Path, json: bool) -> Result<ExitCode, Box<dyn std:
             "{} (system size, vendor size/hash vs image.toml)",
             official.display()
         ),
-        remedy: "sudo bdroid setup".to_owned(),
+        remedy: "bdroid setup".to_owned(),
     });
     let report = Doctor {
         ok: checks.iter().all(|c| c.ok),
@@ -301,7 +301,7 @@ fn firewall_check(rootd_socket: &str, running: &[String]) -> Check {
             name: "firewall",
             ok: false,
             detail: format!("{rootd_socket} has no parent directory"),
-            remedy: "sudo bdroid setup".to_owned(),
+            remedy: "bdroid setup".to_owned(),
         };
     };
     let status = match bdroid_core::load_firewall_status(&path) {

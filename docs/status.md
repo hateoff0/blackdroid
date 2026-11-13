@@ -28,6 +28,12 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
 
 ### 2026-11-13
 
+- S8 root-helper consistency landed. `bdroid setup` is the documented entry point: the CLI
+  re-execs through `pkexec` when not root, and `sudo bdroid setup` is still supported through
+  `SUDO_UID`. `invoking_uid` is unit-tested for both sources (pkexec first, an invalid value
+  falls through), and README, the install guide and the `doctor` setup remedies use the plain
+  command. Live: from a non-TTY shell, `bdroid setup --dry-run` re-execed through pkexec,
+  printed the plan and exited 0 without writing.
 - S4 setup transaction landed. Every setup write records its undo before it is applied; a
   fatal error rolls back in reverse order, restoring replaced config/binaries and removing
   created units/udev rules. The stock/image deployment steps are savepoint-isolated, so a
