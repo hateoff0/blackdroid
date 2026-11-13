@@ -97,9 +97,9 @@ check and, where it touches the host, live evidence.
 | S6 | **Landed 2026-11-13:** print the exact first-run next commands | setup cannot install a runtime/image, so the user must be handed the path | after successful setup, rootd reads the runtime/image manifests and instances: no instance prints `runtime install` (when no runtime), `image download` (when no image), `create --runtime <id>`, `image use <id>`, `start` and `session`; an existing instance prints only `start`/`session`. Installed ids are substituted; user-chosen bundle/image paths and unseen ids stay placeholders. Tests cover the empty, installed and existing-instance cases |
 | S7 | Download/offline preflight | image/runtime downloads are the other network-dependent step | resumable/retryable download, mirror/offline override, clear network error with a remedy; no silent fallback |
 | S8 | **Landed 2026-11-13:** root-helper consistency | `pkexec` works without a TTY; docs and remedies say `sudo` | `bdroid setup` is the one documented entry point; the CLI re-execs rootd through `pkexec` when not root, and `sudo bdroid setup` passes `SUDO_UID`. `invoking_uid` is unit-tested for both sources, with `PKEXEC_UID` first and an unparseable value falling through; README, the install guide and the `doctor` setup remedies use the plain command. Live: `bdroid setup --dry-run` from a non-TTY shell re-execed through pkexec and exited 0 without writing |
-| S9 | Clean-host matrix | setup is currently live-tested only on an already-working host | VM/container matrix: no Waydroid, stock Waydroid, UFW-nft, iptables-legacy, no NVIDIA, NVIDIA; setup twice; injected failure; plain and `--purge` uninstall |
+| S9 | **Partial 2026-11-13:** clean-host matrix | setup is live-tested only on one host shape | live cells on the development host (stock Waydroid, UFW-nft, NVIDIA): real first install (setup exit 0, journal `ok`, both services active, doctor `ok` after the optional-local-set fix), repeat setup (only the CLI binary and the firewall note), injected missing daemon source (exit 1, journal `failed`, install restored, services stayed active), plain uninstall (services disabled/stopped, units/allowlist/binaries/CLI/udev and both enable symlinks removed, data preserved) and `--purge` (data removed, services inactive), then setup/doctor recovered to `ok`. Still open: no-Waydroid, no-NVIDIA and iptables-legacy-first-install cells, and the product rootd start path; only `systemd-nspawn` without a prepared rootfs is available locally |
 
-S1–S6 have landed; a first-run failure behind them should be treated as a
+S1–S8 have landed; a first-run failure behind them should be treated as a
 prerequisite bug, not as an instance bug, and the raw logs belong in the evidence directory.
 
 ## Setup steps
@@ -133,7 +133,7 @@ existing runtime/images (S4, landed). The journal is the diagnostic record and i
 - stop `bdroidd`/rootd, remove units/socket/policy/firewall rules created by setup, allowlist;
 - remove installed binaries and config; plain uninstall removes owned units/allowlist/binaries
   and preserves `/var/lib/bdroid` data (live verified);
-- `--purge` removes runtime/images/instances; not live-tested;
+- `--purge` removes runtime/images/instances (live verified on the development host);
 - never remove another package's rules or files;
 - leave a report of what was kept.
 
@@ -191,7 +191,7 @@ No claim without evidence; failures preserve logs.
 - Schema changes need `schema_version`; released-version migrations and `.bak` restore paths
   become mandatory once a released version exists (not at 0.0.0). Development schema 1 is
   recreated/converted, not migrated en masse.
-- Rootd LOC budget is 3000; currently 4359 (145% of budget, under the 150% hard cap). Add root
+- Rootd LOC budget is 3000; currently 4366 (145% of budget, under the 150% hard cap). Add root
   operations to the matching module and keep every file under 500 lines.
 - Rootd security changes need a review note and negative tests (bad uid, symlink, tampered
   bundle, path escape, referenced removal).

@@ -162,12 +162,14 @@ Depends on: C4/D host assets. Risks: proprietary staging, builds, venus socket s
 
 ### E — setup, install, uninstall
 
-**Status:** live-verified: setup, allowlist, units, doctor, plain uninstall (units/allowlist/
-binaries removed, data preserved) and restore. The udmabuf udev rule is written by setup and
-removed by uninstall (rule syntax checked with `udevadm verify`; live activation after a real
-`setup` not yet run; and `bdroidd` is enabled for user sessions through an
-`/etc/systemd/user/default.target.wants` symlink). Pending: clean-host bootstrap, packaged
-binaries/`install.sh`, `uninstall --purge` live. The prerequisite/package guide landed (S2),
+**Status:** live-verified on one host shape (stock Waydroid, UFW-nft, NVIDIA): setup (first
+install, repeat, injected failure with journal and rollback), allowlist, units, doctor, plain
+uninstall (units/allowlist/binaries removed, data preserved) and `--purge` (data removed,
+services inactive). The udmabuf udev rule is written by setup and removed by uninstall (rule
+syntax checked with `udevadm verify`; activation now observed after real setup runs; and
+`bdroidd` is enabled for user sessions through an `/etc/systemd/user/default.target.wants`
+symlink). Pending: the no-Waydroid, no-NVIDIA and iptables-legacy-first-install cells,
+clean-host bootstrap, packaged binaries/`install.sh`. The prerequisite/package guide landed (S2),
 the setup result now fails on an inactive rootd and prints the remaining first-run commands
 (S5/S6), setup writes are journaled with `--dry-run` and reverse-order rollback (S4), and
 `bdroid setup` is the single documented pkexec entry point (S8). A
@@ -198,7 +200,8 @@ Work:
 - first-run output (landed): print the exact `runtime install`, `image download|install`,
   `image use`, `create`, `start` and `session` commands, omitting satisfied steps; non-zero
   exit when activation failed;
-- `install.sh`/package layout, `bdroid uninstall`, `bdroid doctor` per prerequisite;
+- `install.sh`/package layout, `bdroid uninstall` (plain and `--purge` live), `bdroid doctor`
+  per prerequisite;
 - idempotent setup (landed); journaled changes, `--dry-run`, rollback on partial failure
   (S4, landed); no silent root;
 - remove only owned rules/units/files; preserve user data unless asked.

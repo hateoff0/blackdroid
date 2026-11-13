@@ -28,6 +28,16 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
 
 ### 2026-11-13
 
+- S9 clean-host matrix is partially live-verified on a stock Waydroid + UFW-nft + NVIDIA host:
+  a real first install (journal `ok`, both services active, doctor `ok`), repeat setup (only the
+  rebuilt CLI binary and the firewall note), an injected missing daemon source (exit 1, journal
+  `failed`, previous install restored, services stayed active), plain uninstall (both services
+  disabled/stopped; units, allowlist, binaries, CLI, udev rule and both enable symlinks removed;
+  data preserved) and `--purge` (data removed, services inactive), followed by a recovery
+  setup/doctor. Open: no-Waydroid, no-NVIDIA and iptables-legacy-first-install cells, and the
+  product rootd start path. The first install also exposed that doctor failed an absent
+  `local-a13` set, which setup never creates; an absent set is now optional and a present but
+  broken one still fails.
 - S8 root-helper consistency landed. `bdroid setup` is the documented entry point: the CLI
   re-execs through `pkexec` when not root, and `sudo bdroid setup` is still supported through
   `SUDO_UID`. `invoking_uid` is unit-tested for both sources (pkexec first, an invalid value
@@ -43,8 +53,8 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
   change with a `dry-run:` prefix and writes neither files nor the journal; repeat setup
   reports no change actions. Temp-home tests cover dry-run, restore-on-failure, repeat no-op
   and journal status. A live dry-run on the development host printed every planned
-  seed/link/unit change, reported the UFW backend and created no files; a live real setup,
-  rollback and journal update remain for the S9 clean-host matrix.
+  seed/link/unit change, reported the UFW backend and created no files. Live runs now cover a
+  real first install, a repeat setup, a failed run with journal and rollback, and uninstall.
 - S5/S6 setup result landed. After writing the unit, rootd runs `daemon-reload`,
   `enable --now` and `restart`, then polls `systemctl is-active` for up to 5 s; an inactive,
   not-enabled or failed-restart rootd exits non-zero and prints `systemctl status` and
@@ -52,8 +62,8 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
   `loginctl enable-linger` commands. A successful setup prints the remaining first-run
   commands (`runtime install`, `image download`, `create`, `image use`, `start`, `session`),
   using installed ids and omitting steps an existing instance already satisfies.
-  Fake-`systemctl` and temp-home tests cover activation and command selection. The setup
-  result is not yet live-run on this host; the S9 clean-host matrix covers it.
+  Fake-`systemctl` and temp-home tests cover activation and command selection. Live setup
+  printed the activation result and the remaining commands.
 
 ### 2026-11-12
 
@@ -357,12 +367,12 @@ Fake-boundary evidence still covers runtime/image hash failures, tamper refusal,
 | Runtime defaults | per-instance binding; user default (`runtime default`); rootd bootstrap fallback; `runtime list` shows default/instances | live running-container switch not exercised |
 | Images | official catalog, per-instance binding, disk preflight for install/downloads | older-build selection, mixed A/B + C–G, live vendor matrix |
 | Translator | libndk live install/verify/remove | libhoudini live, auto-verify after boot, size/hash hardening |
-| Setup | units/allowlist/dirs, udmabuf udev rule, user-unit activation, rootd activation with a non-zero exit, first-run `next:` commands, read-only `setup --check` preflight, journaled `setup --dry-run` and rollback, firewall backend report, clean-host prerequisite/remedy guide | clean-host bootstrap, `install.sh`/packaged binaries |
+| Setup | units/allowlist/dirs, udmabuf udev rule, user-unit activation, rootd activation with a non-zero exit, first-run `next:` commands, read-only `setup --check` preflight, journaled `setup --dry-run` and rollback, firewall backend report, clean-host prerequisite/remedy guide; live first install, repeat, failed run and plain/`--purge` uninstall on one host shape | no-Waydroid, no-NVIDIA and iptables-legacy-first-install cells, `install.sh`/packaged binaries |
 | Lifecycle | start/session/stop, `delete [--force]` (container, bridge/firewall, binderfs, D-Bus policy, tree, user data), stale cleanup | no product soak runner; the harness soak is the executable spec |
 | State | in-memory daemon map + rootd status/lxc | persistence and crash adoption |
 | Logging | phase logs + 8 MiB rotation | JSONL, `bdroid logs`, correlation IDs, argv/exit/duration |
 | Rootd security | allowlist + path checks; no private mount namespace | `openat2`, 0660 group, mount helper, sandbox restoration |
-| Rootd size | 3750 LOC vs 3000 budget (125%) | modules split; keep each file under 500 lines |
+| Rootd size | 4366 LOC vs 3000 budget (145%) | modules split; keep each file under 500 lines |
 
 ## Not implemented
 
@@ -371,7 +381,6 @@ Fake-boundary evidence still covers runtime/image hash failures, tamper refusal,
 - `show-full-ui`, GPU status.
 - `install.sh`, packaged binaries, clean-host setup bootstrap.
 - Events/subscriptions, `bugreport`, generated protocol docs.
-- `uninstall --purge` live test.
 - Product soak runner (the harness soak is the executable spec) and logging P1.
 
 ## Known limits
