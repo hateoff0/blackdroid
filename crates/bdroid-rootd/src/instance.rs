@@ -396,7 +396,11 @@ impl RootdServer {
         let Some(user) = User::from_uid(Uid::from_raw(uid)).ok().flatten() else {
             return Ok(());
         };
-        let key = fs::read_to_string(user.dir.join(".android/adbkey.pub"))?;
+        let public = user.dir.join(".android/adbkey.pub");
+        if !public.is_file() {
+            self.generate_adb_key(&user)?;
+        }
+        let key = fs::read_to_string(&public)?;
         let data = user
             .dir
             .join(".local/share")
@@ -412,6 +416,34 @@ impl RootdServer {
             .arg(&path)
             .status();
         self.log("adb.key", &format!("{}", path.display()));
+        Ok(())
+    }
+
+    /// `adb keygen` runs as the seated user: the private key must stay user-owned because the
+    /// CLI and Android tooling read it as that user. The guest sees only the public half.
+    fn generate_adb_key(&self, user: &User) -> Result<(), bdroid_core::CoreError> {
+        let dir = user.dir.join(".android");
+        fs::create_dir_all(&dir)?;
+        let _ = Command::new("chown")
+            .arg(format!("{}:{}", user.uid.as_raw(), user.gid.as_raw()))
+            .arg(&dir)
+            .status();
+        let status = Command::new("runuser")
+            .args(["-u", user.name.as_str(), "--", "adb", "keygen"])
+            .arg(dir.join("adbkey"))
+            .status()
+            .map_err(|error| {
+                bdroid_core::CoreError::Config(format!(
+                    "cannot generate an adb key: {error}; install android-tools (adb)"
+                ))
+            })?;
+        if !status.success() {
+            return Err(bdroid_core::CoreError::Config(
+                "adb keygen failed; install android-tools (adb) so the host can authorize ADB"
+                    .to_owned(),
+            ));
+        }
+        self.log("adb.keygen", &format!("{}", dir.join("adbkey").display()));
         Ok(())
     }
 }

@@ -50,6 +50,16 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
   base. Open: no-Waydroid, no-NVIDIA and iptables-legacy-first-install cells. The first install
   also exposed that doctor failed an absent `local-a13` set, which setup never creates; an
   absent set is now optional and a present but broken one still fails.
+- E packaging landed. `cargo xtask package` builds a release artifact with
+  `bin/{bdroid,bdroidd,bdroid-rootd}`, `install.sh`, `VERSION`, `TARGET`, docs and
+  `SHA256SUMS`; `install.sh` verifies the checksums and binary version, then installs
+  `/usr/bin/{bdroid,bdroidd,bdroid-rootd}`, `/usr/lib/bdroid/manifest.toml` and
+  `/usr/share/doc/bdroid`. The workspace version is `0.1.0` and `bdroid --version` reports it.
+  Live: old `0.0.0` uninstall, artifact `--check`/install, `setup --check` (now names `adb` and
+  `busctl`), setup and doctor `ok`, repeat setup/install no-ops, a deleted host ADB key was
+  regenerated before guest boot and `adb connect`/`shell` were authorized, guest DNS and
+  HTTP/HTTPS returned 200 behind UFW-nft, plain uninstall removed the `/usr/bin` binaries,
+  manifest/docs, units and allowlist while keeping data, and reinstall/setup/doctor recovered.
 - S8 root-helper consistency landed. `bdroid setup` is the documented entry point: the CLI
   re-execs through `pkexec` when not root, and `sudo bdroid setup` is still supported through
   `SUDO_UID`. `invoking_uid` is unit-tested for both sources (pkexec first, an invalid value
@@ -381,19 +391,19 @@ Fake-boundary evidence still covers runtime/image hash failures, tamper refusal,
 | Runtime defaults | per-instance binding; user default (`runtime default`); rootd bootstrap fallback; `runtime list` shows default/instances | live running-container switch not exercised |
 | Images | official catalog and `--base-url` mirror/offline tree, resumable downloads, per-instance binding, disk preflight for install/downloads | older-build selection, mixed A/B + C–G, live vendor matrix |
 | Translator | libndk live install/verify/remove | libhoudini live, auto-verify after boot, size/hash hardening |
-| Setup | units/allowlist/dirs, udmabuf udev rule, user-unit activation, rootd activation with a non-zero exit, first-run `next:` commands, read-only `setup --check` preflight, journaled `setup --dry-run` and rollback, firewall backend report, clean-host prerequisite/remedy guide; live first install, repeat, failed run and plain/`--purge` uninstall on one host shape | no-Waydroid, no-NVIDIA and iptables-legacy-first-install cells, `install.sh`/packaged binaries |
+| Setup | units/allowlist/dirs, udmabuf udev rule, user-unit activation, rootd activation with a non-zero exit, first-run `next:` commands, read-only `setup --check` preflight, journaled `setup --dry-run` and rollback, firewall backend report, clean-host prerequisite/remedy guide, checksummed `install.sh` artifact under `/usr/bin`, ADB key generation before boot; live first install, repeat, failed run, plain/`--purge` uninstall and packaged reinstall on one host shape | no-Waydroid, no-NVIDIA and iptables-legacy-first-install cells |
 | Lifecycle | start/session/stop, `delete [--force]` (container, bridge/firewall, binderfs, D-Bus policy, tree, user data), stale cleanup | no product soak runner; the harness soak is the executable spec |
 | State | in-memory daemon map + rootd status/lxc | persistence and crash adoption |
 | Logging | phase logs + 8 MiB rotation | JSONL, `bdroid logs`, correlation IDs, argv/exit/duration |
 | Rootd security | allowlist + path checks; no private mount namespace | `openat2`, 0660 group, mount helper, sandbox restoration |
-| Rootd size | 4366 LOC vs 3000 budget (145%) | modules split; keep each file under 500 lines |
+| Rootd size | 4409 LOC vs 3000 budget (146%) | modules split; keep each file under 500 lines |
 
 ## Not implemented
 
 - C/D GPU modes, mixed A/B + C–G, GPU capability resolution.
 - `bdroid-shell`, desktop UI, keymaps, F11, in-shell scaling.
 - `show-full-ui`, GPU status.
-- `install.sh`, packaged binaries, clean-host setup bootstrap.
+- Remaining clean-host matrix cells: no Waydroid, no NVIDIA, iptables-legacy first install.
 - Events/subscriptions, `bugreport`, generated protocol docs.
 - Product soak runner (the harness soak is the executable spec) and logging P1.
 

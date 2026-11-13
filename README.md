@@ -9,7 +9,7 @@ and a BlueStacks-style window — no bloatware, no VM, real kernel speed.
 
 <sub>Rust · Tauri · Smithay · Wayland · Waydroid</sub>
 
-![release](https://img.shields.io/badge/release-0.0.0--dev-informational)
+![release](https://img.shields.io/badge/release-0.1.0--dev-informational)
 ![license](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)
 ![linux](https://img.shields.io/badge/platform-Linux-fcc01e)
 ![rust](https://img.shields.io/badge/language-Rust-000000)
@@ -86,19 +86,21 @@ Planned: `bdroid delete`, `bdroid create --quick` presets, `bdroid show-full-ui`
 
 ## 🚀 Quick Start
 
-Production install is `bdroid setup` from the built CLI (the CLI re-execs through `pkexec`;
-`sudo bdroid setup` also works). It is host setup, not a package manager: install the host
-packages and the Waydroid/waydroid-nvidia deployment first — [`docs/install.md`](docs/install.md)
-walks that path. Setup installs `bdroid` into `/usr/local/bin`, copies rootd/daemon into
-`/usr/libexec/bdroid`, seeds the images/vendor, writes the units/allowlist/udev, enables and
-starts the rootd, and best-effort enables the user daemon (if the user manager is not running
-it prints the exact `systemctl --user enable --now bdroidd` command). `bdroid doctor` checks
-host, rootd, daemon, images and the per-bridge rule status. `bdroid uninstall [--purge]`
-stops running instances, disables both services, removes the owned units/allowlist/binaries/
-CLI/udev and preserves `/var/lib/bdroid`; `--purge` removes the data too. The per-bridge
-firewall accepts (DHCP/DNS/forward) are installed by rootd after the bridge appears; it uses
-UFW's before-chains when they are active and visible, otherwise direct `INPUT`/`FORWARD` with
-`iptables-legacy` preferred.
+The packaged path is `cargo xtask package` on a build host, then `./install.sh` from the
+unpacked artifact on the target. The installer verifies `SHA256SUMS`, installs
+`/usr/bin/{bdroid,bdroidd,bdroid-rootd}` plus `/usr/lib/bdroid` and the docs, and needs no Rust
+toolchain. Host setup stays a separate, explicit step: `bdroid setup --check`, then
+`bdroid setup` (the CLI re-execs through `pkexec`; `sudo bdroid setup` also works). Setup seeds
+the images/vendor, writes the units/allowlist/udev, enables and starts the rootd, and
+best-effort enables the user daemon (if the user manager is not running it prints the exact
+`systemctl --user enable --now bdroidd` command). Install the host packages and the
+Waydroid/waydroid-nvidia deployment first — [`docs/install.md`](docs/install.md) walks that
+path. `bdroid doctor` checks host, rootd, daemon, images and the per-bridge rule status.
+`bdroid uninstall [--purge]` stops running instances, disables both services, removes the owned
+units/allowlist/binaries/manifest/docs/udev and preserves `/var/lib/bdroid`; `--purge` removes
+the data too. The per-bridge firewall accepts (DHCP/DNS/forward) are installed by rootd after
+the bridge appears; it uses UFW's before-chains when they are active and visible, otherwise
+direct `INPUT`/`FORWARD` with `iptables-legacy` preferred.
 
 Developer flow:
 

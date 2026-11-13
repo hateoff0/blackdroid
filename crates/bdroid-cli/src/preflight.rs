@@ -89,6 +89,8 @@ fn checks() -> Vec<Check> {
         ("python3", "python3", "--version"),
         ("curl", "curl", "--version"),
         ("unzip", "unzip", "-v"),
+        ("adb", "adb", "version"),
+        ("busctl", "busctl", "--version"),
     ] {
         checks.push(tool_check(name, program, flag));
     }
@@ -328,8 +330,8 @@ fn wdn_check() -> Check {
 
 fn existing_install_check() -> Check {
     let config = Path::new("/etc/bdroid/rootd.toml").is_file();
-    let rootd = Path::new("/usr/libexec/bdroid/bdroid-rootd").is_file();
-    let daemon = Path::new("/usr/libexec/bdroid/bdroidd").is_file();
+    let rootd = Path::new("/usr/bin/bdroid-rootd").is_file();
+    let daemon = Path::new("/usr/bin/bdroidd").is_file();
     Check {
         name: "existing-install",
         required: false,

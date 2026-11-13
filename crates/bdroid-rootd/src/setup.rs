@@ -30,6 +30,10 @@ pub struct SetupPaths {
     pub rootd_binary: PathBuf,
     pub daemon_binary: PathBuf,
     pub install_dir: PathBuf,
+    /// Package-owned assets: manifest and license, written by `install.sh`.
+    pub lib_dir: PathBuf,
+    /// Package documentation, written by `install.sh`.
+    pub docs_dir: PathBuf,
     pub udev_rules: PathBuf,
     pub user_enable: PathBuf,
     /// Stock Waydroid deployment the private root is seeded from; may not exist.
@@ -48,12 +52,14 @@ impl Default for SetupPaths {
             user_unit: PathBuf::from("/etc/systemd/user/bdroidd.service"),
             rootd_binary: PathBuf::from("/usr/bin/bdroid-rootd"),
             daemon_binary: PathBuf::from("/usr/bin/bdroidd"),
-            install_dir: PathBuf::from("/usr/libexec/bdroid"),
+            install_dir: PathBuf::from("/usr/bin"),
+            lib_dir: PathBuf::from("/usr/lib/bdroid"),
+            docs_dir: PathBuf::from("/usr/share/doc/bdroid"),
             udev_rules: PathBuf::from("/etc/udev/rules.d"),
             user_enable: PathBuf::from("/etc/systemd/user/default.target.wants/bdroidd.service"),
             stock: PathBuf::from(bdroid_core::STOCK_ROOT),
             cli_source: None,
-            cli_target: PathBuf::from("/usr/local/bin/bdroid"),
+            cli_target: PathBuf::from("/usr/bin/bdroid"),
         }
     }
 }
@@ -294,6 +300,12 @@ pub fn uninstall(paths: &SetupPaths, purge: bool) -> Result<Vec<String>, CoreErr
         actions.push(format!("removed {}", rule.display()));
         deploy::reload_udev();
     }
+    for dir in [&paths.lib_dir, &paths.docs_dir] {
+        if dir.is_dir() {
+            fs::remove_dir_all(dir)?;
+            actions.push(format!("removed {}", dir.display()));
+        }
+    }
     let _ = fs::remove_dir(&paths.install_dir);
     if purge && paths.data.exists() {
         fs::remove_dir_all(&paths.data)?;
@@ -316,12 +328,14 @@ mod tests {
             user_unit: dir.join("etc/systemd/user/bdroidd.service"),
             rootd_binary: dir.join("source/bdroid-rootd"),
             daemon_binary: dir.join("source/bdroidd"),
-            install_dir: dir.join("usr/libexec/bdroid"),
+            install_dir: dir.join("usr/bin"),
+            lib_dir: dir.join("usr/lib/bdroid"),
+            docs_dir: dir.join("usr/share/doc/bdroid"),
             udev_rules: dir.join("etc/udev/rules.d"),
             user_enable: dir.join("etc/systemd/user/default.target.wants/bdroidd.service"),
             stock: dir.join("stock"),
             cli_source: Some(dir.join("source/bdroid")),
-            cli_target: dir.join("usr/local/bin/bdroid"),
+            cli_target: dir.join("usr/bin/bdroid"),
         }
     }
 
@@ -391,6 +405,10 @@ mod tests {
         assert_eq!(journal["status"], "ok");
         assert!(journal["actions"].as_array().is_some_and(|a| !a.is_empty()));
 
+        fs::create_dir_all(&paths.lib_dir).unwrap();
+        fs::write(paths.lib_dir.join("manifest.toml"), "schema_version = 1\n").unwrap();
+        fs::create_dir_all(&paths.docs_dir).unwrap();
+        fs::write(paths.docs_dir.join("install.md"), "docs").unwrap();
         fs::write(paths.data.join("images/keep"), b"x").unwrap();
         uninstall(&paths, false).unwrap();
         assert!(!paths.system_unit.exists());
@@ -398,6 +416,8 @@ mod tests {
         assert!(!paths.user_enable.exists());
         assert!(!paths.cli_target.exists());
         assert!(!paths.etc.join("rootd.toml").exists());
+        assert!(!paths.lib_dir.exists());
+        assert!(!paths.docs_dir.exists());
         assert!(paths.data.join("images/keep").is_file());
         uninstall(&paths, true).unwrap();
         assert!(!paths.data.exists());

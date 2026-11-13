@@ -12,8 +12,8 @@ name = "bdroid-rootd"
 path = "src/main.rs"
 
 [dependencies]
-bdroid-core = { version = "0.0.0", path = "../bdroid-core" }
-bdroid-proto = { version = "0.0.0", path = "../bdroid-proto" }
+bdroid-core = { version = "0.1.0", path = "../bdroid-core" }
+bdroid-proto = { version = "0.1.0", path = "../bdroid-proto" }
 nix = { version = "0.30", features = ["socket", "user"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

@@ -5,6 +5,7 @@ use crate::sh::{self, TaskResult};
 use std::path::Path;
 
 pub fn run(_args: &[String]) -> TaskResult {
+    sh::run("sh", &["-n", "install.sh"])?;
     sh::run("cargo", &["fmt", "--check"])?;
     sh::run(
         "cargo",

@@ -16,6 +16,8 @@ distro packages, Waydroid, or the NVIDIA host stack. Those are prerequisites.
 | Wayland session | guest windows | `bdroid doctor` → `wayland` |
 | GPU driver and `/dev/dri/renderD*` | hardware rendering | `bdroid doctor` → `gpu` |
 | `python3`, `curl`, `unzip` | Waydroid runtime and translators | `bdroid doctor` |
+| `adb` (android-tools) | host ADB server and the guest authorization key | `bdroid doctor` → `adb` |
+| `busctl` (systemd) | supervisor ownership checks before start/delete | `bdroid doctor` → `busctl` |
 | polkit (`pkexec`) or a root shell | privileged setup and admin operations | `command -v pkexec` |
 | systemd with a user manager | units, rootd activation, user daemon | `systemctl --user status` |
 | UFW or nft/iptables | per-bridge DHCP, DNS and forwarding | see §6 |
@@ -32,6 +34,7 @@ These are starting points, not a portable package map; verify names for your rel
 |---|---|---|---|
 | LXC | `lxc` | `lxc` | `lxc` |
 | Python, curl, unzip | `python`, `curl`, `unzip` | `python3`, `curl`, `unzip` | `python3`, `curl`, `unzip` |
+| ADB | `android-tools` | `adb` | `android-tools` |
 | polkit / `pkexec` | `polkit` | `polkitd` (older releases: `policykit-1`) | `polkit` |
 | Wayland session | a compositor, e.g. `plasma-workspace` or `gnome-shell` | the same desktop packages | the same desktop packages |
 | GPU | `mesa` or the NVIDIA driver | the Mesa/NVIDIA packages for the GPU | `mesa-dri-drivers` or the NVIDIA driver |
@@ -52,6 +55,8 @@ the remedy names something your desktop or distro does not provide:
 | `binder` | boot a kernel with Android binder/binderfs; §1 |
 | `lxc-info`, `lxc-start`, `lxc-attach` | install LXC; §1 |
 | `python3`, `curl`, `unzip` | install the missing tool; §1 |
+| `adb` | install `android-tools` (or the distro `adb` package); §1 |
+| `busctl` | install systemd; rootd uses it to check supervisor ownership; §1 |
 | `wayland` | run from a Wayland session, not X11 or a bare SSH shell; §1 |
 | `gpu` | install the GPU driver so `/dev/dri/renderD*` appears; §1 |
 | `runtime-dir`, `systemd-user` | log in through a session with a user systemd manager; §1 |
@@ -71,13 +76,44 @@ hardlinks them into the private image sets when they are present. If Waydroid is
 setup still completes and `doctor` reports the missing image base — install an image set
 explicitly instead.
 
-## 2. Build and check
+## 2. Install the package
+
+### From a packaged artifact (no Rust on the target)
+
+On a build host:
+
+```sh
+cargo xtask package
+```
+
+This builds the release binaries and writes
+`dist/bdroid-<version>-<target>.tar.gz`. Copy that archive to the target host, then:
+
+```sh
+tar -xzf bdroid-<version>-<target>.tar.gz
+cd bdroid-<version>-<target>
+./install.sh --check     # verify SHA256SUMS and the binary version, write nothing
+./install.sh             # installs under /usr; asks for root through pkexec
+```
+
+`install.sh` installs `bdroid`, `bdroidd` and `bdroid-rootd` under `/usr/bin`, the package
+manifest under `/usr/lib/bdroid`, and the guide/license under `/usr/share/doc/bdroid`. It
+verifies the artifact checksums before any write and does not need a Rust toolchain. The host
+setup is still a separate, explicit step: `bdroid setup --check`, then `bdroid setup` (§3).
+
+`./install.sh --prefix DIR` stages the same tree under `DIR` for packaging tests; host setup
+always uses the `/usr` layout. If the host has an older source-built install under
+`/usr/local/bin` and `/usr/libexec/bdroid`, run that `bdroid uninstall` first; the package
+installer owns only the `/usr` layout.
+
+### From a source checkout (contributors)
 
 ```sh
 cargo build -p bdroid-rootd -p bdroidd -p bdroid-cli
 cargo xtask ci
 ```
 
+`bdroid setup` stages the binaries it can see, so a development build installs the same way.
 For a development run without installing units, use the `--home`/`--socket` flags described in
 [`development.md`](development.md). The rest of this guide uses the installed path.
 
@@ -115,7 +151,8 @@ documented command is always `bdroid setup`. `sudo bdroid setup` also works: roo
 
 - `/etc/bdroid/rootd.toml` with the invoking uid in `[access].uids`;
 - `/var/lib/bdroid/{runtimes,images,instances}` and `/run/bdroid`;
-- `/usr/libexec/bdroid/{bdroid-rootd,bdroidd}` and the CLI when it can see it;
+- `/usr/bin/{bdroid,bdroidd,bdroid-rootd}` when it can see the binaries (a packaged install
+  already put them there; setup only verifies their mode);
 - both systemd units and `/etc/udev/rules.d/70-bdroid-udmabuf.rules`;
 - the private base cfg and the local/official image sets when stock images exist.
 
@@ -223,6 +260,11 @@ bdroid adb connect gaming
 bdroid adb shell gaming getprop sys.boot_completed
 ```
 
+Before the guest boots, rootd creates `~/.android/adbkey` with `adb keygen` when it is absent
+and installs the public half into the instance data, so the first `start` produces an
+authorized device. A guest that booted before the key existed stays `unauthorized` until it is
+stopped and started once more.
+
 Per-bridge firewall rules are installed by rootd after the bridge appears and removed on
 stop/delete. rootd selects the backend at each start:
 
@@ -263,9 +305,10 @@ if the host also uses stock Waydroid.
 
 ## Known setup gaps
 
-The setup path is usable on a prepared host, but it is not yet a clean-machine installer. This
-guide covers the prerequisite and remedy path (S2), the activation/first-run result (S5–S6),
-the journal/dry-run/rollback behavior (S4), and the download/mirror/offline path (S7); the
-remaining open items — `install.sh` and the remaining clean-host matrix cells — are tracked
-as S9 in [`plan/setup-testing.md`](plan/setup-testing.md). Do not document a workaround there
-as a product feature.
+The packaged install path and the prepared-host setup path are usable. This guide covers the
+prerequisite and remedy path (S2), the artifact install (`install.sh`, no Rust on the target),
+the activation/first-run result (S5–S6), the journal/dry-run/rollback behavior (S4), and the
+download/mirror/offline path (S7). The remaining open cells — a host without stock Waydroid, a
+host without NVIDIA, and an iptables-legacy first install — are tracked as S9 in
+[`plan/setup-testing.md`](plan/setup-testing.md). Do not document a workaround there as a
+product feature.

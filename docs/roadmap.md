@@ -23,7 +23,7 @@ C2 runtime install/remove ─ done
 C3 instance runtime binding/use/rollback ─ live for A/B
 C4 images/binding ─ live; mixed A/B+C–G pending
 D  E/F/G live; C/D + mixed open
-E  setup, install, uninstall ─ core live; preflight+firewall landed; packaging open
+E  setup, install, uninstall ─ core live; preflight+firewall+packaging landed
 F  real CLI acceptance ─ core lifecycle/ADB/translator live; soak open
 G  shell, desktop, keymaps ─ open
 ```
@@ -76,7 +76,8 @@ Depends on: C1. Risks: bundle format churn, Python entry resolution, rootd secur
 `bdroid runtime default <id>` writes `~/.config/bdroid/config.toml`, creation resolves
 requested → default → rootd bootstrap, and `runtime list` shows the default and instance
 counts. The stopped-only guard for `runtime use/rollback` is unit-tested for every non-stopped
-state; a live running-container switch is not exercised. No released-user migration: 0.0.0 has no
+state; a live running-container switch is not exercised. No released-user migration: the
+pre-release line has no
 users; schema 1 is development bootstrap.
 
 **Goal.** A runtime is a property of an instance, not of the daemon process.
@@ -86,7 +87,7 @@ Work:
 - `instance.toml` schema 2: `runtime_id`, `image_system`, `image_vendor`; remove absolute
   `[runtime]` from the happy path;
 - development bootstrap: schema 1 path that resolves under `runtimes/<id>` can be converted
-  by `runtime use`; no released-user migration is promised at 0.0.0;
+  by `runtime use`; no released-user migration is promised in the pre-release line;
 - resolver in `bdroid-core`: requested → default → host recommendation; family/mode/image
   validation before rootd;
 - `instance.prepare` and `container.start` read the binding, set `WAYDOID_ROOT`, and never use
@@ -170,17 +171,21 @@ uninstall (units/allowlist/binaries removed, data preserved) and `--purge` (data
 services inactive). The udmabuf udev rule is written by setup and removed by uninstall (rule
 syntax checked with `udevadm verify`; activation now observed after real setup runs; and
 `bdroidd` is enabled for user sessions through an `/etc/systemd/user/default.target.wants`
-symlink). Pending: the no-Waydroid, no-NVIDIA and iptables-legacy-first-install cells,
-clean-host bootstrap, packaged binaries/`install.sh`. The prerequisite/package guide landed (S2),
-the setup result now fails on an inactive rootd and prints the remaining first-run commands
-(S5/S6), setup writes are journaled with `--dry-run` and reverse-order rollback (S4), and
-`bdroid setup` is the single documented pkexec entry point (S8). A
-development-host guest run verified DNS/HTTP/HTTPS behind UFW-nft and direct
+symlink). Packaged install landed: `cargo xtask package` writes a checksummed artifact and
+`install.sh` installs `/usr/bin/{bdroid,bdroidd,bdroid-rootd}` plus the manifest/docs without
+a Rust toolchain; the workspace version is now `0.1.0` and `bdroid --version` reports it.
+Live: artifact check/install, setup/doctor `ok`, repeat no-ops, ADB key regeneration before
+boot with an authorized shell, guest DNS/HTTP/HTTPS 200 behind UFW-nft, and plain uninstall
+removing the package files while keeping data. Pending: the no-Waydroid, no-NVIDIA and
+iptables-legacy-first-install cells. The
+prerequisite/package guide landed (S2), the setup result now fails on an inactive rootd and
+prints the remaining first-run commands (S5/S6), setup writes are journaled with `--dry-run`
+and reverse-order rollback (S4), and `bdroid setup` is the single documented pkexec entry
+point (S8). A development-host guest run verified DNS/HTTP/HTTPS behind UFW-nft and direct
 `iptables-legacy`; the product rootd start path is live on the development host
 (runtime-bound create → start/session → DNS and HTTP/HTTPS 200 behind UFW-nft). The no-write
-preflight
-(`setup --check` / `doctor --preflight`) and the firewall backend selection/per-bridge rules
-landed; the live-bench findings and the S1–S9 hardening list are in
+preflight (`setup --check` / `doctor --preflight`) and the firewall backend
+selection/per-bridge rules landed; the live-bench findings and the S1–S9 hardening list are in
 [`plan/setup-testing.md`](plan/setup-testing.md).
 
 **Goal.** Clean machine → `bdroid setup` → runtime/image → create/start/session/ADB, and a
@@ -204,8 +209,9 @@ Work:
 - first-run output (landed): print the exact `runtime install`, `image download|install`,
   `image use`, `create`, `start` and `session` commands, omitting satisfied steps; non-zero
   exit when activation failed;
-- `install.sh`/package layout, `bdroid uninstall` (plain and `--purge` live), `bdroid doctor`
-  per prerequisite;
+- `install.sh`/package layout (landed: checksummed artifact, `/usr/bin` binaries,
+  `/usr/lib/bdroid` manifest, no Rust on the target), `bdroid uninstall` (plain and `--purge`
+  live), `bdroid doctor` per prerequisite;
 - idempotent setup (landed); journaled changes, `--dry-run`, rollback on partial failure
   (S4, landed); no silent root;
 - remove only owned rules/units/files; preserve user data unless asked.
@@ -263,7 +269,7 @@ real hardware, not fake.
 Every phase:
 
 - schema changes carry `schema_version`; released-version migrations are required only once a
-  released version exists; 0.0.0 development data may be recreated;
+  released version exists; pre-release development data may be recreated;
 - no new source of truth; protocol DTOs in `bdroid-proto`, schemas documented;
 - `cargo xtask ci` green; budgets respected; one runnable check per non-trivial branch;
 - rootd changes need explicit security review: allowlist, path confinement, no network,

@@ -64,7 +64,7 @@ Implemented and live-tested: rootd per-instance resolution, `runtime use/rollbac
 ID. Default is implemented: `runtime default <id>` validates against the rootd list and writes
 `runtime_default` to `~/.config/bdroid/config.toml`; creation binds it, `--runtime` overrides,
 and a missing/broken default is a loud `E_PRECONDITION` rather than a silent fallback.
-No released-user migration: 0.0.0 development schema 1 can be recreated or converted with
+No released-user migration: pre-release development schema 1 can be recreated or converted with
 `runtime use`.
 Family/mode/image validation happens before rootd. Switching requires stopped; previous
 binding is recorded for rollback. No `current` symlink.

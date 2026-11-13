@@ -20,8 +20,8 @@ translator = "none"          # none | libndk | libhoudini
 Current schema is 2 (`runtime_id`, `image_system`, `image_vendor`). Schema 1 absolute
 `[runtime]` data is development bootstrap, not released user data. A developer can
 delete/recreate an instance, or convert it with `runtime use`; no migration of every legacy
-instance is promised at 0.0.0. Schema versions and migrations matter once a released version
-exists.
+instance is promised in the pre-release line. Schema versions and migrations matter once a
+released version exists.
 
 ## Lifecycle
 

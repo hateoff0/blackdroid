@@ -9,9 +9,9 @@ broken" is usually a missing host prerequisite, not a missing `setup` action.
 
 | Step | Owner | What it provides |
 |---|---|---|
-| Host packages | user / distro | kernel `binder`/`binderfs`, LXC, Wayland, `python3`, `curl`, `unzip`, GPU driver, a firewall backend |
+| Host packages | user / distro | kernel `binder`/`binderfs`, LXC, Wayland, `python3`, `curl`, `unzip`, `adb`, `busctl`, GPU driver, a firewall backend |
 | Waydroid + waydroid-nvidia | user / upstream installer | shared `system.img`/`vendor.img`, the gated vendor image, staged NVIDIA roots for C–F and the Venus socket for G |
-| Build or package | developer / package | `bdroid`, `bdroidd`, `bdroid-rootd`; `setup` can stage a CLI only when it can see the binary |
+| Build or package | developer / package | `cargo xtask package` produces `dist/bdroid-<version>-<target>.tar.gz`; `install.sh` verifies the checksums and installs the three binaries under `/usr/bin` without a Rust toolchain |
 | `bdroid setup` | product, root via `pkexec` | allowlist, directories, systemd units, udmabuf udev rule, rootd activation, image seeds; journaled and dry-runnable |
 | `bdroid doctor` | product, unprivileged | read-only preflight, PASS/FAIL, one remedy per failed check |
 | Runtime + images | product admin | versioned runtime bundle and image set; download or local bundle |
@@ -27,8 +27,9 @@ broken" is usually a missing host prerequisite, not a missing `setup` action.
   subdirectories;
 - seeds the private base cfg and the local/official image sets when the stock Waydroid
   deployment is present (hardlinks where possible);
-- stages `bdroid-rootd` and `bdroidd` under `/usr/libexec/bdroid`, optionally installs the CLI,
-  writes both systemd units and the udmabuf udev rule, reloads udev;
+- stages `bdroid-rootd`, `bdroidd` and the CLI under `/usr/bin` when it can see them (a
+  packaged install already placed them there), writes both systemd units and the udmabuf udev
+  rule, reloads udev;
 - journals every changed file to `/var/lib/bdroid/setup-journal.json` and rolls a failed run
   back in reverse order, restoring replaced files and removing created ones;
 - activates `bdroid-rootd.service`, enables `bdroidd.service` for the invoking user, and exits
@@ -97,7 +98,7 @@ check and, where it touches the host, live evidence.
 | S6 | **Landed 2026-11-13:** print the exact first-run next commands | setup cannot install a runtime/image, so the user must be handed the path | after successful setup, rootd reads the runtime/image manifests and instances: no instance prints `runtime install` (when no runtime), `image download` (when no image), `create --runtime <id>`, `image use <id>`, `start` and `session`; an existing instance prints only `start`/`session`. Installed ids are substituted; user-chosen bundle/image paths and unseen ids stay placeholders. Tests cover the empty, installed and existing-instance cases |
 | S7 | **Landed 2026-11-13:** resumable downloads, mirror/offline override, network remedies | image/runtime downloads are the other network-dependent step | downloads write to a stable `.partial/<id>` cache and resume with `curl -C -`; a completed file is size-checked and hashed before it replaces the cached image, so a failed run keeps the old set and an interrupted transfer keeps its bytes. `--base-url` accepts an `https://` mirror or a local `file://` OTA tree for `image list/download` and `image install --official`; a local bundle stays the fully offline path and there is no silent fallback to the public OTA. Transfer, HTTP, DNS, timeout and resume errors carry a remedy; `bdroid` prints the daemon hint. Tests cover base validation, hint mapping, resume, a failed transfer keeping the partial, a failed hash preserving the cache and a file-mirror catalog. Live: a `file://` mirror listed both A13 variants, a partial bundle resumed and matched the source hashes, a missing file kept its partial and returned the resume hint |
 | S8 | **Landed 2026-11-13:** root-helper consistency | `pkexec` works without a TTY; docs and remedies say `sudo` | `bdroid setup` is the one documented entry point; the CLI re-execs rootd through `pkexec` when not root, and `sudo bdroid setup` passes `SUDO_UID`. `invoking_uid` is unit-tested for both sources, with `PKEXEC_UID` first and an unparseable value falling through; README, the install guide and the `doctor` setup remedies use the plain command. Live: `bdroid setup --dry-run` from a non-TTY shell re-execed through pkexec and exited 0 without writing |
-| S9 | **Partial 2026-11-13:** clean-host matrix | setup is live-tested only on one host shape | live cells on the development host (stock Waydroid, UFW-nft, NVIDIA): real first install (setup exit 0, journal `ok`, both services active, doctor `ok` after the optional-local-set fix), repeat setup (only the CLI binary and the firewall note), injected missing daemon source (exit 1, journal `failed`, install restored, services stayed active), plain uninstall (services disabled/stopped, units/allowlist/binaries/CLI/udev and both enable symlinks removed, data preserved) and `--purge` (data removed, services inactive), then setup/doctor recovered to `ok`. The product start path is live on the same host: runtime-bound create, `start`/`session`, guest DNS and HTTP/HTTPS 200 behind UFW-nft; that run found and fixed a create blocker where a host without the optional `[runtime]` bootstrap checked an empty image path. Still open: no-Waydroid, no-NVIDIA and iptables-legacy-first-install cells; only `systemd-nspawn` without a prepared rootfs is available locally |
+| S9 | **Partial 2026-11-13:** clean-host matrix | setup is live-tested only on one host shape | live cells on the development host (stock Waydroid, UFW-nft, NVIDIA): real first install (setup exit 0, journal `ok`, both services active, doctor `ok` after the optional-local-set fix), repeat setup (only the CLI binary and the firewall note), injected missing daemon source (exit 1, journal `failed`, install restored, services stayed active), plain uninstall (services disabled/stopped, units/allowlist/binaries/CLI/udev and both enable symlinks removed, data preserved) and `--purge` (data removed, services inactive), then setup/doctor recovered to `ok`. The product start path is live on the same host: runtime-bound create, `start`/`session`, guest DNS and HTTP/HTTPS 200 behind UFW-nft; that run found and fixed a create blocker where a host without the optional `[runtime]` bootstrap checked an empty image path. The packaged-install cell is live too: `cargo xtask package` produced a checksummed `0.1.0` artifact, `install.sh --check` and `install.sh` installed `/usr/bin/{bdroid,bdroidd,bdroid-rootd}` plus `/usr/lib/bdroid` and docs, `setup --check` reported `adb`/`busctl` PASS, setup/doctor returned `ok`, repeat setup and install were no-ops, deleting `~/.android/adbkey` then `start` regenerated it before boot and `adb connect`/`shell` were authorized (`sys.boot_completed=1`), and plain uninstall removed the `/usr/bin` binaries, manifest/docs, units and allowlist while keeping data; reinstall/setup/doctor recovered. Still open: no-Waydroid, no-NVIDIA and iptables-legacy-first-install cells; only `systemd-nspawn` without a prepared rootfs is available locally |
 
 S1–S8 have landed; S9 is partial. A first-run failure behind them should be treated as a
 prerequisite bug, not as an instance bug, and the raw logs belong in the evidence directory.
@@ -139,10 +140,19 @@ existing runtime/images (S4, landed). The journal is the diagnostic record and i
 
 ## Packaging
 
-- `install.sh`/package layout: `/usr/bin/bdroid`, `/usr/bin/bdroidd`, `/usr/bin/bdroid-rootd`,
-  `/usr/lib/bdroid` assets, units, udev, completions, docs.
+- **Landed 2026-11-13:** `cargo xtask package` builds the release binaries and writes
+  `dist/bdroid-<version>-<target>.tar.gz` containing `bin/{bdroid,bdroidd,bdroid-rootd}`,
+  `install.sh`, `VERSION`, `TARGET`, `LICENSE`, `share/doc/install.md` and `SHA256SUMS`.
+- `install.sh` verifies the checksums and the packaged binary version before any write, then
+  installs `/usr/bin/{bdroid,bdroidd,bdroid-rootd}`, `/usr/lib/bdroid/manifest.toml` and
+  `/usr/share/doc/bdroid/{install.md,LICENSE}`. It re-execs through `pkexec` only when the
+  target is not writable; `--check` writes nothing and `--prefix DIR` stages for tests.
+- systemd units and the udev rule stay compile-time `include_str!` sources in `setup.rs`;
+  setup writes them to `/etc`, so the package does not ship a second, drifting copy. There are
+  no shell completions yet.
 - Runtime bundles/images are separate admin-installed artifacts, not package payloads.
-- Version in one place; protocol version in `bdroid-proto`.
+- Version lives in the workspace `Cargo.toml` and reaches `bdroid --version`, the artifact name
+  and `VERSION`; protocol version is separate in `bdroid-proto`.
 
 ## Testing
 
@@ -189,9 +199,10 @@ No claim without evidence; failures preserve logs.
 - Every bug fixed gets a test at the lowest layer that can catch it; live bugs get a regression
   check or explicit manual evidence.
 - Schema changes need `schema_version`; released-version migrations and `.bak` restore paths
-  become mandatory once a released version exists (not at 0.0.0). Development schema 1 is
+  become mandatory once a released version exists (not in the pre-release line). Development
+  schema 1 is
   recreated/converted, not migrated en masse.
-- Rootd LOC budget is 3000; currently 4366 (145% of budget, under the 150% hard cap). Add root
+- Rootd LOC budget is 3000; currently 4409 (146% of budget, under the 150% hard cap). Add root
   operations to the matching module and keep every file under 500 lines.
 - Rootd security changes need a review note and negative tests (bad uid, symlink, tampered
   bundle, path escape, referenced removal).

@@ -60,7 +60,7 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
 name = "bdroid-cli"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "bdroid-client",
  "bdroid-core",
@@ -74,7 +74,7 @@ dependencies = [
 
 [[package]]
 name = "bdroid-client"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "bdroid-proto",
  "serde",
@@ -84,7 +84,7 @@ dependencies = [
 
 [[package]]
 name = "bdroid-core"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "bdroid-proto",
  "nix",
@@ -96,7 +96,7 @@ dependencies = [
 
 [[package]]
 name = "bdroid-proto"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -104,7 +104,7 @@ dependencies = [
 
 [[package]]
 name = "bdroid-rootd"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "bdroid-core",
  "bdroid-proto",
@@ -118,7 +118,7 @@ dependencies = [
 
 [[package]]
 name = "bdroidd"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "bdroid-client",
  "bdroid-core",
@@ -582,7 +582,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "0.0.0"
+version = "0.1.0"
 
 [[package]]
 name = "zmij"

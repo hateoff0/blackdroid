@@ -147,7 +147,9 @@ impl RootdServer {
             match record.config.waydroid.data_size_mib {
                 Some(size) => self.prepare_data_image(name.as_str(), size)?,
                 None => {
-                    let _ = self.install_adb_key(name.as_str());
+                    if let Err(error) = self.install_adb_key(name.as_str()) {
+                        self.log("adb.key.fail", &error.to_string());
+                    }
                 }
             }
             self.bridge_rules(name.as_str(), true)?;

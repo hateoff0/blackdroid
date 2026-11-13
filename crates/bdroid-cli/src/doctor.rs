@@ -36,6 +36,8 @@ pub(crate) fn doctor(socket: &Path, json: bool) -> Result<ExitCode, Box<dyn std:
         ("python3", "python3", "--version"),
         ("curl", "curl", "--version"),
         ("unzip", "unzip", "-v"),
+        ("adb", "adb", "version"),
+        ("busctl", "busctl", "--version"),
     ] {
         let output = ProcessCommand::new(program).arg(flag).output();
         checks.push(Check {

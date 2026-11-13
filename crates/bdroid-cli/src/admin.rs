@@ -12,7 +12,7 @@ pub(crate) fn admin_operation(
 }
 
 pub(crate) fn admin_args(args: &[&str]) -> Result<ExitCode, Box<dyn std::error::Error>> {
-    let installed = Path::new("/usr/libexec/bdroid/bdroid-rootd");
+    let installed = Path::new("/usr/bin/bdroid-rootd");
     let sibling = std::env::current_exe()
         .ok()
         .and_then(|exe| exe.parent().map(|parent| parent.join("bdroid-rootd")));

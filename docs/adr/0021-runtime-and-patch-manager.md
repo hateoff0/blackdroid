@@ -229,9 +229,9 @@ Readers accept `--json`. Errors use stable kinds plus a one-line hint. Install s
 ### 10. Migration and compatibility
 
 - `runtime.toml` and `instance.toml` carry `schema_version`; unknown versions are refused.
-- There is no released-user schema migration at 0.0.0. Schema 1 is a development bootstrap;
-  delete/recreate an instance or convert it with `runtime use`. Once a released version exists,
-  schema changes need one-way migrations and a `.bak`.
+- There is no released-user schema migration in the pre-release line. Schema 1 is a
+  development bootstrap; delete/recreate an instance or convert it with `runtime use`. Once a
+  released version exists, schema changes need one-way migrations and a `.bak`.
 - Patch sets are immutable provenance; rebasing upstream produces a new runtime ID, never an
   in-place patch.
 - The current development `[runtime]` in `rootd.toml` remains only as a bootstrap setting for
@@ -263,7 +263,7 @@ checking the runtime is installed and healthy; creation resolves requested → d
 bootstrap; `runtime list` marks the default. Read-only runtime/image listing and the
 per-instance binding view moved to `bdroidd`; rootd keeps the privileged writes.
 Remaining: mixed A/B + C–G, capability resolution, C5 desktop, `runtime status/patches`.
-No released-user migration at 0.0.0; development schema 1 can be recreated/converted.
+No released-user migration in the pre-release line; development schema 1 can be recreated/converted.
 `rootd.toml [runtime]` remains bootstrap/default. See [`../status.md`](../status.md).
 
 ## Not in this ADR
