@@ -4,7 +4,7 @@
 
 ```
 bdroid doctor [--json]
-bdroid setup | uninstall [--purge]          # implemented (pkexec)
+bdroid setup [--check|--dry-run] | uninstall [--purge]  # implemented (pkexec)
 bdroid create NAME [--runtime auto|ID] [--mode M|A..G] [--scale stretch|fit|native]
 bdroid start|stop|session NAME
 bdroid ls [--json]

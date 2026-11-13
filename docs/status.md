@@ -14,7 +14,7 @@
 | Protocol | JSON-RPC envelope, stable error kinds, instance/runtime/image/translator/ADB DTOs | `crates/bdroid-proto` |
 | Core | paths, instance names, `instance.toml` schema 2, registry, runtime/image manifests | `crates/bdroid-core` |
 | Client | sync NDJSON client with socket-startup retry | `crates/bdroid-client` |
-| Setup | privileged allowlist/dirs/systemd units, udmabuf udev rule, rootd activation with a non-zero exit when inactive, first-run `next:` commands, `uninstall [--purge]`, expanded `doctor` (binderfs registration, Wayland socket, GPU render node); host setup only | rootd admin + CLI |
+| Setup | privileged allowlist/dirs/systemd units, udmabuf udev rule, rootd activation with a non-zero exit when inactive, first-run `next:` commands, journaled `setup` with `--dry-run` and rollback, `uninstall [--purge]`, expanded `doctor` (binderfs registration, Wayland socket, GPU render node); host setup only | rootd admin + CLI |
 | ADB | per-instance server on a port allocated while the instance runs (5555–5599) and released on stop, `--no-adb`, static guest IP via rootd, automatic key staging, `-s <ip>:5555`, install/uninstall/shell | rootd + daemon + CLI |
 | Translators | default `none`; on-demand libndk/libhoudini or local source; props in `waydroid.cfg` **and** `waydroid_base.prop`; verify ABI; remove | rootd + daemon + CLI |
 | Runtime registry | admin install/remove with hashes/atomic staging, list, per-instance `use`/`rollback` | rootd + daemon + CLI |
@@ -28,6 +28,17 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
 
 ### 2026-11-13
 
+- S4 setup transaction landed. Every setup write records its undo before it is applied; a
+  fatal error rolls back in reverse order, restoring replaced config/binaries and removing
+  created units/udev rules. The stock/image deployment steps are savepoint-isolated, so a
+  cross-filesystem hardlink is reported once without partial files.
+  `/var/lib/bdroid/setup-journal.json` (`schema_version = 1`) records `status: ok|failed`,
+  the changed files and the failure error. `bdroid setup --dry-run` prints each planned
+  change with a `dry-run:` prefix and writes neither files nor the journal; repeat setup
+  reports no change actions. Temp-home tests cover dry-run, restore-on-failure, repeat no-op
+  and journal status. A live dry-run on the development host printed every planned
+  seed/link/unit change, reported the UFW backend and created no files; a live real setup,
+  rollback and journal update remain for the S9 clean-host matrix.
 - S5/S6 setup result landed. After writing the unit, rootd runs `daemon-reload`,
   `enable --now` and `restart`, then polls `systemctl is-active` for up to 5 s; an inactive,
   not-enabled or failed-restart rootd exits non-zero and prints `systemctl status` and
@@ -340,7 +351,7 @@ Fake-boundary evidence still covers runtime/image hash failures, tamper refusal,
 | Runtime defaults | per-instance binding; user default (`runtime default`); rootd bootstrap fallback; `runtime list` shows default/instances | live running-container switch not exercised |
 | Images | official catalog, per-instance binding, disk preflight for install/downloads | older-build selection, mixed A/B + C–G, live vendor matrix |
 | Translator | libndk live install/verify/remove | libhoudini live, auto-verify after boot, size/hash hardening |
-| Setup | units/allowlist/dirs, udmabuf udev rule, user-unit activation, rootd activation with a non-zero exit, first-run `next:` commands, read-only `setup --check` preflight, firewall backend report, clean-host prerequisite/remedy guide | clean-host bootstrap, setup journal/dry-run/rollback, `install.sh`/packaged binaries |
+| Setup | units/allowlist/dirs, udmabuf udev rule, user-unit activation, rootd activation with a non-zero exit, first-run `next:` commands, read-only `setup --check` preflight, journaled `setup --dry-run` and rollback, firewall backend report, clean-host prerequisite/remedy guide | clean-host bootstrap, `install.sh`/packaged binaries |
 | Lifecycle | start/session/stop, `delete [--force]` (container, bridge/firewall, binderfs, D-Bus policy, tree, user data), stale cleanup | no product soak runner; the harness soak is the executable spec |
 | State | in-memory daemon map + rootd status/lxc | persistence and crash adoption |
 | Logging | phase logs + 8 MiB rotation | JSONL, `bdroid logs`, correlation IDs, argv/exit/duration |

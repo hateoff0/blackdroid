@@ -101,6 +101,14 @@ Then run setup:
 bdroid setup
 ```
 
+To see the writes first without changing the host:
+
+```sh
+bdroid setup --dry-run
+```
+
+Each planned change is prefixed with `dry-run:`; no file and no journal is written.
+
 The CLI re-execs the privileged rootd through `pkexec`; `sudo bdroid setup` also works and
 passes the invoking uid through `SUDO_UID`. Setup writes:
 
@@ -109,6 +117,13 @@ passes the invoking uid through `SUDO_UID`. Setup writes:
 - `/usr/libexec/bdroid/{bdroid-rootd,bdroidd}` and the CLI when it can see it;
 - both systemd units and `/etc/udev/rules.d/70-bdroid-udmabuf.rules`;
 - the private base cfg and the local/official image sets when stock images exist.
+
+Every changed file is recorded in `/var/lib/bdroid/setup-journal.json` with
+`schema_version = 1`, `status = "ok"` or `"failed"`, the action list and, on failure, the
+error. A fatal write rolls the run back in reverse order: replaced files are restored,
+created units and udev rules are removed, and the optional stock/image steps are isolated so
+a cross-filesystem hardlink is reported without leaving partial files. The journal itself is
+kept as the post-failure record.
 
 It then enables/restarts `bdroid-rootd.service` and enables `bdroidd.service` for the user.
 Activation is part of the result: if rootd never reports `active`, setup exits non-zero and
@@ -131,8 +146,9 @@ next: bdroid session android
 Installed runtime/image ids replace the placeholders, and an existing instance reduces the list
 to its `start`/`session` commands. Setup does not install a runtime, image or instance itself.
 
-Current limit: setup still writes after the preflight and has no journal/rollback yet (S4). Run
-`bdroid doctor` immediately afterwards and treat a failure as a setup failure.
+Current limit: rollback covers only the files setup writes; host packages, Waydroid/WDN assets
+and an existing runtime/image set are never modified or restored. Run `bdroid doctor`
+immediately afterwards and treat a failure as a setup failure.
 
 ## 4. Verify
 
@@ -233,8 +249,8 @@ if the host also uses stock Waydroid.
 ## Known setup gaps
 
 The setup path is usable on a prepared host, but it is not yet a clean-machine installer. This
-guide covers the prerequisite and remedy path (S2) and the activation/first-run result (S5–S6);
-the remaining open items — journal/dry-run/rollback, download/offline preflight, `install.sh`,
-and a clean-host test matrix — are tracked as S4–S9 in
+guide covers the prerequisite and remedy path (S2), the activation/first-run result (S5–S6),
+and the journal/dry-run/rollback behavior (S4); the remaining open items — download/offline
+preflight, `install.sh`, and a clean-host test matrix — are tracked as S7–S9 in
 [`plan/setup-testing.md`](plan/setup-testing.md). Do not document a workaround there as a
 product feature.

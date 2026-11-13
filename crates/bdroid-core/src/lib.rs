@@ -29,7 +29,10 @@ pub(crate) mod test_support;
 pub use config::{
     CONFIG_SCHEMA_VERSION, UserConfig, config_path, load_user_config, save_user_config,
 };
-pub use deployment::{STOCK_ROOT, ensure_base_deployment, ensure_base_deployment_from};
+pub use deployment::{
+    DeploymentChange, STOCK_ROOT, ensure_base_deployment, ensure_base_deployment_from,
+    plan_base_deployment_from,
+};
 pub use error::CoreError;
 pub use firewall::{
     Backend, BridgeStatus, FIREWALL_STATUS_SCHEMA_VERSION, FORWARD_CHAIN, FirewallStatus,

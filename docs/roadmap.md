@@ -167,13 +167,14 @@ binaries removed, data preserved) and restore. The udmabuf udev rule is written 
 removed by uninstall (rule syntax checked with `udevadm verify`; live activation after a real
 `setup` not yet run; and `bdroidd` is enabled for user sessions through an
 `/etc/systemd/user/default.target.wants` symlink). Pending: clean-host bootstrap, packaged
-binaries/`install.sh`, setup journal/dry-run/rollback (S4), `uninstall --purge` live. The
-prerequisite/package guide landed (S2), and the setup result now fails on an inactive rootd and
-prints the remaining first-run commands (S5/S6). A development-host guest run verified
-DNS/HTTP/HTTPS behind UFW-nft and direct `iptables-legacy`; the rootd start path still needs the
-S9 matrix. The no-write preflight (`setup --check` / `doctor --preflight`) and the firewall
-backend selection/per-bridge rules landed; the live-bench findings and the S1–S9 hardening list
-are in [`plan/setup-testing.md`](plan/setup-testing.md).
+binaries/`install.sh`, `uninstall --purge` live. The prerequisite/package guide landed (S2),
+the setup result now fails on an inactive rootd and prints the remaining first-run commands
+(S5/S6), and setup writes are journaled with `--dry-run` and reverse-order rollback (S4). A
+development-host guest run verified DNS/HTTP/HTTPS behind UFW-nft and direct
+`iptables-legacy`; the rootd start path still needs the S9 matrix. The no-write preflight
+(`setup --check` / `doctor --preflight`) and the firewall backend selection/per-bridge rules
+landed; the live-bench findings and the S1–S9 hardening list are in
+[`plan/setup-testing.md`](plan/setup-testing.md).
 
 **Goal.** Clean machine → `bdroid setup` → runtime/image → create/start/session/ADB, and a
 removal that leaves no units/socket/policy.
@@ -197,7 +198,8 @@ Work:
   `image use`, `create`, `start` and `session` commands, omitting satisfied steps; non-zero
   exit when activation failed;
 - `install.sh`/package layout, `bdroid uninstall`, `bdroid doctor` per prerequisite;
-- idempotent setup; journaled changes, `--dry-run`, rollback on partial failure; no silent root;
+- idempotent setup (landed); journaled changes, `--dry-run`, rollback on partial failure
+  (S4, landed); no silent root;
 - remove only owned rules/units/files; preserve user data unless asked.
 
 Acceptance: clean host with the documented prerequisites → `setup --check` → setup → doctor →

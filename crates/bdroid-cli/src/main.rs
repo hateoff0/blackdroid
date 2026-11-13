@@ -68,8 +68,11 @@ enum CliCommand {
     /// One-time privileged setup: allowlist, directories and systemd units.
     Setup {
         /// Check the host without changing anything.
-        #[arg(long)]
+        #[arg(long, conflicts_with = "dry_run")]
         check: bool,
+        /// Print the changes setup would make without writing them.
+        #[arg(long)]
+        dry_run: bool,
     },
     /// Remove units and allowlist; keep runtimes/images/instances by default.
     Uninstall {
@@ -434,9 +437,11 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
                 doctor(&socket, cli.json)
             }
         }
-        CliCommand::Setup { check } => {
+        CliCommand::Setup { check, dry_run } => {
             if check {
                 preflight(cli.json)
+            } else if dry_run {
+                admin_args(&["setup", "--dry-run"])
             } else {
                 admin_args(&["setup"])
             }
@@ -659,7 +664,25 @@ mod tests {
     #[test]
     fn parser_accepts_setup_check() {
         let cli = Cli::try_parse_from(["bdroid", "setup", "--check"]).unwrap();
-        assert!(matches!(cli.command, CliCommand::Setup { check: true }));
+        assert!(matches!(
+            cli.command,
+            CliCommand::Setup {
+                check: true,
+                dry_run: false
+            }
+        ));
+    }
+
+    #[test]
+    fn parser_accepts_setup_dry_run() {
+        let cli = Cli::try_parse_from(["bdroid", "setup", "--dry-run"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            CliCommand::Setup {
+                check: false,
+                dry_run: true
+            }
+        ));
     }
 
     #[test]

@@ -12,7 +12,7 @@ broken" is usually a missing host prerequisite, not a missing `setup` action.
 | Host packages | user / distro | kernel `binder`/`binderfs`, LXC, Wayland, `python3`, `curl`, `unzip`, GPU driver, a firewall backend |
 | Waydroid + waydroid-nvidia | user / upstream installer | shared `system.img`/`vendor.img`, the gated vendor image, staged NVIDIA roots for C–F and the Venus socket for G |
 | Build or package | developer / package | `bdroid`, `bdroidd`, `bdroid-rootd`; `setup` can stage a CLI only when it can see the binary |
-| `bdroid setup` | product, root via `pkexec` | allowlist, directories, systemd units, udmabuf udev rule, rootd activation, image seeds |
+| `bdroid setup` | product, root via `pkexec` | allowlist, directories, systemd units, udmabuf udev rule, rootd activation, image seeds; journaled and dry-runnable |
 | `bdroid doctor` | product, unprivileged | read-only preflight, PASS/FAIL, one remedy per failed check |
 | Runtime + images | product admin | versioned runtime bundle and image set; download or local bundle |
 | Instance | product + daemon | create, start, session, ADB, translators, per-bridge firewall |
@@ -21,6 +21,7 @@ broken" is usually a missing host prerequisite, not a missing `setup` action.
 
 - runs `bdroid setup --check` / `bdroid doctor --preflight` as a read-only prerequisite
   report before any write;
+- `bdroid setup --dry-run` reports the same changes with a `dry-run:` prefix and writes nothing;
 - merges the invoking uid into `/etc/bdroid/rootd.toml` (`pkexec`/`sudo` uid is preserved);
 - creates `/etc/bdroid`, `/var/lib/bdroid` and `/run/bdroid`, plus the runtime/image/instance
   subdirectories;
@@ -28,6 +29,8 @@ broken" is usually a missing host prerequisite, not a missing `setup` action.
   deployment is present (hardlinks where possible);
 - stages `bdroid-rootd` and `bdroidd` under `/usr/libexec/bdroid`, optionally installs the CLI,
   writes both systemd units and the udmabuf udev rule, reloads udev;
+- journals every changed file to `/var/lib/bdroid/setup-journal.json` and rolls a failed run
+  back in reverse order, restoring replaced files and removing created ones;
 - activates `bdroid-rootd.service`, enables `bdroidd.service` for the invoking user, and exits
   non-zero with `systemctl status`/`journalctl` when rootd never becomes active; a failed user
   manager prints the exact `systemctl --user` and `loginctl enable-linger` commands;
@@ -41,8 +44,7 @@ broken" is usually a missing host prerequisite, not a missing `setup` action.
 - install distro packages, kernel modules or LXC;
 - install or initialize Waydroid, waydroid-nvidia, the vendor image or NVIDIA staged roots;
 - download a runtime bundle or an image set, or choose a default runtime;
-- replug a running guest's firewall rules or prove guest DNS/forwarding without the guest;
-- roll back files created by a failed run.
+- replug a running guest's firewall rules or prove guest DNS/forwarding without the guest.
 
 ## Bootstrap gap (live-bench findings)
 
@@ -88,14 +90,14 @@ check and, where it touches the host, live evidence.
 | S1 | **Landed 2026-11-12:** `bdroid setup --check` / `doctor --preflight`, no writes, `--json` | fail before touching the host; one machine-readable contract for setup, doctor and tests | missing package, kernel feature, Waydroid image, WDN root, disk or socket is named before any file is written |
 | S2 | **Landed 2026-11-13:** a clean-host install guide and package remedies | setup is not a package manager; users need the exact prerequisite list and distro examples | `docs/install.md` walks a neutral host from packages to first guest, gives distro package examples and a remedy index for every setup/doctor check; remedies name the missing package, session or rule |
 | S3 | **Landed 2026-11-12:** firewall backend abstraction and per-bridge rules | DHCP+ICMP without DNS/web is the most misleading first-run failure | rootd detects UFW-nft or direct `iptables` (legacy preferred), installs input `53/udp+tcp`, `67/68`, forward in/out and the mangle checksum rule, publishes `/run/bdroid/firewall.json`, and refuses a start whose set is incomplete; `doctor` names a missing group per running instance. Fake-boundary tests cover both backends, legacy preference, status roundtrip and a corrupt status replacement. Live: removing the UFW rules left a guest with DHCP/ICMP but no DNS or HTTP; installing them fixed DNS and HTTP/HTTPS behind UFW-nft, and the same passed behind direct `iptables-legacy`; the final live check was 27/27. The product rootd start path still needs the S9 clean-host matrix |
-| S4 | Setup journal, `--dry-run`, rollback on failure | partial units/allowlist are hard to diagnose and re-run | every created file is listed; a mid-run failure restores the prior state; repeat setup is a no-op |
+| S4 | **Landed 2026-11-13:** setup journal, `--dry-run`, rollback on failure | partial units/allowlist are hard to diagnose and re-run | every write goes through a transaction that records its undo before applying it; `/var/lib/bdroid/setup-journal.json` (`schema_version = 1`, `status = ok|failed`, changed files, failure error) is rewritten on success and after a rollback; a fatal write restores replaced config/binaries and removes created units/udev rules; the optional stock/image deployment steps are savepoint-isolated and reported without partial files; `bdroid setup --dry-run` writes nothing (including the journal) and prefixes each change with `dry-run:`. Tests cover dry-run, failed-run restore, repeat no-op and journal status; a live dry-run printed every planned change and created no files |
 | S5 | **Landed 2026-11-13:** activation is part of the result | "setup: ok" with an inactive rootd is a false success | after the unit write, rootd runs `daemon-reload`, `enable --now` and `restart`, then polls `systemctl is-active` for up to 5 s; inactive, not-enabled or a failed restart exits non-zero and prints `systemctl status`/`journalctl`; a failed user daemon prints the exact `systemctl --user enable --now bdroidd.service` and `loginctl enable-linger <user>` commands. Fake-`systemctl` tests cover active, inactive, failed enable and failed restart. `--json` still has no admin-result shape |
 | S6 | **Landed 2026-11-13:** print the exact first-run next commands | setup cannot install a runtime/image, so the user must be handed the path | after successful setup, rootd reads the runtime/image manifests and instances: no instance prints `runtime install` (when no runtime), `image download` (when no image), `create --runtime <id>`, `image use <id>`, `start` and `session`; an existing instance prints only `start`/`session`. Installed ids are substituted; user-chosen bundle/image paths and unseen ids stay placeholders. Tests cover the empty, installed and existing-instance cases |
 | S7 | Download/offline preflight | image/runtime downloads are the other network-dependent step | resumable/retryable download, mirror/offline override, clear network error with a remedy; no silent fallback |
 | S8 | Root helper consistency | `pkexec` works without a TTY; docs and remedies say `sudo` | one documented entry point (`bdroid setup`, pkexec by default); `sudo` remains supported; tests cover both uid sources |
 | S9 | Clean-host matrix | setup is currently live-tested only on an already-working host | VM/container matrix: no Waydroid, stock Waydroid, UFW-nft, iptables-legacy, no NVIDIA, NVIDIA; setup twice; injected failure; plain and `--purge` uninstall |
 
-S1–S3 and S5–S6 have landed; a first-run failure behind them should be treated as a
+S1–S6 have landed; a first-run failure behind them should be treated as a
 prerequisite bug, not as an instance bug, and the raw logs belong in the evidence directory.
 
 ## Setup steps
@@ -122,7 +124,7 @@ prerequisite bug, not as an instance bug, and the raw logs belong in the evidenc
    failure, and name the missing host package or rule.
 
 All steps are idempotent. On failure, roll back units/files created in this run; preserve
-existing runtime/images (S4).
+existing runtime/images (S4, landed). The journal is the diagnostic record and is left behind.
 
 ## Uninstall
 
@@ -187,7 +189,7 @@ No claim without evidence; failures preserve logs.
 - Schema changes need `schema_version`; released-version migrations and `.bak` restore paths
   become mandatory once a released version exists (not at 0.0.0). Development schema 1 is
   recreated/converted, not migrated en masse.
-- Rootd LOC budget is 3000; currently 3750 (125% of budget, under the 150% hard cap). Add root
+- Rootd LOC budget is 3000; currently 4349 (144% of budget, under the 150% hard cap). Add root
   operations to the matching module and keep every file under 500 lines.
 - Rootd security changes need a review note and negative tests (bad uid, symlink, tampered
   bundle, path escape, referenced removal).

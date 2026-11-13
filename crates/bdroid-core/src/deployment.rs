@@ -14,25 +14,62 @@ use crate::error::CoreError;
 
 pub const STOCK_ROOT: &str = "/var/lib/waydroid";
 
+/// A write that setup still has to make. Planning is read-only so `setup --dry-run` can list
+/// the same changes without touching the host.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DeploymentChange {
+    Write { path: PathBuf, contents: String },
+    Symlink { path: PathBuf, target: PathBuf },
+}
+
 pub fn ensure_base_deployment(home: &Path) -> Result<Vec<String>, CoreError> {
     ensure_base_deployment_from(home, Path::new(STOCK_ROOT))
 }
 
 pub fn ensure_base_deployment_from(home: &Path, stock: &Path) -> Result<Vec<String>, CoreError> {
-    let mut actions = Vec::new();
     if home == stock {
-        return Ok(actions);
+        return Ok(Vec::new());
+    }
+    let changes = plan_base_deployment_from(home, stock)?;
+    fs::create_dir_all(home.join("images"))?;
+    let mut actions = Vec::new();
+    for change in changes {
+        match change {
+            DeploymentChange::Write { path, contents } => {
+                fs::write(&path, contents)?;
+                actions.push(format!("seeded {}", path.display()));
+            }
+            DeploymentChange::Symlink { path, target } => {
+                if fs::symlink_metadata(&path).is_ok() {
+                    fs::remove_file(&path)?;
+                }
+                std::os::unix::fs::symlink(&target, &path)?;
+                actions.push(format!("linked {} -> {}", path.display(), target.display()));
+            }
+        }
+    }
+    Ok(actions)
+}
+
+pub fn plan_base_deployment_from(
+    home: &Path,
+    stock: &Path,
+) -> Result<Vec<DeploymentChange>, CoreError> {
+    let mut changes = Vec::new();
+    if home == stock {
+        return Ok(changes);
     }
     let base = home.join("waydroid.cfg");
     if !base.exists()
         && let Ok(text) = fs::read_to_string(stock.join("waydroid.cfg"))
     {
         let seeded = text.replace(STOCK_ROOT, home.to_string_lossy().as_ref());
-        fs::write(&base, seeded)?;
-        actions.push(format!("seeded {}", base.display()));
+        changes.push(DeploymentChange::Write {
+            path: base,
+            contents: seeded,
+        });
     }
     let images = home.join("images");
-    fs::create_dir_all(&images)?;
     let stock_images = stock.join("images");
     let candidates: [(&str, [PathBuf; 2]); 2] = [
         (
@@ -55,52 +92,51 @@ pub fn ensure_base_deployment_from(home: &Path, stock: &Path) -> Result<Vec<Stri
         if link.exists() && !link.is_symlink() {
             continue;
         }
-        if let Ok(meta) = fs::symlink_metadata(&link) {
-            if meta.file_type().is_symlink() && !link.exists() {
-                // A link left over from another host deployment; replace it with the
-                // current stock instead of leaving a dangling vendor.
-                fs::remove_file(&link)?;
-            } else {
-                continue;
-            }
+        if let Ok(meta) = fs::symlink_metadata(&link)
+            && (!meta.file_type().is_symlink() || link.exists())
+        {
+            continue;
         }
         if let Some(source) = sources.iter().find(|source| source.is_file()) {
-            std::os::unix::fs::symlink(source, &link)?;
-            actions.push(format!("linked {} -> {}", link.display(), source.display()));
+            changes.push(DeploymentChange::Symlink {
+                path: link,
+                target: source.clone(),
+            });
         }
     }
     for name in [crate::paths::NVIDIA_GLIBC_SHIM, crate::paths::NVIDIA_GUEST] {
-        link_host_asset(home, stock, name, &mut actions)?;
+        if let Some(change) = plan_host_asset(home, stock, name)? {
+            changes.push(change);
+        }
     }
-    Ok(actions)
+    Ok(changes)
 }
 
 /// Expose a host-staged GPU asset under the private root. The runtime resolves fixed
 /// conventions below `WAYDROID_ROOT`; a private root needs the same names.
-fn link_host_asset(
+fn plan_host_asset(
     home: &Path,
     stock: &Path,
     name: &str,
-    actions: &mut Vec<String>,
-) -> Result<(), CoreError> {
+) -> Result<Option<DeploymentChange>, CoreError> {
     let source = stock.join(name);
     if !source.exists() {
-        return Ok(());
+        return Ok(None);
     }
     let link = home.join(name);
     match fs::symlink_metadata(&link) {
         Ok(meta) if meta.file_type().is_symlink() => {
             if link.exists() {
-                return Ok(());
+                return Ok(None);
             }
-            fs::remove_file(&link)?;
         }
-        Ok(_) => return Ok(()),
+        Ok(_) => return Ok(None),
         Err(_) => {}
     }
-    std::os::unix::fs::symlink(&source, &link)?;
-    actions.push(format!("linked {} -> {}", link.display(), source.display()));
-    Ok(())
+    Ok(Some(DeploymentChange::Symlink {
+        path: link,
+        target: source,
+    }))
 }
 
 #[cfg(test)]
@@ -175,5 +211,20 @@ mod tests {
         ensure_base_deployment_from(&home, &stock).unwrap();
         assert!(!home.join("nv").exists());
         assert!(!home.join("nvidia-glibc-shim").exists());
+    }
+
+    #[test]
+    fn planning_does_not_write() {
+        let dir = tempfile::tempdir().unwrap();
+        let stock = dir.path().join("stock");
+        let home = dir.path().join("home");
+        fs::create_dir_all(stock.join("images")).unwrap();
+        fs::write(stock.join("waydroid.cfg"), "[waydroid]\n").unwrap();
+        fs::write(stock.join("images/system.img"), b"s").unwrap();
+        fs::write(stock.join("images/vendor.img"), b"v").unwrap();
+
+        let changes = plan_base_deployment_from(&home, &stock).unwrap();
+        assert_eq!(changes.len(), 3);
+        assert!(!home.exists());
     }
 }

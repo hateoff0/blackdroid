@@ -18,7 +18,7 @@ use std::process::ExitCode;
 use bdroid_rootd::{
     ALLOWLIST, DEFAULT_HOME, DEFAULT_IMAGES, DEFAULT_RUNTIMES, DEFAULT_SOCKET, RootdServer,
     SetupPaths, activate_rootd, install_image, install_runtime, load_allowlist, load_runtime,
-    next_steps, remove_image, remove_runtime, setup, uninstall, user_daemon_steps,
+    next_steps, remove_image, remove_runtime, setup, setup_dry_run, uninstall, user_daemon_steps,
 };
 
 fn main() -> ExitCode {
@@ -132,6 +132,7 @@ fn admin(argv: &[String]) -> ExitCode {
     let mut argument: Option<PathBuf> = None;
     let mut uid: Option<u32> = None;
     let mut purge = false;
+    let mut dry_run = false;
     let mut cli: Option<PathBuf> = None;
     let mut args = argv.iter().skip(1);
     while let Some(arg) = args.next() {
@@ -153,6 +154,7 @@ fn admin(argv: &[String]) -> ExitCode {
                 None => return admin_usage(),
             },
             "--purge" => purge = true,
+            "--dry-run" => dry_run = true,
             "--cli" => match args.next() {
                 Some(value) => cli = Some(PathBuf::from(value)),
                 None => return admin_usage(),
@@ -164,6 +166,10 @@ fn admin(argv: &[String]) -> ExitCode {
                 argument = Some(PathBuf::from(value));
             }
         }
+    }
+    if dry_run && command != "setup" {
+        eprintln!("bdroid-rootd: --dry-run is only valid for setup");
+        return admin_usage();
     }
     let rootd_binary =
         std::env::current_exe().unwrap_or_else(|_| PathBuf::from("/usr/bin/bdroid-rootd"));
@@ -196,6 +202,7 @@ fn admin(argv: &[String]) -> ExitCode {
                 })
                 .or_else(|| std::env::var("SUDO_UID").ok().and_then(|v| v.parse().ok()));
             match uid {
+                Some(uid) if dry_run => setup_dry_run(uid, &setup_paths),
                 Some(uid) => setup(uid, &setup_paths),
                 None => return admin_usage(),
             }
@@ -239,6 +246,10 @@ fn admin(argv: &[String]) -> ExitCode {
                 println!("{action}");
             }
             if command == "setup" {
+                if dry_run {
+                    println!("setup: dry-run");
+                    return ExitCode::SUCCESS;
+                }
                 if let Err(error) =
                     activate_rootd(Path::new("systemctl"), "bdroid-rootd.service", 20)
                 {
@@ -321,7 +332,7 @@ fn admin_usage() -> ExitCode {
          bdroid-rootd admin runtime.remove <id> [--runtimes-dir DIR] [--home DIR]\n\
          bdroid-rootd admin image.install <bundle> [--images-dir DIR] [--home DIR]\n\
          bdroid-rootd admin image.remove <id> [--images-dir DIR] [--home DIR]\n\
-         bdroid-rootd admin setup [--uid UID] [--cli PATH]\n\
+         bdroid-rootd admin setup [--uid UID] [--cli PATH] [--dry-run]\n\
          bdroid-rootd admin uninstall [--purge]"
     );
     ExitCode::from(2)
