@@ -209,6 +209,13 @@ impl RootdServer {
                 "user_data must be an absolute path, got {path:?}"
             )));
         }
+        if let Some(refresh) = options.refresh_hz
+            && !(1..=1000).contains(&refresh)
+        {
+            return Err(bdroid_core::CoreError::Config(format!(
+                "refresh must be between 1 and 1000 Hz, got {refresh}"
+            )));
+        }
         for (key, value) in [
             ("memory_limit", options.memory_limit_mib),
             ("memory_high", options.memory_high_mib),
@@ -218,6 +225,7 @@ impl RootdServer {
             ("width", options.width),
             ("height", options.height),
             ("lcd_density", options.lcd_density),
+            ("refresh", options.refresh_hz),
             ("data_size", options.data_size_mib),
         ] {
             let value = match value {
@@ -637,6 +645,7 @@ mod tests {
                     width: Some(1280),
                     height: Some(720),
                     lcd_density: Some(240),
+                    refresh_hz: Some(120),
                     data_size_mib: Some(2048),
                     user_data: None,
                     gpu_mode: Some(bdroid_proto::GpuMode::Native),
@@ -654,6 +663,7 @@ mod tests {
             ("width", "1280"),
             ("height", "720"),
             ("lcd_density", "240"),
+            ("refresh", "120"),
             ("data_size", "2048"),
             ("nvidia_driver_mode", "nvidia-prolapse"),
             ("nvidia_native_gl", "on"),
@@ -670,6 +680,10 @@ mod tests {
             },
             bdroid_proto::WaydroidOptions {
                 memory_high_mib: Some(0),
+                ..Default::default()
+            },
+            bdroid_proto::WaydroidOptions {
+                refresh_hz: Some(1001),
                 ..Default::default()
             },
         ] {

@@ -64,6 +64,13 @@ pub(crate) fn rows(config: &InstanceConfig) -> Vec<(&'static str, String)> {
                 .map_or_else(|| "auto".to_owned(), |n| n.to_string()),
         ),
         (
+            "refresh",
+            config
+                .waydroid
+                .refresh_hz
+                .map_or_else(|| "auto".to_owned(), |n| format!("{n} Hz")),
+        ),
+        (
             "data_size",
             config
                 .waydroid
@@ -133,11 +140,15 @@ mod tests {
             "gpu_mode",
             "adb",
             "io_limit",
+            "lcd_density",
+            "refresh",
             "data_size",
         ] {
             assert!(keys.contains(&key), "{key}");
         }
         let adb = values.iter().find(|(key, _)| *key == "adb").unwrap();
         assert_eq!(adb.1, "enabled");
+        let refresh = values.iter().find(|(key, _)| *key == "refresh").unwrap();
+        assert_eq!(refresh.1, "auto");
     }
 }

@@ -123,6 +123,9 @@ enum CliCommand {
         /// Fixed guest display density (dpi).
         #[arg(long)]
         density: Option<u32>,
+        /// Fixed guest refresh rate (Hz, 1-1000).
+        #[arg(long)]
+        refresh: Option<u32>,
         /// Fixed-size ext4 userdata image, MiB.
         #[arg(long)]
         data_size: Option<u32>,
@@ -171,6 +174,9 @@ enum CliCommand {
         /// Fixed guest display density (dpi).
         #[arg(long)]
         density: Option<u32>,
+        /// Fixed guest refresh rate (Hz, 1-1000).
+        #[arg(long)]
+        refresh: Option<u32>,
         /// Fixed-size ext4 userdata image, MiB.
         #[arg(long)]
         data_size: Option<u32>,
@@ -487,6 +493,7 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
             width,
             height,
             density,
+            refresh,
             data_size,
             user_data,
             gpu_mode,
@@ -506,6 +513,7 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
                 width,
                 height,
                 lcd_density: density,
+                refresh_hz: refresh,
                 data_size_mib: data_size,
                 user_data,
                 gpu_mode: gpu_mode.map(Into::into),
@@ -526,6 +534,7 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
             width,
             height,
             density,
+            refresh,
             data_size,
             user_data,
             gpu_mode,
@@ -545,6 +554,7 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
                 width,
                 height,
                 lcd_density: density,
+                refresh_hz: refresh,
                 data_size_mib: data_size,
                 user_data,
                 gpu_mode: gpu_mode.map(Into::into),

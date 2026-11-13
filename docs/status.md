@@ -98,6 +98,12 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
   using installed ids and omitting steps an existing instance already satisfies.
   Fake-`systemctl` and temp-home tests cover activation and command selection. Live setup
   printed the activation result and the remaining commands.
+- The per-instance refresh rate now has a product surface. `create`/`prepare --refresh N`
+  (1–1000 Hz) reaches `bdroid_proto::WaydroidOptions::refresh_hz`, rootd range-checks it and
+  writes `[waydroid] refresh`, and `bdroid config instance` prints `refresh`. Live: a
+  disposable `refreshcheck` prepared with `--width 1280 --height 720 --density 240 --refresh 75`
+  wrote `refresh = 75`, booted with `persist.waydroid.refresh_rate=75`, and `dumpsys display`
+  advertised 1280×720 at `fps=75.0` with density 240; the instance was stopped and deleted.
 
 ### 2026-11-12
 
@@ -229,7 +235,7 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
   booted with GLES `ANGLE (NVIDIA … NVK)` and ADB `shell` returned 1.
 - `bdroid prepare <name> [--memory-limit N] [--memory-high N] [--cpu-limit N] [--pids-limit N] [--io-limit N]
   [--width N]
-  [--height N] [--density N] [--data-size MiB] [--user-data PATH]` (CLI + daemon
+  [--height N] [--density N] [--refresh N] [--data-size MiB] [--user-data PATH]` (CLI + daemon
   `instance.prepare`) re-runs rootd prepare, writes `[waydroid]` into the instance cfg and
   runs `waydroid upgrade -o`; rootd seeds a private root's base cfg from
   `/var/lib/waydroid/waydroid.cfg` when it is absent. All

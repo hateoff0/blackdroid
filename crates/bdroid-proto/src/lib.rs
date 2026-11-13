@@ -333,6 +333,9 @@ pub struct WaydroidOptions {
     pub height: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lcd_density: Option<u32>,
+    /// Fixed guest refresh rate, Hz: the rate hwcomposer advertises for this instance.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refresh_hz: Option<u32>,
     /// Optional fixed-size ext4 userdata image, MiB.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub data_size_mib: Option<u32>,
