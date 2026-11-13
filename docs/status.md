@@ -50,6 +50,18 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
   base. Open: no-Waydroid, no-NVIDIA and iptables-legacy-first-install cells. The first install
   also exposed that doctor failed an absent `local-a13` set, which setup never creates; an
   absent set is now optional and a present but broken one still fails.
+- B libhoudini is live-verified on the same host. `bdroid translator install live1
+  --translator libhoudini` downloaded the pinned archive, passed its MD5 check, wrote the
+  overlay (`bin/houdini*`, `lib{,64}/libhoudini.so`, `etc/init/houdini.rc`) and the managed
+  props to `waydroid.cfg` **and** `waydroid_base.prop`. After `start`/`session`, the guest
+  reported `x86_64,arm64-v8a,x86,armeabi-v7a,armeabi`,
+  `ro.dalvik.vm.native.bridge=libhoudini.so`, and `translator verify` exited 0. An
+  arm64-v8a-only Termux APK installed (`primaryCpuAbi=arm64-v8a`), launched as the top
+  activity, and Houdini executed 44 ARM binaries (bootstrap `dpkg`/`bash`/`rm`/`mkdir`/`cp`);
+  one bootstrap subshell logged a Houdini illegal-address trace while the app and later ARM
+  binaries continued. `translator remove` deleted the marker, overlay files and props; after
+  restart the guest reported `x86_64,x86`, `translator verify` failed as expected, and the
+  same APK was rejected with `INSTALL_FAILED_NO_MATCHING_ABIS`.
 - E packaging landed. `cargo xtask package` builds a release artifact with
   `bin/{bdroid,bdroidd,bdroid-rootd}`, `install.sh`, `VERSION`, `TARGET`, docs and
   `SHA256SUMS`; `install.sh` verifies the checksums and binary version, then installs
@@ -390,7 +402,7 @@ Fake-boundary evidence still covers runtime/image hash failures, tamper refusal,
 |---|---|---|
 | Runtime defaults | per-instance binding; user default (`runtime default`); rootd bootstrap fallback; `runtime list` shows default/instances | live running-container switch not exercised |
 | Images | official catalog and `--base-url` mirror/offline tree, resumable downloads, per-instance binding, disk preflight for install/downloads | older-build selection, mixed A/B + C–G, live vendor matrix |
-| Translator | libndk live install/verify/remove | libhoudini live, auto-verify after boot, size/hash hardening |
+| Translator | libndk and libhoudini live install/verify/remove; arm64-only APK installed, launched and ran ARM binaries under libhoudini, then was rejected without it | auto-verify after boot, sha256/size hardening, Termux bootstrap hit one Houdini illegal-address log while other ARM binaries continued |
 | Setup | units/allowlist/dirs, udmabuf udev rule, user-unit activation, rootd activation with a non-zero exit, first-run `next:` commands, read-only `setup --check` preflight, journaled `setup --dry-run` and rollback, firewall backend report, clean-host prerequisite/remedy guide, checksummed `install.sh` artifact under `/usr/bin`, ADB key generation before boot; live first install, repeat, failed run, plain/`--purge` uninstall and packaged reinstall on one host shape | no-Waydroid, no-NVIDIA and iptables-legacy-first-install cells |
 | Lifecycle | start/session/stop, `delete [--force]` (container, bridge/firewall, binderfs, D-Bus policy, tree, user data), stale cleanup | no product soak runner; the harness soak is the executable spec |
 | State | in-memory daemon map + rootd status/lxc | persistence and crash adoption |

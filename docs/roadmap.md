@@ -33,7 +33,7 @@ G  shell, desktop, keymaps ─ open
 | Phase | Output | Evidence |
 |---|---|---|
 | A | daemon/rootd/CLI lifecycle, boot wait, live state, lease IP, ADB start/connect/install/uninstall/shell | fake runtime/LXC/ADB CLI acceptance; `cargo xtask ci` |
-| B | default `none`; on-demand libndk/libhoudini download or local bundle; rootd apply/remove; props in cfg + base props; `abilist` verify | live libndk install/verify/remove; libhoudini pending |
+| B | default `none`; on-demand libndk/libhoudini download or local bundle; rootd apply/remove; props in cfg + base props; `abilist` verify | live libndk and libhoudini install/verify/remove; arm64-only APK installed and ran under libhoudini, then rejected without it |
 | C1 | runtime manifest + registry + `runtime list` | rootd manifest tests, CLI smoke |
 | C2 admin | rootd one-shot `runtime.install/remove`; SHA256SUMS, tamper/staging/reference tests; install preflight (version + required feature IDs, legacy markers for older bundles); duplicate-id policy; CLI pkexec wrapper | rootd tests; CLI wrapper compiles |
 | C3 binding | schema 2 `runtime_id`/previous; rootd runtime use/rollback; per-instance runtime; CLI use/rollback; user default runtime; legacy previous derivation | live A/B lifecycle; default preference against a fake rootd |
@@ -226,11 +226,11 @@ Depends on: C2–C4. Risks: distro-specific packaging, firewall backends, securi
 ### F — real CLI acceptance
 
 **Status:** live subset passed: setup/doctor, runtime/image install, create/start/session,
-static IP, authorized ADB shell, libndk install/verify/remove, three instances, two concurrent,
-independent stop, 20-cycle soak (27-patch runtime, flat counters), ADB install/uninstall of a
-real APK (F-Droid), GPU/VRAM counters from the matrix, three concurrent instances (four and
-five exceed this host's guest concurrency), plain uninstall. Outstanding: `--purge` live and a
-product-owned soak runner.
+static IP, authorized ADB shell, libndk and libhoudini install/verify/remove with an
+arm64-only APK, three instances, two concurrent, independent stop, 20-cycle soak (27-patch
+runtime, flat counters), ADB install/uninstall of a real APK (F-Droid), GPU/VRAM counters from
+the matrix, three concurrent instances (four and five exceed this host's guest concurrency),
+plain uninstall and `--purge`. Outstanding: a product-owned soak runner.
 
 Run the product, not fixtures:
 

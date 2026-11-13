@@ -87,11 +87,13 @@ Delete (planned):
 - Download in `bdroidd` (network), cache, hash; local source supported.
 - `rootd translator.apply` requires `Stopped`, writes `overlay/system`, managed props in
   `waydroid.cfg` **and** `waydroid_base.prop` (base props are what init consumes), plus a
-  marker. `remove` deletes exactly those files/props. Live libndk verified ABI; remove restores
-  x86_64/x86.
+  marker. `remove` deletes exactly those files/props. Live libndk and libhoudini verified the
+  ABI; remove restores x86_64/x86. On libhoudini an arm64-v8a-only Termux APK installed,
+  launched and executed ARM binaries (44 `houdini` execs); after removal the same APK was
+  rejected with `INSTALL_FAILED_NO_MATCHING_ABIS`.
 - `translator.verify` via ADB checks `ro.product.cpu.abilist` for ARM ABIs.
 - Current downloader uses MD5/curl/unzip; target sha256 and a size-limited Rust client.
-  Local `--source` path works; translator download live evidence covers libndk.
+  Local `--source` path works; translator download live evidence covers libndk and libhoudini.
 - Never install into a running instance; never touch the shared images.
 
 ## Data and cleanup
