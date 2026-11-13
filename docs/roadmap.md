@@ -167,12 +167,13 @@ binaries removed, data preserved) and restore. The udmabuf udev rule is written 
 removed by uninstall (rule syntax checked with `udevadm verify`; live activation after a real
 `setup` not yet run; and `bdroidd` is enabled for user sessions through an
 `/etc/systemd/user/default.target.wants` symlink). Pending: clean-host bootstrap, packaged
-binaries/`install.sh`, setup rollback/next commands, `uninstall --purge` live. The
-prerequisite/package guide landed (S2). A development-host guest run verified DNS/HTTP/HTTPS
-behind UFW-nft and direct `iptables-legacy`; the rootd start path still needs the S9 matrix.
-The no-write preflight (`setup --check` / `doctor --preflight`) and the firewall backend
-selection/per-bridge rules landed; the live-bench findings and the S1–S9 hardening list are in
-[`plan/setup-testing.md`](plan/setup-testing.md).
+binaries/`install.sh`, setup journal/dry-run/rollback (S4), `uninstall --purge` live. The
+prerequisite/package guide landed (S2), and the setup result now fails on an inactive rootd and
+prints the remaining first-run commands (S5/S6). A development-host guest run verified
+DNS/HTTP/HTTPS behind UFW-nft and direct `iptables-legacy`; the rootd start path still needs the
+S9 matrix. The no-write preflight (`setup --check` / `doctor --preflight`) and the firewall
+backend selection/per-bridge rules landed; the live-bench findings and the S1–S9 hardening list
+are in [`plan/setup-testing.md`](plan/setup-testing.md).
 
 **Goal.** Clean machine → `bdroid setup` → runtime/image → create/start/session/ADB, and a
 removal that leaves no units/socket/policy.
@@ -181,7 +182,7 @@ Work:
 
 - `bdroid setup` → `pkexec bdroid-rootd admin setup`: uid allowlist, `/etc/bdroid/rootd.toml`,
   systemd units `bdroidd` (user) and `bdroid-rootd` (system), runtime dir, image seeds, udev
-  for udmabuf (landed), and rootd/user activation;
+  for udmabuf (landed), and rootd/user activation (landed: inactive rootd fails setup);
 - no-write preflight (`setup --check` / `doctor --preflight`) — landed; checks kernel/binderfs,
   LXC, Wayland, GPU/render node, disk, firewall backend, Waydroid/WDN assets and the existing
   install;
@@ -192,9 +193,9 @@ Work:
   status for `doctor`, and refuse a start whose rules are incomplete; no warning-and-skip.
   Guest DNS/HTTP/HTTPS passed behind UFW-nft and direct `iptables-legacy`; the product rootd
   start path awaits S9;
-- first-run output: print the exact `runtime install`, `image download|install`, `image use`,
-  `create`, `start` and `session` commands; non-zero exit when activation or a required
-  prerequisite failed;
+- first-run output (landed): print the exact `runtime install`, `image download|install`,
+  `image use`, `create`, `start` and `session` commands, omitting satisfied steps; non-zero
+  exit when activation failed;
 - `install.sh`/package layout, `bdroid uninstall`, `bdroid doctor` per prerequisite;
 - idempotent setup; journaled changes, `--dry-run`, rollback on partial failure; no silent root;
 - remove only owned rules/units/files; preserve user data unless asked.

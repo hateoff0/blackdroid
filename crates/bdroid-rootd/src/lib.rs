@@ -44,4 +44,4 @@ pub use config::{
 pub use install::{install_image, install_runtime};
 pub use ipc::{FEATURES, peer_uid};
 pub use server::RootdServer;
-pub use setup::{SetupPaths, setup, uninstall};
+pub use setup::{SetupPaths, activate_rootd, next_steps, setup, uninstall, user_daemon_steps};

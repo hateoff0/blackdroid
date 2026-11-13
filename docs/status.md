@@ -1,6 +1,6 @@
 # Implementation status
 
-> Snapshot: 2026-11-12 · `main`. This page is the only implementation-status claim. Target
+> Snapshot: 2026-11-13 · `main`. This page is the only implementation-status claim. Target
 > contract: [`architecture.md`](architecture.md); plan: [`roadmap.md`](roadmap.md); budgets:
 > [`development.md`](development.md). Decisions: [`adr/`](adr/).
 
@@ -14,7 +14,7 @@
 | Protocol | JSON-RPC envelope, stable error kinds, instance/runtime/image/translator/ADB DTOs | `crates/bdroid-proto` |
 | Core | paths, instance names, `instance.toml` schema 2, registry, runtime/image manifests | `crates/bdroid-core` |
 | Client | sync NDJSON client with socket-startup retry | `crates/bdroid-client` |
-| Setup | privileged allowlist/dirs/systemd units, udmabuf udev rule, rootd activation, `uninstall [--purge]`, expanded `doctor` (binderfs registration, Wayland socket, GPU render node); host setup only | rootd admin + CLI |
+| Setup | privileged allowlist/dirs/systemd units, udmabuf udev rule, rootd activation with a non-zero exit when inactive, first-run `next:` commands, `uninstall [--purge]`, expanded `doctor` (binderfs registration, Wayland socket, GPU render node); host setup only | rootd admin + CLI |
 | ADB | per-instance server on a port allocated while the instance runs (5555–5599) and released on stop, `--no-adb`, static guest IP via rootd, automatic key staging, `-s <ip>:5555`, install/uninstall/shell | rootd + daemon + CLI |
 | Translators | default `none`; on-demand libndk/libhoudini or local source; props in `waydroid.cfg` **and** `waydroid_base.prop`; verify ABI; remove | rootd + daemon + CLI |
 | Runtime registry | admin install/remove with hashes/atomic staging, list, per-instance `use`/`rollback` | rootd + daemon + CLI |
@@ -25,6 +25,18 @@
 
 Host: 2026-11-04, NVIDIA example-gpu, LXC 7, WDN 0.2.0-1 (`nvidia-prolapse` vendor image
 v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
+
+### 2026-11-13
+
+- S5/S6 setup result landed. After writing the unit, rootd runs `daemon-reload`,
+  `enable --now` and `restart`, then polls `systemctl is-active` for up to 5 s; an inactive,
+  not-enabled or failed-restart rootd exits non-zero and prints `systemctl status` and
+  `journalctl` commands. A failed user daemon prints the exact `systemctl --user` and
+  `loginctl enable-linger` commands. A successful setup prints the remaining first-run
+  commands (`runtime install`, `image download`, `create`, `image use`, `start`, `session`),
+  using installed ids and omitting steps an existing instance already satisfies.
+  Fake-`systemctl` and temp-home tests cover activation and command selection. The setup
+  result is not yet live-run on this host; the S9 clean-host matrix covers it.
 
 ### 2026-11-12
 
@@ -328,7 +340,7 @@ Fake-boundary evidence still covers runtime/image hash failures, tamper refusal,
 | Runtime defaults | per-instance binding; user default (`runtime default`); rootd bootstrap fallback; `runtime list` shows default/instances | live running-container switch not exercised |
 | Images | official catalog, per-instance binding, disk preflight for install/downloads | older-build selection, mixed A/B + C–G, live vendor matrix |
 | Translator | libndk live install/verify/remove | libhoudini live, auto-verify after boot, size/hash hardening |
-| Setup | units/allowlist/dirs, udmabuf udev rule, user-unit activation, rootd activation, read-only `setup --check` preflight, firewall backend report, clean-host prerequisite/remedy guide | clean-host bootstrap, rollback/next commands, `install.sh`/packaged binaries |
+| Setup | units/allowlist/dirs, udmabuf udev rule, user-unit activation, rootd activation with a non-zero exit, first-run `next:` commands, read-only `setup --check` preflight, firewall backend report, clean-host prerequisite/remedy guide | clean-host bootstrap, setup journal/dry-run/rollback, `install.sh`/packaged binaries |
 | Lifecycle | start/session/stop, `delete [--force]` (container, bridge/firewall, binderfs, D-Bus policy, tree, user data), stale cleanup | no product soak runner; the harness soak is the executable spec |
 | State | in-memory daemon map + rootd status/lxc | persistence and crash adoption |
 | Logging | phase logs + 8 MiB rotation | JSONL, `bdroid logs`, correlation IDs, argv/exit/duration |

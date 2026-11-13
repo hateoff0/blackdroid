@@ -28,8 +28,11 @@ broken" is usually a missing host prerequisite, not a missing `setup` action.
   deployment is present (hardlinks where possible);
 - stages `bdroid-rootd` and `bdroidd` under `/usr/libexec/bdroid`, optionally installs the CLI,
   writes both systemd units and the udmabuf udev rule, reloads udev;
-- activates `bdroid-rootd.service`, enables `bdroidd.service` for the invoking user, and warns
-  when the user manager is not available;
+- activates `bdroid-rootd.service`, enables `bdroidd.service` for the invoking user, and exits
+  non-zero with `systemctl status`/`journalctl` when rootd never becomes active; a failed user
+  manager prints the exact `systemctl --user` and `loginctl enable-linger` commands;
+- prints the remaining first-run commands (`runtime install`, `image download|install`,
+  `create`, `image use`, `start`, `session`) and omits the steps already satisfied;
 - reports the detected firewall backend (`ufw` before-chains or direct `INPUT`/`FORWARD`); the
   per-bridge rules are installed by rootd at container start.
 
@@ -39,8 +42,7 @@ broken" is usually a missing host prerequisite, not a missing `setup` action.
 - install or initialize Waydroid, waydroid-nvidia, the vendor image or NVIDIA staged roots;
 - download a runtime bundle or an image set, or choose a default runtime;
 - replug a running guest's firewall rules or prove guest DNS/forwarding without the guest;
-- roll back files created by a failed run;
-- print the exact next commands when no runtime or image is installed.
+- roll back files created by a failed run.
 
 ## Bootstrap gap (live-bench findings)
 
@@ -62,9 +64,11 @@ parts were:
    `INPUT`/`FORWARD` rules (legacy frontend preferred), and refuse a start whose rule set is
    incomplete. A failure that still looks like an Android DNS bug is a rule-status bug, not a
    reason to disable UFW.
-3. **Setup can "succeed" without a usable stack.** Unit activation failure and a missing user
-   daemon are warnings; a host without stock images continues without a runtime or image. The
-   user gets `setup: ok` and no next command.
+3. **Setup could "succeed" without a usable stack.** Unit activation failure and a missing user
+   daemon were warnings; a host without stock images continued without a runtime or image. The
+   user got `setup: ok` and no next command. S5 makes an inactive rootd a failed setup and
+   prints the `systemctl`/`journalctl` next step; S6 prints the remaining first-run commands.
+   A missing user daemon still prints its exact `systemctl --user`/`loginctl` commands.
 4. **Root access is inconsistent in the docs.** The CLI re-execs through `pkexec`; the README
    and several remedies still say `sudo`. On a host without a TTY a plain `sudo` flow fails
    before the product is reached.
@@ -85,14 +89,14 @@ check and, where it touches the host, live evidence.
 | S2 | **Landed 2026-11-13:** a clean-host install guide and package remedies | setup is not a package manager; users need the exact prerequisite list and distro examples | `docs/install.md` walks a neutral host from packages to first guest, gives distro package examples and a remedy index for every setup/doctor check; remedies name the missing package, session or rule |
 | S3 | **Landed 2026-11-12:** firewall backend abstraction and per-bridge rules | DHCP+ICMP without DNS/web is the most misleading first-run failure | rootd detects UFW-nft or direct `iptables` (legacy preferred), installs input `53/udp+tcp`, `67/68`, forward in/out and the mangle checksum rule, publishes `/run/bdroid/firewall.json`, and refuses a start whose set is incomplete; `doctor` names a missing group per running instance. Fake-boundary tests cover both backends, legacy preference, status roundtrip and a corrupt status replacement. Live: removing the UFW rules left a guest with DHCP/ICMP but no DNS or HTTP; installing them fixed DNS and HTTP/HTTPS behind UFW-nft, and the same passed behind direct `iptables-legacy`; the final live check was 27/27. The product rootd start path still needs the S9 clean-host matrix |
 | S4 | Setup journal, `--dry-run`, rollback on failure | partial units/allowlist are hard to diagnose and re-run | every created file is listed; a mid-run failure restores the prior state; repeat setup is a no-op |
-| S5 | Activation is part of the result | "setup: ok" with an inactive rootd is a false success | non-zero exit or a copyable `doctor`/`systemctl` next step when rootd or the user daemon is inactive; `--json` carries it |
-| S6 | Print the exact first-run next commands | setup cannot install a runtime/image, so the user must be handed the path | after setup: `runtime install`, `image download|install`, `image use`, `create`, `start`, `session`; omitted when already satisfied |
+| S5 | **Landed 2026-11-13:** activation is part of the result | "setup: ok" with an inactive rootd is a false success | after the unit write, rootd runs `daemon-reload`, `enable --now` and `restart`, then polls `systemctl is-active` for up to 5 s; inactive, not-enabled or a failed restart exits non-zero and prints `systemctl status`/`journalctl`; a failed user daemon prints the exact `systemctl --user enable --now bdroidd.service` and `loginctl enable-linger <user>` commands. Fake-`systemctl` tests cover active, inactive, failed enable and failed restart. `--json` still has no admin-result shape |
+| S6 | **Landed 2026-11-13:** print the exact first-run next commands | setup cannot install a runtime/image, so the user must be handed the path | after successful setup, rootd reads the runtime/image manifests and instances: no instance prints `runtime install` (when no runtime), `image download` (when no image), `create --runtime <id>`, `image use <id>`, `start` and `session`; an existing instance prints only `start`/`session`. Installed ids are substituted; user-chosen bundle/image paths and unseen ids stay placeholders. Tests cover the empty, installed and existing-instance cases |
 | S7 | Download/offline preflight | image/runtime downloads are the other network-dependent step | resumable/retryable download, mirror/offline override, clear network error with a remedy; no silent fallback |
 | S8 | Root helper consistency | `pkexec` works without a TTY; docs and remedies say `sudo` | one documented entry point (`bdroid setup`, pkexec by default); `sudo` remains supported; tests cover both uid sources |
 | S9 | Clean-host matrix | setup is currently live-tested only on an already-working host | VM/container matrix: no Waydroid, stock Waydroid, UFW-nft, iptables-legacy, no NVIDIA, NVIDIA; setup twice; injected failure; plain and `--purge` uninstall |
 
-S1–S3 have landed; a first-run failure behind them should be treated as a prerequisite bug,
-not as an instance bug, and the raw logs belong in the evidence directory.
+S1–S3 and S5–S6 have landed; a first-run failure behind them should be treated as a
+prerequisite bug, not as an instance bug, and the raw logs belong in the evidence directory.
 
 ## Setup steps
 
@@ -104,7 +108,7 @@ not as an instance bug, and the raw logs belong in the evidence directory.
    installed rootd/daemon binaries; ownership/modes.
 4. **Units**: `bdroid-rootd.service` (system), `bdroidd.service` (user). The user unit is
    enabled for all sessions through a `default.target.wants` symlink; `KillMode` keeps running
-   guests across a rootd restart. Activation result is reported (S5).
+   guests across a rootd restart. Activation result is part of setup (S5, landed).
 5. **Network/firewall** (S3, landed): detect UFW-nft vs iptables-legacy, input `53/udp+tcp`,
    `67/68`, route in/out per bridge; verify the legacy `waydroid-net.sh` rules are not the only
    path; no blanket disable. `doctor` reads rootd's published status and names a missing
@@ -112,8 +116,8 @@ not as an instance bug, and the raw logs belong in the evidence directory.
 6. **GPU prerequisites**: NVIDIA render node, `/dev/udmabuf` udev (rule installed), WDN assets;
    stock Mesa otherwise. Modes C–F need staged roots, G needs the official vendor image and
    the Venus socket.
-7. **Runtime/images**: install a runtime and required images through admin; or print the exact
-   next commands (S6). No silent download.
+7. **Runtime/images**: install a runtime and required images through admin; setup prints the
+   exact remaining commands (S6, landed). No silent download.
 8. **Doctor**: run the same checks as the preflight, show PASS/FAIL, exit non-zero on required
    failure, and name the missing host package or rule.
 
@@ -152,7 +156,8 @@ existing runtime/images (S4).
 
 - fake runtime script records argv and writes a minimal `waydroid.cfg`; fake `lxc-info`/
   `lxc-attach` expose state/boot; fake `adb` records `-P`/args and returns `abilist`;
-  fake lease; local translator bundle.
+  fake lease; fake `systemctl` returns active/inactive or a failed activation step; local
+  translator bundle.
 - `bdroid-rootd --home/--runtimes-dir/--socket`, `bdroidd --home/--root-home/--lease-dir/
   --adb/--socket`, temp `BDROID_HOME`; no real `/var/lib/bdroid` writes.
 - Fakes must not be presented as live proof; `status.md` records the boundary.

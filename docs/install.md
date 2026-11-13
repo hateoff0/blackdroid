@@ -111,11 +111,28 @@ passes the invoking uid through `SUDO_UID`. Setup writes:
 - the private base cfg and the local/official image sets when stock images exist.
 
 It then enables/restarts `bdroid-rootd.service` and enables `bdroidd.service` for the user.
-Repeat setup is safe; existing allowlist entries and data are preserved.
+Activation is part of the result: if rootd never reports `active`, setup exits non-zero and
+prints `systemctl status`/`journalctl` commands. If the user daemon cannot be reached, setup
+prints the exact `systemctl --user enable --now bdroidd.service` and
+`loginctl enable-linger <user>` commands. Repeat setup is safe; existing allowlist entries and
+data are preserved.
 
-Current limit: setup itself still writes after the preflight, and a failed activation is a
-warning rather than a non-zero result. Run `bdroid doctor` immediately afterwards and treat a
-failure as a setup failure.
+On success, setup prints the remaining first-run commands with a `next:` prefix, for example:
+
+```text
+next: bdroid runtime install ./runtime-bundle
+next: bdroid image download --android-version 13
+next: bdroid create android --runtime <runtime-id>
+next: bdroid image use android <image-id>
+next: bdroid start android
+next: bdroid session android
+```
+
+Installed runtime/image ids replace the placeholders, and an existing instance reduces the list
+to its `start`/`session` commands. Setup does not install a runtime, image or instance itself.
+
+Current limit: setup still writes after the preflight and has no journal/rollback yet (S4). Run
+`bdroid doctor` immediately afterwards and treat a failure as a setup failure.
 
 ## 4. Verify
 
@@ -216,7 +233,8 @@ if the host also uses stock Waydroid.
 ## Known setup gaps
 
 The setup path is usable on a prepared host, but it is not yet a clean-machine installer. This
-guide covers the prerequisite and remedy path (S2); the remaining open items — rollback, exact
-next-command output, `install.sh`, and a clean-host test matrix — are tracked as S4–S9 in
+guide covers the prerequisite and remedy path (S2) and the activation/first-run result (S5–S6);
+the remaining open items — journal/dry-run/rollback, download/offline preflight, `install.sh`,
+and a clean-host test matrix — are tracked as S4–S9 in
 [`plan/setup-testing.md`](plan/setup-testing.md). Do not document a workaround there as a
 product feature.

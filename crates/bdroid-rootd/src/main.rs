@@ -12,13 +12,13 @@
     )
 )]
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use bdroid_rootd::{
     ALLOWLIST, DEFAULT_HOME, DEFAULT_IMAGES, DEFAULT_RUNTIMES, DEFAULT_SOCKET, RootdServer,
-    SetupPaths, install_image, install_runtime, load_allowlist, load_runtime, remove_image,
-    remove_runtime, setup, uninstall,
+    SetupPaths, activate_rootd, install_image, install_runtime, load_allowlist, load_runtime,
+    next_steps, remove_image, remove_runtime, setup, uninstall, user_daemon_steps,
 };
 
 fn main() -> ExitCode {
@@ -239,32 +239,33 @@ fn admin(argv: &[String]) -> ExitCode {
                 println!("{action}");
             }
             if command == "setup" {
-                let reload = std::process::Command::new("systemctl")
-                    .arg("daemon-reload")
-                    .status();
-                let _ = std::process::Command::new("systemctl")
-                    .args(["reset-failed", "bdroid-rootd.service"])
-                    .status();
-                let enable = std::process::Command::new("systemctl")
-                    .args(["enable", "--now", "bdroid-rootd.service"])
-                    .status();
-                let restart = std::process::Command::new("systemctl")
-                    .args(["restart", "bdroid-rootd.service"])
-                    .status();
-                if !reload.is_ok_and(|status| status.success())
-                    || !enable.is_ok_and(|status| status.success())
-                    || !restart.is_ok_and(|status| status.success())
+                if let Err(error) =
+                    activate_rootd(Path::new("systemctl"), "bdroid-rootd.service", 20)
                 {
-                    eprintln!(
-                        "bdroid-rootd: warning: systemd rootd unit was written but not activated"
-                    );
+                    eprintln!("bdroid-rootd: setup: {error}");
+                    eprintln!("next: systemctl status bdroid-rootd.service");
+                    eprintln!("next: journalctl -u bdroid-rootd.service -n 50 --no-pager");
+                    eprintln!("setup: failed");
+                    return ExitCode::FAILURE;
                 }
-                if let Some(uid) = resolve_uid(uid)
-                    && user_systemctl(uid, &["enable", "--now", "bdroidd.service"]) != Some(true)
-                {
-                    eprintln!(
-                        "bdroid-rootd: user daemon not started; as that user run: systemctl --user enable --now bdroidd.service (loginctl enable-linger <user> for boot)"
-                    );
+                println!("activation: bdroid-rootd.service active");
+                if let Some(uid) = resolve_uid(uid) {
+                    let user = nix::unistd::User::from_uid(nix::unistd::Uid::from_raw(uid))
+                        .ok()
+                        .flatten();
+                    let name = user
+                        .as_ref()
+                        .map(|user| user.name.as_str())
+                        .unwrap_or("<user>");
+                    if user_systemctl(uid, &["enable", "--now", "bdroidd.service"]) != Some(true) {
+                        eprintln!("bdroid-rootd: setup: bdroidd.service is not active for {name}");
+                        let steps = user_daemon_steps(name);
+                        eprintln!("next: {}  # run as {name}", steps[0]);
+                        eprintln!("next: {}", steps[1]);
+                    }
+                }
+                for step in next_steps(&home, &runtimes, &images) {
+                    println!("next: {step}");
                 }
             }
             if command == "uninstall" {

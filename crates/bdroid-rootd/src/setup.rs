@@ -7,6 +7,10 @@ use std::process::Command;
 
 use crate::config::DEFAULT_HOME;
 
+mod result;
+
+pub use result::{activate_rootd, next_steps, user_daemon_steps};
+
 const UDEV_RULE: &str = "70-bdroid-udmabuf.rules";
 
 #[derive(Debug, Clone)]
