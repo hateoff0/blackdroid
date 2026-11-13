@@ -437,7 +437,7 @@ mod tests {
         fs::write(paths.install_dir.join("bdroid-rootd"), b"old-rootd").unwrap();
 
         let error = setup(2000, &paths).unwrap_err();
-        assert!(!error.to_string().is_empty());
+        assert!(error.to_string().contains("bdroidd"), "{error}");
         assert_eq!(
             fs::read_to_string(paths.etc.join("rootd.toml")).unwrap(),
             original

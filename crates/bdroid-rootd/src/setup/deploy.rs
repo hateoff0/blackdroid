@@ -155,7 +155,14 @@ pub(crate) fn install_binary(
         target,
         0o755,
         format!("installed {}", target.display()),
-    )?;
+    )
+    .map_err(|error| {
+        CoreError::Config(format!(
+            "install {} from {}: {error}",
+            target.display(),
+            source.display()
+        ))
+    })?;
     Ok(())
 }
 
