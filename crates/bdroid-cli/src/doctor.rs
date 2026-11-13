@@ -212,23 +212,11 @@ pub(crate) fn doctor(socket: &Path, json: bool) -> Result<ExitCode, Box<dyn std:
         },
         remedy: "bdroid setup".to_owned(),
     });
-    let set = Path::new("/var/lib/bdroid/images/local-a13");
-    let set_ok =
-        match bdroid_core::load_image_manifest(Path::new("/var/lib/bdroid/images"), "local-a13") {
-            Ok(manifest) => {
-                let vendor = set.join("vendor.img");
-                let size = std::fs::metadata(&vendor)
-                    .map(|meta| meta.len())
-                    .unwrap_or_default();
-                let hash = sha256_file(&vendor).unwrap_or_default();
-                size == manifest.vendor_size && hash == manifest.vendor_sha256
-            }
-            Err(_) => false,
-        };
+    let (set_ok, set_detail) = local_image_set(Path::new("/var/lib/bdroid/images"));
     checks.push(Check {
         name: "image-set",
         ok: set_ok,
-        detail: format!("{} (vendor size/hash vs image.toml)", set.display()),
+        detail: set_detail,
         remedy: "bdroid setup".to_owned(),
     });
     checks.push(firewall_check(&rootd_socket, &running));
@@ -287,6 +275,31 @@ pub(crate) fn doctor(socket: &Path, json: bool) -> Result<ExitCode, Box<dyn std:
     } else {
         ExitCode::FAILURE
     })
+}
+
+/// The local image set is optional: setup installs `official-a13`, and `local-a13` appears
+/// only after an explicit local image install. Verify it when present; re-running setup
+/// repairs a stale vendor.
+fn local_image_set(images: &Path) -> (bool, String) {
+    let set = images.join("local-a13");
+    if !set.is_dir() {
+        return (true, format!("{}; not installed (optional)", set.display()));
+    }
+    let ok = match bdroid_core::load_image_manifest(images, "local-a13") {
+        Ok(manifest) => {
+            let vendor = set.join("vendor.img");
+            let size = std::fs::metadata(&vendor)
+                .map(|meta| meta.len())
+                .unwrap_or_default();
+            let hash = sha256_file(&vendor).unwrap_or_default();
+            size == manifest.vendor_size && hash == manifest.vendor_sha256
+        }
+        Err(_) => false,
+    };
+    (
+        ok,
+        format!("{} (vendor size/hash vs image.toml)", set.display()),
+    )
 }
 
 /// The read-only side of S3: rootd publishes one entry per installed bridge, so `doctor` can
@@ -485,7 +498,22 @@ pub(crate) fn binder_ready() -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{binder_registered, firewall_verdict, render_nodes, wayland_ready};
+    use super::{
+        binder_registered, firewall_verdict, local_image_set, render_nodes, wayland_ready,
+    };
+
+    #[test]
+    fn an_absent_local_image_set_is_optional_but_a_broken_one_fails() {
+        let dir = tempfile::tempdir().unwrap();
+        let images = dir.path().join("images");
+        let (ok, detail) = local_image_set(&images);
+        assert!(ok, "{detail}");
+        assert!(detail.contains("optional"), "{detail}");
+        std::fs::create_dir_all(images.join("local-a13")).unwrap();
+        let (ok, detail) = local_image_set(&images);
+        assert!(!ok, "{detail}");
+        assert!(detail.contains("local-a13"), "{detail}");
+    }
 
     #[test]
     fn firewall_verdict_names_missing_rules_and_running_coverage() {
