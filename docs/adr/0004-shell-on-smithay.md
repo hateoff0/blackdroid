@@ -1,6 +1,6 @@
 # 0004 – Instance window drawn by bdroid-shell (Smithay)
 
-- **Status:** accepted (conditional on gate S3)
+- **Status:** accepted (S3 NVIDIA glibc-shim cell passed; Mesa and angle/native cells open)
 - **Date:** 2026-10-20
 - **Decisions:** D4, D6
 - **Gate:** S3 — Smithay shell on Mesa and NVIDIA
@@ -37,6 +37,28 @@ as the fallback.
 All three are runtime choices, not instance-mode choices; F11 and resize work in each.
 The shell picks the cheapest correct blit path for the chosen mode; whether `fit`/`native`
 uses less GPU than `stretch` is measured, not assumed.
+
+### S3 result (2026-11-13)
+
+Gate passes for the NVIDIA glibc-shim cell. Upstream Smithay `anvil --winit` (the reference
+compositor, not product code) served the guest on its own Wayland socket. A 1280×720@75,
+240 dpi guest booted with `--gpu-mode glibc-shim`, rendered its display in the anvil window,
+and accepted pointer input. The guest allocated its display buffer with
+`zwp_linux_buffer_params_v1.create_immed(..., 1280, 720, 0x34324241, 0)` — `AB24`
+(`ABGR8888`), modifier `0` (`LINEAR`) — although anvil advertised NVIDIA block-linear
+modifiers; anvil imported and presented it (`wp_presentation_feedback.presented`).
+
+Two gaps were confirmed in the reference compositor, and both are `bdroid-shell` work:
+
+- anvil does not scale the fixed guest surface on window resize; the host window border
+  simply covers the Android content. `display.scale` is the fix.
+- the guest cursor surface follows the host fractional scale (anvil advertises 120), so the
+  pointer grows over the Android area. The shell pins the guest output scale instead.
+
+Open cells: Mesa host (none available) and `angle`/`native` GPU modes (they need the
+`nvidia-prolapse` vendor image; `create --gpu-mode angle` refused the official vendor image).
+They stay verification items, not v0 blockers: v0 consumes the same `AB24`/`LINEAR` path the
+glibc-shim cell proved.
 
 ## Consequences
 

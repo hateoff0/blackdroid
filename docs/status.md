@@ -104,6 +104,14 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
   disposable `refreshcheck` prepared with `--width 1280 --height 720 --density 240 --refresh 75`
   wrote `refresh = 75`, booted with `persist.waydroid.refresh_rate=75`, and `dumpsys display`
   advertised 1280×720 at `fps=75.0` with density 240; the instance was stopped and deleted.
+- S3 shell probe passed for the NVIDIA glibc-shim cell. Upstream Smithay `anvil --winit`
+  served a 1280×720@75, 240 dpi guest on its own Wayland socket; the guest rendered in the
+  anvil window and received pointer input. Its display dmabuf was `AB24` (`ABGR8888`) with
+  modifier `0` (`LINEAR`), imported and presented even though the host advertised NVIDIA
+  block-linear modifiers. The probe confirmed the gap the product shell must close: anvil
+  does not scale the fixed guest surface on resize, and the guest cursor follows the host
+  fractional scale. Mesa and `angle`/`native` cells remain open; evidence is in the
+  gitignored harness logs/screenshot.
 
 ### 2026-11-12
 
