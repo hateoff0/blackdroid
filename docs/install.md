@@ -24,6 +24,44 @@ distro packages, Waydroid, or the NVIDIA host stack. Those are prerequisites.
 Install these with the distribution's package manager. The exact package names differ; the
 names above are the binaries `doctor` looks for.
 
+### Distro package examples
+
+These are starting points, not a portable package map; verify names for your release.
+
+| Need | Arch | Debian/Ubuntu | Fedora |
+|---|---|---|---|
+| LXC | `lxc` | `lxc` | `lxc` |
+| Python, curl, unzip | `python`, `curl`, `unzip` | `python3`, `curl`, `unzip` | `python3`, `curl`, `unzip` |
+| polkit / `pkexec` | `polkit` | `polkitd` (older releases: `policykit-1`) | `polkit` |
+| Wayland session | a compositor, e.g. `plasma-workspace` or `gnome-shell` | the same desktop packages | the same desktop packages |
+| GPU | `mesa` or the NVIDIA driver | the Mesa/NVIDIA packages for the GPU | `mesa-dri-drivers` or the NVIDIA driver |
+| iptables frontend | `iptables-nft`; add `iptables-legacy` when the host needs that frontend | the distro `iptables` package; add the legacy frontend when it is split out | `iptables-nft` |
+| UFW (optional) | `ufw` | `ufw` | `ufw` |
+
+Kernel binder support is not a portable package name. Check it with `bdroid setup --check`;
+when the kernel lacks `CONFIG_ANDROID_BINDER_IPC`, use a kernel or DKMS module that provides
+`binder_linux`/`binderfs`. Waydroid and waydroid-nvidia remain separate upstream installs.
+
+### Remedy index
+
+`bdroid setup --check` and `bdroid doctor` print one remedy per failed check. Use this map when
+the remedy names something your desktop or distro does not provide:
+
+| Check | What to do |
+|---|---|
+| `binder` | boot a kernel with Android binder/binderfs; §1 |
+| `lxc-info`, `lxc-start`, `lxc-attach` | install LXC; §1 |
+| `python3`, `curl`, `unzip` | install the missing tool; §1 |
+| `wayland` | run from a Wayland session, not X11 or a bare SSH shell; §1 |
+| `gpu` | install the GPU driver so `/dev/dri/renderD*` appears; §1 |
+| `runtime-dir`, `systemd-user` | log in through a session with a user systemd manager; §1 |
+| `root-helper` | install polkit/`pkexec`, or run setup from a root shell; §3 |
+| `disk` | free space under `/var/lib/bdroid`; §1 |
+| `firewall` | install an iptables frontend; rootd selects UFW or direct rules; §6 |
+| `waydroid` | install stock Waydroid or an image set explicitly; §1 and §5 |
+| `wdn` | run the waydroid-nvidia installer; not needed for Mesa; §1 |
+| `existing-install` | informational; repeat setup is safe; §3 |
+
 NVIDIA modes additionally need the vendor driver and the waydroid-nvidia host stack (vendor
 image, staged roots for C–F, Venus socket for G). Without it, use Mesa. Mixed NVIDIA modes on
 one host remain a product gap.
@@ -177,7 +215,8 @@ if the host also uses stock Waydroid.
 
 ## Known setup gaps
 
-The setup path is usable on a prepared host, but it is not yet a clean-machine installer. The
-open items — rollback, exact next-command output, `install.sh`, and a clean-host test matrix —
-are tracked as S2–S9 in [`plan/setup-testing.md`](plan/setup-testing.md). Do not document a
-workaround there as a product feature.
+The setup path is usable on a prepared host, but it is not yet a clean-machine installer. This
+guide covers the prerequisite and remedy path (S2); the remaining open items — rollback, exact
+next-command output, `install.sh`, and a clean-host test matrix — are tracked as S4–S9 in
+[`plan/setup-testing.md`](plan/setup-testing.md). Do not document a workaround there as a
+product feature.

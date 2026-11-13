@@ -82,7 +82,7 @@ check and, where it touches the host, live evidence.
 | # | Change | Why it matters | Acceptance |
 |---|---|---|---|
 | S1 | **Landed 2026-11-12:** `bdroid setup --check` / `doctor --preflight`, no writes, `--json` | fail before touching the host; one machine-readable contract for setup, doctor and tests | missing package, kernel feature, Waydroid image, WDN root, disk or socket is named before any file is written |
-| S2 | A clean-host install guide and package remedies | setup is not a package manager; users need the exact prerequisite list and distro examples | `docs/install.md` walks a neutral host from packages to first guest; every setup/doctor remedy links to it |
+| S2 | **Landed 2026-11-13:** a clean-host install guide and package remedies | setup is not a package manager; users need the exact prerequisite list and distro examples | `docs/install.md` walks a neutral host from packages to first guest, gives distro package examples and a remedy index for every setup/doctor check; remedies name the missing package, session or rule |
 | S3 | **Landed 2026-11-12:** firewall backend abstraction and per-bridge rules | DHCP+ICMP without DNS/web is the most misleading first-run failure | rootd detects UFW-nft or direct `iptables` (legacy preferred), installs input `53/udp+tcp`, `67/68`, forward in/out and the mangle checksum rule, publishes `/run/bdroid/firewall.json`, and refuses a start whose set is incomplete; `doctor` names a missing group per running instance. Fake-boundary tests cover both backends, legacy preference, status roundtrip and a corrupt status replacement. Live: removing the UFW rules left a guest with DHCP/ICMP but no DNS or HTTP; installing them fixed DNS and HTTP/HTTPS behind UFW-nft, and the same passed behind direct `iptables-legacy`; the final live check was 27/27. The product rootd start path still needs the S9 clean-host matrix |
 | S4 | Setup journal, `--dry-run`, rollback on failure | partial units/allowlist are hard to diagnose and re-run | every created file is listed; a mid-run failure restores the prior state; repeat setup is a no-op |
 | S5 | Activation is part of the result | "setup: ok" with an inactive rootd is a false success | non-zero exit or a copyable `doctor`/`systemctl` next step when rootd or the user daemon is inactive; `--json` carries it |
@@ -91,7 +91,7 @@ check and, where it touches the host, live evidence.
 | S8 | Root helper consistency | `pkexec` works without a TTY; docs and remedies say `sudo` | one documented entry point (`bdroid setup`, pkexec by default); `sudo` remains supported; tests cover both uid sources |
 | S9 | Clean-host matrix | setup is currently live-tested only on an already-working host | VM/container matrix: no Waydroid, stock Waydroid, UFW-nft, iptables-legacy, no NVIDIA, NVIDIA; setup twice; injected failure; plain and `--purge` uninstall |
 
-S1 and S3 have landed; a first-run failure behind them should be treated as a prerequisite bug,
+S1–S3 have landed; a first-run failure behind them should be treated as a prerequisite bug,
 not as an instance bug, and the raw logs belong in the evidence directory.
 
 ## Setup steps

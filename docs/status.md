@@ -46,6 +46,8 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
   WDN assets, and the existing install state. Text and `--json` output; only a required miss
   exits non-zero. Live on the development host: all 14 required checks passed, stock Waydroid
   and the glibc-shim root were reported as info, no files were written.
+- S2 clean-host guide: `docs/install.md` now has distro package examples and a remedy index
+  covering every preflight/doctor check; this is documentation only.
 - S3 firewall backends landed and live-checked.
   `bdroid-core` selects UFW's `ufw-before-input`/`ufw-before-forward` when UFW is active and a
   frontend can list them, otherwise direct `INPUT`/`FORWARD` with `iptables-legacy` preferred.
@@ -326,7 +328,7 @@ Fake-boundary evidence still covers runtime/image hash failures, tamper refusal,
 | Runtime defaults | per-instance binding; user default (`runtime default`); rootd bootstrap fallback; `runtime list` shows default/instances | live running-container switch not exercised |
 | Images | official catalog, per-instance binding, disk preflight for install/downloads | older-build selection, mixed A/B + C–G, live vendor matrix |
 | Translator | libndk live install/verify/remove | libhoudini live, auto-verify after boot, size/hash hardening |
-| Setup | units/allowlist/dirs, udmabuf udev rule, user-unit activation, rootd activation, read-only `setup --check` preflight, firewall backend report | clean-host bootstrap, rollback/next commands, `install.sh`/packaged binaries |
+| Setup | units/allowlist/dirs, udmabuf udev rule, user-unit activation, rootd activation, read-only `setup --check` preflight, firewall backend report, clean-host prerequisite/remedy guide | clean-host bootstrap, rollback/next commands, `install.sh`/packaged binaries |
 | Lifecycle | start/session/stop, `delete [--force]` (container, bridge/firewall, binderfs, D-Bus policy, tree, user data), stale cleanup | no product soak runner; the harness soak is the executable spec |
 | State | in-memory daemon map + rootd status/lxc | persistence and crash adoption |
 | Logging | phase logs + 8 MiB rotation | JSONL, `bdroid logs`, correlation IDs, argv/exit/duration |

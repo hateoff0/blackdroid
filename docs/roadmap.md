@@ -167,11 +167,11 @@ binaries removed, data preserved) and restore. The udmabuf udev rule is written 
 removed by uninstall (rule syntax checked with `udevadm verify`; live activation after a real
 `setup` not yet run; and `bdroidd` is enabled for user sessions through an
 `/etc/systemd/user/default.target.wants` symlink). Pending: clean-host bootstrap, packaged
-binaries/`install.sh`, setup rollback/next commands, `uninstall --purge` live. A
-development-host guest run verified DNS/HTTP/HTTPS behind UFW-nft and direct
-`iptables-legacy`; the rootd start path still needs the S9 matrix. The no-write preflight
-(`setup --check` / `doctor --preflight`) and the firewall backend selection/per-bridge rules
-landed; the live-bench findings and the S1–S9 hardening list are in
+binaries/`install.sh`, setup rollback/next commands, `uninstall --purge` live. The
+prerequisite/package guide landed (S2). A development-host guest run verified DNS/HTTP/HTTPS
+behind UFW-nft and direct `iptables-legacy`; the rootd start path still needs the S9 matrix.
+The no-write preflight (`setup --check` / `doctor --preflight`) and the firewall backend
+selection/per-bridge rules landed; the live-bench findings and the S1–S9 hardening list are in
 [`plan/setup-testing.md`](plan/setup-testing.md).
 
 **Goal.** Clean machine → `bdroid setup` → runtime/image → create/start/session/ADB, and a
