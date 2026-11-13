@@ -176,7 +176,9 @@ the setup result now fails on an inactive rootd and prints the remaining first-r
 (S5/S6), setup writes are journaled with `--dry-run` and reverse-order rollback (S4), and
 `bdroid setup` is the single documented pkexec entry point (S8). A
 development-host guest run verified DNS/HTTP/HTTPS behind UFW-nft and direct
-`iptables-legacy`; the rootd start path still needs the S9 matrix. The no-write preflight
+`iptables-legacy`; the product rootd start path is live on the development host
+(runtime-bound create → start/session → DNS and HTTP/HTTPS 200 behind UFW-nft). The no-write
+preflight
 (`setup --check` / `doctor --preflight`) and the firewall backend selection/per-bridge rules
 landed; the live-bench findings and the S1–S9 hardening list are in
 [`plan/setup-testing.md`](plan/setup-testing.md).
@@ -198,7 +200,7 @@ Work:
   `53/udp+tcp`, `67/68` and route in/out per bridge at container start, publish the rule
   status for `doctor`, and refuse a start whose rules are incomplete; no warning-and-skip.
   Guest DNS/HTTP/HTTPS passed behind UFW-nft and direct `iptables-legacy`; the product rootd
-  start path awaits S9;
+  start path is live too (runtime-bound create → start/session → DNS and HTTP/HTTPS 200);
 - first-run output (landed): print the exact `runtime install`, `image download|install`,
   `image use`, `create`, `start` and `session` commands, omitting satisfied steps; non-zero
   exit when activation failed;

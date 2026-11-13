@@ -17,16 +17,13 @@ impl RootdServer {
     ) -> Result<Runtime, bdroid_core::CoreError> {
         if let Some(id) = &config.runtime_id {
             let manifest = bdroid_core::load_runtime_manifest(&self.runtimes_dir, id)?;
-            let images = self
-                .runtime
-                .as_ref()
-                .map(|runtime| runtime.images.clone())
-                .unwrap_or_default();
             return Ok(Runtime {
                 id: Some(id.clone()),
                 python: PathBuf::from(manifest.python),
                 waydroid: self.runtimes_dir.join(id).join(&manifest.entry),
-                images,
+                // A runtime-bound instance seeds its cfg from the setup-owned image base,
+                // not from the optional `[runtime]` bootstrap (which may be absent).
+                images: self.images_dir.clone(),
             });
         }
         if let Some(legacy) = &config.runtime {
@@ -275,5 +272,30 @@ mod tests {
         assert!(response.error.is_none(), "{response:?}");
         let record = bdroid_core::load_instance(&home, "gaming").unwrap();
         assert_eq!(record.config.runtime_id.as_deref(), Some("runtime-a"));
+    }
+
+    #[test]
+    fn runtime_bound_instance_uses_the_image_base_without_a_bootstrap_runtime() {
+        let dir = tempfile::tempdir().unwrap();
+        let runtimes = dir.path().join("runtimes");
+        let images = dir.path().join("images");
+        std::fs::create_dir_all(&images).unwrap();
+        for name in ["system.img", "vendor.img"] {
+            std::fs::write(images.join(name), b"img").unwrap();
+        }
+        let bundle = write_bundle(dir.path(), "runtime-a", false);
+        install_runtime(&bundle, &runtimes).unwrap();
+        let server = RootdServer::new(
+            dir.path().join("home"),
+            dir.path().join("run/rootd.sock"),
+            vec![1000],
+        )
+        .with_runtimes_dir(runtimes)
+        .with_images_dir(images.clone());
+        let mut cfg =
+            bdroid_core::default_config(&bdroid_core::InstanceName::new("gaming").unwrap());
+        cfg.runtime_id = Some("runtime-a".to_owned());
+        let runtime = server.runtime_for_config(&cfg).unwrap();
+        assert_eq!(runtime.images, images);
     }
 }

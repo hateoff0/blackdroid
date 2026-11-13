@@ -42,10 +42,14 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
   `failed`, previous install restored, services stayed active), plain uninstall (both services
   disabled/stopped; units, allowlist, binaries, CLI, udev rule and both enable symlinks removed;
   data preserved) and `--purge` (data removed, services inactive), followed by a recovery
-  setup/doctor. Open: no-Waydroid, no-NVIDIA and iptables-legacy-first-install cells, and the
-  product rootd start path. The first install also exposed that doctor failed an absent
-  `local-a13` set, which setup never creates; an absent set is now optional and a present but
-  broken one still fails.
+  setup/doctor. The product start path is now live on the same host: a runtime-bound instance
+  was created, `start` spawned the supervisor, `session` brought up `waydroid-live1`, and the
+  booted guest resolved DNS and fetched HTTP/HTTPS 200 behind UFW-nft (`doctor` reported one
+  verified bridge). That run also found and fixed a create blocker: without an optional
+  `[runtime]` bootstrap, the rootd image check used an empty path instead of the setup image
+  base. Open: no-Waydroid, no-NVIDIA and iptables-legacy-first-install cells. The first install
+  also exposed that doctor failed an absent `local-a13` set, which setup never creates; an
+  absent set is now optional and a present but broken one still fails.
 - S8 root-helper consistency landed. `bdroid setup` is the documented entry point: the CLI
   re-execs through `pkexec` when not root, and `sudo bdroid setup` is still supported through
   `SUDO_UID`. `invoking_uid` is unit-tested for both sources (pkexec first, an invalid value
@@ -106,8 +110,10 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
   preference, status roundtrip/schema/permissions, corrupt-status replacement and the
   lifecycle refusal path. A development-host run installed the same rule set in the UFW
   before-chains (UFW active on nft) and in direct `iptables-legacy`; the guest resolved DNS
-  and fetched HTTP/HTTPS in both modes, and the final live check reported 27/27. The rootd
-  start path itself still has fake-boundary coverage until the S9 clean-host matrix.
+  and fetched HTTP/HTTPS in both modes, and the final live check reported 27/27. The product
+  rootd start path is live too: a runtime-bound guest booted through `bdroid start` /
+  `bdroid session` and returned DNS, HTTP 200 and HTTPS 200 behind UFW-nft, with the firewall
+  status naming the verified bridge.
 
 ### 2026-11-06
 
