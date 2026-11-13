@@ -350,6 +350,9 @@ enum ImageCommand {
         variant: Option<String>,
         #[arg(long)]
         arch: Option<String>,
+        /// OTA base: an https:// mirror or a local file:// tree.
+        #[arg(long, value_name = "URL")]
+        base_url: Option<String>,
     },
     Download {
         #[arg(long, default_value = "13")]
@@ -360,6 +363,9 @@ enum ImageCommand {
         vendor: String,
         #[arg(long)]
         arch: Option<String>,
+        /// OTA base: an https:// mirror or a local file:// tree.
+        #[arg(long, value_name = "URL")]
+        base_url: Option<String>,
     },
     Install {
         bundle: Option<PathBuf>,
@@ -374,6 +380,9 @@ enum ImageCommand {
         vendor_type: String,
         #[arg(long)]
         arch: Option<String>,
+        /// OTA base: an https:// mirror or a local file:// tree.
+        #[arg(long, value_name = "URL")]
+        base_url: Option<String>,
     },
     Remove {
         id: String,
@@ -609,8 +618,17 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
                     android_version,
                     variant,
                     arch,
+                    base_url,
                 },
-        } => list_image_catalog(&socket, installed, android_version, variant, arch, cli.json),
+        } => list_image_catalog(
+            &socket,
+            installed,
+            android_version,
+            variant,
+            arch,
+            base_url,
+            cli.json,
+        ),
         CliCommand::Image {
             command:
                 ImageCommand::Download {
@@ -618,8 +636,17 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
                     variant,
                     vendor,
                     arch,
+                    base_url,
                 },
-        } => download_official_image(&socket, &android_version, &variant, &vendor, arch, cli.json),
+        } => download_official_image(
+            &socket,
+            &android_version,
+            &variant,
+            &vendor,
+            arch,
+            base_url,
+            cli.json,
+        ),
         CliCommand::Image {
             command:
                 ImageCommand::Install {
@@ -629,6 +656,7 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
                     system_type,
                     vendor_type,
                     arch,
+                    base_url,
                 },
         } => install_image(
             &socket,
@@ -639,6 +667,7 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
                 system_type,
                 vendor_type,
                 arch,
+                base_url,
             },
             cli.json,
         ),

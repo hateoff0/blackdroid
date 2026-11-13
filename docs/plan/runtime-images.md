@@ -94,8 +94,10 @@ images/<id>/
   the images filesystem; daemon downloads check manifest/archive sizes on the cache filesystem.
 - CLI `image list` shows the official catalog and installed state; `image download
   --android-version 13 --variant gapps` downloads and installs; `--url` installs any zip.
-- Private downloader: `https://`/`file://`, `curl` resume, size limit and sha256; CLI
-  `image install --url`. Older-build selection is pending. Rootd never has network.
+- Private downloader: `https://`/`file://`, a stable partial cache with `curl` resume, size
+  limit and sha256; `--base-url` selects an `https://` mirror or a local `file://` OTA tree,
+  and `image install <bundle>` is the fully offline path. Older-build selection is pending.
+  Rootd never has network.
 - Remove unused image; in-use/runtime-required images are refused. The current live host has
   one image bundle, so mixed A/B + C–G acceptance is not represented.
 

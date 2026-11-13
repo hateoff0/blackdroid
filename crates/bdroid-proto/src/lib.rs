@@ -574,6 +574,9 @@ pub struct ImageCatalogParams {
     pub android_version: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub arch: Option<String>,
+    /// OTA base: `https://` mirror or a local `file://` tree. Defaults to the public OTA.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -602,6 +605,9 @@ pub struct ImageDownloadOfficialParams {
     pub system_type: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vendor_type: Option<String>,
+    /// OTA base: `https://` mirror or a local `file://` tree. Defaults to the public OTA.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

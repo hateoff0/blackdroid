@@ -111,8 +111,9 @@ live image-binding validation.
 runtime-requirement and start-time checks implemented and live-tested with three instances.
 Static guest IP is rootd-owned. Disk preflight is implemented for local `image.install`
 (actual file sizes on the images filesystem) and for daemon downloads (manifest/archive sizes
-on the cache filesystem). Still pending: older-build selection, full capability resolution,
-mixed A/B + C–G.
+on the cache filesystem). Downloads resume from a stable partial cache and accept an
+`https://` mirror or `file://` OTA tree with `--base-url`; a local bundle installs offline.
+Still pending: older-build selection, full capability resolution, mixed A/B + C–G.
 
 **Goal.** Pick the right system/vendor pair per instance, so modes stop sharing one vendor
 image.
@@ -126,7 +127,8 @@ Work:
   before binding and before start;
 - A/B → NVIDIA vendor; C–G → official; M → official; mixed per-instance path for A/B + C–G;
 - official OTA metadata (`https://ota.waydro.id`), system/vendor zip verification and assembly;
-- downloader in `bdroidd` (HTTPS/file, resume, size limit, sha256), admin `image.install`;
+- downloader in `bdroidd` (HTTPS/file, stable partial cache with resume, size limit, sha256,
+  `--base-url` mirror/offline tree), admin `image.install`;
 - disk-space preflight (landed); remove unused image; broken image binding in `ls`.
 
 Acceptance:

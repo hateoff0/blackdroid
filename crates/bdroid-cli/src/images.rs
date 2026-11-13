@@ -13,6 +13,7 @@ pub(crate) fn download_official_image(
     variant: &str,
     vendor: &str,
     arch: Option<String>,
+    base_url: Option<String>,
     json: bool,
 ) -> Result<ExitCode, Box<dyn std::error::Error>> {
     let system_type = match variant.to_ascii_lowercase().as_str() {
@@ -26,6 +27,7 @@ pub(crate) fn download_official_image(
         arch,
         system_type: Some(system_type.to_owned()),
         vendor_type: Some(vendor.to_owned()),
+        base: base_url,
     })?;
     if json {
         println!("{}", serde_json::to_string_pretty(&result)?);
@@ -42,6 +44,7 @@ pub(crate) struct ImageInstallOptions {
     pub(crate) system_type: String,
     pub(crate) vendor_type: String,
     pub(crate) arch: Option<String>,
+    pub(crate) base_url: Option<String>,
 }
 
 pub(crate) fn install_image(
@@ -56,9 +59,13 @@ pub(crate) fn install_image(
         system_type,
         vendor_type,
         arch,
+        base_url,
     } = options;
     if official && (bundle.is_some() || url.is_some()) {
         return Err("pass --official, a bundle path, or --url, not several".into());
+    }
+    if base_url.is_some() && !official {
+        return Err("--base-url needs --official; a local bundle already works offline".into());
     }
     let result = if let Some(url) = url {
         let mut client = Client::connect(socket)?;
@@ -70,6 +77,7 @@ pub(crate) fn install_image(
             arch,
             system_type: Some(system_type),
             vendor_type: Some(vendor_type),
+            base: base_url,
         })?
     } else if let Some(bundle) = bundle {
         let path = bundle.display().to_string();
@@ -115,6 +123,7 @@ pub(crate) fn list_image_catalog(
     android_version: Option<String>,
     variant: Option<String>,
     arch: Option<String>,
+    base_url: Option<String>,
     json: bool,
 ) -> Result<ExitCode, Box<dyn std::error::Error>> {
     let mut client = Client::connect(socket)?;
@@ -128,6 +137,7 @@ pub(crate) fn list_image_catalog(
     let catalog = client.list_official_images(bdroid_proto::ImageCatalogParams {
         android_version,
         arch,
+        base: base_url,
     })?;
     let wanted = variant.map(|value| value.to_ascii_uppercase());
     let mut rows = Vec::new();

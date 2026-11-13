@@ -18,7 +18,7 @@
 | ADB | per-instance server on a port allocated while the instance runs (5555–5599) and released on stop, `--no-adb`, static guest IP via rootd, automatic key staging, `-s <ip>:5555`, install/uninstall/shell | rootd + daemon + CLI |
 | Translators | default `none`; on-demand libndk/libhoudini or local source; props in `waydroid.cfg` **and** `waydroid_base.prop`; verify ABI; remove | rootd + daemon + CLI |
 | Runtime registry | admin install/remove with hashes/atomic staging, list, per-instance `use`/`rollback` | rootd + daemon + CLI |
-| Images | official OTA catalog/list/download, local/URL bundle install, remove, per-instance view/`images_path`, runtime-requirement checks | rootd + daemon + CLI |
+| Images | official OTA catalog/list/download, `--base-url` mirror or `file://` offline tree, local/URL bundle install, remove, per-instance view/`images_path`, runtime-requirement checks | rootd + daemon + CLI |
 | Logging | rootd phase log, per-instance `init.log`, daemon/session log rotation at 8 MiB | rootd + daemon |
 
 ## Live evidence
@@ -28,6 +28,14 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
 
 ### 2026-11-13
 
+- S7 download/offline path landed. Downloads now write to a stable `.partial/<id>` cache,
+  resume with `curl -C -`, and are size-checked and hashed before they replace a cached image;
+  a failed transfer keeps the partial and the old cache, while a hash/size mismatch removes
+  the partial. `--base-url` accepts an `https://` mirror or a `file://` OTA tree for
+  `image list/download` and `image install --official`; a local bundle remains the offline
+  path. DNS/HTTP/timeout/resume failures carry a remedy and the CLI prints the daemon hint.
+  Live on a disposable daemon: a `file://` mirror listed both A13 variants, a 6-byte partial
+  resumed to the source hash, and a missing file kept its partial with the resume hint.
 - S9 clean-host matrix is partially live-verified on a stock Waydroid + UFW-nft + NVIDIA host:
   a real first install (journal `ok`, both services active, doctor `ok`), repeat setup (only the
   rebuilt CLI binary and the firewall note), an injected missing daemon source (exit 1, journal
@@ -365,7 +373,7 @@ Fake-boundary evidence still covers runtime/image hash failures, tamper refusal,
 | Area | Current state | Gap |
 |---|---|---|
 | Runtime defaults | per-instance binding; user default (`runtime default`); rootd bootstrap fallback; `runtime list` shows default/instances | live running-container switch not exercised |
-| Images | official catalog, per-instance binding, disk preflight for install/downloads | older-build selection, mixed A/B + C–G, live vendor matrix |
+| Images | official catalog and `--base-url` mirror/offline tree, resumable downloads, per-instance binding, disk preflight for install/downloads | older-build selection, mixed A/B + C–G, live vendor matrix |
 | Translator | libndk live install/verify/remove | libhoudini live, auto-verify after boot, size/hash hardening |
 | Setup | units/allowlist/dirs, udmabuf udev rule, user-unit activation, rootd activation with a non-zero exit, first-run `next:` commands, read-only `setup --check` preflight, journaled `setup --dry-run` and rollback, firewall backend report, clean-host prerequisite/remedy guide; live first install, repeat, failed run and plain/`--purge` uninstall on one host shape | no-Waydroid, no-NVIDIA and iptables-legacy-first-install cells, `install.sh`/packaged binaries |
 | Lifecycle | start/session/stop, `delete [--force]` (container, bridge/firewall, binderfs, D-Bus policy, tree, user data), stale cleanup | no product soak runner; the harness soak is the executable spec |

@@ -15,6 +15,7 @@
 )]
 
 mod adb;
+mod download;
 mod images;
 mod instance;
 mod ipc;

@@ -47,7 +47,10 @@ impl fmt::Display for ClientError {
             Self::Io(e) => write!(f, "{e}"),
             Self::Json(e) => write!(f, "invalid daemon response: {e}"),
             Self::Protocol(e) => write!(f, "{e}"),
-            Self::Rpc(e) => write!(f, "{}", e.message),
+            Self::Rpc(e) => match &e.hint {
+                Some(hint) => write!(f, "{} (hint: {hint})", e.message),
+                None => write!(f, "{}", e.message),
+            },
         }
     }
 }
@@ -439,6 +442,17 @@ mod tests {
     use std::io::{BufRead, BufReader, Write};
     use std::os::unix::net::UnixListener;
     use std::thread;
+
+    #[test]
+    fn a_daemon_hint_is_shown_after_the_message() {
+        let error = ClientError::Rpc(
+            RpcError::new(ErrorKind::Precondition, "download failed").with_hint("re-run to resume"),
+        );
+        assert_eq!(
+            error.to_string(),
+            "download failed (hint: re-run to resume)"
+        );
+    }
 
     #[test]
     fn handshake_then_status_and_list() {

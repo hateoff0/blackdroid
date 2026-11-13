@@ -191,6 +191,20 @@ bdroid runtime install ./bundle
 bdroid image install ./image-bundle
 ```
 
+To use a mirror or an offline OTA tree, pass `--base-url` with an `https://` mirror or a
+`file://` directory laid out like the upstream OTA (`system/lineage/waydroid_<arch>/` and
+`vendor/waydroid_<arch>/`):
+
+```sh
+bdroid image list --base-url file:///srv/waydroid-ota
+bdroid image download --android-version 13 --variant gapps --base-url https://mirror.example/ota
+```
+
+An interrupted download keeps its partial files in the daemon cache and the same command
+resumes it. A failed transfer does not replace an already cached image; a hash or size
+mismatch discards the partial set and names the source problem. Network failures print a
+remedy instead of falling back to another source.
+
 `bdroid image list` shows the catalog and installed state. The runtime's required image set must
 be installed before `image use` is accepted.
 
@@ -244,14 +258,14 @@ bdroid uninstall          # removes owned units, allowlist, binaries; keeps /var
 bdroid uninstall --purge  # also removes runtimes, images and instances
 ```
 
-Plain uninstall is live-tested; `--purge` is not. Review the printed actions before confirming
+Plain uninstall and `--purge` are live-tested. Review the printed actions before confirming
 if the host also uses stock Waydroid.
 
 ## Known setup gaps
 
 The setup path is usable on a prepared host, but it is not yet a clean-machine installer. This
 guide covers the prerequisite and remedy path (S2), the activation/first-run result (S5–S6),
-and the journal/dry-run/rollback behavior (S4); the remaining open items — download/offline
-preflight, `install.sh`, and a clean-host test matrix — are tracked as S7–S9 in
-[`plan/setup-testing.md`](plan/setup-testing.md). Do not document a workaround there as a
-product feature.
+the journal/dry-run/rollback behavior (S4), and the download/mirror/offline path (S7); the
+remaining open items — `install.sh` and the remaining clean-host matrix cells — are tracked
+as S9 in [`plan/setup-testing.md`](plan/setup-testing.md). Do not document a workaround there
+as a product feature.
