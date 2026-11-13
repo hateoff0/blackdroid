@@ -139,7 +139,19 @@ mod tests {
         let mut permissions = std::fs::metadata(&path).unwrap().permissions();
         permissions.set_mode(0o755);
         std::fs::set_permissions(&path, permissions).unwrap();
-        path
+        // Another test may fork while the script is being written; the child inherits the
+        // write fd and exec then fails with ETXTBSY until it execs. Warm the script up with a
+        // retry so the activation calls below are deterministic.
+        for _ in 0..100 {
+            match Command::new(&path).arg("warm-up").output() {
+                Ok(_) => return path,
+                Err(error) if error.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                    sleep(Duration::from_millis(10));
+                }
+                Err(error) => panic!("cannot execute the fake systemctl: {error}"),
+            }
+        }
+        panic!("the fake systemctl stayed busy: {}", path.display());
     }
 
     fn write_instance(home: &Path, name: &str) {
