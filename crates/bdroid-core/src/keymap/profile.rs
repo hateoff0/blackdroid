@@ -20,7 +20,7 @@ use crate::error::CoreError;
 mod diagnostics;
 mod fps;
 pub use diagnostics::KeymapDiagnostic;
-pub use fps::{FpsDualStrategy, FpsInteraction, FpsMapping, FpsTouchMode};
+pub use fps::{FpsDualStrategy, FpsInteraction, FpsMapping, FpsPointer, FpsTouchMode};
 
 /// scrcpy-mask's default profile version, used by `bdroid keymap init`.
 pub const KEYMAP_VERSION: &str = "0.0.1";
@@ -309,6 +309,13 @@ pub struct KeymapProfile {
 }
 
 impl KeymapProfile {
+    /// True when any FPS mapping asks for the native relative pointer.
+    pub fn uses_mouse_fps(&self) -> bool {
+        self.mappings
+            .iter()
+            .any(|mapping| matches!(mapping, Mapping::Fps(fps) if fps.pointer == FpsPointer::Mouse))
+    }
+
     /// An empty profile in scrcpy-mask's shape, for `bdroid keymap init`.
     pub fn empty(width: u32, height: u32) -> Self {
         Self {

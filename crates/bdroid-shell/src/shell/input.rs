@@ -7,7 +7,7 @@
 
 use std::time::Instant;
 
-use bdroid_core::keymap::InputId;
+use bdroid_core::keymap::{FpsPointer, InputId};
 use smithay::{
     backend::{
         input::{
@@ -86,6 +86,9 @@ impl Shell {
                 .is_some_and(|keymap| keymap.wants_pointer_lock())
         {
             self.pending_motion = (0.0, 0.0);
+            if let Some(pointer) = self.pointer.as_mut() {
+                pointer.release_buttons();
+            }
             if let Some(keymap) = self.keymap.as_mut() {
                 keymap.exit_fps();
             }
@@ -181,6 +184,12 @@ impl Shell {
                     ButtonState::Released => keymap.release(input, Instant::now()),
                 }
                 self.flush_keymap();
+                return;
+            }
+            if keymap.fps_pointer() == Some(FpsPointer::Mouse) {
+                if let Some(pointer) = self.pointer.as_mut() {
+                    pointer.set_button(button, button_state == ButtonState::Pressed);
+                }
                 return;
             }
             if keymap.wants_pointer_lock() {
@@ -394,6 +403,12 @@ impl Shell {
                 }
             }
         } else {
+            // A button held when the look toggle turns off would otherwise stay
+            // pressed in the guest: the next physical release arrives while mouse
+            // FPS is inactive and is not routed to the helper.
+            if let Some(pointer) = self.pointer.as_mut() {
+                pointer.release_buttons();
+            }
             let _ = window.set_cursor_grab(smithay::reexports::winit::window::CursorGrabMode::None);
             window.set_cursor_visible(true);
             self.pointer_locked = false;
@@ -405,11 +420,23 @@ impl Shell {
     /// per frame.
     pub(super) fn tick_keymap(&mut self) {
         let motion = std::mem::take(&mut self.pending_motion);
+        let mouse =
+            self.keymap.as_ref().and_then(|keymap| keymap.fps_pointer()) == Some(FpsPointer::Mouse);
+        if motion != (0.0, 0.0) {
+            if mouse {
+                let delta = self
+                    .keymap
+                    .as_ref()
+                    .and_then(|keymap| keymap.mouse_delta(motion.0, motion.1));
+                if let (Some(delta), Some(pointer)) = (delta, self.pointer.as_mut()) {
+                    pointer.report(delta.0, delta.1);
+                }
+            } else if let Some(keymap) = self.keymap.as_mut() {
+                keymap.relative_motion(motion.0, motion.1, Instant::now());
+            }
+        }
         let commands = match self.keymap.as_mut() {
             Some(keymap) => {
-                if motion != (0.0, 0.0) {
-                    keymap.relative_motion(motion.0, motion.1, Instant::now());
-                }
                 keymap.tick(Instant::now());
                 keymap.drain()
             }
@@ -424,6 +451,9 @@ impl Shell {
     /// Focus loss: lift every synthesized touch so the guest cannot see a stuck finger.
     pub(super) fn release_keymap(&mut self) {
         self.pending_motion = (0.0, 0.0);
+        if let Some(pointer) = self.pointer.as_mut() {
+            pointer.release_buttons();
+        }
         if let Some(keymap) = self.keymap.as_mut() {
             keymap.release_all();
         }

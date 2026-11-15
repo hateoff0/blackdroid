@@ -53,7 +53,7 @@ pub use instance::{
 pub use paths::{
     NVIDIA_GLIBC_SHIM, NVIDIA_GUEST, VENUS_SOCKET, ensure_disk_space, ensure_private_dir,
     firewall_status_path, free_space, home, instance_dir, instance_file, instances_dir,
-    runtime_dir, runtime_instance_dir, socket_path,
+    pointer_socket_path, runtime_dir, runtime_instance_dir, socket_path,
 };
 pub use runtime::{
     RUNTIME_SCHEMA_VERSION, RuntimeManifest, RuntimeManifestResult, RuntimePatchSet, RuntimeWdn,

@@ -17,6 +17,9 @@ NoNewPrivileges=yes
 # ProtectSystem/PrivateTmp namespace hides those mounts from the user session.
 RuntimeDirectory=bdroid
 RuntimeDirectoryMode=0755
+# The pointer helper survives a rootd restart; keep its pid and socket so the new
+# rootd can re-adopt it and container.stop can still stop it.
+RuntimeDirectoryPreserve=yes
 StateDirectory=bdroid
 StateDirectoryMode=0755
 

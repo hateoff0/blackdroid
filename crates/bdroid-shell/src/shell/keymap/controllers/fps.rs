@@ -7,7 +7,7 @@
 
 use std::time::{Duration, Instant};
 
-use bdroid_core::keymap::{FpsDualStrategy, FpsMapping, FpsTouchMode};
+use bdroid_core::keymap::{FpsDualStrategy, FpsMapping, FpsPointer, FpsTouchMode};
 
 use super::super::{FpsState, PendingFpsRelease, Scale, State, TouchCommand};
 use super::slot;
@@ -23,14 +23,17 @@ pub(crate) fn enter_fps(mapping: &FpsMapping, scale: &Scale, state: &mut State) 
         }
         _ => (None, FpsTouchMode::Single { interval: 0 }),
     };
-    state.emit(TouchCommand::Down {
-        slot: active,
-        position: center,
-    });
+    if mapping.pointer == FpsPointer::Touch {
+        state.emit(TouchCommand::Down {
+            slot: active,
+            position: center,
+        });
+    }
     state.fps = Some(FpsState {
         slot: active,
         other_slot,
         touch_mode,
+        pointer: mapping.pointer,
         pending: None,
         recenter: mapping.recenter,
         center,
@@ -47,6 +50,9 @@ pub(crate) fn enter_fps(mapping: &FpsMapping, scale: &Scale, state: &mut State) 
 
 pub(crate) fn exit_fps(state: &mut State) {
     if let Some(fps) = state.fps.take() {
+        if fps.pointer == FpsPointer::Mouse {
+            return;
+        }
         if let Some(pending) = fps.pending {
             state.emit(TouchCommand::Up {
                 slot: pending.old_slot,
@@ -57,7 +63,7 @@ pub(crate) fn exit_fps(state: &mut State) {
 }
 
 pub(crate) fn apply_relative_motion(state: &mut State, delta_x: f64, delta_y: f64, now: Instant) {
-    let Some(mut fps) = state.fps else {
+    let Some(mut fps) = state.fps.filter(|fps| fps.pointer == FpsPointer::Touch) else {
         return;
     };
     let delta = (
@@ -91,7 +97,7 @@ pub(crate) fn apply_relative_motion(state: &mut State, delta_x: f64, delta_y: f6
 }
 
 pub(crate) fn release_fps_pending(state: &mut State, now: Instant) {
-    let Some(mut fps) = state.fps else {
+    let Some(mut fps) = state.fps.filter(|fps| fps.pointer == FpsPointer::Touch) else {
         return;
     };
     let Some(pending) = fps.pending else {

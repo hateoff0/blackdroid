@@ -27,6 +27,7 @@ mod instance;
 mod ipc;
 mod lifecycle;
 mod network;
+mod pointer;
 mod runtime;
 mod server;
 mod setup;

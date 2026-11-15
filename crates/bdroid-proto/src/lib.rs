@@ -247,6 +247,10 @@ pub struct PrepareInstanceResult {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InstanceOpParams {
     pub name: String,
+    /// Start the per-instance relative-pointer helper; set by the daemon from
+    /// the instance keymap, never by an unprivileged caller.
+    #[serde(default)]
+    pub pointer: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

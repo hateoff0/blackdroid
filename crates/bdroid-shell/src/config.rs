@@ -30,6 +30,9 @@ pub struct Args {
     /// scrcpy-mask JSON profile; bound keys and buttons become guest touches.
     #[arg(long)]
     pub keymap: Option<PathBuf>,
+    /// Per-instance relative-pointer socket from bdroid-rootd.
+    #[arg(long)]
+    pub pointer_socket: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]

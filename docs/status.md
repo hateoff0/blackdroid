@@ -1,6 +1,6 @@
 # Implementation status
 
-> Snapshot: 2026-11-15 · `main`. This page is the only implementation-status claim. Target
+> Snapshot: 2026-11-16 · `main`. This page is the only implementation-status claim. Target
 > contract: [`architecture.md`](architecture.md); plan: [`roadmap.md`](roadmap.md); budgets:
 > [`development.md`](development.md). Decisions: [`adr/`](adr/).
 
@@ -10,7 +10,7 @@
 |---|---|---|
 | CLI | `doctor`, `daemon status`, `config`, `create`, `start`, `session`, `stop`, `ls`, `adb …`, `translator …`, `runtime …`, `image list/download/install/remove/use`, `keymap path/show/validate/init`, `setup`, `uninstall` | `crates/bdroid-cli` |
 | Daemon | JSON-RPC/NDJSON over UDS, hello-first, instance list, live state, runtime/image listing and selection, per-instance runtime resolution, ADB serial selection, translator | `crates/bdroidd` |
-| Root service | uid allowlist (`SO_PEERCRED`), instance prepare, container start/stop/status, guest network (DHCP lease, static fallback, per-bridge DHCP/DNS/forward firewall rules with UFW/direct backend selection), runtime/image binding and use, install preflight (tree version + required feature IDs or legacy markers, duplicate-id policy), DBus policy, translator apply/remove, ADB key staging, stale-process cleanup | `crates/bdroid-rootd` |
+| Root service | uid allowlist (`SO_PEERCRED`), instance prepare, container start/stop/status, guest network (DHCP lease, static fallback, per-bridge DHCP/DNS/forward firewall rules with UFW/direct backend selection), runtime/image binding and use, install preflight (tree version + required feature IDs or legacy markers, duplicate-id policy), DBus policy, translator apply/remove, ADB key staging, relative-pointer helper lifecycle, stale-process cleanup | `crates/bdroid-rootd` + `bdroid-pointer` |
 | Protocol | JSON-RPC envelope, stable error kinds, instance/runtime/image/translator/ADB DTOs | `crates/bdroid-proto` |
 | Core | paths, instance names, `instance.toml` schema 2, registry, runtime/image manifests, scrcpy-mask keymap profiles and bindings | `crates/bdroid-core` |
 | Client | sync NDJSON client with socket-startup retry | `crates/bdroid-client` |
@@ -19,13 +19,38 @@
 | Translators | default `none`; on-demand libndk/libhoudini or local source; props in `waydroid.cfg` **and** `waydroid_base.prop`; verify ABI; remove | rootd + daemon + CLI |
 | Runtime registry | admin install/remove with hashes/atomic staging, list, per-instance `use`/`rollback` | rootd + daemon + CLI |
 | Images | official OTA catalog/list/download, `--base-url` mirror or `file://` offline tree, local/URL bundle install, remove, per-instance view/`images_path`, runtime-requirement checks | rootd + daemon + CLI |
-| Shell | per-instance Smithay compositor (`display.mode=shell`), fixed guest output, `stretch|fit|native`, resize, F11, pointer/keyboard input, scrcpy-mask controllers injected as `wl_touch`, FPS mouse-look with pointer lock, socket handoff and daemon supervision; title `blackdroid (<name>)` | `bdroid-shell` + `bdroidd` |
+| Shell | per-instance Smithay compositor (`display.mode=shell`), fixed guest output, `stretch|fit|native`, resize, F11, pointer/keyboard input, scrcpy-mask controllers injected as `wl_touch`, FPS mouse-look with pointer lock (touch or opt-in native relative pointer), socket handoff and daemon supervision; title `blackdroid (<name>)` | `bdroid-shell` + `bdroidd` |
 | Logging | rootd phase log, per-instance `init.log`, daemon/session log rotation at 8 MiB | rootd + daemon |
 
 ## Live evidence
 
 Host: 2026-11-04, NVIDIA example-gpu, LXC 7, WDN 0.2.0-1 (`nvidia-prolapse` vendor image
 v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
+
+### 2026-11-16
+
+- Relative FPS look is an opt-in product path through Waydroid's native pointer FIFO
+  (ADR-0026), not UHID. UHID devices were rejected: before boot they block `init` on
+  `/dev/input/wl_pointer_events`, and after hotplug the new device gets its own pointer
+  controller at (0,0), so `REL_X/Y` does not move the system pointer and every click opens
+  the notification shade. `bdroid-rootd` starts one `bdroid-pointer` helper per
+  mouse-profile instance; on the first report it opens the guest's
+  `/proc/<init>/root/dev/input/wl_pointer_events` FIFO and writes `ABS_X/Y` at the guest
+  centre plus `REL_X/Y` and button events. `bdroid-shell` sends deltas and buttons through
+  the user-owned socket. Touch-only games keep `pointer: touch`.
+- App-level proof: a native test app requested pointer capture and received the exact
+  square `200/0 → 0/200 → -200/0 → 0/-200` with `source=0x20004`
+  (`SOURCE_MOUSE_RELATIVE`); a physical host mouse produced the same relative motion and a
+  left click through the shell's `PointerClient`; left, right and middle button datagrams
+  arrived with masks `1`, `2` and `4`. Stopping and restarting the instance removed and
+  recreated the helper pid/socket, and the square still arrived after boot. Restarting rootd
+  alone kept the helper pid/socket; a following stop removed the process and files.
+  A real game that requests pointer capture has not been tested yet; the feature is opt-in
+  and does not replace touch.
+- `bdroid session` now starts the container supervisor, per-bridge firewall rules and the
+  optional pointer helper before the guest session. Running the session alone no longer
+  boots an Android whose DHCP is blocked by the host firewall; `bdroid start` remains
+  available as the supervisor-only step.
 
 ### 2026-11-15
 
@@ -59,11 +84,10 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
   pointer (`pointer locked for fps mode`) and relative uinput motion dragged Android
   Settings from `Network & internet` at the top to `Storage`/`Display`; Escape released the
   pointer (`pointer released`). This runs through the scoped Smithay fork in ADR-0025.
-- A host-side relative-mouse spike did not become a product path (ADR-0026). UHID before boot
-  blocked Android `init`; a hotplugged UHID enumerated but its pointer controller stayed at
-  (0,0); the native `wl_pointer_events` FIFO moved the system cursor and registered clicks but
-  no app-level `AXIS_RELATIVE` consumer was demonstrated. scrcpy-mask and XtMapper inject
-  synthetic touch for FPS look; the shipped path is `pointer: touch` with opt-in dual-touch.
+- A host-side relative-mouse spike was still experimental: UHID before boot blocked Android
+  `init`, a hotplugged UHID kept its pointer controller at (0,0), and the native FIFO moved
+  the system cursor but no app-level `AXIS_RELATIVE` consumer was demonstrated. The shipped
+  path remained `pointer: touch` with opt-in dual-touch. See 2026-11-16.
 
 ### 2026-11-13
 
@@ -489,8 +513,12 @@ Fake-boundary evidence still covers runtime/image hash failures, tamper refusal,
   the second-pointer handoff while `single` stayed smooth. `single` remains the default.
 - FPS touch-look is bounded by the guest screen: from the centre the look touch has roughly
   335 px of vertical travel against 975 px horizontally, so fast vertical flicks reach the
-  recenter margin more often. Dual-touch recentering is the supported mitigation; a host-side
-  relative mouse was rejected (ADR-0026). Tuning `sensitivity` alone does not remove the limit.
+  recenter margin more often. Dual-touch recentering or `pointer: mouse` (ADR-0026) removes
+  the limit for apps that request pointer capture; touch-only games still use `pointer:
+  touch`, and tuning `sensitivity` alone does not remove the limit.
+- `pointer: mouse` delivers `AXIS_RELATIVE_X/Y` only to apps that request pointer capture.
+  The helper is a privileged FIFO writer; its broker protocol needs a security review before
+  broad use.
 - Shell `fit` keeps the guest's fixed aspect ratio, so a window dragged to another aspect gets
   letterbox/pillarbox bars; `stretch` fills it with distortion. Android resolution does not
   follow the window.

@@ -391,6 +391,8 @@ mod tests {
         assert_eq!(config.matches("1000").count(), 1);
         assert!(config.contains("1001"));
         assert!(paths.data.join("images").is_dir());
+        let unit = fs::read_to_string(&paths.system_unit).unwrap();
+        assert!(unit.contains("RuntimeDirectoryPreserve=yes"), "{unit}");
         let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode(&paths.data.join("instances")), 0o755);
         assert_eq!(fs::read_link(&paths.user_enable).unwrap(), paths.user_unit);

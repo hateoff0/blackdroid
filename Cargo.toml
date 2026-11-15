@@ -11,6 +11,7 @@ members = [
     "crates/bdroid-cli",
     "crates/bdroid-rootd",
     "crates/bdroid-shell",
+    "crates/bdroid-pointer",
 ]
 # Crates land with P1 (plan 01 §3); keep the list in sync with xtask's crate table.
 # Still to land: apps/desktop/src-tauri.

@@ -302,13 +302,13 @@ impl RootdServer {
                     status.state
                 )));
             }
-            let _ = self.container(name.as_str(), false);
+            let _ = self.container(name.as_str(), false, 0, false);
         }
         let bridge = bdroid_core::instance_bridge(&self.home, name.as_str());
         if status.state == bdroid_proto::InstanceState::Stopped && bridge.is_some() {
             // A stopped instance can still have a bridge and its dnsmasq (for example after
             // an interrupted run). `container stop` runs waydroid-net.sh stop, which kills it.
-            let _ = self.container(name.as_str(), false);
+            let _ = self.container(name.as_str(), false, 0, false);
         }
         // The container service is long-lived, so a stopped instance can still hold its bus
         // name. Its config is about to disappear, and the binderfs is unmounted below; retire

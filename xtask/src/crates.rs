@@ -37,7 +37,7 @@ pub const CRATES: &[Crate] = &[
     Crate {
         name: "bdroid-rootd",
         path: "crates/bdroid-rootd",
-        loc_budget: 3000,
+        loc_budget: 5000,
         dep_budget: Some(60),
     },
     Crate {
@@ -51,6 +51,12 @@ pub const CRATES: &[Crate] = &[
         path: "crates/bdroid-shell",
         loc_budget: 4000,
         dep_budget: None,
+    },
+    Crate {
+        name: "bdroid-pointer",
+        path: "crates/bdroid-pointer",
+        loc_budget: 1200,
+        dep_budget: Some(50),
     },
     Crate {
         name: "src-tauri",

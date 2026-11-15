@@ -12,6 +12,7 @@
 mod handlers;
 mod input;
 mod keymap;
+mod pointer;
 mod render;
 
 use std::{
@@ -61,6 +62,7 @@ use crate::{
 };
 
 use keymap::Keymap;
+use pointer::PointerClient;
 
 /// State associated with one Wayland client. Every accepted client gets its own
 /// `CompositorClientState`, as required by Smithay.
@@ -108,6 +110,7 @@ pub struct Shell {
     pointer_location: Point<f64, Logical>,
     cursor_status: CursorImageStatus,
     keymap: Option<Keymap>,
+    pointer: Option<PointerClient>,
     pointer_locked: bool,
     pending_motion: (f64, f64),
 }
@@ -145,6 +148,19 @@ impl Shell {
                 Some(Keymap::new(profile, (args.width, args.height)))
             }
             None => None,
+        };
+        let mouse_profile = keymap.as_ref().is_some_and(|keymap| keymap.has_mouse_fps());
+        let pointer = match (&args.pointer_socket, mouse_profile) {
+            (Some(path), true) => Some(PointerClient::connect(path).with_context(|| {
+                format!(
+                    "cannot connect to the POINTER input socket {}",
+                    path.display()
+                )
+            })?),
+            (None, true) => {
+                bail!("the keymap uses pointer = \"mouse\" but --pointer-socket is missing")
+            }
+            _ => None,
         };
 
         let compositor_state = CompositorState::new::<Self>(&display_handle);
@@ -290,6 +306,7 @@ impl Shell {
             pointer_location: Point::from((0.0, 0.0)),
             cursor_status: CursorImageStatus::default_named(),
             keymap,
+            pointer,
             pointer_locked: false,
             pending_motion: (0.0, 0.0),
         })

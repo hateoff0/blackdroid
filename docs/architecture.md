@@ -66,7 +66,8 @@ bdroid-core  ─ pure logic: Draft/resolver, validation, migrations, catalogs,
                 compat, keymap schema, paths                                    ≤3k
 bdroid-client─ async JSON-RPC over UDS (CLI + Tauri)                           ≤0.6k
 bdroidd      ─ daemon                                                           ≤6k
-bdroid-rootd ─ root service + admin                                             ≤2.5k
+bdroid-rootd ─ root service + admin                                             ≤5k
+bdroid-pointer ─ root-side native pointer-FIFO broker (opt-in)                    ≤1.2k
 bdroid-cli   ─ clap, wizard, formatting                                         ≤3k
 bdroid-shell ─ smithay compositor + keymap engine                               ≤4k
 xtask        ─ dev tasks (zero deps)                                           ≤1k

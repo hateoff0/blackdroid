@@ -55,6 +55,15 @@ impl Server {
         }
     }
 
+    /// The profile next to the configured `config.toml`; the shell and the
+    /// pointer opt-in must read the same file.
+    pub(crate) fn keymap_path(&self, name: &str) -> Option<PathBuf> {
+        self.config
+            .parent()
+            .map(|dir| dir.join("keymaps").join(format!("{name}.json")))
+            .filter(|path| path.is_file())
+    }
+
     /// Start the compositor for one instance and wait until its Wayland socket accepts.
     ///
     /// Returns the socket name for `WAYLAND_DISPLAY`. A previous shell for the same name is
@@ -92,12 +101,7 @@ impl Server {
             bdroid_proto::WindowScale::Fit => "fit",
             bdroid_proto::WindowScale::Native => "native",
         };
-        // The profile lives next to the user config: `<config dir>/keymaps/<name>.json`.
-        let keymap = self
-            .config
-            .parent()
-            .map(|dir| dir.join("keymaps").join(format!("{name}.json")))
-            .filter(|path| path.is_file());
+        let keymap = self.keymap_path(name);
         if let Some(path) = &keymap {
             bdroid_core::keymap::KeymapProfile::load(path).map_err(|error| {
                 RpcError::new(
@@ -120,7 +124,9 @@ impl Server {
             .arg("--scale")
             .arg(scale)
             .arg("--title")
-            .arg(format!("blackdroid ({name})"));
+            .arg(format!("blackdroid ({name})"))
+            .arg("--pointer-socket")
+            .arg(bdroid_core::pointer_socket_path(name));
         if let Some(path) = &keymap {
             command.arg("--keymap").arg(path);
         }

@@ -137,13 +137,13 @@ impl Server {
         rotate_log(&log);
 
         // The session is the operation that actually boots Android, so it must
-        // also bring up the supervisor and the per-instance bridge firewall
-        // rules. Without this, `bdroid session` alone boots a guest whose DHCP
-        // is blocked by the host firewall.
+        // also bring up the supervisor, the per-instance bridge rules and the
+        // optional pointer helper. Without this, `bdroid session` alone boots a
+        // guest whose DHCP is blocked by the host firewall.
         {
             let mut client = self.rootd()?;
             client
-                .start_container(name.as_str())
+                .start_container_with_pointer(name.as_str(), self.pointer_requested(name.as_str()))
                 .map_err(|e| RpcError::new(ErrorKind::StartFailed, e.to_string()))?;
         }
 
@@ -250,6 +250,13 @@ impl Server {
         }
     }
 
+    fn pointer_requested(&self, name: &str) -> bool {
+        self.keymap_path(name).is_some_and(|path| {
+            bdroid_core::keymap::KeymapProfile::load(&path)
+                .is_ok_and(|profile| profile.uses_mouse_fps())
+        })
+    }
+
     pub(crate) fn container_op(
         &self,
         name: &str,
@@ -266,8 +273,9 @@ impl Server {
             },
         );
         if start {
+            let pointer = self.pointer_requested(name);
             let result = client
-                .start_container(name)
+                .start_container_with_pointer(name, pointer)
                 .map_err(|e| RpcError::new(ErrorKind::StartFailed, e.to_string()))?;
             if self.adb_enabled(name)
                 && let Err(e) = self.start_adb(name)

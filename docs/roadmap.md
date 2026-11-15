@@ -253,11 +253,11 @@ real hardware, not fake.
 instances at the host refresh presented frames. Keymap engine and `bdroid keymap` CLI landed; S5 passed
 live on 2026-11-15 (a bound key opened Android's notification shade). FPS mouse-look passed live
 the same day on the scoped Smithay fork (ADR-0025): pointer lock, relative motion and recenter.
-Dual-touch recentering landed and is unit-tested. A host-side relative-mouse spike (UHID and
-the native pointer FIFO) did not produce an app-level consumer and is rejected (ADR-0026);
-FPS camera stays on synthetic touch. Open: touch tuning, then Tauri
-launcher/sidebar/overlay, Mesa and `angle`/`native` cells. Input depth comes before the
-desktop UI.
+Dual-touch recentering landed and is unit-tested. Relative FPS look is an opt-in path through
+Waydroid's native pointer FIFO (ADR-0026); app-level delivery is proven, but a real
+pointer-capture game is still the acceptance check. Touch remains the default. Open: touch
+tuning, the real-game check, then Tauri launcher/sidebar/overlay, Mesa and `angle`/`native`
+cells. Input depth comes before the desktop UI.
 
 - `bdroid-shell`: Smithay, fixed Android resolution, `stretch|fit|native`, F11, scrcpy-mask
   controllers injected as `wl_touch` (ADR-0004, ADR-0006);

@@ -33,7 +33,8 @@ const PROFILE: &str = r#"{
         {"type": "Fps", "id": "fps", "pointer_id": 7, "position": {"x": 1280, "y": 720},
          "sensitivity_x": 1.0, "sensitivity_y": 1.0,
          "max_offset_x": 200.0, "max_offset_y": 200.0,
-         "touch_mode": {"type": "single", "interval": 0}, "bind": ["KeyF"]},
+         "touch_mode": {"type": "single", "interval": 0}, "pointer": "mouse",
+         "bind": ["KeyF"]},
         {"type": "FutureThing", "id": "future", "bind": ["KeyX"]}
     ]
 }"#;

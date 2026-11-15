@@ -364,3 +364,26 @@ fn fps_without_recenter_clamps_at_the_edge() {
     keymap.press(key("KeyF"), start);
     assert_eq!(keymap.drain(), vec![up(9)]);
 }
+
+#[test]
+fn fps_mouse_mode_emits_no_touch_commands() {
+    let mut keymap = engine(
+        r#"{"type": "Fps", "pointer_id": 9, "position": {"x": 640, "y": 360},
+            "sensitivity_x": 2.0, "sensitivity_y": 2.0, "pointer": "mouse",
+            "bind": ["KeyF"]}"#,
+    );
+    let start = Instant::now();
+    keymap.press(key("KeyF"), start);
+    assert!(keymap.drain().is_empty());
+    assert!(keymap.wants_pointer_lock());
+    assert_eq!(keymap.fps_pointer(), Some(FpsPointer::Mouse));
+    assert_eq!(keymap.mouse_delta(10.0, 5.0), Some((20, 10)));
+
+    keymap.relative_motion(10.0, 5.0, start);
+    assert!(keymap.drain().is_empty());
+
+    keymap.release(key("KeyF"), start);
+    keymap.press(key("KeyF"), start);
+    assert!(keymap.drain().is_empty());
+    assert!(!keymap.wants_pointer_lock());
+}

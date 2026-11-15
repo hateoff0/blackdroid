@@ -59,6 +59,9 @@ The file is scrcpy-mask's `MappingConfig` JSON, unchanged:
 - `recenter` is an optional bdroid extension on `Fps` (default `true`). With `false` the look
   touch clamps at a bound instead of lifting and re-downing; use it for games that read the
   re-down as a double tap. scrcpy-mask ignores unknown fields.
+- `pointer` is an optional bdroid extension on `Fps` (default `"touch"`). `"mouse"` sends
+  relative deltas to the guest's native pointer FIFO for apps that request pointer capture;
+  it requires the per-instance `bdroid-pointer` helper. See ADR-0026.
 - Names map to Linux evdev codes in `bdroid-core`; the shell receives XKB keycodes (evdev +
   8) and subtracts the offset.
 - Limits enforced at the door: 1 MiB, 512 mappings, `original_size` 1..=16384 per axis.
@@ -74,7 +77,7 @@ Supported `type`s in v1:
 | `DirectionPad` | Holds a touch at `position`; the initial swipe to the direction offset takes `initial_duration`; eight directions via two axes; opposite directions cancel back to the centre without lifting; Up only when all four keys are released. `up_boost_key` scales upward movement by `up_boost_scale`. |
 | `Fire` | Holds a touch at `position` while the binding is held. |
 | `Observation` | Holds a touch at `position` and moves it with the host pointer, scaled by `sensitivity_x/y`, clamped to `max_radius` when non-zero. |
-| `Fps` | Toggle: locks and hides the host pointer, holds a touch at `position`, and turns relative `delta_x/y * sensitivity` into touch motion inside `max_offset`. `touch_mode` is `single` (lift/re-center the same slot) or `dual` (hand look to `another_pointer_id` before lifting, with `overlap` or `delay`). Escape, focus loss or the toggle lifts the touch(es) and releases the pointer. |
+| `Fps` | Toggle: locks and hides the host pointer. `pointer: touch` (default) holds a touch at `position` and turns relative `delta_x/y * sensitivity` into touch motion inside `max_offset`; `pointer: mouse` sends the deltas to the guest's native pointer FIFO for apps that request pointer capture. `touch_mode` is `single` (lift/re-center the same slot) or `dual` (hand look to `another_pointer_id` before lifting, with `overlap` or `delay`). Escape, focus loss or the toggle lifts the touch(es) and releases the pointer. |
 
 Deferred and kept verbatim as `Unsupported` (the rest of the profile still works):
 `MouseCastSpell`, `PadCastSpell`, `CancelCast`, `RawInput`, `Script`.
@@ -129,13 +132,28 @@ on it. `overlap` lifts the old touch immediately; `delay` keeps it for `interval
 defers the remaining delta. Dual is opt-in: some games treat a second finger as fire/aim, and
 the live check froze the camera on the handoff, so `single` stays the default.
 
+### Relative pointer (`pointer: mouse`)
+
+`pointer: mouse` is opt-in per `Fps` mapping. `bdroid-rootd` starts one `bdroid-pointer`
+helper per instance when the keymap asks for it; the shell connects to
+`/run/bdroid/pointer/<instance>.sock`. On the first report the helper opens the guest's
+`/proc/<init>/root/dev/input/wl_pointer_events` FIFO and writes `ABS_X/Y` at the guest
+centre, `REL_X/Y` for the frame delta, and `EV_KEY` button changes. The app must call
+`requestPointerCapture()` and read `AXIS_RELATIVE_X/Y`; Android reports those events with
+`SOURCE_MOUSE_RELATIVE`. Touch-only games are unaffected and keep `pointer: touch`.
+
+The native test app proved exact delivery (`200/0 → 0/200 → -200/0 → 0/-200`,
+`source=0x20004`) and a physical host mouse produced the same motion and clicks. A real
+pointer-capture game is still the acceptance check. The helper is a privileged FIFO writer;
+its five-byte datagram protocol and socket ownership need a security review.
+
 Winit events are read through a calloop source, so a click or relative delta does not wait
 for the render pass. Relative deltas are accumulated and applied as one touch motion per
 frame (the guest's display rate); this keeps latency at one frame without the jitter of a
 burst of sub-frame touch events. The vertical touch range is only the screen height, so a
 fast vertical flick reaches the margin and recenters more often than horizontal motion; dual
-touch removes the Up/Down gap; a host-side relative mouse was rejected (ADR-0026), so
-dual-touch is the supported way to reduce the bound.
+touch removes the Up/Down gap, and `pointer: mouse` (ADR-0026) removes the bound entirely
+for apps that request pointer capture.
 
 ## CLI
 
@@ -157,7 +175,9 @@ dual-touch is the supported way to reduce the bound.
   types plus deferred ones, round-trip, diagnostics, zero size, unknown key, size limit.
 - `crates/bdroid-shell/src/shell/keymap/tests.rs`: tap duration, chords, swipe interpolation,
   direction-pad initial swipe/cancel/lift, repeat timing, multiple taps, observation clamp,
-  FPS toggle/recenter, focus loss, scaling, interception set.
+  FPS toggle/recenter, mouse mode emits no touch, focus loss, scaling, interception set.
+- `crates/bdroid-shell/src/shell/pointer.rs`: five-byte datagram, button mask, release.
+- `crates/bdroid-pointer`: kernel `input_event` layout, button transitions, display size.
 - `crates/bdroidd/src/shell/tests.rs`: an existing profile reaches the shell; a broken one is
   rejected before the spawn.
 
@@ -187,17 +207,17 @@ touch motion per guest frame, so a click or look delta does not wait for encode/
 network or ADB. Relative deltas are raw (unaccelerated) from the compositor. The remaining
 precision limits are the touch path itself: a finite screen rectangle for look, single-touch
 recentering at the edges, and games whose own touch controls add acceleration or deadzones.
-scrcpy-mask's dual-touch/raw-input modes are more capable; blackdroid keeps synthetic touch
-and adopts dual-touch/recenter rather than a host relative mouse (ADR-0026).
+scrcpy-mask's dual-touch/raw-input modes are more capable for touch-only games; `pointer:
+mouse` (ADR-0026) removes the touch rectangle for apps that request pointer capture.
 
 ## Next input work (before the desktop UI)
 
-1. **Touch FPS tuning.** A host-side relative mouse is not a product path (ADR-0026):
-   UHID blocks `init` before boot or leaves the pointer controller at (0,0) after hotplug,
-   the native FIFO moves the cursor but no app-level relative consumer was demonstrated, and
-   the installed games ignore it. Improve synthetic touch instead. Revisit a relative
-   pointer only with a native test app that prints changing `AXIS_RELATIVE_X/Y` and a real
-   game that uses it.
+1. **Touch FPS tuning.** Touch is the default and the only path for touch-only games.
+   Improve synthetic touch instead of replacing it; `pointer: mouse` covers apps that request
+   pointer capture. See the list below.
+2. **Relative-mode follow-up.** Check a real pointer-capture game, review the privileged
+   broker protocol, and make the shell reconnect if the helper restarts. Per-app keymap
+   selection would let each title choose touch or mouse.
 
 ### Touch FPS improvements
 

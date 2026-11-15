@@ -181,6 +181,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bdroid-pointer"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bdroid-core",
+ "clap",
+ "nix",
+]
+
+[[package]]
 name = "bdroid-proto"
 version = "0.1.0"
 dependencies = [

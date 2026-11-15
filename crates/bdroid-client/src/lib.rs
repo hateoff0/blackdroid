@@ -170,6 +170,21 @@ impl Client {
         self.instance_op("container.start", name)
     }
 
+    /// Daemon-internal variant that asks rootd for the relative-pointer helper.
+    pub fn start_container_with_pointer(
+        &mut self,
+        name: &str,
+        pointer: bool,
+    ) -> Result<InstanceOpResult, ClientError> {
+        let params = InstanceOpParams {
+            name: name.to_owned(),
+            pointer,
+        };
+        let value = serde_json::to_value(params).map_err(ClientError::Json)?;
+        let response = self.call("container.start", Some(value))?;
+        response.into_result().map_err(ClientError::Rpc)
+    }
+
     pub fn stop_container(&mut self, name: &str) -> Result<InstanceOpResult, ClientError> {
         self.instance_op("container.stop", name)
     }
@@ -259,6 +274,7 @@ impl Client {
     pub fn container_status(&mut self, name: &str) -> Result<InstanceStatus, ClientError> {
         let params = InstanceOpParams {
             name: name.to_owned(),
+            pointer: false,
         };
         let value = serde_json::to_value(params).map_err(ClientError::Json)?;
         let response = self.call("container.status", Some(value))?;
@@ -278,6 +294,7 @@ impl Client {
             "instance.network",
             InstanceOpParams {
                 name: name.to_owned(),
+                pointer: false,
             },
         )
     }
@@ -352,6 +369,7 @@ impl Client {
     fn instance_op(&mut self, method: &str, name: &str) -> Result<InstanceOpResult, ClientError> {
         let params = InstanceOpParams {
             name: name.to_owned(),
+            pointer: false,
         };
         let value = serde_json::to_value(params).map_err(ClientError::Json)?;
         let response = self.call(method, Some(value))?;

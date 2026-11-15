@@ -10,7 +10,8 @@ use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use bdroid_core::keymap::{
-    DirectionBinding, FpsTouchMode, InputBinding, InputId, KeymapProfile, Mapping, Position,
+    DirectionBinding, FpsPointer, FpsTouchMode, InputBinding, InputId, KeymapProfile, Mapping,
+    Position,
 };
 
 mod controllers;
@@ -147,6 +148,29 @@ impl Keymap {
     /// True while an FPS mapping is active and the host pointer should be locked.
     pub fn wants_pointer_lock(&self) -> bool {
         self.state.fps.is_some()
+    }
+
+    pub fn fps_pointer(&self) -> Option<FpsPointer> {
+        self.state.fps.map(|fps| fps.pointer)
+    }
+
+    /// True when the loaded profile wants the native relative pointer for any FPS mapping.
+    pub fn has_mouse_fps(&self) -> bool {
+        self.profile.uses_mouse_fps()
+    }
+
+    /// Scaled relative delta for the native pointer; `None` when touch mode owns the look.
+    pub fn mouse_delta(&self, delta_x: f64, delta_y: f64) -> Option<(i16, i16)> {
+        let fps = self
+            .state
+            .fps
+            .filter(|fps| fps.pointer == FpsPointer::Mouse)?;
+        let dx = delta_x * f64::from(fps.sensitivity.0);
+        let dy = delta_y * f64::from(fps.sensitivity.1);
+        Some((
+            dx.clamp(-32768.0, 32767.0) as i16,
+            dy.clamp(-32768.0, 32767.0) as i16,
+        ))
     }
 
     /// Leave FPS mode without waiting for the toggle binding.
@@ -329,6 +353,7 @@ struct FpsState {
     slot: u32,
     other_slot: Option<u32>,
     touch_mode: FpsTouchMode,
+    pointer: FpsPointer,
     pending: Option<PendingFpsRelease>,
     recenter: bool,
     center: (f64, f64),

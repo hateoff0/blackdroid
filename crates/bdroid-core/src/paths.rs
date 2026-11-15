@@ -34,6 +34,12 @@ pub fn socket_path() -> PathBuf {
         .unwrap_or_else(|| runtime_dir().join("bdroidd.sock"))
 }
 
+/// Per-instance relative-pointer socket owned by rootd's helper; the shell writes
+/// fixed `dx/dy/buttons` datagrams here.
+pub fn pointer_socket_path(name: &str) -> PathBuf {
+    PathBuf::from("/run/bdroid/pointer").join(format!("{name}.sock"))
+}
+
 pub fn instances_dir(home: &Path) -> PathBuf {
     home.join("instances")
 }

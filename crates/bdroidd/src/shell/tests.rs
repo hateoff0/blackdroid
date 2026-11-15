@@ -19,6 +19,19 @@ fn config() -> InstanceConfig {
 fn executable(path: &Path, text: &str) {
     fs::write(path, text).unwrap();
     fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+    // Another test may fork while the script is being written; the child inherits the
+    // write fd and exec then fails with ETXTBSY until it execs. Warm the script up with a
+    // retry so the real start below is deterministic.
+    for _ in 0..100 {
+        match Command::new(path).arg("--warm-up").output() {
+            Ok(_) => return,
+            Err(error) if error.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(error) => panic!("cannot execute {}: {error}", path.display()),
+        }
+    }
+    panic!("{} stayed busy", path.display());
 }
 
 /// A compositor that records its arguments and environment, then binds a real socket.

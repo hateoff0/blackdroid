@@ -134,6 +134,8 @@ impl RootdServer {
         &self,
         name: &str,
         start: bool,
+        uid: u32,
+        pointer: bool,
     ) -> Result<InstanceOpResult, bdroid_core::CoreError> {
         let name = InstanceName::new(name)?;
         let record = bdroid_core::load_instance(&self.home, name.as_str())?;
@@ -160,6 +162,9 @@ impl RootdServer {
             fs::create_dir_all(parent)?;
         }
         if start {
+            if pointer && let Err(error) = crate::pointer::start(&self.home, name.as_str(), uid) {
+                self.log("pointer.fail", &error);
+            }
             let bus = format!("id.waydro.Container-{}", name.as_str());
             if bus_owned(&bus) == Some(true) {
                 // This instance's supervisor is already alive and owns its name. Spawning a
@@ -234,6 +239,7 @@ impl RootdServer {
                 )));
             }
             let _ = self.bridge_rules(name.as_str(), false);
+            crate::pointer::stop(&self.home, name.as_str());
             Ok(InstanceOpResult {
                 id: name.as_str().to_owned(),
                 state: "stopped".to_owned(),
