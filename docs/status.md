@@ -480,6 +480,8 @@ Fake-boundary evidence still covers runtime/image hash failures, tamper refusal,
   per-instance netns is still the way to stop spending a host-visible `/24` per instance.
 - `bdroid prepare` re-applies the prepared display mode/scale (defaults `shell`/`stretch`);
   pass `--mode`/`--scale` for a non-default instance.
+- FPS dual-touch is opt-in and not game-safe yet: the live check froze the camera on
+  the second-pointer handoff while `single` stayed smooth. `single` remains the default.
 - FPS touch-look is bounded by the guest screen: from the centre the look touch has roughly
   335 px of vertical travel against 975 px horizontally, so fast vertical flicks reach the
   recenter margin more often. Dual-touch recentering or a UHID relative-mouse device would

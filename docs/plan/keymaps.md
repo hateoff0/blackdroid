@@ -123,8 +123,8 @@ This keeps camera rotation continuous at screen edges.
 mapping position and continues. `touch_mode: dual` uses a second `another_pointer_id`: it
 puts the second touch down at the mapping position before lifting the first, then continues
 on it. `overlap` lifts the old touch immediately; `delay` keeps it for `interval` ms and
-defers the remaining delta. Dual is opt-in because some games treat a second finger as
-fire/aim.
+defers the remaining delta. Dual is opt-in: some games treat a second finger as fire/aim, and
+the live check froze the camera on the handoff, so `single` stays the default.
 
 Winit events are read through a calloop source, so a click or relative delta does not wait
 for the render pass. Relative deltas are accumulated and applied as one touch motion per
