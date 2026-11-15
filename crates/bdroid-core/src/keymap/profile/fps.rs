@@ -14,6 +14,13 @@ pub struct FpsMapping {
     pub position: Position,
     pub sensitivity_x: f32,
     pub sensitivity_y: f32,
+    /// bdroid extension: extra look speed past `knee`, as a factor of the
+    /// linear delta. `0` keeps the touch path linear.
+    #[serde(default)]
+    pub acceleration: f32,
+    /// bdroid extension: guest px/s where `acceleration` starts.
+    #[serde(default = "default_knee")]
+    pub knee: f32,
     #[serde(default)]
     pub max_offset_x: f32,
     #[serde(default)]
@@ -33,6 +40,10 @@ pub struct FpsMapping {
 
 fn default_true() -> bool {
     true
+}
+
+fn default_knee() -> f32 {
+    1200.0
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]

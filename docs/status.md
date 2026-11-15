@@ -19,7 +19,7 @@
 | Translators | default `none`; on-demand libndk/libhoudini or local source; props in `waydroid.cfg` **and** `waydroid_base.prop`; verify ABI; remove | rootd + daemon + CLI |
 | Runtime registry | admin install/remove with hashes/atomic staging, list, per-instance `use`/`rollback` | rootd + daemon + CLI |
 | Images | official OTA catalog/list/download, `--base-url` mirror or `file://` offline tree, local/URL bundle install, remove, per-instance view/`images_path`, runtime-requirement checks | rootd + daemon + CLI |
-| Shell | per-instance Smithay compositor (`display.mode=shell`), fixed guest output, `stretch|fit|native`, resize, F11, pointer/keyboard input, scrcpy-mask controllers injected as `wl_touch`, FPS mouse-look with pointer lock (touch or opt-in native relative pointer), socket handoff and daemon supervision; title `blackdroid (<name>)` | `bdroid-shell` + `bdroidd` |
+| Shell | per-instance Smithay compositor (`display.mode=shell`), fixed guest output, `stretch|fit|native`, resize, F11, pointer/keyboard input, scrcpy-mask controllers injected as `wl_touch`, FPS mouse-look with pointer lock (touch with per-mapping acceleration and a per-frame delta cap, or opt-in native relative pointer), socket handoff and daemon supervision; title `blackdroid (<name>)` | `bdroid-shell` + `bdroidd` |
 | Logging | rootd phase log, per-instance `init.log`, daemon/session log rotation at 8 MiB | rootd + daemon |
 
 ## Live evidence
@@ -47,6 +47,10 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
   alone kept the helper pid/socket; a following stop removed the process and files.
   A real game that requests pointer capture has not been tested yet; the feature is opt-in
   and does not replace touch.
+- Touch FPS gained per-mapping `acceleration`/`knee` and a per-frame delta cap. The default
+  `acceleration: 0` keeps the linear path; `pointer: mouse` stays linear. Unit tests cover
+  the curve, frame-rate independence, the cap and one-recenter behavior. The feel in a real
+  touch-only game is still untuned; `max_offset`/`recenter: false` remain the other knobs.
 - `bdroid session` now starts the container supervisor, per-bridge firewall rules and the
   optional pointer helper before the guest session. Running the session alone no longer
   boots an Android whose DHCP is blocked by the host firewall; `bdroid start` remains
@@ -515,7 +519,8 @@ Fake-boundary evidence still covers runtime/image hash failures, tamper refusal,
   335 px of vertical travel against 975 px horizontally, so fast vertical flicks reach the
   recenter margin more often. Dual-touch recentering or `pointer: mouse` (ADR-0026) removes
   the limit for apps that request pointer capture; touch-only games still use `pointer:
-  touch`, and tuning `sensitivity` alone does not remove the limit.
+  touch`. Per-mapping `acceleration`/`knee` tune the response and the per-frame cap keeps a
+  stalled frame to one recenter, but neither removes the screen bound.
 - `pointer: mouse` delivers `AXIS_RELATIVE_X/Y` only to apps that request pointer capture.
   The helper is a privileged FIFO writer; its broker protocol needs a security review before
   broad use.

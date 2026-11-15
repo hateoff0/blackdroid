@@ -131,6 +131,66 @@ fn parses_fps_and_reports_deferred_touch_modes() {
 }
 
 #[test]
+fn fps_defaults_are_linear_and_accept_lowercase_type() {
+    let profile = KeymapProfile::parse(
+        r#"{
+            "version": "0.0.1",
+            "original_size": {"width": 1280, "height": 720},
+            "mappings": [{
+                "type": "fps", "id": "look", "pointer_id": 0,
+                "position": {"x": 640, "y": 360},
+                "sensitivity_x": 1.0, "sensitivity_y": 1.0,
+                "bind": ["KeyF"]
+            }]
+        }"#,
+    )
+    .unwrap();
+    let Mapping::Fps(fps) = &profile.mappings[0] else {
+        panic!("expected an fps mapping");
+    };
+    assert_eq!(fps.acceleration, 0.0);
+    assert_eq!(fps.knee, 1200.0);
+
+    let text = serde_json::to_string(&profile).unwrap();
+    assert!(text.contains(r#""type":"Fps""#));
+    assert_eq!(KeymapProfile::parse(&text).unwrap(), profile);
+}
+
+#[test]
+fn diagnostics_report_fps_acceleration_problems() {
+    let profile = KeymapProfile::parse(
+        r#"{
+            "version": "0.0.1",
+            "original_size": {"width": 1280, "height": 720},
+            "mappings": [
+                {"type": "Fps", "pointer_id": 0, "position": {"x": 640, "y": 360},
+                 "sensitivity_x": 1.0, "sensitivity_y": 1.0,
+                 "acceleration": -0.5, "bind": ["KeyF"]},
+                {"type": "Fps", "pointer_id": 1, "position": {"x": 640, "y": 360},
+                 "sensitivity_x": 1.0, "sensitivity_y": 1.0,
+                 "acceleration": 1.0, "knee": 0.0, "bind": ["KeyG"]},
+                {"type": "Fps", "pointer_id": 2, "position": {"x": 640, "y": 360},
+                 "sensitivity_x": 1.0, "sensitivity_y": 1.0,
+                 "acceleration": 1.0, "pointer": "mouse", "bind": ["KeyH"]}
+            ]
+        }"#,
+    )
+    .unwrap();
+    let messages = profile
+        .diagnostics()
+        .iter()
+        .map(|diagnostic| diagnostic.to_string())
+        .collect::<Vec<_>>();
+    assert!(
+        messages
+            .iter()
+            .any(|m| m.contains("acceleration must be 0 or greater"))
+    );
+    assert!(messages.iter().any(|m| m.contains("knee must be positive")));
+    assert!(messages.iter().any(|m| m.contains("touch mode only")));
+}
+
+#[test]
 fn diagnostics_report_broken_mappings_without_refusing_them() {
     let profile = KeymapProfile::parse(
         r#"{

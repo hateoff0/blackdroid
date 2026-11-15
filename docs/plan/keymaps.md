@@ -62,6 +62,10 @@ The file is scrcpy-mask's `MappingConfig` JSON, unchanged:
 - `pointer` is an optional bdroid extension on `Fps` (default `"touch"`). `"mouse"` sends
   relative deltas to the guest's native pointer FIFO for apps that request pointer capture;
   it requires the per-instance `bdroid-pointer` helper. See ADR-0026.
+- `acceleration` and `knee` are optional bdroid extensions on `Fps` for the touch path.
+  `acceleration` (default `0`, off) is the maximum extra factor past `knee`; `knee`
+  (default `1200` guest px/s) is where the boost starts. `pointer: mouse` stays linear.
+  The curve is per mapping, so a profile can mix raw and accelerated look.
 - Names map to Linux evdev codes in `bdroid-core`; the shell receives XKB keycodes (evdev +
   8) and subtracts the offset.
 - Limits enforced at the door: 1 MiB, 512 mappings, `original_size` 1..=16384 per axis.
@@ -77,14 +81,14 @@ Supported `type`s in v1:
 | `DirectionPad` | Holds a touch at `position`; the initial swipe to the direction offset takes `initial_duration`; eight directions via two axes; opposite directions cancel back to the centre without lifting; Up only when all four keys are released. `up_boost_key` scales upward movement by `up_boost_scale`. |
 | `Fire` | Holds a touch at `position` while the binding is held. |
 | `Observation` | Holds a touch at `position` and moves it with the host pointer, scaled by `sensitivity_x/y`, clamped to `max_radius` when non-zero. |
-| `Fps` | Toggle: locks and hides the host pointer. `pointer: touch` (default) holds a touch at `position` and turns relative `delta_x/y * sensitivity` into touch motion inside `max_offset`; `pointer: mouse` sends the deltas to the guest's native pointer FIFO for apps that request pointer capture. `touch_mode` is `single` (lift/re-center the same slot) or `dual` (hand look to `another_pointer_id` before lifting, with `overlap` or `delay`). Escape, focus loss or the toggle lifts the touch(es) and releases the pointer. |
+| `Fps` | Toggle: locks and hides the host pointer. `pointer: touch` (default) holds a touch at `position` and turns relative `delta_x/y * sensitivity` into touch motion inside `max_offset`, optionally boosted by `acceleration`/`knee`; `pointer: mouse` sends the deltas to the guest's native pointer FIFO for apps that request pointer capture and stays linear. `touch_mode` is `single` (lift/re-center the same slot) or `dual` (hand look to `another_pointer_id` before lifting, with `overlap` or `delay`). One frame is capped to one recenter. Escape, focus loss or the toggle lifts the touch(es) and releases the pointer. |
 
 Deferred and kept verbatim as `Unsupported` (the rest of the profile still works):
 `MouseCastSpell`, `PadCastSpell`, `CancelCast`, `RawInput`, `Script`.
-`Fps` dual-touch mode and open/close `interaction` taps parse but are reported; the engine
-uses single-touch recentering. `DirectionBinding::JoyStick` parses but is reported because
-the shell has no gamepad input path. Randomization, script hooks and `sync` are ignored by v1
-and are not rewritten.
+`Fps` open/close `interaction` taps parse but are not implemented. Dual-touch mode is
+implemented and opt-in per mapping. `DirectionBinding::JoyStick` parses but is reported
+because the shell has no gamepad input path. Randomization, script hooks and `sync` are
+ignored by v1 and are not rewritten.
 
 ## Input path
 
@@ -96,9 +100,9 @@ and are not rewritten.
    shell: sending them to Android switches the guest from touch look to mouse input and
    stalls the camera. Map fire/ADS with `Fire` or `SingleTap` if the game has a touch button.
 5. Otherwise the event follows the normal seat path.
-5. The engine emits `Down`/`Motion`/`Up` commands in guest coordinates; the shell applies
+6. The engine emits `Down`/`Motion`/`Up` commands in guest coordinates; the shell applies
    them to `wl_touch` with a serial and the frame timestamp.
-6. Timed controllers are advanced once per frame by `Keymap::tick`; immediate edges are
+7. Timed controllers are advanced once per frame by `Keymap::tick`; immediate edges are
    flushed at the end of the input event.
 
 Focus loss calls `release_all`: pending timers are dropped, pressed state is cleared, and
@@ -122,8 +126,10 @@ the same binding toggles it off, lifts the touch and restores the cursor.
 
 The touch moves by `delta * sensitivity` within the physical margin (25 px) or the mapping's
 `max_offset` when non-zero. Crossing a bound sends `Move` to the edge, `Up`, `Down` at the
-mapping position, and continues with the remaining delta (up to four recenters per event).
-This keeps camera rotation continuous at screen edges.
+mapping position, and continues with the remaining delta. A per-frame delta cap and a
+one-recenter limit keep a stalled frame from lifting the touch several times; the remaining
+delta is clamped at the edge. This keeps camera rotation continuous at screen edges without
+turning a lag spike into a burst of taps.
 
 `touch_mode: single` is the compatible default: on a bound it sends Move, Up, Down at the
 mapping position and continues. `touch_mode: dual` uses a second `another_pointer_id`: it
@@ -131,6 +137,34 @@ puts the second touch down at the mapping position before lifting the first, the
 on it. `overlap` lifts the old touch immediately; `delay` keeps it for `interval` ms and
 defers the remaining delta. Dual is opt-in: some games treat a second finger as fire/aim, and
 the live check froze the camera on the handoff, so `single` stays the default.
+
+### Touch tuning
+
+`acceleration` is opt-in per `Fps` mapping and only affects `pointer: touch`:
+
+```text
+speed  = hypot(dx * sensitivity_x, dy * sensitivity_y) / dt
+factor = 1 + acceleration * clamp((speed - knee) / knee, 0, 1)
+delta  = (dx * sensitivity_x, dy * sensitivity_y) * factor
+```
+
+`dt` is the frame interval clamped to 1..50 ms, so the same gesture feels the same at
+different guest refresh rates. The default `acceleration: 0` keeps the old linear path.
+`knee` is in guest pixels per second; a lower value starts the boost earlier. The factor is
+capped at `1 + acceleration`, so the curve cannot run away. Tune in small steps; `0.5`/`800`
+is a reasonable first try for a touch-only game.
+
+Other touch knobs, in the order they usually matter:
+
+- `sensitivity_x/y` — base speed. Negative Y inverts the axis.
+- `max_offset_x/y` — smaller working rectangle means a shorter recenter jump but more
+  frequent recenters; `0` uses the whole screen minus the 25 px margin.
+- `recenter: false` — clamp at the edge instead of lifting and re-downing; use it when a
+  game reads the re-down as a double tap.
+- `touch_mode: dual` — avoids the Up/Down gap at the edge, but some games treat the second
+  pointer as a control; `single` remains the default.
+
+The cap is invisible at normal frame deltas. It applies to `pointer: touch` only.
 
 ### Relative pointer (`pointer: mouse`)
 
@@ -172,10 +206,12 @@ for apps that request pointer capture.
 - `crates/bdroid-core/src/keymap/binding.rs`: key names, chords, mouse/gamepad names, evdev
   codes.
 - `crates/bdroid-core/src/keymap/profile.rs`: a realistic scrcpy-mask profile with all v1
-  types plus deferred ones, round-trip, diagnostics, zero size, unknown key, size limit.
+  types plus deferred ones, round-trip, case-insensitive type names, FPS defaults,
+  diagnostics, zero size, unknown key, size limit.
 - `crates/bdroid-shell/src/shell/keymap/tests.rs`: tap duration, chords, swipe interpolation,
   direction-pad initial swipe/cancel/lift, repeat timing, multiple taps, observation clamp,
-  FPS toggle/recenter, mouse mode emits no touch, focus loss, scaling, interception set.
+  FPS toggle/recenter, dual handoff, acceleration/cap math, mouse mode emits no touch, focus
+  loss, scaling, interception set.
 - `crates/bdroid-shell/src/shell/pointer.rs`: five-byte datagram, button mask, release.
 - `crates/bdroid-pointer`: kernel `input_event` layout, button transitions, display size.
 - `crates/bdroidd/src/shell/tests.rs`: an existing profile reaches the shell; a broken one is
@@ -198,57 +234,25 @@ same process owns focus, F11, pointer lock and touch release. The profile vocabu
 scrcpy-mask's, so existing layouts import directly.
 
 scrcpy-mask remains the deeper mapper: cast-spell controllers, raw input, script hooks,
-randomization, dual-touch FPS and the HTTP/WebSocket API are not ported. XtMapper remains the
+randomization and the HTTP/WebSocket API are not ported. XtMapper remains the
 better fit for a phone or an Android-x86 box without a host process; its in-guest model is
 not blackdroid's architecture.
 
 Latency and precision: blackdroid reads host input through a calloop source and applies one
 touch motion per guest frame, so a click or look delta does not wait for encode/decode,
 network or ADB. Relative deltas are raw (unaccelerated) from the compositor. The remaining
-precision limits are the touch path itself: a finite screen rectangle for look, single-touch
-recentering at the edges, and games whose own touch controls add acceleration or deadzones.
-scrcpy-mask's dual-touch/raw-input modes are more capable for touch-only games; `pointer:
-mouse` (ADR-0026) removes the touch rectangle for apps that request pointer capture.
-
-## Next input work (before the desktop UI)
-
-1. **Touch FPS tuning.** Touch is the default and the only path for touch-only games.
-   Improve synthetic touch instead of replacing it; `pointer: mouse` covers apps that request
-   pointer capture. See the list below.
-2. **Relative-mode follow-up.** Check a real pointer-capture game, review the privileged
-   broker protocol, and make the shell reconnect if the helper restarts. Per-app keymap
-   selection would let each title choose touch or mouse.
-
-### Touch FPS improvements
-
-Ordered by effect per line of code; every item keeps the shipped touch path.
-
-1. **Non-linear sensitivity.** Keep small deltas linear and accelerate past a knee, like
-   XtMapper's aim handler. Corrections stay precise while fast flicks still cross the screen.
-   Expose `sensitivity`, `acceleration` and `knee` in the `Fps` profile.
-2. **Limited-bounds reset.** Recenter into a smaller working rectangle instead of the mapping
-   centre. The camera jump is shorter, the edge dead zone shrinks, and the next motion starts
-   near the previous finger position.
-3. **Edge hysteresis.** Recenter only when the touch is at the margin *and* the delta points
-   outward; a direction change near the edge currently costs an unnecessary Up/Down.
-4. **Per-axis tuning.** Separate X/Y sensitivity, deadzone, smoothing and invert-Y. A 16:9
-   screen reaches the vertical bound sooner than the horizontal one.
-5. **Calibration.** Express sensitivity as a distance for a full turn (cm per 360°) and derive
-   the per-game multiplier; an abstract multiplier does not transfer between titles.
-6. **Per-app profiles.** Pick a keymap by foreground package over the existing ADB channel, so
-   each title keeps its own curve and mappings.
-7. **Delta cap.** Keep one touch motion per guest frame (already done) and clamp the queued
-   delta, so a stalled frame cannot replay a burst of motion.
-8. **Dual-touch strategy.** Make `dual` a per-game choice with a fallback to `single` when the
-   guest uses a second pointer as a game control; `single` remains the default.
+precision limits are the touch path itself: a finite screen rectangle for look, one
+lift/re-down per stalled frame, and games whose own touch controls add acceleration or
+deadzones. `acceleration`/`knee` tune the synthetic touch; `pointer: mouse` (ADR-0026)
+removes the touch rectangle for apps that request pointer capture.
 
 ## Open
 
 - `Fps` depends on the scoped Smithay fork (ADR-0025). Drop the patch when a Smithay release
   forwards `DeviceEvent::MouseMotion`; until then the fork must stay readable to builders.
-- FPS open/close interaction taps are parsed but not implemented. Single and dual touch modes
-  are implemented; dual is opt-in per profile.
+- FPS open/close interaction taps are parsed but not implemented. Dual touch is implemented
+  and opt-in per profile.
 - Gamepad bindings (`G-*`) parse but the shell has no gamepad seat/device path.
 - Randomization, script hooks and the HTTP/WebSocket API are scrcpy-mask features not ported.
 - S5 used SystemUI's notification shade; a real game with visible touch feedback remains the
-  recommended acceptance check for controller tuning.
+  recommended acceptance check for controller tuning, including the `acceleration` curve.

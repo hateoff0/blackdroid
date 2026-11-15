@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 use std::fmt;
 
-use super::{DirectionBinding, FpsTouchMode, InputBinding, KeymapProfile, Mapping};
+use super::{DirectionBinding, FpsPointer, FpsTouchMode, InputBinding, KeymapProfile, Mapping};
 
 /// A non-fatal problem found by `KeymapProfile::diagnostics`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -111,6 +111,15 @@ impl KeymapProfile {
                     check_binding(&mut active, &mut messages, &m.bind);
                     if m.max_offset_x < 0.0 || m.max_offset_y < 0.0 {
                         messages.push("fps max_offset must be 0 or greater".to_owned());
+                    }
+                    if m.acceleration < 0.0 {
+                        messages.push("fps acceleration must be 0 or greater".to_owned());
+                    }
+                    if m.acceleration > 0.0 && m.knee <= 0.0 {
+                        messages.push("fps knee must be positive".to_owned());
+                    }
+                    if m.acceleration > 0.0 && m.pointer == FpsPointer::Mouse {
+                        messages.push("fps acceleration applies to touch mode only".to_owned());
                     }
                     if m.position.x <= 25 || m.position.y <= 25 {
                         messages.push(

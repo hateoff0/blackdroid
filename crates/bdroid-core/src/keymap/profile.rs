@@ -214,6 +214,17 @@ impl Mapping {
     }
 }
 
+const MAPPING_TYPES: [&str; 8] = [
+    "SingleTap",
+    "RepeatTap",
+    "MultipleTap",
+    "Swipe",
+    "DirectionPad",
+    "Fire",
+    "Fps",
+    "Observation",
+];
+
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type")]
 enum MappingWire {
@@ -250,22 +261,18 @@ impl<'de> Deserialize<'de> for Mapping {
             .get("type")
             .and_then(|kind| kind.as_str())
             .ok_or_else(|| de::Error::custom("mapping is missing a string `type`"))?;
-        if !matches!(
-            kind,
-            "SingleTap"
-                | "RepeatTap"
-                | "MultipleTap"
-                | "Swipe"
-                | "DirectionPad"
-                | "Fire"
-                | "Fps"
-                | "Observation"
-        ) {
+        let Some(canonical) = MAPPING_TYPES
+            .iter()
+            .copied()
+            .find(|known| known.eq_ignore_ascii_case(kind))
+        else {
             return Ok(Self::Unsupported {
                 kind: kind.to_owned(),
                 raw: value,
             });
-        }
+        };
+        let mut value = value;
+        value["type"] = serde_json::Value::String(canonical.to_owned());
         let wire: MappingWire = serde_json::from_value(value).map_err(de::Error::custom)?;
         Ok(match wire {
             MappingWire::SingleTap(m) => Self::SingleTap(m),

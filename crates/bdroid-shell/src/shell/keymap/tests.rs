@@ -366,10 +366,116 @@ fn fps_without_recenter_clamps_at_the_edge() {
 }
 
 #[test]
+fn fps_acceleration_is_off_by_default() {
+    let mut keymap = engine(
+        r#"{"type": "Fps", "pointer_id": 9, "position": {"x": 640, "y": 360},
+            "sensitivity_x": 1.0, "sensitivity_y": 1.0,
+            "max_offset_x": 200.0, "max_offset_y": 200.0,
+            "bind": ["KeyF"]}"#,
+    );
+    let start = Instant::now();
+    keymap.press(key("KeyF"), start);
+    keymap.drain();
+
+    keymap.relative_motion(10.0, 0.0, start);
+    assert_eq!(keymap.drain(), vec![motion(9, (650.0, 360.0))]);
+    // 100 px in 1 ms is far past the default knee, but acceleration is off.
+    keymap.relative_motion(100.0, 0.0, start + ms(1));
+    assert_eq!(keymap.drain(), vec![motion(9, (750.0, 360.0))]);
+}
+
+#[test]
+fn fps_acceleration_boosts_past_the_knee_and_stops_at_the_cap() {
+    let mut keymap = engine(
+        r#"{"type": "Fps", "pointer_id": 9, "position": {"x": 640, "y": 360},
+            "sensitivity_x": 1.0, "sensitivity_y": 1.0,
+            "acceleration": 1.0, "knee": 1000.0,
+            "max_offset_x": 1000.0, "max_offset_y": 1000.0,
+            "bind": ["KeyF"]}"#,
+    );
+    let start = Instant::now();
+    keymap.press(key("KeyF"), start);
+    keymap.drain();
+
+    // The first frame establishes the time baseline and stays linear.
+    keymap.relative_motion(10.0, 0.0, start);
+    assert_eq!(keymap.drain(), vec![motion(9, (650.0, 360.0))]);
+
+    // 100 px in 10 ms = 10,000 px/s; factor 1 + 1 = 2.
+    keymap.relative_motion(100.0, 0.0, start + ms(10));
+    assert_eq!(keymap.drain(), vec![motion(9, (850.0, 360.0))]);
+
+    // 200 px in 1 ms is far past the knee; the factor must stay at 2.
+    keymap.relative_motion(200.0, 0.0, start + ms(11));
+    assert_eq!(keymap.drain(), vec![motion(9, (1250.0, 360.0))]);
+}
+
+#[test]
+fn fps_acceleration_uses_speed_not_frame_delta() {
+    fn moved(delta: f64, dt: u64) -> f64 {
+        let mut keymap = engine(
+            r#"{"type": "Fps", "pointer_id": 9, "position": {"x": 640, "y": 360},
+                "sensitivity_x": 1.0, "sensitivity_y": 1.0,
+                "acceleration": 1.0, "knee": 1000.0,
+                "max_offset_x": 1000.0, "max_offset_y": 1000.0,
+                "bind": ["KeyF"]}"#,
+        );
+        let start = Instant::now();
+        keymap.press(key("KeyF"), start);
+        keymap.drain();
+        keymap.relative_motion(10.0, 0.0, start);
+        keymap.drain();
+        keymap.relative_motion(delta, 0.0, start + ms(dt));
+        let TouchCommand::Motion { position, .. } = keymap.drain()[0] else {
+            panic!("expected a motion");
+        };
+        position.0 - 650.0
+    }
+
+    // Both are 5,000 px/s, so both should get the same 2x factor.
+    assert_eq!(moved(50.0, 10), 100.0);
+    assert_eq!(moved(100.0, 20), 200.0);
+}
+
+#[test]
+fn fps_caps_a_stalled_frame_to_one_recenter() {
+    let mut keymap = engine(
+        r#"{"type": "Fps", "pointer_id": 9, "position": {"x": 640, "y": 360},
+            "sensitivity_x": 1.0, "sensitivity_y": 1.0,
+            "max_offset_x": 100.0, "max_offset_y": 100.0,
+            "bind": ["KeyF"]}"#,
+    );
+    let start = Instant::now();
+    keymap.press(key("KeyF"), start);
+    keymap.drain();
+
+    keymap.relative_motion(60.0, 0.0, start);
+    assert_eq!(keymap.drain(), vec![motion(9, (700.0, 360.0))]);
+
+    // A stalled frame would otherwise cross the 740 px edge several times.
+    // The cap keeps one lift/re-down and clamps the rest at the edge.
+    keymap.relative_motion(1000.0, 0.0, start + ms(1));
+    assert_eq!(
+        keymap.drain(),
+        vec![
+            motion(9, (740.0, 360.0)),
+            up(9),
+            down(9, (640.0, 360.0)),
+            motion(9, (740.0, 360.0)),
+        ]
+    );
+
+    // At the edge, an outward delta clamps instead of lifting again.
+    keymap.relative_motion(50.0, 0.0, start + ms(2));
+    assert_eq!(keymap.drain(), vec![motion(9, (740.0, 360.0))]);
+}
+
+#[test]
 fn fps_mouse_mode_emits_no_touch_commands() {
     let mut keymap = engine(
         r#"{"type": "Fps", "pointer_id": 9, "position": {"x": 640, "y": 360},
-            "sensitivity_x": 2.0, "sensitivity_y": 2.0, "pointer": "mouse",
+            "sensitivity_x": 2.0, "sensitivity_y": 2.0,
+            "acceleration": 1.0, "knee": 100.0, "pointer": "mouse",
             "bind": ["KeyF"]}"#,
     );
     let start = Instant::now();

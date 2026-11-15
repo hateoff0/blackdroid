@@ -39,6 +39,9 @@ pub(crate) fn enter_fps(mapping: &FpsMapping, scale: &Scale, state: &mut State) 
         center,
         position: center,
         sensitivity: (mapping.sensitivity_x, mapping.sensitivity_y),
+        acceleration: mapping.acceleration,
+        knee: mapping.knee,
+        last_motion: None,
         max_offset: scale.offset(
             f64::from(mapping.max_offset_x.max(0.0)),
             f64::from(mapping.max_offset_y.max(0.0)),
@@ -66,14 +69,16 @@ pub(crate) fn apply_relative_motion(state: &mut State, delta_x: f64, delta_y: f6
     let Some(mut fps) = state.fps.filter(|fps| fps.pointer == FpsPointer::Touch) else {
         return;
     };
-    let delta = (
-        delta_x * f64::from(fps.sensitivity.0),
-        delta_y * f64::from(fps.sensitivity.1),
-    );
+    let delta = accelerated_delta(&mut fps, delta_x, delta_y, now);
+    let delta = cap_delta(&fps, delta);
     if let Some(pending) = fps.pending {
         if now < pending.at {
+            let remaining = cap_delta(
+                &fps,
+                (pending.remaining.0 + delta.0, pending.remaining.1 + delta.1),
+            );
             fps.pending = Some(PendingFpsRelease {
-                remaining: (pending.remaining.0 + delta.0, pending.remaining.1 + delta.1),
+                remaining,
                 ..pending
             });
             state.fps = Some(fps);
@@ -96,6 +101,54 @@ pub(crate) fn apply_relative_motion(state: &mut State, delta_x: f64, delta_y: f6
     state.fps = Some(fps);
 }
 
+/// Linear `delta * sensitivity`, optionally boosted past `knee`.
+///
+/// `dt` is clamped to 1..50 ms so a long stall cannot inflate the speed and a
+/// very high report rate cannot make the curve feel different.
+fn accelerated_delta(fps: &mut FpsState, delta_x: f64, delta_y: f64, now: Instant) -> (f64, f64) {
+    let scaled = (
+        delta_x * f64::from(fps.sensitivity.0),
+        delta_y * f64::from(fps.sensitivity.1),
+    );
+    let acceleration = f64::from(fps.acceleration);
+    if acceleration <= 0.0 || fps.knee <= 0.0 {
+        fps.last_motion = Some(now);
+        return scaled;
+    }
+    let factor = match fps.last_motion {
+        Some(last) => {
+            let dt = now
+                .saturating_duration_since(last)
+                .as_secs_f64()
+                .clamp(0.001, 0.050);
+            let speed = scaled.0.hypot(scaled.1) / dt;
+            let knee = f64::from(fps.knee);
+            1.0 + acceleration * ((speed - knee) / knee).clamp(0.0, 1.0)
+        }
+        // The first motion after the toggle has no speed baseline.
+        None => 1.0,
+    };
+    fps.last_motion = Some(now);
+    (scaled.0 * factor, scaled.1 * factor)
+}
+
+/// Bound one frame's delta to twice the centre-to-edge distance.
+///
+/// Normal flicks pass through unchanged. A stalled frame can cross the
+/// rectangle at most twice, and `apply_delta` turns the second crossing into a
+/// clamp instead of another lift/re-down.
+fn cap_delta(fps: &FpsState, delta: (f64, f64)) -> (f64, f64) {
+    let (min, max) = fps_bounds(fps);
+    (
+        delta
+            .0
+            .clamp(2.0 * (min.0 - fps.center.0), 2.0 * (max.0 - fps.center.0)),
+        delta
+            .1
+            .clamp(2.0 * (min.1 - fps.center.1), 2.0 * (max.1 - fps.center.1)),
+    )
+}
+
 pub(crate) fn release_fps_pending(state: &mut State, now: Instant) {
     let Some(mut fps) = state.fps.filter(|fps| fps.pointer == FpsPointer::Touch) else {
         return;
@@ -114,8 +167,10 @@ pub(crate) fn release_fps_pending(state: &mut State, now: Instant) {
     state.fps = Some(fps);
 }
 
-fn apply_delta(state: &mut State, fps: &mut FpsState, mut remaining: (f64, f64), now: Instant) {
+fn apply_delta(state: &mut State, fps: &mut FpsState, remaining: (f64, f64), now: Instant) {
+    let mut remaining = cap_delta(fps, remaining);
     let mut position = fps.position;
+    let mut recentered = false;
     for _ in 0..4 {
         if remaining == (0.0, 0.0) {
             break;
@@ -130,6 +185,11 @@ fn apply_delta(state: &mut State, fps: &mut FpsState, mut remaining: (f64, f64),
                 if !fps.recenter {
                     // Clamp instead of Up/Down: some games read the re-down as a
                     // double-tap and fire.
+                    position = boundary;
+                    break;
+                }
+                if recentered {
+                    // One lift/re-down per frame; clamp the rest at the edge.
                     position = boundary;
                     break;
                 }
@@ -170,6 +230,7 @@ fn apply_delta(state: &mut State, fps: &mut FpsState, mut remaining: (f64, f64),
                     });
                     remaining = rest;
                 }
+                recentered = true;
             }
             None => {
                 position = (
@@ -256,7 +317,7 @@ fn first_crossing(
     } else if delta.1 < 0.0 {
         t = t.min((min.1 - position.1) / delta.1);
     }
-    if !t.is_finite() || t >= 1.0 {
+    if !t.is_finite() || t <= 0.0 || t >= 1.0 {
         return None;
     }
     let t = t.max(0.0);
