@@ -8,18 +8,18 @@
 
 | Area | What works | Where |
 |---|---|---|
-| CLI | `doctor`, `daemon status`, `config`, `create`, `start`, `session`, `stop`, `ls`, `adb …`, `translator …`, `runtime …`, `image list/download/install/remove/use`, `setup`, `uninstall` | `crates/bdroid-cli` |
+| CLI | `doctor`, `daemon status`, `config`, `create`, `start`, `session`, `stop`, `ls`, `adb …`, `translator …`, `runtime …`, `image list/download/install/remove/use`, `keymap path/show/validate/init`, `setup`, `uninstall` | `crates/bdroid-cli` |
 | Daemon | JSON-RPC/NDJSON over UDS, hello-first, instance list, live state, runtime/image listing and selection, per-instance runtime resolution, ADB serial selection, translator | `crates/bdroidd` |
 | Root service | uid allowlist (`SO_PEERCRED`), instance prepare, container start/stop/status, guest network (DHCP lease, static fallback, per-bridge DHCP/DNS/forward firewall rules with UFW/direct backend selection), runtime/image binding and use, install preflight (tree version + required feature IDs or legacy markers, duplicate-id policy), DBus policy, translator apply/remove, ADB key staging, stale-process cleanup | `crates/bdroid-rootd` |
 | Protocol | JSON-RPC envelope, stable error kinds, instance/runtime/image/translator/ADB DTOs | `crates/bdroid-proto` |
-| Core | paths, instance names, `instance.toml` schema 2, registry, runtime/image manifests | `crates/bdroid-core` |
+| Core | paths, instance names, `instance.toml` schema 2, registry, runtime/image manifests, scrcpy-mask keymap profiles and bindings | `crates/bdroid-core` |
 | Client | sync NDJSON client with socket-startup retry | `crates/bdroid-client` |
 | Setup | privileged allowlist/dirs/systemd units, udmabuf udev rule, rootd activation with a non-zero exit when inactive, first-run `next:` commands, journaled `setup` with `--dry-run` and rollback, `uninstall [--purge]`, expanded `doctor` (binderfs registration, Wayland socket, GPU render node); host setup only | rootd admin + CLI |
 | ADB | per-instance server on a port allocated while the instance runs (5555–5599) and released on stop, `--no-adb`, static guest IP via rootd, automatic key staging, `-s <ip>:5555`, install/uninstall/shell | rootd + daemon + CLI |
 | Translators | default `none`; on-demand libndk/libhoudini or local source; props in `waydroid.cfg` **and** `waydroid_base.prop`; verify ABI; remove | rootd + daemon + CLI |
 | Runtime registry | admin install/remove with hashes/atomic staging, list, per-instance `use`/`rollback` | rootd + daemon + CLI |
 | Images | official OTA catalog/list/download, `--base-url` mirror or `file://` offline tree, local/URL bundle install, remove, per-instance view/`images_path`, runtime-requirement checks | rootd + daemon + CLI |
-| Shell | per-instance Smithay compositor (`display.mode=shell`), fixed guest output, `stretch|fit|native`, resize, F11, pointer/keyboard input, socket handoff and daemon supervision; title `blackdroid (<name>)` | `bdroid-shell` + `bdroidd` |
+| Shell | per-instance Smithay compositor (`display.mode=shell`), fixed guest output, `stretch|fit|native`, resize, F11, pointer/keyboard input, scrcpy-mask controllers injected as `wl_touch`, socket handoff and daemon supervision; title `blackdroid (<name>)` | `bdroid-shell` + `bdroidd` |
 | Logging | rootd phase log, per-instance `init.log`, daemon/session log rotation at 8 MiB | rootd + daemon |
 
 ## Live evidence
@@ -42,8 +42,18 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
 - Live: pointer clicks and swipes reached Android, F11 toggled fullscreen, and window resize
   rescaled the fixed guest output (`fit` letterboxes when the window aspect differs). Two
   instances ran concurrently at 1280×720, each with its own compositor socket and
-  window, and both presented frames. The remaining shell work is keymap overlays, Tauri
-  panels, and the Mesa/`angle`/`native` cells.
+  window, and both presented frames. The remaining shell work is Tauri panels and the
+  Mesa/`angle`/`native` cells.
+- Keymap engine (`SingleTap`, `RepeatTap`, `MultipleTap`, `Swipe`, `DirectionPad`, `Fire`,
+  `Observation`) and the `bdroid keymap` CLI are implemented and unit-tested. Profiles are
+  scrcpy-mask JSON at `~/.config/bdroid/keymaps/<id>.json`; the daemon parses the file before
+  spawning and the shell injects `wl_touch` on captured keys.
+- S5 passed live on `shell1` (1280×720): a profile bound `KeyW` to a swipe from the
+  status bar to mid-screen. With the `blackdroid (shell1)` host window focused, a KEY_W
+  press/release from a test uinput device moved Android's input focus from the launcher to
+  `NotificationShade`; `dumpsys window` reported `isVisible=true`, `mHasSurface=true` and
+  `mCurrentFocus=Window{… NotificationShade}`. The shell log recorded `keymap loaded
+  mappings=1`. The two live instances stayed up across the daemon restart.
 
 ### 2026-11-13
 

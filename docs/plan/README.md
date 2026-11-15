@@ -10,6 +10,7 @@ change the contract become ADRs. Implemented status is always [`../status.md`](.
 | [`daemon.md`](daemon.md) | processes, state, JSON-RPC catalog, errors, supervision, config |
 | [`instances.md`](instances.md) | instance schema, lifecycle, ADB, translators, data and cleanup |
 | [`runtime-images.md`](runtime-images.md) | runtime bundles C2/C3, image sets C4, C–G/D |
+| [`keymaps.md`](keymaps.md) | scrcpy-mask profile format, controllers, `wl_touch` injection |
 | [`ux.md`](ux.md) | CLI tree, JSON/exit codes, desktop flows, error surfaces |
 | [`setup-testing.md`](setup-testing.md) | setup/install/uninstall, fake/live tests, evidence |
 

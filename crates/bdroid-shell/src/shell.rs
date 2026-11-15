@@ -11,6 +11,7 @@
 
 mod handlers;
 mod input;
+mod keymap;
 mod render;
 
 use std::{
@@ -22,6 +23,7 @@ use std::{
 };
 
 use anyhow::{Context, anyhow, bail};
+use bdroid_core::keymap::KeymapProfile;
 use smithay::{
     backend::{
         renderer::{ImportDma, ImportMemWl, damage::OutputDamageTracker, gles::GlesRenderer},
@@ -58,6 +60,8 @@ use crate::{
     config::Args,
     scaling::{ScaleMode, Viewport},
 };
+
+use keymap::Keymap;
 
 /// State associated with one Wayland client. Every accepted client gets its own
 /// `CompositorClientState`, as required by Smithay.
@@ -104,6 +108,7 @@ pub struct Shell {
 
     pointer_location: Point<f64, Logical>,
     cursor_status: CursorImageStatus,
+    keymap: Option<Keymap>,
 }
 
 impl Shell {
@@ -124,6 +129,22 @@ impl Shell {
         let guest_size: Size<i32, Logical> = (args.width, args.height).into();
         let refresh_mhz = (args.refresh as i32) * 1000;
         let scale_mode = ScaleMode::from(args.scale);
+        let keymap = match &args.keymap {
+            Some(path) => {
+                let profile = KeymapProfile::load(path)
+                    .with_context(|| format!("cannot load keymap {}", path.display()))?;
+                for diagnostic in profile.diagnostics() {
+                    warn!(%diagnostic, "keymap");
+                }
+                info!(
+                    mappings = profile.mappings.len(),
+                    path = %path.display(),
+                    "keymap loaded"
+                );
+                Some(Keymap::new(profile, (args.width, args.height)))
+            }
+            None => None,
+        };
 
         let compositor_state = CompositorState::new::<Self>(&display_handle);
         let xdg_shell_state = XdgShellState::new::<Self>(&display_handle);
@@ -267,6 +288,7 @@ impl Shell {
             seat,
             pointer_location: Point::from((0.0, 0.0)),
             cursor_status: CursorImageStatus::default_named(),
+            keymap,
         })
     }
 
@@ -292,7 +314,8 @@ impl Shell {
                 self.running = false;
                 self.loop_signal.stop();
             }
-            WinitEvent::Focus(_) | WinitEvent::Redraw => {}
+            WinitEvent::Focus(false) => self.release_keymap(),
+            WinitEvent::Focus(true) | WinitEvent::Redraw => {}
         }
     }
 
@@ -353,6 +376,7 @@ pub fn run(args: Args) -> anyhow::Result<()> {
             break;
         }
 
+        shell.tick_keymap();
         shell.space.refresh();
         shell.popups.cleanup();
 

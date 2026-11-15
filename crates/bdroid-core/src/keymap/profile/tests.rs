@@ -1,0 +1,163 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+use super::*;
+
+const PROFILE: &str = r#"{
+    "version": "0.0.1",
+    "original_size": {"width": 2560, "height": 1440},
+    "pin_order": 1,
+    "mappings": [
+        {"type": "SingleTap", "id": "tap", "position": {"x": 100, "y": 200},
+         "pointer_id": 0, "duration": 50, "sync": false, "bind": ["KeyW"]},
+        {"type": "RepeatTap", "id": "repeat", "position": {"x": 300, "y": 200},
+         "pointer_id": 1, "duration": 30, "interval": 120, "bind": ["KeyE"]},
+        {"type": "MultipleTap", "id": "multi", "pointer_id": 2,
+         "items": [{"position": {"x": 10, "y": 20}, "duration": 30, "wait": 10},
+                   {"position": {"x": 30, "y": 40}, "duration": 30, "wait": 10}],
+         "bind": ["KeyQ"]},
+        {"type": "Swipe", "id": "swipe", "pointer_id": 3,
+         "positions": [{"x": 500, "y": 500}, {"x": 700, "y": 600}],
+         "duration": 200, "enable_randomization": false, "bind": ["Space"]},
+        {"type": "DirectionPad", "id": "dpad", "pointer_id": 4,
+         "position": {"x": 400, "y": 400}, "initial_duration": 50,
+         "max_offset_x": 120.0, "max_offset_y": 120.0,
+         "bind": {"type": "Button", "up": ["KeyW"], "down": ["KeyS"],
+                  "left": ["KeyA"], "right": ["KeyD"]}},
+        {"type": "Fire", "id": "fire", "pointer_id": 5,
+         "position": {"x": 2000, "y": 700}, "preserve_fps_control": true,
+         "follow_fps_motion": true, "sensitivity_x": 1.0, "sensitivity_y": 1.0,
+         "bind": ["M-Left"]},
+        {"type": "Observation", "id": "look", "pointer_id": 6,
+         "position": {"x": 1280, "y": 720}, "sensitivity_x": 1.0,
+         "sensitivity_y": 1.0, "max_radius": 200.0, "bind": ["M-Right"]},
+        {"type": "Fps", "id": "fps", "pointer_id": 7, "position": {"x": 1280, "y": 720},
+         "sensitivity_x": 1.0, "sensitivity_y": 1.0, "bind": ["KeyF"]},
+        {"type": "FutureThing", "id": "future", "bind": ["KeyX"]}
+    ]
+}"#;
+
+#[test]
+fn parses_a_scrcpy_mask_profile() {
+    let profile = KeymapProfile::parse(PROFILE).unwrap();
+    assert_eq!(profile.version, "0.0.1");
+    assert_eq!(
+        profile.original_size,
+        Size {
+            width: 2560,
+            height: 1440
+        }
+    );
+    assert_eq!(profile.mappings.len(), 9);
+    assert_eq!(
+        profile
+            .mappings
+            .iter()
+            .map(Mapping::kind)
+            .collect::<Vec<_>>(),
+        [
+            "SingleTap",
+            "RepeatTap",
+            "MultipleTap",
+            "Swipe",
+            "DirectionPad",
+            "Fire",
+            "Observation",
+            "Fps",
+            "FutureThing"
+        ]
+    );
+    let Mapping::DirectionPad(dpad) = &profile.mappings[4] else {
+        panic!("expected a direction pad");
+    };
+    let DirectionBinding::Button { up, .. } = &dpad.bind else {
+        panic!("expected button directions");
+    };
+    assert_eq!(up.buttons().len(), 1);
+    let Mapping::SingleTap(tap) = &profile.mappings[0] else {
+        panic!("expected a single tap");
+    };
+    assert_eq!(tap.bind.buttons().len(), 1);
+}
+
+#[test]
+fn keeps_unsupported_mappings_verbatim_and_roundtrips() {
+    let profile = KeymapProfile::parse(PROFILE).unwrap();
+    let diagnostics = profile.diagnostics();
+    assert!(diagnostics.iter().any(|d| d.message.contains("`Fps`")));
+    assert!(
+        diagnostics
+            .iter()
+            .any(|d| d.message.contains("`FutureThing`"))
+    );
+    assert!(!diagnostics.iter().any(|d| d.mapping == Some(0)));
+
+    let text = serde_json::to_string(&profile).unwrap();
+    let again = KeymapProfile::parse(&text).unwrap();
+    assert_eq!(profile, again);
+}
+
+#[test]
+fn diagnostics_report_broken_mappings_without_refusing_them() {
+    let profile = KeymapProfile::parse(
+        r#"{
+            "version": "",
+            "original_size": {"width": 100, "height": 100},
+            "mappings": [
+                {"type": "SingleTap", "id": "same", "position": {"x": 200, "y": 0},
+                 "pointer_id": 0, "duration": 50, "bind": ["KeyW"]},
+                {"type": "RepeatTap", "id": "same", "position": {"x": 0, "y": 0},
+                 "pointer_id": 1, "duration": 50, "interval": 50, "bind": []},
+                {"type": "DirectionPad", "position": {"x": 0, "y": 0},
+                 "pointer_id": 2, "initial_duration": 50,
+                 "max_offset_x": 0.0, "max_offset_y": 0.0,
+                 "bind": {"type": "Button", "up": [], "down": [], "left": [], "right": []}}
+            ]
+        }"#,
+    )
+    .unwrap();
+    let messages = profile
+        .diagnostics()
+        .iter()
+        .map(|diagnostic| diagnostic.to_string())
+        .collect::<Vec<_>>();
+    assert!(messages.iter().any(|m| m.contains("version is empty")));
+    assert!(messages.iter().any(|m| m.contains("outside 100x100")));
+    assert!(messages.iter().any(|m| m.contains("duplicate mapping id")));
+    assert!(messages.iter().any(|m| m.contains("binding is empty")));
+    assert!(messages.iter().any(|m| m.contains("max_offset")));
+    assert!(messages.iter().any(|m| m.contains("no direction bindings")));
+}
+
+#[test]
+fn refuses_zero_size_and_unknown_keys() {
+    let error = KeymapProfile::parse(
+        r#"{"version": "0.0.1", "original_size": {"width": 0, "height": 720}, "mappings": []}"#,
+    )
+    .unwrap_err();
+    assert!(error.to_string().contains("original_size"));
+
+    let error = KeymapProfile::parse(
+        r#"{"version": "0.0.1", "original_size": {"width": 1280, "height": 720},
+            "mappings": [{"type": "SingleTap", "position": {"x": 1, "y": 1},
+                          "pointer_id": 0, "duration": 50, "bind": ["KeyNope"]}]}"#,
+    )
+    .unwrap_err();
+    assert!(error.to_string().contains("KeyNope"));
+}
+
+#[test]
+fn refuses_an_oversized_profile() {
+    let text = " ".repeat(MAX_KEYMAP_BYTES as usize + 1);
+    let error = KeymapProfile::parse(&text).unwrap_err();
+    assert!(error.to_string().contains("larger than"));
+}
+
+#[test]
+fn empty_profile_is_valid_for_init() {
+    let profile = KeymapProfile::empty(1280, 720);
+    let text = serde_json::to_string_pretty(&profile).unwrap();
+    let parsed = KeymapProfile::parse(&text).unwrap();
+    assert_eq!(parsed, profile);
+    assert_eq!(parsed.diagnostics().len(), 1);
+    assert!(parsed.diagnostics()[0].message.contains("no mappings"));
+}

@@ -21,11 +21,24 @@ pub fn config_path() -> PathBuf {
     if let Some(value) = std::env::var_os("BDROID_CONFIG") {
         return PathBuf::from(value);
     }
-    let base = std::env::var_os("XDG_CONFIG_HOME")
+    config_base().join("bdroid/config.toml")
+}
+
+fn config_base() -> PathBuf {
+    std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))
-        .unwrap_or_else(|| PathBuf::from("."));
-    base.join("bdroid/config.toml")
+        .unwrap_or_else(|| PathBuf::from("."))
+}
+
+/// Per-instance keymaps: `~/.config/bdroid/keymaps/<instance>.json`. The
+/// `BDROID_CONFIG` override applies to `config.toml` only.
+pub fn keymap_dir() -> PathBuf {
+    config_base().join("bdroid/keymaps")
+}
+
+pub fn keymap_path(instance: &str) -> PathBuf {
+    keymap_dir().join(format!("{instance}.json"))
 }
 
 /// A missing file is the empty configuration, not an error.

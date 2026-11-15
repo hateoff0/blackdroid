@@ -68,7 +68,7 @@ bdroid-client─ async JSON-RPC over UDS (CLI + Tauri)                          
 bdroidd      ─ daemon                                                           ≤6k
 bdroid-rootd ─ root service + admin                                             ≤2.5k
 bdroid-cli   ─ clap, wizard, formatting                                         ≤3k
-bdroid-shell ─ smithay compositor + keymap engine (planned)                   ≤4k
+bdroid-shell ─ smithay compositor + keymap engine                               ≤4k
 xtask        ─ dev tasks (zero deps)                                           ≤1k
 apps/desktop ─ Vue (three entries) + src-tauri (2 commands: rpc, subscribe)    ≤0.3k Rust
 ```

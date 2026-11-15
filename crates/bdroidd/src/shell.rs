@@ -92,7 +92,23 @@ impl Server {
             bdroid_proto::WindowScale::Fit => "fit",
             bdroid_proto::WindowScale::Native => "native",
         };
-        let mut child = Command::new(&self.shell_bin)
+        // The profile lives next to the user config: `<config dir>/keymaps/<name>.json`.
+        let keymap = self
+            .config
+            .parent()
+            .map(|dir| dir.join("keymaps").join(format!("{name}.json")))
+            .filter(|path| path.is_file());
+        if let Some(path) = &keymap {
+            bdroid_core::keymap::KeymapProfile::load(path).map_err(|error| {
+                RpcError::new(
+                    ErrorKind::Precondition,
+                    format!("keymap {}: {error}", path.display()),
+                )
+            })?;
+        }
+
+        let mut command = Command::new(&self.shell_bin);
+        command
             .arg("--socket")
             .arg(&socket)
             .arg("--width")
@@ -104,7 +120,11 @@ impl Server {
             .arg("--scale")
             .arg(scale)
             .arg("--title")
-            .arg(format!("blackdroid ({name})"))
+            .arg(format!("blackdroid ({name})"));
+        if let Some(path) = &keymap {
+            command.arg("--keymap").arg(path);
+        }
+        let mut child = command
             .env("XDG_RUNTIME_DIR", &self.shell_runtime)
             .stdin(Stdio::null())
             .stdout(Stdio::from(out.try_clone().map_err(|e| {

@@ -1,0 +1,319 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! scrcpy-mask controllers translated into `wl_touch` events.
+//!
+//! The engine is pure: it consumes key/button edges and pointer positions and
+//! produces [`TouchCommand`]s in guest coordinates. The shell applies them to
+//! the seat. Timed controllers (taps, swipes, repeats, direction-pad swipes)
+//! are driven by [`Keymap::tick`], which the main loop calls once per frame.
+
+use std::collections::{HashMap, HashSet};
+use std::time::{Duration, Instant};
+
+use bdroid_core::keymap::{
+    DirectionBinding, InputBinding, InputId, KeymapProfile, Mapping, Position,
+};
+
+mod controllers;
+
+use controllers::{update_mappings, update_pads, update_repeats};
+
+/// One synthesized touch event, in guest logical coordinates.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum TouchCommand {
+    Down { slot: u32, position: (f64, f64) },
+    Motion { slot: u32, position: (f64, f64) },
+    Up { slot: u32 },
+}
+
+pub struct Keymap {
+    profile: KeymapProfile,
+    scale: Scale,
+    bound: HashSet<InputId>,
+    state: State,
+}
+
+impl Keymap {
+    pub fn new(profile: KeymapProfile, guest_size: (i32, i32)) -> Self {
+        let mut bound = HashSet::new();
+        for mapping in &profile.mappings {
+            match mapping {
+                Mapping::SingleTap(m) => extend(&mut bound, &m.bind),
+                Mapping::RepeatTap(m) => extend(&mut bound, &m.bind),
+                Mapping::MultipleTap(m) => extend(&mut bound, &m.bind),
+                Mapping::Swipe(m) => extend(&mut bound, &m.bind),
+                Mapping::Fire(m) => extend(&mut bound, &m.bind),
+                Mapping::Observation(m) => extend(&mut bound, &m.bind),
+                Mapping::DirectionPad(m) => {
+                    if let DirectionBinding::Button {
+                        up,
+                        down,
+                        left,
+                        right,
+                    } = &m.bind
+                    {
+                        for binding in [up, down, left, right] {
+                            extend(&mut bound, binding);
+                        }
+                    }
+                    if let Some(boost) = &m.up_boost_key {
+                        extend(&mut bound, boost);
+                    }
+                }
+                Mapping::Unsupported { .. } => {}
+            }
+        }
+        let active = vec![false; profile.mappings.len()];
+        Self {
+            scale: Scale::new(&profile, guest_size),
+            profile,
+            bound,
+            state: State {
+                pressed: HashSet::new(),
+                active,
+                pads: HashMap::new(),
+                repeats: HashMap::new(),
+                holds: HashMap::new(),
+                queue: Vec::new(),
+                down: HashMap::new(),
+                pointer: (0.0, 0.0),
+                seq: 0,
+                out: Vec::new(),
+            },
+        }
+    }
+
+    /// True when the input belongs to any mapping, so the shell must not forward
+    /// it to the guest keyboard or pointer.
+    pub fn intercepts(&self, input: &InputId) -> bool {
+        self.bound.contains(input)
+    }
+
+    pub fn press(&mut self, input: InputId, now: Instant) {
+        if !self.state.pressed.insert(input) {
+            return;
+        }
+        update_mappings(&self.profile, &self.scale, &mut self.state, now);
+        self.state.flush(now);
+    }
+
+    pub fn release(&mut self, input: InputId, now: Instant) {
+        if !self.state.pressed.remove(&input) {
+            return;
+        }
+        update_mappings(&self.profile, &self.scale, &mut self.state, now);
+        self.state.flush(now);
+    }
+
+    /// Feed the current pointer position; active `Observation` mappings follow it.
+    pub fn pointer_motion(&mut self, position: (f64, f64)) {
+        self.state.pointer = position;
+        let mut motions = Vec::new();
+        for hold in self.state.holds.values_mut() {
+            if let Hold::Observation {
+                slot,
+                anchor,
+                start,
+                last,
+                sensitivity,
+                max_radius,
+            } = hold
+            {
+                let mut delta = (
+                    (position.0 - start.0) * f64::from(sensitivity.0),
+                    (position.1 - start.1) * f64::from(sensitivity.1),
+                );
+                let radius = f64::from(*max_radius);
+                let length = delta.0.hypot(delta.1);
+                if radius > 0.0 && length > radius {
+                    delta = (delta.0 / length * radius, delta.1 / length * radius);
+                }
+                let next = (anchor.0 + delta.0, anchor.1 + delta.1);
+                if *last != next {
+                    *last = next;
+                    motions.push((*slot, next));
+                }
+            }
+        }
+        for (slot, position) in motions {
+            self.state.emit(TouchCommand::Motion { slot, position });
+        }
+    }
+
+    /// Advance timed controllers and return everything that is due.
+    pub fn tick(&mut self, now: Instant) {
+        update_repeats(&mut self.state, now);
+        update_pads(&mut self.state, now);
+        self.state.flush(now);
+    }
+
+    /// Focus loss or shutdown: drop pending work and lift every touch.
+    pub fn release_all(&mut self) {
+        self.state.queue.clear();
+        let slots = self.state.down.keys().copied().collect::<Vec<_>>();
+        for slot in slots {
+            self.state.out.push(TouchCommand::Up { slot });
+        }
+        self.state.down.clear();
+        self.state.pressed.clear();
+        self.state.active.fill(false);
+        self.state.pads.clear();
+        self.state.repeats.clear();
+        self.state.holds.clear();
+    }
+
+    pub fn drain(&mut self) -> Vec<TouchCommand> {
+        std::mem::take(&mut self.state.out)
+    }
+}
+
+fn ms(value: u64) -> Duration {
+    Duration::from_millis(value)
+}
+
+fn extend(bound: &mut HashSet<InputId>, binding: &InputBinding) {
+    bound.extend(binding.buttons().iter().cloned());
+}
+
+#[derive(Clone, Copy)]
+struct Scale {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+
+impl Scale {
+    fn new(profile: &KeymapProfile, guest_size: (i32, i32)) -> Self {
+        let width = f64::from(guest_size.0.max(1));
+        let height = f64::from(guest_size.1.max(1));
+        Self {
+            x: width / f64::from(profile.original_size.width),
+            y: height / f64::from(profile.original_size.height),
+            width,
+            height,
+        }
+    }
+
+    fn position(&self, position: Position) -> (f64, f64) {
+        (
+            (f64::from(position.x) * self.x).clamp(0.0, self.width - 1.0),
+            (f64::from(position.y) * self.y).clamp(0.0, self.height - 1.0),
+        )
+    }
+
+    fn offset(&self, x: f64, y: f64) -> (f64, f64) {
+        (x * self.x, y * self.y)
+    }
+}
+
+struct State {
+    pressed: HashSet<InputId>,
+    active: Vec<bool>,
+    pads: HashMap<usize, PadState>,
+    repeats: HashMap<usize, RepeatState>,
+    holds: HashMap<usize, Hold>,
+    queue: Vec<Scheduled>,
+    down: HashMap<u32, usize>,
+    pointer: (f64, f64),
+    seq: u64,
+    out: Vec<TouchCommand>,
+}
+
+impl State {
+    fn emit(&mut self, command: TouchCommand) {
+        match command {
+            TouchCommand::Down { slot, position } => {
+                let count = self.down.entry(slot).or_insert(0);
+                if *count == 0 {
+                    self.out.push(TouchCommand::Down { slot, position });
+                }
+                *count += 1;
+            }
+            TouchCommand::Up { slot } => {
+                let Some(count) = self.down.get_mut(&slot) else {
+                    return;
+                };
+                *count = count.saturating_sub(1);
+                if *count == 0 {
+                    self.down.remove(&slot);
+                    self.out.push(TouchCommand::Up { slot });
+                }
+            }
+            TouchCommand::Motion { slot, position } => {
+                if self.down.contains_key(&slot) {
+                    self.out.push(TouchCommand::Motion { slot, position });
+                }
+            }
+        }
+    }
+
+    fn schedule(&mut self, due: Instant, command: TouchCommand) {
+        self.seq += 1;
+        self.queue.push(Scheduled {
+            due,
+            seq: self.seq,
+            command,
+        });
+    }
+
+    fn flush(&mut self, now: Instant) {
+        let mut due = Vec::new();
+        let mut rest = Vec::new();
+        for item in self.queue.drain(..) {
+            if item.due <= now {
+                due.push(item);
+            } else {
+                rest.push(item);
+            }
+        }
+        due.sort_by_key(|item| (item.due, item.seq));
+        self.queue = rest;
+        for item in due {
+            self.emit(item.command);
+        }
+    }
+}
+
+struct Scheduled {
+    due: Instant,
+    seq: u64,
+    command: TouchCommand,
+}
+
+struct RepeatState {
+    slot: u32,
+    position: (f64, f64),
+    duration: Duration,
+    interval: Duration,
+    next_down: Instant,
+    down_until: Option<Instant>,
+}
+
+#[derive(Clone, Copy)]
+struct PadState {
+    slot: u32,
+    center: (f64, f64),
+    target: (f64, f64),
+    last: (f64, f64),
+    initial: (f64, f64),
+    started: Instant,
+    duration: Duration,
+    done: bool,
+}
+
+enum Hold {
+    Fire {
+        slot: u32,
+    },
+    Observation {
+        slot: u32,
+        anchor: (f64, f64),
+        start: (f64, f64),
+        last: (f64, f64),
+        sensitivity: (f32, f32),
+        max_radius: f32,
+    },
+}
+
+#[cfg(test)]
+mod tests;

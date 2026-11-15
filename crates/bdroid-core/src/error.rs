@@ -10,6 +10,7 @@ pub enum CoreError {
     Toml(String),
     Json(String),
     Config(String),
+    Keymap(String),
     NotFound(String),
 }
 
@@ -20,6 +21,7 @@ impl fmt::Display for CoreError {
             Self::Toml(e) => write!(f, "invalid instance.toml: {e}"),
             Self::Json(e) => write!(f, "invalid JSON: {e}"),
             Self::Config(e) => write!(f, "invalid instance: {e}"),
+            Self::Keymap(e) => write!(f, "invalid keymap: {e}"),
             Self::NotFound(e) => write!(f, "not found: {e}"),
         }
     }

@@ -174,6 +174,48 @@ fn start_shell_binds_the_socket_and_passes_the_instance_display() {
 }
 
 #[test]
+fn an_existing_keymap_profile_is_passed_to_the_shell() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = with_shell(dir.path());
+    let keymaps = dir.path().join("keymaps");
+    fs::create_dir_all(&keymaps).unwrap();
+    let profile = keymaps.join("gaming.json");
+    fs::write(
+        &profile,
+        r#"{"version": "0.0.1", "original_size": {"width": 1280, "height": 720},
+            "mappings": []}"#,
+    )
+    .unwrap();
+
+    server.start_shell("gaming", &config()).unwrap();
+
+    let args = fs::read_to_string(dir.path().join("capture.args")).unwrap();
+    assert!(args.lines().any(|line| line == "--keymap"), "{args}");
+    assert!(
+        args.lines()
+            .any(|line| line == profile.display().to_string()),
+        "{args}"
+    );
+    server.stop_shell("gaming");
+}
+
+#[test]
+fn a_broken_keymap_is_rejected_before_the_shell_starts() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = with_shell(dir.path());
+    let keymaps = dir.path().join("keymaps");
+    fs::create_dir_all(&keymaps).unwrap();
+    fs::write(keymaps.join("gaming.json"), "not json").unwrap();
+
+    let error = server.start_shell("gaming", &config()).unwrap_err();
+
+    assert_eq!(error.data.kind, ErrorKind::Precondition);
+    assert!(error.message.contains("keymap"), "{error:?}");
+    assert!(!is_socket(&server.shell_socket_path("gaming")));
+    assert!(server.shells.lock().unwrap().is_empty());
+}
+
+#[test]
 fn a_shell_that_exits_before_the_socket_is_reported() {
     let dir = tempfile::tempdir().unwrap();
     let runtime = dir.path().join("runtime");

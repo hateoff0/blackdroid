@@ -19,6 +19,7 @@ mod config;
 mod doctor;
 mod images;
 mod instance;
+mod keymap;
 mod preflight;
 mod runtime;
 mod translator;
@@ -38,6 +39,7 @@ use crate::images::{
 use crate::instance::{
     container_op, create_instance, delete_instance, list_instances, prepare_instance, session,
 };
+use crate::keymap::{KeymapCommand, run as run_keymap};
 use crate::preflight::run as preflight;
 use crate::runtime::{
     ensure_not_default, list_runtimes, rollback_runtime, set_runtime_default, use_runtime,
@@ -223,6 +225,11 @@ enum CliCommand {
     Image {
         #[command(subcommand)]
         command: ImageCommand,
+    },
+    /// Per-instance keyboard/mouse to touch profiles.
+    Keymap {
+        #[command(subcommand)]
+        command: KeymapCommand,
     },
     /// List instances from the daemon registry.
     Ls,
@@ -692,6 +699,7 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
                     vendor,
                 },
         } => use_image(&socket, &name, &system, vendor, cli.json),
+        CliCommand::Keymap { command } => run_keymap(command, cli.json),
         CliCommand::Ls => list_instances(&socket, cli.json),
     }
 }

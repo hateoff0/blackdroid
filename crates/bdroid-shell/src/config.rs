@@ -2,6 +2,8 @@
 //! Command line of the per-instance shell. The daemon passes the guest size and the
 //! socket name; a developer can run the same command by hand against a live session.
 
+use std::path::PathBuf;
+
 use clap::{Parser, ValueEnum};
 
 #[derive(Debug, Parser)]
@@ -25,6 +27,9 @@ pub struct Args {
     /// Host window title.
     #[arg(long, default_value = "blackdroid")]
     pub title: String,
+    /// scrcpy-mask JSON profile; bound keys and buttons become guest touches.
+    #[arg(long)]
+    pub keymap: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]

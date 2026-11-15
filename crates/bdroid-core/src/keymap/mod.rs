@@ -1,0 +1,15 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Keyboard/mouse to touch keymaps shared by the CLI, daemon and shell.
+//!
+//! The profile format is scrcpy-mask's JSON, unchanged. Bindings use Linux
+//! evdev key codes; the shell converts XKB keycodes (evdev + 8) before matching.
+
+pub mod binding;
+pub mod profile;
+
+pub use binding::{InputBinding, InputId, key_code, parse_input};
+pub use profile::{
+    DirectionBinding, DirectionPadMapping, FireMapping, KEYMAP_VERSION, KeymapDiagnostic,
+    KeymapProfile, MAX_KEYMAP_BYTES, MAX_MAPPINGS, Mapping, MultipleTapItem, MultipleTapMapping,
+    ObservationMapping, Position, RepeatTapMapping, Size, SwipeMapping, TapMapping,
+};

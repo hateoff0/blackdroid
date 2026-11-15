@@ -5,6 +5,9 @@
 //! touch positions are mapped through [`crate::scaling::Viewport`] before they
 //! reach the seat, so letterbox bars and non-1:1 scales behave correctly.
 
+use std::time::Instant;
+
+use bdroid_core::keymap::InputId;
 use smithay::{
     backend::{
         input::{
@@ -16,7 +19,7 @@ use smithay::{
     },
     desktop::WindowSurfaceType,
     input::{
-        keyboard::{FilterResult, xkb},
+        keyboard::FilterResult,
         pointer::{AxisFrame, ButtonEvent, MotionEvent as PointerMotionEvent},
         touch::{DownEvent, MotionEvent as TouchMotion, UpEvent},
     },
@@ -24,7 +27,10 @@ use smithay::{
     utils::{Logical, Physical, Point, SERIAL_COUNTER},
 };
 
-use super::Shell;
+use super::{Shell, keymap::TouchCommand};
+
+/// Linux evdev code for F11, reserved for the host window.
+const KEY_F11: u32 = 87;
 
 impl Shell {
     /// Find the surface under a guest-space point. Smithay expects the second
@@ -59,27 +65,36 @@ impl Shell {
         let key_state = event.state();
         let keycode = event.key_code();
         let time = event.time_msec();
+        // Smithay hands out XKB keycodes; keymap bindings are evdev codes.
+        let evdev = keycode.raw().saturating_sub(8);
+
+        // F11 is reserved for the host window: swallow press and release so the
+        // guest never sees a key it did not receive a press for.
+        if evdev == KEY_F11 {
+            if key_state == KeyState::Pressed {
+                self.toggle_fullscreen();
+            }
+            return;
+        }
+
+        if let Some(keymap) = self.keymap.as_mut() {
+            let input = InputId::Key(evdev);
+            if keymap.intercepts(&input) {
+                match key_state {
+                    KeyState::Pressed => keymap.press(input, Instant::now()),
+                    KeyState::Released => keymap.release(input, Instant::now()),
+                }
+                self.flush_keymap();
+                return;
+            }
+        }
+
         let Some(keyboard) = self.seat.get_keyboard() else {
             return;
         };
-
-        let _ = keyboard.input::<(), _>(
-            self,
-            keycode,
-            key_state,
-            serial,
-            time,
-            |state, _modifiers, keysym| {
-                if keysym.modified_sym().raw() != xkb::keysyms::KEY_F11 {
-                    return FilterResult::Forward;
-                }
-                // Swallow the release too: the guest never saw the press.
-                if key_state == KeyState::Pressed {
-                    state.toggle_fullscreen();
-                }
-                FilterResult::Intercept(())
-            },
-        );
+        let _ = keyboard.input::<(), _>(self, keycode, key_state, serial, time, |_, _, _| {
+            FilterResult::Forward
+        });
     }
 
     fn handle_pointer_motion(&mut self, event: impl AbsolutePositionEvent<WinitInput>) {
@@ -109,6 +124,10 @@ impl Shell {
         };
 
         self.pointer_location = guest;
+        if let Some(keymap) = self.keymap.as_mut() {
+            keymap.pointer_motion((guest.x, guest.y));
+        }
+        self.flush_keymap();
         let under = self.surface_under(guest);
         pointer.motion(
             self,
@@ -127,6 +146,19 @@ impl Shell {
         let button = event.button_code();
         let button_state = event.state();
         let time = event.time_msec();
+
+        if let Some(keymap) = self.keymap.as_mut() {
+            let input = InputId::Mouse(button);
+            if keymap.intercepts(&input) {
+                match button_state {
+                    ButtonState::Pressed => keymap.press(input, Instant::now()),
+                    ButtonState::Released => keymap.release(input, Instant::now()),
+                }
+                self.flush_keymap();
+                return;
+            }
+        }
+
         let Some(pointer) = self.seat.get_pointer() else {
             return;
         };
@@ -275,5 +307,95 @@ impl Shell {
             return;
         };
         touch.cancel(self);
+    }
+
+    /// Apply keymap commands produced by the last input event.
+    pub(super) fn flush_keymap(&mut self) {
+        let commands = match self.keymap.as_mut() {
+            Some(keymap) => keymap.drain(),
+            None => return,
+        };
+        for command in commands {
+            self.apply_touch(command);
+        }
+    }
+
+    /// Advance tap/swipe/repeat timers once per frame.
+    pub(super) fn tick_keymap(&mut self) {
+        let commands = match self.keymap.as_mut() {
+            Some(keymap) => {
+                keymap.tick(Instant::now());
+                keymap.drain()
+            }
+            None => return,
+        };
+        for command in commands {
+            self.apply_touch(command);
+        }
+    }
+
+    /// Focus loss: lift every synthesized touch so the guest cannot see a stuck finger.
+    pub(super) fn release_keymap(&mut self) {
+        if let Some(keymap) = self.keymap.as_mut() {
+            keymap.release_all();
+        }
+        self.flush_keymap();
+    }
+
+    fn apply_touch(&mut self, command: TouchCommand) {
+        let time = self.start_time.elapsed().as_millis() as u32;
+        match command {
+            TouchCommand::Down { slot, position } => {
+                let location = Point::<f64, Logical>::from(position);
+                let under = self.surface_under(location);
+                let serial = SERIAL_COUNTER.next_serial();
+                let Some(touch) = self.seat.get_touch() else {
+                    return;
+                };
+                touch.down(
+                    self,
+                    under,
+                    &DownEvent {
+                        slot: Some(slot).into(),
+                        location,
+                        serial,
+                        time,
+                    },
+                );
+                touch.frame(self);
+            }
+            TouchCommand::Motion { slot, position } => {
+                let location = Point::<f64, Logical>::from(position);
+                let under = self.surface_under(location);
+                let Some(touch) = self.seat.get_touch() else {
+                    return;
+                };
+                touch.motion(
+                    self,
+                    under,
+                    &TouchMotion {
+                        slot: Some(slot).into(),
+                        location,
+                        time,
+                    },
+                );
+                touch.frame(self);
+            }
+            TouchCommand::Up { slot } => {
+                let serial = SERIAL_COUNTER.next_serial();
+                let Some(touch) = self.seat.get_touch() else {
+                    return;
+                };
+                touch.up(
+                    self,
+                    &UpEvent {
+                        slot: Some(slot).into(),
+                        serial,
+                        time,
+                    },
+                );
+                touch.frame(self);
+            }
+        }
     }
 }

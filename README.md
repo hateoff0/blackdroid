@@ -215,4 +215,4 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md) (yes, AI agen
 
 ## ⚖️ License
 
-GPL-3.0-or-later. Derivatives and attributions: `NOTICE`/`THIRD_PARTY.md` (added with P6).
+GPL-3.0-or-later. Ported code and formats: [`THIRD_PARTY.md`](THIRD_PARTY.md).

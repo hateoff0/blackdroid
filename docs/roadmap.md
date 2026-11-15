@@ -25,7 +25,7 @@ C4 images/binding ─ live; mixed A/B+C–G pending
 D  E/F/G live; C/D + mixed open
 E  setup, install, uninstall ─ core live; preflight+firewall+packaging landed
 F  real CLI acceptance ─ core lifecycle/ADB/translator live; soak open
-G  shell v0 live; keymaps, desktop open
+G  shell v0 live; keymap engine live (S5 passed); desktop open
 ```
 
 ## 2. Done
@@ -250,17 +250,20 @@ real hardware, not fake.
 
 **Status:** shell v0 live: per-instance Smithay compositor, fixed Android output,
 `stretch|fit|native`, resize, F11, pointer/keyboard input, daemon handoff; two concurrent
-instances at the host refresh presented frames. Open: keymap overlays, Tauri launcher/sidebar/overlay,
-Mesa and `angle`/`native` cells.
+instances at the host refresh presented frames. Keymap engine and `bdroid keymap` CLI landed; S5 passed
+live on 2026-11-15 (a bound key opened Android's notification shade). Open: Tauri
+launcher/sidebar/overlay, Mesa and `angle`/`native` cells.
 
-- `bdroid-shell`: Smithay, fixed Android resolution, `stretch|fit|native`, F11, keymap
-  overlays (ADR-0004);
+- `bdroid-shell`: Smithay, fixed Android resolution, `stretch|fit|native`, F11, scrcpy-mask
+  controllers injected as `wl_touch` (ADR-0004, ADR-0006);
+- `bdroid-core`: shared scrcpy-mask JSON parser and binding names (ADR-0017);
 - Tauri launcher/sidebar/overlay: runtime manager cards, wizard, instance details, error
   remedies (ADR-0005);
 - shell/desktop consume the API; they do not own state.
 
 Acceptance: the guest presents real frames in the host window; pointer and keyboard input
-reach Android; F11 and resize work in all three scale modes; `direct` remains a fallback.
+reach Android; F11 and resize work in all three scale modes; a bound key produces a visible
+touch in a real app (S5); focus loss leaves no stuck touch; `direct` remains a fallback.
 
 ## 4. Release milestones
 

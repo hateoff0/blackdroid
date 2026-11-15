@@ -1,0 +1,218 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+use super::*;
+use bdroid_core::keymap::key_code;
+
+const ORIGINAL: &str = r#""original_size": {"width": 1280, "height": 720}"#;
+
+fn key(name: &str) -> InputId {
+    InputId::Key(key_code(name).unwrap())
+}
+
+fn mouse(name: &str) -> InputId {
+    bdroid_core::keymap::parse_input(name).unwrap()
+}
+
+fn engine(mappings: &str) -> Keymap {
+    let json = format!(r#"{{"version": "0.0.1", {ORIGINAL}, "mappings": [{mappings}]}}"#);
+    Keymap::new(KeymapProfile::parse(&json).unwrap(), (1280, 720))
+}
+
+fn down(slot: u32, position: (f64, f64)) -> TouchCommand {
+    TouchCommand::Down { slot, position }
+}
+
+fn motion(slot: u32, position: (f64, f64)) -> TouchCommand {
+    TouchCommand::Motion { slot, position }
+}
+
+fn up(slot: u32) -> TouchCommand {
+    TouchCommand::Up { slot }
+}
+
+#[test]
+fn single_tap_holds_for_its_duration() {
+    let mut keymap = engine(
+        r#"{"type": "SingleTap", "position": {"x": 100, "y": 200},
+            "pointer_id": 0, "duration": 50, "bind": ["KeyW"]}"#,
+    );
+    let start = Instant::now();
+    keymap.press(key("KeyW"), start);
+    assert_eq!(keymap.drain(), vec![down(0, (100.0, 200.0))]);
+    keymap.tick(start + ms(49));
+    assert!(keymap.drain().is_empty());
+    keymap.tick(start + ms(50));
+    assert_eq!(keymap.drain(), vec![up(0)]);
+}
+
+#[test]
+fn chords_require_every_key_and_release_lifts_holds() {
+    let mut keymap = engine(
+        r#"{"type": "Fire", "position": {"x": 10, "y": 20}, "pointer_id": 1,
+            "sensitivity_x": 1.0, "sensitivity_y": 1.0,
+            "bind": ["ControlLeft", "KeyW"]}"#,
+    );
+    let start = Instant::now();
+    keymap.press(key("ControlLeft"), start);
+    assert!(keymap.drain().is_empty());
+    keymap.press(key("KeyW"), start);
+    assert_eq!(keymap.drain(), vec![down(1, (10.0, 20.0))]);
+    keymap.release(key("ControlLeft"), start);
+    assert_eq!(keymap.drain(), vec![up(1)]);
+}
+
+#[test]
+fn swipe_interpolates_then_lifts() {
+    let mut keymap = engine(
+        r#"{"type": "Swipe", "pointer_id": 2,
+            "positions": [{"x": 0, "y": 0}, {"x": 100, "y": 0}],
+            "duration": 100, "bind": ["Space"]}"#,
+    );
+    let start = Instant::now();
+    keymap.press(key("Space"), start);
+    assert_eq!(keymap.drain(), vec![down(2, (0.0, 0.0))]);
+    keymap.tick(start + ms(50));
+    let halfway = keymap.drain();
+    assert_eq!(halfway.last(), Some(&motion(2, (50.0, 0.0))));
+    keymap.tick(start + ms(100));
+    let end = keymap.drain();
+    assert!(end.contains(&motion(2, (100.0, 0.0))));
+    assert_eq!(end.last(), Some(&up(2)));
+}
+
+#[test]
+fn direction_pad_swipes_out_cancels_to_center_and_lifts() {
+    let mut keymap = engine(
+        r#"{"type": "DirectionPad", "pointer_id": 3,
+            "position": {"x": 400, "y": 400}, "initial_duration": 50,
+            "max_offset_x": 100.0, "max_offset_y": 100.0,
+            "bind": {"type": "Button", "up": ["KeyW"], "down": ["KeyS"],
+                     "left": ["KeyA"], "right": ["KeyD"]}}"#,
+    );
+    let start = Instant::now();
+    keymap.press(key("KeyW"), start);
+    assert_eq!(keymap.drain(), vec![down(3, (400.0, 400.0))]);
+    keymap.tick(start + ms(25));
+    assert_eq!(keymap.drain(), vec![motion(3, (400.0, 350.0))]);
+    keymap.tick(start + ms(50));
+    assert_eq!(keymap.drain(), vec![motion(3, (400.0, 300.0))]);
+
+    keymap.press(key("KeyS"), start + ms(60));
+    assert_eq!(keymap.drain(), vec![motion(3, (400.0, 400.0))]);
+    keymap.release(key("KeyS"), start + ms(70));
+    assert_eq!(keymap.drain(), vec![motion(3, (400.0, 300.0))]);
+    keymap.release(key("KeyW"), start + ms(80));
+    assert_eq!(keymap.drain(), vec![up(3)]);
+}
+
+#[test]
+fn repeat_tap_waits_for_the_interval() {
+    let mut keymap = engine(
+        r#"{"type": "RepeatTap", "position": {"x": 5, "y": 6}, "pointer_id": 4,
+            "duration": 50, "interval": 100, "bind": ["KeyE"]}"#,
+    );
+    let start = Instant::now();
+    keymap.press(key("KeyE"), start);
+    assert!(keymap.drain().is_empty());
+    keymap.tick(start + ms(99));
+    assert!(keymap.drain().is_empty());
+    keymap.tick(start + ms(100));
+    assert_eq!(keymap.drain(), vec![down(4, (5.0, 6.0))]);
+    keymap.tick(start + ms(150));
+    assert_eq!(keymap.drain(), vec![up(4)]);
+    keymap.tick(start + ms(200));
+    assert_eq!(keymap.drain(), vec![down(4, (5.0, 6.0))]);
+    keymap.release(key("KeyE"), start + ms(210));
+    assert_eq!(keymap.drain(), vec![up(4)]);
+}
+
+#[test]
+fn multiple_tap_follows_waits_and_durations() {
+    let mut keymap = engine(
+        r#"{"type": "MultipleTap", "pointer_id": 5,
+            "items": [{"position": {"x": 10, "y": 10}, "duration": 20, "wait": 10},
+                      {"position": {"x": 20, "y": 20}, "duration": 20, "wait": 30}],
+            "bind": ["KeyQ"]}"#,
+    );
+    let start = Instant::now();
+    keymap.press(key("KeyQ"), start);
+    assert!(keymap.drain().is_empty());
+    keymap.tick(start + ms(10));
+    assert_eq!(keymap.drain(), vec![down(5, (10.0, 10.0))]);
+    keymap.tick(start + ms(30));
+    assert_eq!(keymap.drain(), vec![up(5)]);
+    keymap.tick(start + ms(60));
+    assert_eq!(keymap.drain(), vec![down(5, (20.0, 20.0))]);
+    keymap.tick(start + ms(80));
+    assert_eq!(keymap.drain(), vec![up(5)]);
+}
+
+#[test]
+fn observation_follows_the_pointer_with_a_radius_clamp() {
+    let mut keymap = engine(
+        r#"{"type": "Observation", "pointer_id": 6, "position": {"x": 600, "y": 300},
+            "sensitivity_x": 1.0, "sensitivity_y": 1.0, "max_radius": 100.0,
+            "bind": ["M-Right"]}"#,
+    );
+    keymap.pointer_motion((600.0, 300.0));
+    keymap.press(mouse("M-Right"), Instant::now());
+    assert_eq!(keymap.drain(), vec![down(6, (600.0, 300.0))]);
+    keymap.pointer_motion((650.0, 300.0));
+    assert_eq!(keymap.drain(), vec![motion(6, (650.0, 300.0))]);
+    keymap.pointer_motion((800.0, 300.0));
+    assert_eq!(keymap.drain(), vec![motion(6, (700.0, 300.0))]);
+    keymap.release(mouse("M-Right"), Instant::now());
+    assert_eq!(keymap.drain(), vec![up(6)]);
+}
+
+#[test]
+fn focus_loss_lifts_held_and_queued_touches() {
+    let mut keymap = engine(
+        r#"{"type": "Fire", "position": {"x": 1, "y": 2}, "pointer_id": 7,
+            "sensitivity_x": 1.0, "sensitivity_y": 1.0, "bind": ["M-Left"]},
+           {"type": "Swipe", "pointer_id": 8,
+            "positions": [{"x": 0, "y": 0}, {"x": 10, "y": 0}],
+            "duration": 500, "bind": ["Space"]}"#,
+    );
+    let start = Instant::now();
+    keymap.press(mouse("M-Left"), start);
+    keymap.press(key("Space"), start);
+    keymap.drain();
+    keymap.release_all();
+    let mut lifted = keymap.drain();
+    lifted.sort_by_key(|command| match command {
+        TouchCommand::Up { slot } => *slot,
+        _ => u32::MAX,
+    });
+    assert_eq!(lifted, vec![up(7), up(8)]);
+    keymap.tick(start + ms(500));
+    assert!(keymap.drain().is_empty());
+}
+
+#[test]
+fn profile_positions_scale_to_the_guest_size() {
+    let json = r#"{"version": "0.0.1", "original_size": {"width": 2560, "height": 1440},
+        "mappings": [{"type": "SingleTap", "position": {"x": 1000, "y": 500},
+                      "pointer_id": 0, "duration": 50, "bind": ["KeyW"]}]}"#;
+    let mut keymap = Keymap::new(KeymapProfile::parse(json).unwrap(), (1280, 720));
+    keymap.press(key("KeyW"), Instant::now());
+    assert_eq!(keymap.drain(), vec![down(0, (500.0, 250.0))]);
+}
+
+#[test]
+fn only_bound_inputs_are_intercepted() {
+    let keymap = engine(
+        r#"{"type": "SingleTap", "position": {"x": 0, "y": 0}, "pointer_id": 0,
+            "duration": 50, "bind": ["KeyW"]},
+           {"type": "DirectionPad", "pointer_id": 1, "position": {"x": 0, "y": 0},
+            "initial_duration": 0, "max_offset_x": 10.0, "max_offset_y": 10.0,
+            "up_boost_key": ["ShiftLeft"],
+            "bind": {"type": "Button", "up": ["ArrowUp"], "down": ["ArrowDown"],
+                     "left": ["ArrowLeft"], "right": ["ArrowRight"]}}"#,
+    );
+    assert!(keymap.intercepts(&key("KeyW")));
+    assert!(keymap.intercepts(&key("ArrowUp")));
+    assert!(keymap.intercepts(&key("ShiftLeft")));
+    assert!(!keymap.intercepts(&key("KeyQ")));
+    assert!(!keymap.intercepts(&mouse("M-Left")));
+}

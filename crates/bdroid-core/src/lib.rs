@@ -21,13 +21,15 @@ mod firewall;
 mod guest_cfg;
 mod image;
 mod instance;
+pub mod keymap;
 mod paths;
 mod runtime;
 #[cfg(test)]
 pub(crate) mod test_support;
 
 pub use config::{
-    CONFIG_SCHEMA_VERSION, UserConfig, config_path, load_user_config, save_user_config,
+    CONFIG_SCHEMA_VERSION, UserConfig, config_path, keymap_dir, keymap_path, load_user_config,
+    save_user_config,
 };
 pub use deployment::{
     DeploymentChange, STOCK_ROOT, ensure_base_deployment, ensure_base_deployment_from,
