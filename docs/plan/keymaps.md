@@ -179,6 +179,20 @@ recentering at the edges, and games whose own touch controls add acceleration or
 scrcpy-mask's dual-touch/raw-input modes are more capable for FPS until blackdroid grows a
 UHID relative-mouse path.
 
+## Next input work (before the desktop UI)
+
+1. **Dual-touch recenter.** Implement `FpsTouchMode::Dual` with the scrcpy-mask `Delay` and
+   `Overlap` strategies: put down a second touch before lifting the one that reached the
+   bound, then continue on the alternate pointer. Shell/core only, no privileges; an optional
+   profile mode because some games treat a second finger as fire/aim. Removes the Up/Down gap
+   and the vertical edge jump.
+2. **UHID relative-mouse spike.** Create a virtual relative mouse (UHID) for one instance and
+   verify: `/dev/uhid` inside the guest, Android reports `SOURCE_MOUSE_RELATIVE`, the host
+   compositor ignores the device, a second instance does not receive the reports, and a real
+   game reads `AXIS_RELATIVE_X/Y`. Productizing needs an ADR (device creation, fd ownership,
+   rootd interface, `unsafe`/crate policy). This is the only path to true FPS camera precision;
+   dual-touch remains the fallback for touch-only games.
+
 ## Open
 
 - `Fps` depends on the scoped Smithay fork (ADR-0025). Drop the patch when a Smithay release
