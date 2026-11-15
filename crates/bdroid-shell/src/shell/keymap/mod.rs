@@ -330,6 +330,7 @@ struct FpsState {
     other_slot: Option<u32>,
     touch_mode: FpsTouchMode,
     pending: Option<PendingFpsRelease>,
+    recenter: bool,
     center: (f64, f64),
     position: (f64, f64),
     sensitivity: (f32, f32),

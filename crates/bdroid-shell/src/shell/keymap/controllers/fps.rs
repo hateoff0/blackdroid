@@ -32,6 +32,7 @@ pub(crate) fn enter_fps(mapping: &FpsMapping, scale: &Scale, state: &mut State) 
         other_slot,
         touch_mode,
         pending: None,
+        recenter: mapping.recenter,
         center,
         position: center,
         sensitivity: (mapping.sensitivity_x, mapping.sensitivity_y),
@@ -120,6 +121,12 @@ fn apply_delta(state: &mut State, fps: &mut FpsState, mut remaining: (f64, f64),
                     slot: fps.slot,
                     position: boundary,
                 });
+                if !fps.recenter {
+                    // Clamp instead of Up/Down: some games read the re-down as a
+                    // double-tap and fire.
+                    position = boundary;
+                    break;
+                }
                 if let Some(other) = fps.other_slot {
                     let old = fps.slot;
                     state.emit(TouchCommand::Down {

@@ -56,6 +56,9 @@ The file is scrcpy-mask's `MappingConfig` JSON, unchanged:
   `G-South`). Several elements are a chord: every input must be held. An empty array is a
   placeholder and never triggers. `KeyW+ShiftLeft` inside one element is accepted for
   hand-written files.
+- `recenter` is an optional bdroid extension on `Fps` (default `true`). With `false` the look
+  touch clamps at a bound instead of lifting and re-downing; use it for games that read the
+  re-down as a double tap. scrcpy-mask ignores unknown fields.
 - Names map to Linux evdev codes in `bdroid-core`; the shell receives XKB keycodes (evdev +
   8) and subtracts the offset.
 - Limits enforced at the door: 1 MiB, 512 mappings, `original_size` 1..=16384 per axis.

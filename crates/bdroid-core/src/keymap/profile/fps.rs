@@ -22,7 +22,15 @@ pub struct FpsMapping {
     pub touch_mode: FpsTouchMode,
     #[serde(default)]
     pub interaction: Option<FpsInteraction>,
+    /// bdroid extension: lift/re-center at a bound. `false` clamps the touch
+    /// instead, which avoids games that treat the re-down as a double-tap.
+    #[serde(default = "default_true")]
+    pub recenter: bool,
     pub bind: InputBinding,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -342,3 +342,25 @@ fn fps_dual_exit_lifts_a_pending_old_touch() {
     assert_eq!(keymap.drain(), vec![up(9), up(10)]);
     assert!(!keymap.wants_pointer_lock());
 }
+
+#[test]
+fn fps_without_recenter_clamps_at_the_edge() {
+    let mut keymap = engine(
+        r#"{"type": "Fps", "pointer_id": 9, "position": {"x": 640, "y": 360},
+            "sensitivity_x": 1.0, "sensitivity_y": 1.0,
+            "max_offset_x": 100.0, "max_offset_y": 100.0,
+            "recenter": false, "bind": ["KeyF"]}"#,
+    );
+    let start = Instant::now();
+    keymap.press(key("KeyF"), start);
+    assert_eq!(keymap.drain(), vec![down(9, (640.0, 360.0))]);
+
+    keymap.relative_motion(150.0, 0.0, start);
+    assert_eq!(keymap.drain(), vec![motion(9, (740.0, 360.0))]);
+    keymap.relative_motion(-50.0, 0.0, start);
+    assert_eq!(keymap.drain(), vec![motion(9, (690.0, 360.0))]);
+
+    keymap.release(key("KeyF"), start);
+    keymap.press(key("KeyF"), start);
+    assert_eq!(keymap.drain(), vec![up(9)]);
+}
