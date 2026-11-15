@@ -195,10 +195,32 @@ and adopts dual-touch/recenter rather than a host relative mouse (ADR-0026).
 1. **Touch FPS tuning.** A host-side relative mouse is not a product path (ADR-0026):
    UHID blocks `init` before boot or leaves the pointer controller at (0,0) after hotplug,
    the native FIFO moves the cursor but no app-level relative consumer was demonstrated, and
-   the installed games ignore it. Improve synthetic touch instead: non-linear sensitivity,
-   limited-bounds reset, dual-touch edge behavior and per-game tuning. Revisit a relative
+   the installed games ignore it. Improve synthetic touch instead. Revisit a relative
    pointer only with a native test app that prints changing `AXIS_RELATIVE_X/Y` and a real
    game that uses it.
+
+### Touch FPS improvements
+
+Ordered by effect per line of code; every item keeps the shipped touch path.
+
+1. **Non-linear sensitivity.** Keep small deltas linear and accelerate past a knee, like
+   XtMapper's aim handler. Corrections stay precise while fast flicks still cross the screen.
+   Expose `sensitivity`, `acceleration` and `knee` in the `Fps` profile.
+2. **Limited-bounds reset.** Recenter into a smaller working rectangle instead of the mapping
+   centre. The camera jump is shorter, the edge dead zone shrinks, and the next motion starts
+   near the previous finger position.
+3. **Edge hysteresis.** Recenter only when the touch is at the margin *and* the delta points
+   outward; a direction change near the edge currently costs an unnecessary Up/Down.
+4. **Per-axis tuning.** Separate X/Y sensitivity, deadzone, smoothing and invert-Y. A 16:9
+   screen reaches the vertical bound sooner than the horizontal one.
+5. **Calibration.** Express sensitivity as a distance for a full turn (cm per 360°) and derive
+   the per-game multiplier; an abstract multiplier does not transfer between titles.
+6. **Per-app profiles.** Pick a keymap by foreground package over the existing ADB channel, so
+   each title keeps its own curve and mappings.
+7. **Delta cap.** Keep one touch motion per guest frame (already done) and clamp the queued
+   delta, so a stalled frame cannot replay a burst of motion.
+8. **Dual-touch strategy.** Make `dual` a per-game choice with a fallback to `single` when the
+   guest uses a second pointer as a game control; `single` remains the default.
 
 ## Open
 
