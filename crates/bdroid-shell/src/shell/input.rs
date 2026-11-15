@@ -140,6 +140,16 @@ impl Shell {
         };
 
         self.pointer_location = guest;
+        if self
+            .keymap
+            .as_ref()
+            .is_some_and(|keymap| keymap.wants_pointer_lock())
+        {
+            // FPS look is driven by relative motion. Forwarding the absolute host
+            // pointer would move Android's mouse over game UI and can trigger
+            // hover/press on fire or reload controls.
+            return;
+        }
         if let Some(keymap) = self.keymap.as_mut() {
             keymap.pointer_motion((guest.x, guest.y));
         }
