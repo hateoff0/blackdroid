@@ -88,6 +88,15 @@ fn serve_rootd(stream: UnixStream, home: &Path) {
                     "boot_completed": true,
                 })
             }
+            "container.start" => {
+                let name = request
+                    .params
+                    .as_ref()
+                    .and_then(|params| params.get("name"))
+                    .and_then(|value| value.as_str())
+                    .unwrap_or("gaming");
+                serde_json::json!({"id": name, "state": "running"})
+            }
             "container.stop" => serde_json::json!({"id": "gaming", "state": "stopped"}),
             "instance.delete" => serde_json::json!({"id": "gaming", "state": "deleted"}),
             _ => serde_json::json!({}),

@@ -136,6 +136,17 @@ impl Server {
         let log = log_dir.join(format!("{}-session.log", name.as_str()));
         rotate_log(&log);
 
+        // The session is the operation that actually boots Android, so it must
+        // also bring up the supervisor and the per-instance bridge firewall
+        // rules. Without this, `bdroid session` alone boots a guest whose DHCP
+        // is blocked by the host firewall.
+        {
+            let mut client = self.rootd()?;
+            client
+                .start_container(name.as_str())
+                .map_err(|e| RpcError::new(ErrorKind::StartFailed, e.to_string()))?;
+        }
+
         self.reap_shells();
         let shell = match record.config.display.mode {
             DisplayMode::Shell => Some(self.start_shell(name.as_str(), &record.config)?),
