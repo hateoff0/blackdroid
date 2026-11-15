@@ -178,6 +178,16 @@ impl Shell {
             return;
         };
 
+        tracing::info!(
+            button,
+            pressed = button_state == ButtonState::Pressed,
+            locked = self.pointer_locked,
+            wanted = self
+                .keymap
+                .as_ref()
+                .is_some_and(|keymap| keymap.wants_pointer_lock()),
+            "host pointer button"
+        );
         if button_state == ButtonState::Pressed && !pointer.is_grabbed() {
             let focus = self
                 .space

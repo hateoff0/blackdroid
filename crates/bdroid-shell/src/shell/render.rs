@@ -65,7 +65,10 @@ impl Shell {
 
         self.backend
             .window()
-            .set_cursor_visible(!matches!(self.cursor_status, CursorImageStatus::Hidden));
+            .set_cursor_visible(host_cursor_visible(
+                self.pointer_locked,
+                &self.cursor_status,
+            ));
 
         let output = self.guest_output.clone();
         for window in self.space.elements() {
@@ -75,5 +78,29 @@ impl Shell {
         }
 
         Ok(())
+    }
+}
+
+/// The guest may show a pointer on mouse buttons. While FPS mode holds the pointer
+/// lock, that guest cursor must not make the host cursor visible again.
+fn host_cursor_visible(pointer_locked: bool, status: &CursorImageStatus) -> bool {
+    !pointer_locked && !matches!(status, CursorImageStatus::Hidden)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fps_lock_wins_over_the_guest_cursor() {
+        assert!(!host_cursor_visible(
+            true,
+            &CursorImageStatus::default_named()
+        ));
+        assert!(!host_cursor_visible(false, &CursorImageStatus::Hidden));
+        assert!(host_cursor_visible(
+            false,
+            &CursorImageStatus::default_named()
+        ));
     }
 }
