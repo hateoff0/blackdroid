@@ -32,3 +32,9 @@ expect_used = "warn"
 panic = "warn"
 todo = "warn"
 dbg_macro = "warn"
+
+# Smithay 0.7.0's winit backend drops relative pointer motion. The fork forwards it
+# as `WinitEvent::PointerMotionRelative` (ADR-0025); drop the patch once a release
+# contains the same change.
+[patch.crates-io]
+smithay = { git = "ssh://git@github.com/hateoff0/smithay-relative.git", rev = "8242fe64498775f6c1e092ff78bb07013f213bbe" }

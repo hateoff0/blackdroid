@@ -10,7 +10,7 @@ short, written when the feature works).
 | [`roadmap.md`](roadmap.md) | everyone — phases, dependencies, acceptance | ✅ current |
 | [`plan/`](plan/README.md) | developers — daemon/instances/runtime/images/keymaps/UX/setup/testing plans | ✅ current |
 | [`architecture.md`](architecture.md) | developers | target contract + current boundary; changes only via ADR |
-| [`adr/`](adr/) | developers — decision records 0001…0024, gaps unassigned (template: [adr/template.md](adr/template.md)) | ✅ current |
+| [`adr/`](adr/) | developers — decision records 0001…0025, gaps unassigned (template: [adr/template.md](adr/template.md)) | ✅ current |
 | [`development.md`](development.md) | developers — env setup, xtask tasks, dev daemon run | ✅ current |
 | `protocol.md` | integrators — intro + generated method reference | P1 (generator) |
 | `data-formats.md` | users/integrators — schemas, tables from `schemars` | P1 (generator) |

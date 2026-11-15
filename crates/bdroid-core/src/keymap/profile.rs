@@ -7,8 +7,6 @@
 //! `version` is scrcpy-mask's free-form app version, not a schema number; the
 //! shape is validated structurally instead.
 
-use std::collections::HashSet;
-use std::fmt;
 use std::fs;
 use std::io::Read;
 use std::path::Path;
@@ -18,6 +16,11 @@ use serde::{Deserialize, Serialize, Serializer};
 
 use super::binding::InputBinding;
 use crate::error::CoreError;
+
+mod diagnostics;
+mod fps;
+pub use diagnostics::KeymapDiagnostic;
+pub use fps::{FpsDualStrategy, FpsInteraction, FpsMapping, FpsTouchMode};
 
 /// scrcpy-mask's default profile version, used by `bdroid keymap init`.
 pub const KEYMAP_VERSION: &str = "0.0.1";
@@ -156,6 +159,7 @@ pub enum Mapping {
     Swipe(SwipeMapping),
     DirectionPad(DirectionPadMapping),
     Fire(FireMapping),
+    Fps(FpsMapping),
     Observation(ObservationMapping),
     /// A scrcpy-mask mapping type this shell does not implement (yet). Kept
     /// verbatim so `keymap show` and a rewrite do not lose it.
@@ -174,6 +178,7 @@ impl Mapping {
             Self::Swipe(_) => "Swipe",
             Self::DirectionPad(_) => "DirectionPad",
             Self::Fire(_) => "Fire",
+            Self::Fps(_) => "Fps",
             Self::Observation(_) => "Observation",
             Self::Unsupported { kind, .. } => kind,
         }
@@ -187,6 +192,7 @@ impl Mapping {
             Self::Swipe(m) => Some(&m.id),
             Self::DirectionPad(m) => Some(&m.id),
             Self::Fire(m) => Some(&m.id),
+            Self::Fps(m) => Some(&m.id),
             Self::Observation(m) => Some(&m.id),
             Self::Unsupported { raw, .. } => raw.get("id").and_then(|id| id.as_str()),
         }
@@ -201,6 +207,7 @@ impl Mapping {
             Self::Swipe(m) => m.positions.clone(),
             Self::DirectionPad(m) => vec![m.position],
             Self::Fire(m) => vec![m.position],
+            Self::Fps(m) => vec![m.position],
             Self::Observation(m) => vec![m.position],
             Self::Unsupported { .. } => Vec::new(),
         }
@@ -216,6 +223,7 @@ enum MappingWire {
     Swipe(SwipeMapping),
     DirectionPad(DirectionPadMapping),
     Fire(FireMapping),
+    Fps(FpsMapping),
     Observation(ObservationMapping),
 }
 
@@ -228,6 +236,7 @@ enum MappingRef<'a> {
     Swipe(&'a SwipeMapping),
     DirectionPad(&'a DirectionPadMapping),
     Fire(&'a FireMapping),
+    Fps(&'a FpsMapping),
     Observation(&'a ObservationMapping),
 }
 
@@ -249,6 +258,7 @@ impl<'de> Deserialize<'de> for Mapping {
                 | "Swipe"
                 | "DirectionPad"
                 | "Fire"
+                | "Fps"
                 | "Observation"
         ) {
             return Ok(Self::Unsupported {
@@ -264,6 +274,7 @@ impl<'de> Deserialize<'de> for Mapping {
             MappingWire::Swipe(m) => Self::Swipe(m),
             MappingWire::DirectionPad(m) => Self::DirectionPad(m),
             MappingWire::Fire(m) => Self::Fire(m),
+            MappingWire::Fps(m) => Self::Fps(m),
             MappingWire::Observation(m) => Self::Observation(m),
         })
     }
@@ -281,6 +292,7 @@ impl Serialize for Mapping {
             Self::Swipe(m) => MappingRef::Swipe(m).serialize(serializer),
             Self::DirectionPad(m) => MappingRef::DirectionPad(m).serialize(serializer),
             Self::Fire(m) => MappingRef::Fire(m).serialize(serializer),
+            Self::Fps(m) => MappingRef::Fps(m).serialize(serializer),
             Self::Observation(m) => MappingRef::Observation(m).serialize(serializer),
             Self::Unsupported { raw, .. } => raw.serialize(serializer),
         }
@@ -294,22 +306,6 @@ pub struct KeymapProfile {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pin_order: Option<i64>,
     pub mappings: Vec<Mapping>,
-}
-
-/// A non-fatal problem found by `KeymapProfile::diagnostics`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct KeymapDiagnostic {
-    pub mapping: Option<usize>,
-    pub message: String,
-}
-
-impl fmt::Display for KeymapDiagnostic {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self.mapping {
-            Some(index) => write!(formatter, "mapping {index}: {}", self.message),
-            None => formatter.write_str(&self.message),
-        }
-    }
 }
 
 impl KeymapProfile {
@@ -364,116 +360,6 @@ impl KeymapProfile {
             )));
         }
         Ok(())
-    }
-
-    /// Problems that do not prevent loading: deferred mapping types, duplicate
-    /// ids, off-screen positions and bindings that can never trigger.
-    pub fn diagnostics(&self) -> Vec<KeymapDiagnostic> {
-        let mut diagnostics = Vec::new();
-        if self.version.trim().is_empty() {
-            diagnostics.push(KeymapDiagnostic {
-                mapping: None,
-                message: "version is empty".to_owned(),
-            });
-        }
-        if self.mappings.is_empty() {
-            diagnostics.push(KeymapDiagnostic {
-                mapping: None,
-                message: "profile has no mappings".to_owned(),
-            });
-        }
-
-        let mut ids = HashSet::new();
-        let mut active = 0usize;
-        for (index, mapping) in self.mappings.iter().enumerate() {
-            let mut messages = Vec::new();
-            if let Some(id) = mapping.id().filter(|id| !id.trim().is_empty())
-                && !ids.insert(id.to_owned())
-            {
-                messages.push(format!("duplicate mapping id `{id}`"));
-            }
-            if let Mapping::Unsupported { kind, .. } = mapping {
-                messages.push(format!(
-                    "mapping type `{kind}` is not implemented and will be ignored"
-                ));
-            }
-            for position in mapping.positions() {
-                if position.x < 0
-                    || position.y < 0
-                    || position.x >= self.original_size.width as i32
-                    || position.y >= self.original_size.height as i32
-                {
-                    messages.push(format!(
-                        "position ({}, {}) is outside {}x{}",
-                        position.x, position.y, self.original_size.width, self.original_size.height
-                    ));
-                }
-            }
-            match mapping {
-                Mapping::SingleTap(m) => check_binding(&mut active, &mut messages, &m.bind),
-                Mapping::RepeatTap(m) => check_binding(&mut active, &mut messages, &m.bind),
-                Mapping::MultipleTap(m) => {
-                    check_binding(&mut active, &mut messages, &m.bind);
-                    if m.items.is_empty() {
-                        messages.push("multiple tap has no items".to_owned());
-                    }
-                }
-                Mapping::Swipe(m) => {
-                    check_binding(&mut active, &mut messages, &m.bind);
-                    if m.positions.is_empty() {
-                        messages.push("swipe has no positions".to_owned());
-                    }
-                }
-                Mapping::DirectionPad(m) => {
-                    if m.max_offset_x <= 0.0 || m.max_offset_y <= 0.0 {
-                        messages.push("direction pad max_offset must be positive".to_owned());
-                    }
-                    match &m.bind {
-                        DirectionBinding::Button {
-                            up,
-                            down,
-                            left,
-                            right,
-                        } => {
-                            let directions = [up, down, left, right];
-                            if directions.iter().all(|binding| binding.is_empty()) {
-                                messages.push("direction pad has no direction bindings".to_owned());
-                            }
-                            active += directions
-                                .iter()
-                                .filter(|binding| !binding.is_empty())
-                                .count();
-                        }
-                        DirectionBinding::JoyStick { x, y } => messages.push(format!(
-                            "gamepad axes `{x}`/`{y}` are not delivered by the shell"
-                        )),
-                    }
-                }
-                Mapping::Fire(m) => check_binding(&mut active, &mut messages, &m.bind),
-                Mapping::Observation(m) => check_binding(&mut active, &mut messages, &m.bind),
-                Mapping::Unsupported { .. } => {}
-            }
-            diagnostics.extend(messages.into_iter().map(|message| KeymapDiagnostic {
-                mapping: Some(index),
-                message,
-            }));
-        }
-
-        if active == 0 && !self.mappings.is_empty() {
-            diagnostics.push(KeymapDiagnostic {
-                mapping: None,
-                message: "no mapping has a key or mouse binding".to_owned(),
-            });
-        }
-        diagnostics
-    }
-}
-
-fn check_binding(active: &mut usize, messages: &mut Vec<String>, binding: &InputBinding) {
-    if binding.is_empty() {
-        messages.push("binding is empty; the mapping will never trigger".to_owned());
-    } else {
-        *active += 1;
     }
 }
 

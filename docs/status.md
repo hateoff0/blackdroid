@@ -19,7 +19,7 @@
 | Translators | default `none`; on-demand libndk/libhoudini or local source; props in `waydroid.cfg` **and** `waydroid_base.prop`; verify ABI; remove | rootd + daemon + CLI |
 | Runtime registry | admin install/remove with hashes/atomic staging, list, per-instance `use`/`rollback` | rootd + daemon + CLI |
 | Images | official OTA catalog/list/download, `--base-url` mirror or `file://` offline tree, local/URL bundle install, remove, per-instance view/`images_path`, runtime-requirement checks | rootd + daemon + CLI |
-| Shell | per-instance Smithay compositor (`display.mode=shell`), fixed guest output, `stretch|fit|native`, resize, F11, pointer/keyboard input, scrcpy-mask controllers injected as `wl_touch`, socket handoff and daemon supervision; title `blackdroid (<name>)` | `bdroid-shell` + `bdroidd` |
+| Shell | per-instance Smithay compositor (`display.mode=shell`), fixed guest output, `stretch|fit|native`, resize, F11, pointer/keyboard input, scrcpy-mask controllers injected as `wl_touch`, FPS mouse-look with pointer lock, socket handoff and daemon supervision; title `blackdroid (<name>)` | `bdroid-shell` + `bdroidd` |
 | Logging | rootd phase log, per-instance `init.log`, daemon/session log rotation at 8 MiB | rootd + daemon |
 
 ## Live evidence
@@ -54,6 +54,11 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
   `NotificationShade`; `dumpsys window` reported `isVisible=true`, `mHasSurface=true` and
   `mCurrentFocus=Window{… NotificationShade}`. The shell log recorded `keymap loaded
   mappings=1`. The two live instances stayed up across the daemon restart.
+- FPS mouse-look passed live on `shell1`: an `Fps` profile bound `KeyF` to a touch at
+  (232,600) with sensitivity 2. After focusing the shell window, KEY_F locked the host
+  pointer (`pointer locked for fps mode`) and relative uinput motion dragged Android
+  Settings from `Network & internet` at the top to `Storage`/`Display`; Escape released the
+  pointer (`pointer released`). This runs through the scoped Smithay fork in ADR-0025.
 
 ### 2026-11-13
 
@@ -478,5 +483,8 @@ Fake-boundary evidence still covers runtime/image hash failures, tamper refusal,
 - Shell `fit` keeps the guest's fixed aspect ratio, so a window dragged to another aspect gets
   letterbox/pillarbox bars; `stretch` fills it with distortion. Android resolution does not
   follow the window.
+- Relative pointer motion needs the scoped Smithay fork (ADR-0025); builds must read
+  `hateoff0/smithay-relative` until the change lands upstream. The fork is private at the time
+  of writing, so CI needs a deploy key or a public mirror.
 - `waydroid`/LXC output is not fully structured; some failures still require `lxc-attach`.
 - `cargo deny` may fail offline when the advisory DB cannot be fetched.

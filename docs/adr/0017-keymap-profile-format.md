@@ -33,11 +33,12 @@ and ADR-0006 records why the format is shared. Unknown mapping types are preserv
 and reported as deferred. A malformed supported mapping, an unknown key name or a zero-sized
 `original_size` is a hard error before the guest starts.
 
-v1 ports `SingleTap`, `RepeatTap`, `MultipleTap`, `Swipe`, `DirectionPad`, `Fire` and
-`Observation`. `Fps`, `MouseCastSpell`, `PadCastSpell`, `CancelCast`, `RawInput` and `Script`
-remain in the file and are ignored by the engine; `DirectionBinding::JoyStick` parses but is
-reported because the shell has no gamepad path. Randomization, script hooks and `sync` are
-ignored and preserved on rewrite.
+v1 ports `SingleTap`, `RepeatTap`, `MultipleTap`, `Swipe`, `DirectionPad`, `Fire`,
+`Observation` and `Fps` (the latter through the scoped Smithay fork, ADR-0025).
+`MouseCastSpell`, `PadCastSpell`, `CancelCast`, `RawInput` and `Script` remain in the file and
+are ignored by the engine; FPS dual-touch mode and open/close interaction taps are parsed but
+reported. `DirectionBinding::JoyStick` parses but is reported because the shell has no gamepad
+path. Randomization, script hooks and `sync` are ignored and preserved on rewrite.
 
 ## Consequences
 

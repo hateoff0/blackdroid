@@ -15,7 +15,7 @@ use bdroid_core::keymap::{
 
 mod controllers;
 
-use controllers::{update_mappings, update_pads, update_repeats};
+use controllers::{apply_relative_motion, exit_fps, update_mappings, update_pads, update_repeats};
 
 /// One synthesized touch event, in guest logical coordinates.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -42,6 +42,7 @@ impl Keymap {
                 Mapping::MultipleTap(m) => extend(&mut bound, &m.bind),
                 Mapping::Swipe(m) => extend(&mut bound, &m.bind),
                 Mapping::Fire(m) => extend(&mut bound, &m.bind),
+                Mapping::Fps(m) => extend(&mut bound, &m.bind),
                 Mapping::Observation(m) => extend(&mut bound, &m.bind),
                 Mapping::DirectionPad(m) => {
                     if let DirectionBinding::Button {
@@ -76,6 +77,7 @@ impl Keymap {
                 queue: Vec::new(),
                 down: HashMap::new(),
                 pointer: (0.0, 0.0),
+                fps: None,
                 seq: 0,
                 out: Vec::new(),
             },
@@ -139,6 +141,21 @@ impl Keymap {
         }
     }
 
+    /// True while an FPS mapping is active and the host pointer should be locked.
+    pub fn wants_pointer_lock(&self) -> bool {
+        self.state.fps.is_some()
+    }
+
+    /// Leave FPS mode without waiting for the toggle binding.
+    pub fn exit_fps(&mut self) {
+        exit_fps(&mut self.state);
+    }
+
+    /// Feed relative pointer motion while the cursor is locked.
+    pub fn relative_motion(&mut self, delta_x: f64, delta_y: f64) {
+        apply_relative_motion(&mut self.state, delta_x, delta_y);
+    }
+
     /// Advance timed controllers and return everything that is due.
     pub fn tick(&mut self, now: Instant) {
         update_repeats(&mut self.state, now);
@@ -159,6 +176,7 @@ impl Keymap {
         self.state.pads.clear();
         self.state.repeats.clear();
         self.state.holds.clear();
+        self.state.fps = None;
     }
 
     pub fn drain(&mut self) -> Vec<TouchCommand> {
@@ -215,6 +233,7 @@ struct State {
     queue: Vec<Scheduled>,
     down: HashMap<u32, usize>,
     pointer: (f64, f64),
+    fps: Option<FpsState>,
     seq: u64,
     out: Vec<TouchCommand>,
 }
@@ -299,6 +318,17 @@ struct PadState {
     started: Instant,
     duration: Duration,
     done: bool,
+}
+
+#[derive(Clone, Copy)]
+struct FpsState {
+    slot: u32,
+    center: (f64, f64),
+    position: (f64, f64),
+    sensitivity: (f32, f32),
+    max_offset: (f64, f64),
+    width: f64,
+    height: f64,
 }
 
 enum Hold {

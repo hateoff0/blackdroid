@@ -31,7 +31,9 @@ const PROFILE: &str = r#"{
          "position": {"x": 1280, "y": 720}, "sensitivity_x": 1.0,
          "sensitivity_y": 1.0, "max_radius": 200.0, "bind": ["M-Right"]},
         {"type": "Fps", "id": "fps", "pointer_id": 7, "position": {"x": 1280, "y": 720},
-         "sensitivity_x": 1.0, "sensitivity_y": 1.0, "bind": ["KeyF"]},
+         "sensitivity_x": 1.0, "sensitivity_y": 1.0,
+         "max_offset_x": 200.0, "max_offset_y": 200.0,
+         "touch_mode": {"type": "single", "interval": 0}, "bind": ["KeyF"]},
         {"type": "FutureThing", "id": "future", "bind": ["KeyX"]}
     ]
 }"#;
@@ -83,7 +85,6 @@ fn parses_a_scrcpy_mask_profile() {
 fn keeps_unsupported_mappings_verbatim_and_roundtrips() {
     let profile = KeymapProfile::parse(PROFILE).unwrap();
     let diagnostics = profile.diagnostics();
-    assert!(diagnostics.iter().any(|d| d.message.contains("`Fps`")));
     assert!(
         diagnostics
             .iter()
@@ -94,6 +95,38 @@ fn keeps_unsupported_mappings_verbatim_and_roundtrips() {
     let text = serde_json::to_string(&profile).unwrap();
     let again = KeymapProfile::parse(&text).unwrap();
     assert_eq!(profile, again);
+}
+
+#[test]
+fn parses_fps_and_reports_deferred_touch_modes() {
+    let profile = KeymapProfile::parse(
+        r#"{
+            "version": "0.0.1",
+            "original_size": {"width": 1280, "height": 720},
+            "mappings": [{
+                "type": "Fps", "id": "look", "pointer_id": 0,
+                "position": {"x": 640, "y": 360},
+                "sensitivity_x": 1.5, "sensitivity_y": 1.2,
+                "touch_mode": {"type": "dual", "another_pointer_id": 1,
+                               "strategy": "overlap"},
+                "interaction": {"pointer_id": 2, "open_position": {"x": 10, "y": 10}},
+                "bind": ["KeyF"]
+            }]
+        }"#,
+    )
+    .unwrap();
+    let Mapping::Fps(fps) = &profile.mappings[0] else {
+        panic!("expected an fps mapping");
+    };
+    assert_eq!(fps.sensitivity_x, 1.5);
+    assert!(matches!(fps.touch_mode, FpsTouchMode::Dual { .. }));
+    let diagnostics = profile.diagnostics();
+    let messages = diagnostics
+        .iter()
+        .map(|diagnostic| diagnostic.message.as_str())
+        .collect::<Vec<_>>();
+    assert!(messages.iter().any(|m| m.contains("dual touch")));
+    assert!(messages.iter().any(|m| m.contains("interaction")));
 }
 
 #[test]

@@ -24,8 +24,9 @@ as the fallback.
 
 ### Dependency
 
-The shell builds against the released `smithay 0.7.0` crate with `backend_winit`,
-`desktop`, `renderer_gl`, and `wayland_frontend` — not a git pin. Smithay's
+The shell builds against `smithay 0.7.0` with `backend_winit`, `desktop`,
+`renderer_gl`, and `wayland_frontend`. One scoped fork is pinned for relative pointer
+motion — the winit backend drops `DeviceEvent::MouseMotion` — see ADR-0025. Smithay's
 non-optional `cgmath` dependency is unmaintained (RUSTSEC-2026-0196); `deny.toml`
 carries a scoped ignore until a release drops it.
 

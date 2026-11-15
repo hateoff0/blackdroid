@@ -109,6 +109,7 @@ pub struct Shell {
     pointer_location: Point<f64, Logical>,
     cursor_status: CursorImageStatus,
     keymap: Option<Keymap>,
+    pointer_locked: bool,
 }
 
 impl Shell {
@@ -289,6 +290,7 @@ impl Shell {
             pointer_location: Point::from((0.0, 0.0)),
             cursor_status: CursorImageStatus::default_named(),
             keymap,
+            pointer_locked: false,
         })
     }
 
@@ -315,6 +317,12 @@ impl Shell {
                 self.loop_signal.stop();
             }
             WinitEvent::Focus(false) => self.release_keymap(),
+            WinitEvent::PointerMotionRelative { delta_x, delta_y } => {
+                if let Some(keymap) = self.keymap.as_mut() {
+                    keymap.relative_motion(delta_x, delta_y);
+                }
+                self.flush_keymap();
+            }
             WinitEvent::Focus(true) | WinitEvent::Redraw => {}
         }
     }

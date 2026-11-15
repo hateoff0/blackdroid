@@ -25,7 +25,7 @@ C4 images/binding ─ live; mixed A/B+C–G pending
 D  E/F/G live; C/D + mixed open
 E  setup, install, uninstall ─ core live; preflight+firewall+packaging landed
 F  real CLI acceptance ─ core lifecycle/ADB/translator live; soak open
-G  shell v0 live; keymap engine live (S5 passed); desktop open
+G  shell v0 live; keymaps and FPS mouse-look live; desktop open
 ```
 
 ## 2. Done
@@ -251,8 +251,9 @@ real hardware, not fake.
 **Status:** shell v0 live: per-instance Smithay compositor, fixed Android output,
 `stretch|fit|native`, resize, F11, pointer/keyboard input, daemon handoff; two concurrent
 instances at the host refresh presented frames. Keymap engine and `bdroid keymap` CLI landed; S5 passed
-live on 2026-11-15 (a bound key opened Android's notification shade). Open: Tauri
-launcher/sidebar/overlay, Mesa and `angle`/`native` cells.
+live on 2026-11-15 (a bound key opened Android's notification shade). FPS mouse-look passed live
+the same day on the scoped Smithay fork (ADR-0025): pointer lock, relative motion and recenter.
+Open: Tauri launcher/sidebar/overlay, Mesa and `angle`/`native` cells.
 
 - `bdroid-shell`: Smithay, fixed Android resolution, `stretch|fit|native`, F11, scrcpy-mask
   controllers injected as `wl_touch` (ADR-0004, ADR-0006);
@@ -263,7 +264,9 @@ launcher/sidebar/overlay, Mesa and `angle`/`native` cells.
 
 Acceptance: the guest presents real frames in the host window; pointer and keyboard input
 reach Android; F11 and resize work in all three scale modes; a bound key produces a visible
-touch in a real app (S5); focus loss leaves no stuck touch; `direct` remains a fallback.
+touch in a real app (S5); FPS mouse-look rotates the camera with the pointer locked, recenters
+at the screen edge and releases on Escape/focus loss; focus loss leaves no stuck touch;
+`direct` remains a fallback.
 
 ## 4. Release milestones
 
@@ -272,7 +275,7 @@ touch in a real app (S5); focus loss leaves no stuck touch; `direct` remains a f
 | 0.1 A/B | setup, runtime C2/C3, image C4, create/start/session, ADB, translators on NVIDIA A/B | C–G, mixed, shell, desktop |
 | 0.2 stock | stock-multi + Mesa on AMD/Intel; image catalog | C–G |
 | 0.3 modes | G, then C–F where assets exist; per-instance vendor images/mixed | shell polish |
-| 0.4 shell | Smithay window and keymaps | desktop |
+| 0.4 shell | Smithay window, keymaps and FPS mouse-look | desktop |
 | 1.0 | desktop, install/uninstall polish, soak/doc gates | out-of-scope features |
 
 ## 5. Cross-cutting gates

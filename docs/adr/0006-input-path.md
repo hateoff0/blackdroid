@@ -43,8 +43,9 @@ guest-side service is added.
   intended behaviour for a keymapper, but a profile must not bind keys needed for text entry.
 - The shell must know the fixed guest size; scaling happens before injection, so host resize,
   `fit` bars and `native` centring never change guest coordinates.
-- Smithay 0.7's winit backend does not deliver relative pointer motion. `Fps`/mouse-look
-  stays deferred until the backend exposes it; `Observation` uses absolute motion.
+- Smithay 0.7's winit backend drops relative pointer motion. A scoped fork forwards it
+  (ADR-0025), so `Fps` can lock the pointer and use relative deltas; `Observation` still uses
+  absolute motion. If the fork cannot be carried, `Fps` falls back to `Observation`.
 - Gamepad input has no seat path in v1, so `G-*` bindings parse but cannot trigger.
 
 ## Alternatives

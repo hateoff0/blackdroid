@@ -1,9 +1,10 @@
 # Keymaps: keyboard and mouse as guest touches
 
 Status: implemented in `bdroid-core`, `bdroid-shell` and `bdroid-cli`; S5 passed live on
-2026-11-15 (a bound key opened Android's notification shade). Evidence is tracked in
+2026-11-15 (a bound key opened Android's notification shade), and FPS mouse-look passed live
+the same day (relative motion scrolled Android Settings). Evidence is tracked in
 [`../status.md`](../status.md). Decisions: ADR-0004 (shell), ADR-0006 (input path),
-ADR-0017 (profile format).
+ADR-0017 (profile format), ADR-0025 (relative pointer patch).
 
 ## Goal
 
@@ -70,11 +71,14 @@ Supported `type`s in v1:
 | `DirectionPad` | Holds a touch at `position`; the initial swipe to the direction offset takes `initial_duration`; eight directions via two axes; opposite directions cancel back to the centre without lifting; Up only when all four keys are released. `up_boost_key` scales upward movement by `up_boost_scale`. |
 | `Fire` | Holds a touch at `position` while the binding is held. |
 | `Observation` | Holds a touch at `position` and moves it with the host pointer, scaled by `sensitivity_x/y`, clamped to `max_radius` when non-zero. |
+| `Fps` | Toggle: locks and hides the host pointer, holds a touch at `position`, and turns relative `delta_x/y * sensitivity` into touch motion inside `max_offset`; at a bound it lifts, re-centers and continues with the remaining delta. Escape, focus loss or the toggle lifts the touch and releases the pointer. |
 
 Deferred and kept verbatim as `Unsupported` (the rest of the profile still works):
-`Fps`, `MouseCastSpell`, `PadCastSpell`, `CancelCast`, `RawInput`, `Script`.
-`DirectionBinding::JoyStick` parses but is reported because the shell has no gamepad input
-path. Randomization, script hooks and `sync` are ignored by v1 and are not rewritten.
+`MouseCastSpell`, `PadCastSpell`, `CancelCast`, `RawInput`, `Script`.
+`Fps` dual-touch mode and open/close `interaction` taps parse but are reported; the engine
+uses single-touch recentering. `DirectionBinding::JoyStick` parses but is reported because
+the shell has no gamepad input path. Randomization, script hooks and `sync` are ignored by v1
+and are not rewritten.
 
 ## Input path
 
@@ -99,6 +103,19 @@ Scaling uses the fixed guest output, not the host window: `stretch`, `fit` and `
 inject into the same 1280×720 (or instance-configured) guest surface. `fit` letterbox bars
 are host-only and cannot produce off-screen touches.
 
+## FPS mouse-look
+
+Winit delivers `DeviceEvent::MouseMotion` while the pointer is locked, but Smithay 0.7.0's
+winit backend dropped it. The workspace pins a scoped fork that forwards the delta as
+`WinitEvent::PointerMotionRelative` (ADR-0025). On an `Fps` toggle the shell calls
+`set_cursor_grab(Locked)`, hides the cursor and starts the look touch; Escape, focus loss or
+the same binding toggles it off, lifts the touch and restores the cursor.
+
+The touch moves by `delta * sensitivity` within the physical margin (25 px) or the mapping's
+`max_offset` when non-zero. Crossing a bound sends `Move` to the edge, `Up`, `Down` at the
+mapping position, and continues with the remaining delta (up to four recenters per event).
+This keeps camera rotation continuous at screen edges.
+
 ## CLI
 
 | Command | Effect |
@@ -119,14 +136,16 @@ are host-only and cannot produce off-screen touches.
   types plus deferred ones, round-trip, diagnostics, zero size, unknown key, size limit.
 - `crates/bdroid-shell/src/shell/keymap/tests.rs`: tap duration, chords, swipe interpolation,
   direction-pad initial swipe/cancel/lift, repeat timing, multiple taps, observation clamp,
-  focus loss, scaling, interception set.
+  FPS toggle/recenter, focus loss, scaling, interception set.
 - `crates/bdroidd/src/shell/tests.rs`: an existing profile reaches the shell; a broken one is
   rejected before the spawn.
 
 ## Open
 
-- `Fps`/mouse-look needs relative pointer motion, which Smithay 0.7's winit backend drops.
-  A custom winit loop or a Smithay patch is required; until then the type is deferred.
+- `Fps` depends on the scoped Smithay fork (ADR-0025). Drop the patch when a Smithay release
+  forwards `DeviceEvent::MouseMotion`; until then the fork must stay readable to builders.
+- FPS dual-touch mode and open/close interaction taps are parsed but not implemented; single
+  touch with recentering is the v1 behavior.
 - Gamepad bindings (`G-*`) parse but the shell has no gamepad seat/device path.
 - Randomization, script hooks and the HTTP/WebSocket API are scrcpy-mask features not ported.
 - S5 used SystemUI's notification shade; a real game with visible touch feedback remains the

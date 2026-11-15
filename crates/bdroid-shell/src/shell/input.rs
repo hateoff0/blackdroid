@@ -31,6 +31,8 @@ use super::{Shell, keymap::TouchCommand};
 
 /// Linux evdev code for F11, reserved for the host window.
 const KEY_F11: u32 = 87;
+/// Linux evdev code for Escape, used to leave FPS mouse-look mode.
+const KEY_ESC: u32 = 1;
 
 impl Shell {
     /// Find the surface under a guest-space point. Smithay expects the second
@@ -74,6 +76,19 @@ impl Shell {
             if key_state == KeyState::Pressed {
                 self.toggle_fullscreen();
             }
+            return;
+        }
+        if evdev == KEY_ESC
+            && key_state == KeyState::Pressed
+            && self
+                .keymap
+                .as_ref()
+                .is_some_and(|keymap| keymap.wants_pointer_lock())
+        {
+            if let Some(keymap) = self.keymap.as_mut() {
+                keymap.exit_fps();
+            }
+            self.flush_keymap();
             return;
         }
 
@@ -318,6 +333,38 @@ impl Shell {
         for command in commands {
             self.apply_touch(command);
         }
+        self.sync_pointer_lock();
+    }
+
+    /// Lock and hide the host pointer while an FPS mapping is active.
+    pub(super) fn sync_pointer_lock(&mut self) {
+        let wanted = self
+            .keymap
+            .as_ref()
+            .is_some_and(|keymap| keymap.wants_pointer_lock());
+        if wanted == self.pointer_locked {
+            return;
+        }
+        let window = self.backend.window();
+        if wanted {
+            match window.set_cursor_grab(smithay::reexports::winit::window::CursorGrabMode::Locked)
+            {
+                Ok(()) => {
+                    window.set_cursor_visible(false);
+                    self.pointer_locked = true;
+                    tracing::info!("pointer locked for fps mode");
+                }
+                Err(error) => {
+                    self.pointer_locked = false;
+                    eprintln!("bdroid-shell: cannot lock the pointer: {error}");
+                }
+            }
+        } else {
+            let _ = window.set_cursor_grab(smithay::reexports::winit::window::CursorGrabMode::None);
+            window.set_cursor_visible(true);
+            self.pointer_locked = false;
+            tracing::info!("pointer released");
+        }
     }
 
     /// Advance tap/swipe/repeat timers once per frame.
@@ -332,6 +379,7 @@ impl Shell {
         for command in commands {
             self.apply_touch(command);
         }
+        self.sync_pointer_lock();
     }
 
     /// Focus loss: lift every synthesized touch so the guest cannot see a stuck finger.

@@ -32,6 +32,17 @@ projects, their licenses, and what changed.
   directions cancel to the centre without lifting", and the idea of per-application
   profiles. No Kotlin/C++ source is copied; the profile format is not reused.
 
+## Smithay
+
+- Upstream: <https://github.com/Smithay/smithay>
+- License: MIT
+- Scoped fork: <https://github.com/hateoff0/smithay-relative>, based on tag `v0.7.0`, rev
+  `8242fe64498775f6c1e092ff78bb07013f213bbe`.
+- Change: forward `winit::event::DeviceEvent::MouseMotion` as
+  `WinitEvent::PointerMotionRelative` (23 added lines in
+  `src/backend/winit/mod.rs`). This is our patch, not upstream code; the fork is pinned by
+  ADR-0025 and should be dropped when a release contains the same change.
+
 ## Rust dependencies
 
 Crate licenses are checked by `cargo deny` (`deny.toml`) in `cargo xtask ci`. The scoped

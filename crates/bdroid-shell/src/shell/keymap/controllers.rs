@@ -9,6 +9,10 @@ use bdroid_core::keymap::{
 
 use super::{Hold, PadState, RepeatState, Scale, State, TouchCommand, ms};
 
+mod fps;
+
+pub(super) use fps::{apply_relative_motion, enter_fps, exit_fps};
+
 pub(super) fn update_mappings(
     profile: &KeymapProfile,
     scale: &Scale,
@@ -93,6 +97,19 @@ pub(super) fn update_mappings(
                     if let Some(Hold::Fire { slot }) = state.holds.remove(&index) {
                         state.emit(TouchCommand::Up { slot });
                     }
+                }
+            }
+            Mapping::Fps(m) => {
+                let pressed = is_pressed(state, &m.bind);
+                if pressed && !was {
+                    state.active[index] = true;
+                    if state.fps.is_some() {
+                        exit_fps(state);
+                    } else {
+                        enter_fps(m, scale, state);
+                    }
+                } else if !pressed && was {
+                    state.active[index] = false;
                 }
             }
             Mapping::Observation(m) => {
@@ -340,6 +357,6 @@ fn is_pressed(state: &State, binding: &InputBinding) -> bool {
     binding.is_pressed(|input| state.pressed.contains(input))
 }
 
-fn slot(pointer_id: u64) -> u32 {
+pub(super) fn slot(pointer_id: u64) -> u32 {
     u32::try_from(pointer_id).unwrap_or(u32::MAX)
 }

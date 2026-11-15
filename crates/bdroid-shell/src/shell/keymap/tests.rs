@@ -216,3 +216,49 @@ fn only_bound_inputs_are_intercepted() {
     assert!(!keymap.intercepts(&key("KeyQ")));
     assert!(!keymap.intercepts(&mouse("M-Left")));
 }
+
+#[test]
+fn fps_toggles_and_recenters_at_the_offset_edge() {
+    let mut keymap = engine(
+        r#"{"type": "Fps", "pointer_id": 9, "position": {"x": 640, "y": 360},
+            "sensitivity_x": 1.0, "sensitivity_y": 1.0,
+            "max_offset_x": 100.0, "max_offset_y": 100.0,
+            "bind": ["KeyF"]}"#,
+    );
+    let start = Instant::now();
+    keymap.press(key("KeyF"), start);
+    assert_eq!(keymap.drain(), vec![down(9, (640.0, 360.0))]);
+    assert!(keymap.wants_pointer_lock());
+
+    keymap.relative_motion(10.0, 5.0);
+    assert_eq!(keymap.drain(), vec![motion(9, (650.0, 365.0))]);
+
+    keymap.relative_motion(150.0, 0.0);
+    assert_eq!(
+        keymap.drain(),
+        vec![
+            motion(9, (740.0, 365.0)),
+            up(9),
+            down(9, (640.0, 360.0)),
+            motion(9, (700.0, 360.0)),
+        ]
+    );
+
+    keymap.release(key("KeyF"), start);
+    keymap.press(key("KeyF"), start);
+    assert_eq!(keymap.drain(), vec![up(9)]);
+    assert!(!keymap.wants_pointer_lock());
+}
+
+#[test]
+fn focus_loss_leaves_fps_mode_and_lifts_the_look_touch() {
+    let mut keymap = engine(
+        r#"{"type": "Fps", "pointer_id": 10, "position": {"x": 640, "y": 360},
+            "sensitivity_x": 1.0, "sensitivity_y": 1.0, "bind": ["KeyF"]}"#,
+    );
+    keymap.press(key("KeyF"), Instant::now());
+    keymap.drain();
+    keymap.release_all();
+    assert_eq!(keymap.drain(), vec![up(10)]);
+    assert!(!keymap.wants_pointer_lock());
+}

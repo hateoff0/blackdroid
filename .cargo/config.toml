@@ -2,3 +2,8 @@
 # `cargo xtask <task>` dispatches through the xtask workspace member.
 [alias]
 xtask = "run --quiet --package xtask --"
+
+[net]
+# The scoped Smithay fork is fetched through the system git so the ssh-agent
+# key is used (ADR-0025).
+git-fetch-with-cli = true
