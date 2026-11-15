@@ -191,12 +191,15 @@ UHID relative-mouse path.
 
 ## Next input work (before the desktop UI)
 
-1. **UHID relative-mouse spike.** Create a virtual relative mouse (UHID) for one instance and
-   verify: `/dev/uhid` inside the guest, Android reports `SOURCE_MOUSE_RELATIVE`, the host
-   compositor ignores the device, a second instance does not receive the reports, and a real
-   game reads `AXIS_RELATIVE_X/Y`. Productizing needs an ADR (device creation, fd ownership,
-   rootd interface, `unsafe`/crate policy). This is the only path to true FPS camera precision;
-   dual-touch remains the fallback for touch-only games.
+1. **UHID relative mouse (product).** The spike passed: a host-created virtual mouse is
+   visible to Android at container boot (`bdroid-relative-mouse`, `REL_X/Y` in `getevent`)
+   and is ignored by the host compositor through `LIBINPUT_IGNORE_DEVICE=1`. Productize it:
+   rootd creates one UHID device per instance before `lxc-start`, a mount hook puts the event
+   node into the container's `/dev/input`, setup installs the udev ignore rule, and the shell
+   sends relative deltas/buttons through a rootd broker (or an fd) in a `pointer: mouse`
+   mode. Needs an ADR (device ownership, broker interface, `unsafe`/crate policy) and a
+   security review. This is the only path to true FPS camera precision; dual-touch remains
+   the fallback for touch-only games.
 
 ## Open
 

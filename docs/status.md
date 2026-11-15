@@ -59,6 +59,11 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
   pointer (`pointer locked for fps mode`) and relative uinput motion dragged Android
   Settings from `Network & internet` at the top to `Storage`/`Display`; Escape released the
   pointer (`pointer released`). This runs through the scoped Smithay fork in ADR-0025.
+- UHID relative-mouse spike passed at the OS level: a virtual mouse created on the host
+  before container start is visible to Android at boot (`bdroid-relative-mouse`, `REL_X/Y`
+  in `getevent`), while the host compositor ignores it via `LIBINPUT_IGNORE_DEVICE=1`.
+  Product integration (rootd-owned device, per-instance node, shell pointer mode) is pending;
+  the manual hook and helper were removed after the spike.
 
 ### 2026-11-13
 
