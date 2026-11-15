@@ -460,12 +460,16 @@ mod tests {
         )
         .with_adb_bin(adb);
 
-        assert_eq!(server.start_adb("gaming").unwrap(), 5556);
+        // Host ports are not hermetic: a live adb server (or another test) may hold 5556,
+        // so assert the invariant, not one exact port.
+        let port = server.start_adb("gaming").unwrap();
+        assert_ne!(port, 5555);
+        assert!((5555..=5599).contains(&port), "{port}");
         assert_eq!(
             std::fs::read_to_string(dir.path().join("user/adb/gaming.port"))
                 .unwrap()
                 .trim(),
-            "5556"
+            port.to_string()
         );
     }
 
