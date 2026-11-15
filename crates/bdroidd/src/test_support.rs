@@ -3,7 +3,11 @@
 
 use crate::Server;
 use bdroid_proto::{PROTOCOL_VERSION, Request, Response};
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 pub(crate) fn server() -> (Server, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
@@ -24,6 +28,77 @@ pub(crate) fn hello(server: &Server, seen: &mut bool) -> Response {
         Some(serde_json::json!({"client": "test", "protocol": PROTOCOL_VERSION})),
     );
     server.handle(&request, seen)
+}
+
+pub(crate) fn fake_rootd(
+    socket: &Path,
+    home: &Path,
+) -> (Arc<AtomicBool>, std::thread::JoinHandle<()>) {
+    let listener = UnixListener::bind(socket).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let stop = Arc::new(AtomicBool::new(false));
+    let flag = stop.clone();
+    let home = home.to_owned();
+    let handle = std::thread::spawn(move || {
+        while !flag.load(Ordering::Relaxed) {
+            match listener.accept() {
+                Ok((stream, _)) => serve_rootd(stream, &home),
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                Err(_) => break,
+            }
+        }
+    });
+    (stop, handle)
+}
+
+fn serve_rootd(stream: UnixStream, home: &Path) {
+    let mut reader = BufReader::new(stream.try_clone().unwrap());
+    let mut writer = stream;
+    loop {
+        let mut line = String::new();
+        match reader.read_line(&mut line) {
+            Ok(0) | Err(_) => return,
+            Ok(_) => {}
+        }
+        let Ok(request) = serde_json::from_str::<Request>(&line) else {
+            return;
+        };
+        let result = match request.method.as_str() {
+            "hello" => serde_json::json!({
+                "protocol": PROTOCOL_VERSION,
+                "daemon_version": "test",
+                "features": [],
+            }),
+            "instance.list" => bdroid_core::list_instances(home)
+                .ok()
+                .and_then(|list| serde_json::to_value(list).ok())
+                .unwrap_or_else(|| serde_json::json!({ "instances": [] })),
+            "container.status" => {
+                let name = request
+                    .params
+                    .as_ref()
+                    .and_then(|params| params.get("name"))
+                    .and_then(|value| value.as_str())
+                    .unwrap_or("gaming");
+                serde_json::json!({
+                    "id": name,
+                    "state": "running",
+                    "boot_completed": true,
+                })
+            }
+            "container.stop" => serde_json::json!({"id": "gaming", "state": "stopped"}),
+            "instance.delete" => serde_json::json!({"id": "gaming", "state": "deleted"}),
+            _ => serde_json::json!({}),
+        };
+        let response = Response::ok(request.id, result);
+        let mut text = serde_json::to_string(&response).unwrap();
+        text.push('\n');
+        if writer.write_all(text.as_bytes()).is_err() {
+            return;
+        }
+    }
 }
 
 pub(crate) fn write_runtime(root: &Path, id: &str) {

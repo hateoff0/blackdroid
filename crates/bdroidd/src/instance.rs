@@ -283,6 +283,26 @@ impl Server {
             .container_status(name)
             .map_err(|e| RpcError::new(ErrorKind::RootdUnavailable, e.to_string()))
     }
+
+    /// The in-memory states are a cache, not the source of truth. After a daemon
+    /// restart the cache is empty; ask rootd once per instance instead of
+    /// reporting every running guest as stopped. In-flight transitions win, and a
+    /// failed lookup stays uncached so the next list retries it.
+    pub(crate) fn reconcile_states(&self, list: &mut InstanceList) {
+        for instance in &mut list.instances {
+            if instance.broken.is_some() {
+                continue;
+            }
+            if let Some(state) = self.state(&instance.id) {
+                instance.state = state;
+                continue;
+            }
+            if let Ok(status) = self.container_status(&instance.id) {
+                instance.state = status.state;
+                self.set_state(&instance.id, status.state);
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -290,8 +310,9 @@ mod tests {
     use super::default_from_list;
     use crate::test_support::*;
     use bdroid_proto::{
-        DaemonStatus, InstanceList, Request, RuntimeFamily, RuntimeInfo, RuntimeList,
+        DaemonStatus, InstanceList, InstanceState, Request, RuntimeFamily, RuntimeInfo, RuntimeList,
     };
+    use std::sync::atomic::Ordering;
 
     #[test]
     fn status_and_empty_list_work() {
@@ -320,6 +341,33 @@ mod tests {
         let list: InstanceList = response.into_result().unwrap();
         assert_eq!(list.instances.len(), 1);
         assert_eq!(list.instances[0].id, id);
+    }
+
+    #[test]
+    fn list_adopts_a_running_container_after_a_restart() {
+        let (server, _dir) = server();
+        let id = "gaming";
+        let dir = bdroid_core::instance_dir(server.root_home(), id);
+        std::fs::create_dir_all(&dir).unwrap();
+        let cfg = bdroid_core::default_config(&bdroid_core::InstanceName::new(id).unwrap());
+        std::fs::write(
+            dir.join(bdroid_core::INSTANCE_FILE),
+            toml::to_string(&cfg).unwrap(),
+        )
+        .unwrap();
+
+        std::fs::create_dir_all(server.rootd_socket().parent().unwrap()).unwrap();
+        let (stop, handle) = fake_rootd(server.rootd_socket(), server.root_home());
+
+        let mut seen = false;
+        hello(&server, &mut seen);
+        let response = server.handle(&Request::new(2, "instance.list", None), &mut seen);
+        let list: InstanceList = response.into_result().unwrap();
+
+        assert_eq!(list.instances.len(), 1);
+        assert_eq!(list.instances[0].state, InstanceState::Running);
+        stop.store(true, Ordering::Relaxed);
+        handle.join().unwrap();
     }
 
     fn runtime(id: &str, broken: Option<&str>) -> RuntimeInfo {

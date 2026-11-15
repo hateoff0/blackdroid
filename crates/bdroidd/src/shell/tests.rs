@@ -2,14 +2,10 @@
 //! Shell handoff tests: fake compositor, fake rootd and a fake session child.
 
 use super::*;
-use bdroid_proto::{
-    InstanceDeleteParams, PROTOCOL_VERSION, Request, Response, RuntimeSection, WindowScale,
-};
-use std::io::{BufRead, BufReader, Write};
+use crate::test_support::fake_rootd;
+use bdroid_proto::{InstanceDeleteParams, RuntimeSection, WindowScale};
 use std::os::unix::fs::PermissionsExt;
-use std::os::unix::net::UnixListener;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 
 fn config() -> InstanceConfig {
     let mut cfg = bdroid_core::default_config(&bdroid_core::InstanceName::new("gaming").unwrap());
@@ -70,61 +66,6 @@ sys.exit(0 if os.path.exists(path) else 9)
         ),
     );
     path
-}
-
-fn fake_rootd(socket: &Path) -> (Arc<AtomicBool>, std::thread::JoinHandle<()>) {
-    let listener = UnixListener::bind(socket).unwrap();
-    listener.set_nonblocking(true).unwrap();
-    let stop = Arc::new(AtomicBool::new(false));
-    let flag = stop.clone();
-    let handle = std::thread::spawn(move || {
-        while !flag.load(Ordering::Relaxed) {
-            match listener.accept() {
-                Ok((stream, _)) => serve_rootd(stream),
-                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                    std::thread::sleep(Duration::from_millis(10));
-                }
-                Err(_) => break,
-            }
-        }
-    });
-    (stop, handle)
-}
-
-fn serve_rootd(stream: std::os::unix::net::UnixStream) {
-    let mut reader = BufReader::new(stream.try_clone().unwrap());
-    let mut writer = stream;
-    loop {
-        let mut line = String::new();
-        match reader.read_line(&mut line) {
-            Ok(0) | Err(_) => return,
-            Ok(_) => {}
-        }
-        let Ok(request) = serde_json::from_str::<Request>(&line) else {
-            return;
-        };
-        let result = match request.method.as_str() {
-            "hello" => serde_json::json!({
-                "protocol": PROTOCOL_VERSION,
-                "daemon_version": "test",
-                "features": [],
-            }),
-            "container.status" => serde_json::json!({
-                "id": "gaming",
-                "state": "running",
-                "boot_completed": true,
-            }),
-            "container.stop" => serde_json::json!({"id": "gaming", "state": "stopped"}),
-            "instance.delete" => serde_json::json!({"id": "gaming", "state": "deleted"}),
-            _ => serde_json::json!({}),
-        };
-        let response = Response::ok(request.id, result);
-        let mut text = serde_json::to_string(&response).unwrap();
-        text.push('\n');
-        if writer.write_all(text.as_bytes()).is_err() {
-            return;
-        }
-    }
 }
 
 fn with_shell(dir: &Path) -> Server {
@@ -257,7 +198,7 @@ fn container_stop_stops_the_shell() {
     let dir = tempfile::tempdir().unwrap();
     let server = with_shell(dir.path());
     fs::create_dir_all(server.rootd_socket().parent().unwrap()).unwrap();
-    let (stop, handle) = fake_rootd(server.rootd_socket());
+    let (stop, handle) = fake_rootd(server.rootd_socket(), server.root_home());
     server.start_shell("gaming", &config()).unwrap();
     let socket = server.shell_socket_path("gaming");
 
@@ -275,7 +216,7 @@ fn delete_stops_the_shell() {
     let dir = tempfile::tempdir().unwrap();
     let server = with_shell(dir.path());
     fs::create_dir_all(server.rootd_socket().parent().unwrap()).unwrap();
-    let (stop, handle) = fake_rootd(server.rootd_socket());
+    let (stop, handle) = fake_rootd(server.rootd_socket(), server.root_home());
     server.start_shell("gaming", &config()).unwrap();
     let socket = server.shell_socket_path("gaming");
 
@@ -344,7 +285,7 @@ fn session_start_creates_the_socket_before_the_guest_session() {
     .unwrap();
 
     fs::create_dir_all(server.rootd_socket().parent().unwrap()).unwrap();
-    let (stop, handle) = fake_rootd(server.rootd_socket());
+    let (stop, handle) = fake_rootd(server.rootd_socket(), server.root_home());
 
     let result = server.start_session("gaming").unwrap();
 

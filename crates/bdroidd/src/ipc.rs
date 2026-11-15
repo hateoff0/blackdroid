@@ -160,11 +160,7 @@ impl Server {
             }
             "instance.list" => match self.instances() {
                 Ok(mut list) => {
-                    for instance in &mut list.instances {
-                        if let Some(state) = self.state(&instance.id) {
-                            instance.state = state;
-                        }
-                    }
+                    self.reconcile_states(&mut list);
                     ok(id, list)
                 }
                 Err(e) => Response::error(id, e),
