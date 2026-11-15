@@ -71,6 +71,7 @@ pub fn update_cfg_properties(
     remove: &[String],
 ) -> Result<(), CoreError> {
     let text = fs::read_to_string(path)?;
+    let add_keys: Vec<&str> = add.iter().map(|(key, _)| *key).collect();
     let mut lines = Vec::new();
     let mut in_properties = false;
     let mut inserted = false;
@@ -87,7 +88,7 @@ pub fn update_cfg_properties(
         }
         if in_properties {
             let key = trimmed.split('=').next().unwrap_or("").trim();
-            if remove.iter().any(|r| r == key) {
+            if remove.iter().any(|r| r == key) || add_keys.contains(&key) {
                 continue;
             }
         }
@@ -124,4 +125,34 @@ pub fn dbus_policy(name: &str) -> String {
 </busconfig>
 "#
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cfg_properties_update_in_place_without_duplicates() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("waydroid.cfg");
+        fs::write(
+            &path,
+            "[waydroid]\nimages_path = /images\n\n[properties]\nwaydroid.active_apps = Waydroid\nother = 1\n",
+        )
+        .unwrap();
+        update_cfg_properties(
+            &path,
+            &[("waydroid.active_apps", "Waydroid".to_owned())],
+            &[],
+        )
+        .unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        assert_eq!(text.matches("waydroid.active_apps").count(), 1, "{text}");
+        assert!(text.contains("other = 1"), "{text}");
+
+        update_cfg_properties(&path, &[("waydroid.active_apps", "None".to_owned())], &[]).unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        assert_eq!(text.matches("waydroid.active_apps").count(), 1, "{text}");
+        assert!(text.contains("waydroid.active_apps = None"), "{text}");
+    }
 }
