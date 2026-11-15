@@ -81,10 +81,11 @@ impl Shell {
     }
 }
 
-/// The guest may show a pointer on mouse buttons. While FPS mode holds the pointer
-/// lock, that guest cursor must not make the host cursor visible again.
-fn host_cursor_visible(pointer_locked: bool, status: &CursorImageStatus) -> bool {
-    !pointer_locked && !matches!(status, CursorImageStatus::Hidden)
+/// The host cursor is the only pointer the user sees over the guest. Hide it only
+/// while FPS mode owns the pointer; a guest `Hidden` status must not leave the
+/// window without any cursor at all.
+fn host_cursor_visible(pointer_locked: bool, _status: &CursorImageStatus) -> bool {
+    !pointer_locked
 }
 
 #[cfg(test)]
@@ -92,12 +93,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn fps_lock_wins_over_the_guest_cursor() {
+    fn only_the_fps_lock_hides_the_host_cursor() {
         assert!(!host_cursor_visible(
             true,
             &CursorImageStatus::default_named()
         ));
-        assert!(!host_cursor_visible(false, &CursorImageStatus::Hidden));
+        assert!(host_cursor_visible(false, &CursorImageStatus::Hidden));
         assert!(host_cursor_visible(
             false,
             &CursorImageStatus::default_named()
