@@ -279,7 +279,7 @@ pub fn uninstall(paths: &SetupPaths, purge: bool) -> Result<Vec<String>, CoreErr
         actions.push(format!("removed {}", config.display()));
     }
     let _ = fs::remove_file(paths.run.join("rootd.sock"));
-    for name in ["bdroid-rootd", "bdroidd"] {
+    for name in ["bdroid-rootd", "bdroidd", "bdroid-shell"] {
         let binary = paths.install_dir.join(name);
         if binary.exists() {
             fs::remove_file(&binary)?;

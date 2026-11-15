@@ -21,6 +21,7 @@ mod instance;
 mod ipc;
 mod runtime;
 mod server;
+mod shell;
 #[cfg(test)]
 pub(crate) mod test_support;
 mod translator;

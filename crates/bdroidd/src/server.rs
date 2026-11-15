@@ -6,6 +6,7 @@ use bdroid_core::{home as default_home, socket_path as default_socket};
 use bdroid_proto::{ErrorKind, InstanceState, RpcError};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::process::Child;
 use std::sync::{Arc, Mutex};
 
 pub const FEATURES: &[&str] = &[
@@ -37,9 +38,16 @@ pub struct Server {
     pub(crate) rootd_socket: PathBuf,
     pub(crate) lease_dir: PathBuf,
     pub(crate) adb_bin: PathBuf,
+    pub(crate) shell_bin: PathBuf,
+    /// `$XDG_RUNTIME_DIR`: the directory Waydroid joins with `WAYLAND_DISPLAY` and bind
+    /// mounts into the guest, so the shell socket must live here rather than in
+    /// `bdroid_core::runtime_dir()`.
+    pub(crate) shell_runtime: PathBuf,
     pub(crate) config: PathBuf,
     pub(crate) states: Arc<Mutex<HashMap<String, InstanceState>>>,
     pub(crate) adb_lock: Arc<Mutex<()>>,
+    pub(crate) shells: Arc<Mutex<HashMap<String, Child>>>,
+    pub(crate) shell_lock: Arc<Mutex<()>>,
     pub(crate) version: String,
 }
 
@@ -61,9 +69,15 @@ impl Server {
             rootd_socket,
             lease_dir: PathBuf::from("/var/lib/misc"),
             adb_bin: PathBuf::from("adb"),
+            shell_bin: PathBuf::from("bdroid-shell"),
+            shell_runtime: std::env::var_os("XDG_RUNTIME_DIR")
+                .map(PathBuf::from)
+                .unwrap_or_else(bdroid_core::runtime_dir),
             config: bdroid_core::config_path(),
             states: Arc::new(Mutex::new(HashMap::new())),
             adb_lock: Arc::new(Mutex::new(())),
+            shells: Arc::new(Mutex::new(HashMap::new())),
+            shell_lock: Arc::new(Mutex::new(())),
             version: env!("CARGO_PKG_VERSION").to_owned(),
         }
     }
@@ -100,6 +114,17 @@ impl Server {
 
     pub fn with_adb_bin(mut self, bin: PathBuf) -> Self {
         self.adb_bin = bin;
+        self
+    }
+
+    pub fn with_shell_bin(mut self, bin: PathBuf) -> Self {
+        self.shell_bin = bin;
+        self
+    }
+
+    /// Override `$XDG_RUNTIME_DIR` for the shell socket and the Waydroid session handoff.
+    pub fn with_shell_runtime(mut self, dir: PathBuf) -> Self {
+        self.shell_runtime = dir;
         self
     }
 

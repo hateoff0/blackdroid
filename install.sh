@@ -65,7 +65,7 @@ target=$(cat "$here/TARGET")
 [ -n "$version" ] || die "artifact has an empty VERSION"
 [ -n "$target" ] || die "artifact has an empty TARGET"
 
-for name in bdroid bdroidd bdroid-rootd; do
+for name in bdroid bdroidd bdroid-rootd bdroid-shell; do
     [ -x "$here/bin/$name" ] || die "artifact is incomplete: $here/bin/$name is missing or not executable"
 done
 
@@ -105,7 +105,7 @@ lib_dir=$prefix/lib/bdroid
 doc_dir=$prefix/share/doc/bdroid
 install -d -m 0755 "$bin_dir" "$lib_dir" "$doc_dir"
 
-for name in bdroid bdroidd bdroid-rootd; do
+for name in bdroid bdroidd bdroid-rootd bdroid-shell; do
     temporary=$bin_dir/.$name.new.$$
     install -m 0755 "$here/bin/$name" "$temporary"
     mv -f "$temporary" "$bin_dir/$name"
@@ -128,7 +128,7 @@ sha256() {
     echo "target = \"$target\""
     echo
     echo "[binaries]"
-    for name in bdroid bdroidd bdroid-rootd; do
+    for name in bdroid bdroidd bdroid-rootd bdroid-shell; do
         echo "$name = \"$(sha256 "$bin_dir/$name")\""
     done
 } >"$lib_dir/manifest.toml.tmp"
@@ -138,6 +138,7 @@ echo "installed bdroid $version ($target) under $prefix"
 echo "  $bin_dir/bdroid"
 echo "  $bin_dir/bdroidd"
 echo "  $bin_dir/bdroid-rootd"
+echo "  $bin_dir/bdroid-shell"
 echo "  $lib_dir/manifest.toml"
 if [ "$prefix" = "/usr" ]; then
     echo "next: bdroid setup --check"

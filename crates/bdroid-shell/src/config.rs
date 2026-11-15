@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Command line of the per-instance shell. The daemon passes the guest size and the
+//! socket name; a developer can run the same command by hand against a live session.
+
+use clap::{Parser, ValueEnum};
+
+#[derive(Debug, Parser)]
+#[command(name = "bdroid-shell", version, about = "Android window shell")]
+pub struct Args {
+    /// Wayland socket name the guest connects to, e.g. `bdroid-live1`.
+    #[arg(long)]
+    pub socket: String,
+    /// Fixed Android output width, pixels.
+    #[arg(long, default_value_t = 1280)]
+    pub width: i32,
+    /// Fixed Android output height, pixels.
+    #[arg(long, default_value_t = 720)]
+    pub height: i32,
+    /// How the fixed Android output maps into a resized host window.
+    #[arg(long, value_enum, default_value_t = ScaleArg::Stretch)]
+    pub scale: ScaleArg,
+    /// Android output refresh rate, Hz.
+    #[arg(long, default_value_t = 60)]
+    pub refresh: u32,
+    /// Host window title.
+    #[arg(long, default_value = "blackdroid")]
+    pub title: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum ScaleArg {
+    Stretch,
+    Fit,
+    Native,
+}

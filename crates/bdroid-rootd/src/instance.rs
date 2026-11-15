@@ -3,7 +3,8 @@
 
 use bdroid_core::{InstanceName, default_config, instance_dir};
 use bdroid_proto::{
-    InstanceDeleteParams, InstanceOpResult, PrepareInstanceParams, PrepareInstanceResult,
+    DisplayMode, InstanceDeleteParams, InstanceOpResult, PrepareInstanceParams,
+    PrepareInstanceResult,
 };
 use nix::unistd::{Uid, User};
 use std::fs;
@@ -97,7 +98,7 @@ impl RootdServer {
                 let cfg = bdroid_core::runtime_instance_dir(&self.home, name.as_str())
                     .join("waydroid.cfg");
                 if cfg.is_file() {
-                    self.apply_waydroid_options(&cfg, &config.waydroid)?;
+                    self.apply_waydroid_options(&cfg, &config.waydroid, config.display.mode)?;
                     bdroid_core::set_cfg_value(&cfg, "waydroid", "suspend_action", "none")?;
                 } else {
                     self.log("instance.suspend.no_cfg", name.as_str());
@@ -201,6 +202,7 @@ impl RootdServer {
         &self,
         cfg: &Path,
         options: &bdroid_proto::WaydroidOptions,
+        mode: DisplayMode,
     ) -> Result<(), bdroid_core::CoreError> {
         if let Some(path) = &options.user_data
             && !path.starts_with('/')
@@ -262,6 +264,18 @@ impl RootdServer {
             ] {
                 bdroid_core::set_cfg_value(cfg, "waydroid", key, value)?;
             }
+        }
+        // The shell compositor shows the whole Android display in one window. Without this,
+        // hwcomposer starts in closed mode (active_apps=none), destroys its only window and
+        // never presents a frame. Direct mode leaves the guest's per-app windows alone.
+        if mode == DisplayMode::Shell {
+            bdroid_core::update_cfg_properties(
+                cfg,
+                &[("waydroid.active_apps", "Waydroid".to_owned())],
+                &[],
+            )?;
+        } else {
+            bdroid_core::update_cfg_properties(cfg, &[], &["waydroid.active_apps".to_owned()])?;
         }
         Ok(())
     }
@@ -651,9 +665,11 @@ mod tests {
                     gpu_mode: Some(bdroid_proto::GpuMode::Native),
                     adb: None,
                 },
+                DisplayMode::Shell,
             )
             .unwrap();
         let text = std::fs::read_to_string(&cfg).unwrap();
+        assert!(text.contains("waydroid.active_apps = Waydroid"), "{text}");
         for (key, value) in [
             ("memory_limit", "1024"),
             ("memory_high", "768"),
@@ -687,8 +703,17 @@ mod tests {
                 ..Default::default()
             },
         ] {
-            assert!(server.apply_waydroid_options(&cfg, &options).is_err());
+            assert!(
+                server
+                    .apply_waydroid_options(&cfg, &options, DisplayMode::Shell)
+                    .is_err()
+            );
         }
+        server
+            .apply_waydroid_options(&cfg, &Default::default(), DisplayMode::Direct)
+            .unwrap();
+        let text = std::fs::read_to_string(&cfg).unwrap();
+        assert!(!text.contains("waydroid.active_apps"), "{text}");
     }
 
     #[test]
@@ -712,6 +737,7 @@ mod tests {
                         gpu_mode: Some(mode),
                         ..Default::default()
                     },
+                    DisplayMode::Shell,
                 )
                 .unwrap();
             let text = std::fs::read_to_string(&cfg).unwrap();

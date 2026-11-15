@@ -11,7 +11,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Command;
 
-const BINARIES: [&str; 3] = ["bdroid", "bdroidd", "bdroid-rootd"];
+const BINARIES: [&str; 4] = ["bdroid", "bdroidd", "bdroid-rootd", "bdroid-shell"];
 
 pub fn run(args: &[String]) -> TaskResult {
     let mut build = true;
@@ -34,6 +34,8 @@ pub fn run(args: &[String]) -> TaskResult {
                 "bdroid-rootd",
                 "-p",
                 "bdroidd",
+                "-p",
+                "bdroid-shell",
             ],
         )?;
     }
@@ -68,6 +70,7 @@ pub fn run(args: &[String]) -> TaskResult {
         "bin/bdroid",
         "bin/bdroidd",
         "bin/bdroid-rootd",
+        "bin/bdroid-shell",
         "install.sh",
         "share/doc/install.md",
     ];

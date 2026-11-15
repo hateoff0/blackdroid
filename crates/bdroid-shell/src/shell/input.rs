@@ -1,0 +1,279 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Host input translated into guest coordinates.
+//!
+//! The host window is resizable while the guest output is fixed. Pointer and
+//! touch positions are mapped through [`crate::scaling::Viewport`] before they
+//! reach the seat, so letterbox bars and non-1:1 scales behave correctly.
+
+use smithay::{
+    backend::{
+        input::{
+            AbsolutePositionEvent, Axis, AxisSource, ButtonState, InputEvent, KeyState,
+            KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent, TouchCancelEvent,
+            TouchDownEvent, TouchEvent, TouchUpEvent,
+        },
+        winit::WinitInput,
+    },
+    desktop::WindowSurfaceType,
+    input::{
+        keyboard::{FilterResult, xkb},
+        pointer::{AxisFrame, ButtonEvent, MotionEvent as PointerMotionEvent},
+        touch::{DownEvent, MotionEvent as TouchMotion, UpEvent},
+    },
+    reexports::wayland_server::protocol::wl_surface::WlSurface,
+    utils::{Logical, Physical, Point, SERIAL_COUNTER},
+};
+
+use super::Shell;
+
+impl Shell {
+    /// Find the surface under a guest-space point. Smithay expects the second
+    /// tuple element to be the surface origin in guest space, not the local
+    /// pointer position, so it can translate events before sending them.
+    fn surface_under(
+        &self,
+        point: Point<f64, Logical>,
+    ) -> Option<(WlSurface, Point<f64, Logical>)> {
+        let (window, location) = self.space.element_under(point)?;
+        let (surface, local) =
+            window.surface_under(point - location.to_f64(), WindowSurfaceType::ALL)?;
+        Some((surface, location.to_f64() + local.to_f64()))
+    }
+
+    pub(super) fn handle_input(&mut self, event: InputEvent<WinitInput>) {
+        match event {
+            InputEvent::Keyboard { event } => self.handle_keyboard(event),
+            InputEvent::PointerMotionAbsolute { event } => self.handle_pointer_motion(event),
+            InputEvent::PointerButton { event } => self.handle_pointer_button(event),
+            InputEvent::PointerAxis { event } => self.handle_pointer_axis(event),
+            InputEvent::TouchDown { event } => self.handle_touch_down(event),
+            InputEvent::TouchMotion { event } => self.handle_touch_motion(event),
+            InputEvent::TouchUp { event } => self.handle_touch_up(event),
+            InputEvent::TouchCancel { event } => self.handle_touch_cancel(event),
+            _ => {}
+        }
+    }
+
+    fn handle_keyboard(&mut self, event: impl KeyboardKeyEvent<WinitInput>) {
+        let serial = SERIAL_COUNTER.next_serial();
+        let key_state = event.state();
+        let keycode = event.key_code();
+        let time = event.time_msec();
+        let Some(keyboard) = self.seat.get_keyboard() else {
+            return;
+        };
+
+        let _ = keyboard.input::<(), _>(
+            self,
+            keycode,
+            key_state,
+            serial,
+            time,
+            |state, _modifiers, keysym| {
+                if keysym.modified_sym().raw() != xkb::keysyms::KEY_F11 {
+                    return FilterResult::Forward;
+                }
+                // Swallow the release too: the guest never saw the press.
+                if key_state == KeyState::Pressed {
+                    state.toggle_fullscreen();
+                }
+                FilterResult::Intercept(())
+            },
+        );
+    }
+
+    fn handle_pointer_motion(&mut self, event: impl AbsolutePositionEvent<WinitInput>) {
+        let host_size = self.backend.window_size();
+        let host = Point::<f64, Physical>::from((
+            event.x_transformed(host_size.w),
+            event.y_transformed(host_size.h),
+        ));
+        let serial = SERIAL_COUNTER.next_serial();
+        let time = event.time_msec();
+        let Some(pointer) = self.seat.get_pointer() else {
+            return;
+        };
+
+        let Some(guest) = self.viewport.host_to_guest(host, self.guest_size) else {
+            pointer.motion(
+                self,
+                None,
+                &PointerMotionEvent {
+                    location: self.pointer_location,
+                    serial,
+                    time,
+                },
+            );
+            pointer.frame(self);
+            return;
+        };
+
+        self.pointer_location = guest;
+        let under = self.surface_under(guest);
+        pointer.motion(
+            self,
+            under,
+            &PointerMotionEvent {
+                location: guest,
+                serial,
+                time,
+            },
+        );
+        pointer.frame(self);
+    }
+
+    fn handle_pointer_button(&mut self, event: impl PointerButtonEvent<WinitInput>) {
+        let serial = SERIAL_COUNTER.next_serial();
+        let button = event.button_code();
+        let button_state = event.state();
+        let time = event.time_msec();
+        let Some(pointer) = self.seat.get_pointer() else {
+            return;
+        };
+
+        if button_state == ButtonState::Pressed && !pointer.is_grabbed() {
+            let focus = self
+                .space
+                .element_under(self.pointer_location)
+                .and_then(|(window, _)| {
+                    window
+                        .toplevel()
+                        .map(|toplevel| toplevel.wl_surface().clone())
+                });
+            if let Some(keyboard) = self.seat.get_keyboard() {
+                keyboard.set_focus(self, focus, serial);
+            }
+        }
+
+        pointer.button(
+            self,
+            &ButtonEvent {
+                button,
+                state: button_state,
+                serial,
+                time,
+            },
+        );
+        pointer.frame(self);
+    }
+
+    fn handle_pointer_axis(&mut self, event: impl PointerAxisEvent<WinitInput>) {
+        let source = event.source();
+        let horizontal = event
+            .amount(Axis::Horizontal)
+            .unwrap_or_else(|| event.amount_v120(Axis::Horizontal).unwrap_or(0.0) * 15.0 / 120.0);
+        let vertical = event
+            .amount(Axis::Vertical)
+            .unwrap_or_else(|| event.amount_v120(Axis::Vertical).unwrap_or(0.0) * 15.0 / 120.0);
+        let horizontal_discrete = event.amount_v120(Axis::Horizontal);
+        let vertical_discrete = event.amount_v120(Axis::Vertical);
+
+        let mut frame = AxisFrame::new(event.time_msec()).source(source);
+        if horizontal != 0.0 {
+            frame = frame.value(Axis::Horizontal, horizontal);
+            if let Some(discrete) = horizontal_discrete {
+                frame = frame.v120(Axis::Horizontal, discrete as i32);
+            }
+        }
+        if vertical != 0.0 {
+            frame = frame.value(Axis::Vertical, vertical);
+            if let Some(discrete) = vertical_discrete {
+                frame = frame.v120(Axis::Vertical, discrete as i32);
+            }
+        }
+        if source == AxisSource::Finger {
+            if event.amount(Axis::Horizontal) == Some(0.0) {
+                frame = frame.stop(Axis::Horizontal);
+            }
+            if event.amount(Axis::Vertical) == Some(0.0) {
+                frame = frame.stop(Axis::Vertical);
+            }
+        }
+
+        let Some(pointer) = self.seat.get_pointer() else {
+            return;
+        };
+        pointer.axis(self, frame);
+        pointer.frame(self);
+    }
+
+    fn handle_touch_down(&mut self, event: impl TouchDownEvent<WinitInput>) {
+        let serial = SERIAL_COUNTER.next_serial();
+        let slot = event.slot();
+        let time = event.time_msec();
+        let host_size = self.backend.window_size();
+        let host = Point::<f64, Physical>::from((
+            event.x_transformed(host_size.w),
+            event.y_transformed(host_size.h),
+        ));
+        let Some(location) = self.viewport.host_to_guest(host, self.guest_size) else {
+            return;
+        };
+        self.pointer_location = location;
+        let under = self.surface_under(location);
+        let Some(touch) = self.seat.get_touch() else {
+            return;
+        };
+        touch.down(
+            self,
+            under,
+            &DownEvent {
+                slot,
+                location,
+                serial,
+                time,
+            },
+        );
+        touch.frame(self);
+    }
+
+    fn handle_touch_motion(
+        &mut self,
+        event: impl TouchEvent<WinitInput> + AbsolutePositionEvent<WinitInput>,
+    ) {
+        let slot = event.slot();
+        let time = event.time_msec();
+        let host_size = self.backend.window_size();
+        let host = Point::<f64, Physical>::from((
+            event.x_transformed(host_size.w),
+            event.y_transformed(host_size.h),
+        ));
+        let Some(location) = self.viewport.host_to_guest(host, self.guest_size) else {
+            return;
+        };
+        self.pointer_location = location;
+        let under = self.surface_under(location);
+        let Some(touch) = self.seat.get_touch() else {
+            return;
+        };
+        touch.motion(
+            self,
+            under,
+            &TouchMotion {
+                slot,
+                location,
+                time,
+            },
+        );
+        touch.frame(self);
+    }
+
+    fn handle_touch_up(&mut self, event: impl TouchUpEvent<WinitInput>) {
+        let serial = SERIAL_COUNTER.next_serial();
+        let slot = event.slot();
+        let time = event.time_msec();
+        let Some(touch) = self.seat.get_touch() else {
+            return;
+        };
+        touch.up(self, &UpEvent { slot, serial, time });
+        touch.frame(self);
+    }
+
+    fn handle_touch_cancel(&mut self, event: impl TouchCancelEvent<WinitInput>) {
+        let _ = event;
+        let Some(touch) = self.seat.get_touch() else {
+            return;
+        };
+        touch.cancel(self);
+    }
+}

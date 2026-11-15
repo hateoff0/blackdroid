@@ -49,7 +49,7 @@ Hub-and-spoke: every client (CLI, launcher, sidebar, overlay, shell) is a client
 | `bdroidd` | user (systemd user unit, socket activation) | while session lives | API, instance state, downloads, supervision of shell/session, ADB, logs |
 | `bdroid-rootd` | root (system unit) | always | narrow privileged operations (§7) |
 | `bdroid-rootd admin …` | root, one-shot via `pkexec` | per command | image/runtime install, setup/uninstall |
-| `bdroid-shell` | user | planned (G) | Wayland server for Waydroid, window, scale, input, keymapper (ADR-0004) |
+| `bdroid-shell` | user, child of bdroidd | while instance session lives | Wayland server for Waydroid, window, scale, input, keymapper (ADR-0004) |
 | `bdroid-desktop` | user | planned (G) | launcher; sidebar/overlay are extra webview clients of shell (ADR-0005) |
 | container manager (patched Waydroid, python) | root, child of rootd | while instance lives | LXC, mounts, network, binder per instance (ADR-0001) |
 | session (patched Waydroid, python) | user, child of bdroidd | while instance lives | Waydroid session + binder services to Android |
@@ -111,11 +111,16 @@ shell if `display.mode=shell` → `rootd: instance.prepare` + `container.start` 
 container manager; wait D-Bus name) → session start with shell's `WAYLAND_DISPLAY` → wait
 `sys.boot_completed=1` (120 s default) → `show-full-ui`, ADB connect if enabled → `Running`.
 
-Current implementation: no shell socket, no `show-full-ui`; `instance.prepare` invokes the
-resolved runtime's `init`, `container.start/stop` invoke the per-instance runtime,
-`session.start` spawns the runtime session and polls rootd `container.status` for boot
-(600 s). ADB start/connect is explicit after session; rootd stages the user ADB key and
-allocates a static guest IP. See [`status.md`](status.md).
+Current implementation: `session.start` starts `bdroid-shell` for `display.mode=shell`,
+waits for `$XDG_RUNTIME_DIR/bdroid-<id>`, and passes that directory and socket name to the
+runtime session; `container.stop` and `instance.delete` stop the shell. `instance.prepare`
+also writes `waydroid.active_apps=Waydroid` into the instance `[properties]` so hwcomposer's
+full-ui mode presents the whole Android display; `Direct` removes it and keeps the inherited
+host display. No `show-full-ui`; `instance.prepare` invokes the resolved runtime's
+`init`, `container.start/stop` invoke the per-instance runtime, `session.start` spawns the
+runtime session and polls rootd `container.status` for boot (600 s). ADB start/connect is
+explicit after session; rootd stages the user ADB key and allocates a static guest IP. See
+[`status.md`](status.md).
 
 Failure at step N: roll back N-1…1 in reverse, report `E_START_FAILED{step}`. No auto-restart.
 Operations on one instance are serialized by a single supervisor task (mpsc commands,

@@ -1,6 +1,6 @@
 # Implementation status
 
-> Snapshot: 2026-11-13 · `main`. This page is the only implementation-status claim. Target
+> Snapshot: 2026-11-15 · `main`. This page is the only implementation-status claim. Target
 > contract: [`architecture.md`](architecture.md); plan: [`roadmap.md`](roadmap.md); budgets:
 > [`development.md`](development.md). Decisions: [`adr/`](adr/).
 
@@ -19,12 +19,31 @@
 | Translators | default `none`; on-demand libndk/libhoudini or local source; props in `waydroid.cfg` **and** `waydroid_base.prop`; verify ABI; remove | rootd + daemon + CLI |
 | Runtime registry | admin install/remove with hashes/atomic staging, list, per-instance `use`/`rollback` | rootd + daemon + CLI |
 | Images | official OTA catalog/list/download, `--base-url` mirror or `file://` offline tree, local/URL bundle install, remove, per-instance view/`images_path`, runtime-requirement checks | rootd + daemon + CLI |
+| Shell | per-instance Smithay compositor (`display.mode=shell`), fixed guest output, `stretch|fit|native`, resize, F11, pointer/keyboard input, socket handoff and daemon supervision; title `blackdroid (<name>)` | `bdroid-shell` + `bdroidd` |
 | Logging | rootd phase log, per-instance `init.log`, daemon/session log rotation at 8 MiB | rootd + daemon |
 
 ## Live evidence
 
 Host: 2026-11-04, NVIDIA example-gpu, LXC 7, WDN 0.2.0-1 (`nvidia-prolapse` vendor image
 v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
+
+### 2026-11-15
+
+- Phase G shell v0 is live on the NVIDIA glibc-shim cell. `session start` spawns
+  `bdroid-shell` for `display.mode=shell`, waits for `$XDG_RUNTIME_DIR/bdroid-<id>`, and the
+  Waydroid session joins that socket; `container.stop` and `instance.delete` stop the shell.
+  A 1280×720 guest at the host refresh presented real frames in the host window (`AB24`, NVIDIA
+  block-linear dmabuf imported by GLES), with the title `blackdroid (<id>)`.
+- Shell mode now prepares the guest with `waydroid.active_apps=Waydroid` in
+  `waydroid.cfg [properties]` (and therefore `waydroid_base.prop`). Without it hwcomposer
+  starts in closed mode (`active_apps=none`), destroys its only xdg toplevel and the shell
+  stays black; with it hwcomposer uses full-ui and presents the whole Android display.
+  `display.mode=direct` removes the property. Unit tests cover both directions.
+- Live: pointer clicks and swipes reached Android, F11 toggled fullscreen, and window resize
+  rescaled the fixed guest output (`fit` letterboxes when the window aspect differs). Two
+  instances ran concurrently at 1280×720, each with its own compositor socket and
+  window, and both presented frames. The remaining shell work is keymap overlays, Tauri
+  panels, and the Mesa/`angle`/`native` cells.
 
 ### 2026-11-13
 
@@ -427,7 +446,7 @@ Fake-boundary evidence still covers runtime/image hash failures, tamper refusal,
 ## Not implemented
 
 - C/D GPU modes, mixed A/B + C–G, GPU capability resolution.
-- `bdroid-shell`, desktop UI, keymaps, F11, in-shell scaling.
+- Shell v1: keymap overlays and Tauri launcher/sidebar/overlay; desktop UI.
 - `show-full-ui`, GPU status.
 - Remaining clean-host matrix cells: no Waydroid, no NVIDIA, iptables-legacy first install.
 - Events/subscriptions, `bugreport`, generated protocol docs.
@@ -446,5 +465,8 @@ Fake-boundary evidence still covers runtime/image hash failures, tamper refusal,
   per-instance netns is still the way to stop spending a host-visible `/24` per instance.
 - `bdroid prepare` re-applies the prepared display mode/scale (defaults `shell`/`stretch`);
   pass `--mode`/`--scale` for a non-default instance.
+- Shell `fit` keeps the guest's fixed aspect ratio, so a window dragged to another aspect gets
+  letterbox/pillarbox bars; `stretch` fills it with distortion. Android resolution does not
+  follow the window.
 - `waydroid`/LXC output is not fully structured; some failures still require `lxc-attach`.
 - `cargo deny` may fail offline when the advisory DB cannot be fetched.

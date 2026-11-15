@@ -1,0 +1,368 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The per-instance compositor.
+//!
+//! One `bdroid-shell` process owns one Wayland socket and one host window. The
+//! guest sees a fixed `wl_output` at the instance resolution; the host window is
+//! resizable and the guest frame is mapped into it by [`ScaledElement`].
+//!
+//! The display lives in an `Rc<RefCell<_>>` and is dispatched from a calloop fd
+//! source. That avoids the `unsafe { display.get_mut() }` pattern used by the
+//! upstream examples, because the workspace forbids `unsafe`.
+
+mod handlers;
+mod input;
+mod render;
+
+use std::{
+    cell::RefCell,
+    os::fd::AsFd,
+    rc::Rc,
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
+use anyhow::{Context, anyhow, bail};
+use smithay::{
+    backend::{
+        renderer::{ImportDma, ImportMemWl, damage::OutputDamageTracker, gles::GlesRenderer},
+        winit::{self, WinitEvent, WinitGraphicsBackend},
+    },
+    desktop::{PopupManager, Space, Window},
+    input::{Seat, SeatState, keyboard::XkbConfig, pointer::CursorImageStatus},
+    output::{Mode, Output, PhysicalProperties, Scale as OutputScale, Subpixel},
+    reexports::{
+        calloop::{
+            EventLoop, Interest, LoopSignal, Mode as CalloopMode, PostAction, generic::Generic,
+        },
+        wayland_server::{Display, DisplayHandle, backend::ClientData},
+        winit::{
+            dpi::LogicalSize,
+            platform::pump_events::PumpStatus,
+            window::{Fullscreen, WindowAttributes},
+        },
+    },
+    utils::{Logical, Physical, Point, Size, Transform},
+    wayland::{
+        compositor::{CompositorClientState, CompositorState},
+        dmabuf::{DmabufGlobal, DmabufState},
+        selection::data_device::DataDeviceState,
+        shell::xdg::XdgShellState,
+        shm::ShmState,
+        socket::ListeningSocketSource,
+        viewporter::ViewporterState,
+    },
+};
+use tracing::{info, warn};
+
+use crate::{
+    config::Args,
+    scaling::{ScaleMode, Viewport},
+};
+
+/// State associated with one Wayland client. Every accepted client gets its own
+/// `CompositorClientState`, as required by Smithay.
+#[derive(Default)]
+pub struct ClientState {
+    compositor_state: CompositorClientState,
+}
+
+impl ClientData for ClientState {}
+
+/// Everything the compositor needs for one instance.
+pub struct Shell {
+    display: Rc<RefCell<Display<Shell>>>,
+    display_handle: DisplayHandle,
+    loop_signal: LoopSignal,
+    running: bool,
+    start_time: Instant,
+
+    backend: WinitGraphicsBackend<GlesRenderer>,
+
+    /// The fixed output advertised to the guest.
+    guest_output: Output,
+    /// Host-window-sized output used only for damage tracking.
+    host_output: Output,
+    damage_tracker: OutputDamageTracker,
+    guest_size: Size<i32, Logical>,
+    refresh: u32,
+    scale_mode: ScaleMode,
+    viewport: Viewport,
+
+    space: Space<Window>,
+    popups: PopupManager,
+
+    compositor_state: CompositorState,
+    xdg_shell_state: XdgShellState,
+    shm_state: ShmState,
+    _output_manager_state: smithay::wayland::output::OutputManagerState,
+    _viewporter_state: ViewporterState,
+    data_device_state: DataDeviceState,
+    dmabuf_state: DmabufState,
+    _dmabuf_global: DmabufGlobal,
+    seat_state: SeatState<Shell>,
+    seat: Seat<Shell>,
+
+    pointer_location: Point<f64, Logical>,
+    cursor_status: CursorImageStatus,
+}
+
+impl Shell {
+    pub fn new(
+        event_loop: &mut EventLoop<Self>,
+        display: Rc<RefCell<Display<Self>>>,
+        args: Args,
+        mut backend: WinitGraphicsBackend<GlesRenderer>,
+    ) -> anyhow::Result<Self> {
+        if args.width <= 0 || args.height <= 0 {
+            bail!("width and height must be positive");
+        }
+        if args.refresh == 0 || args.refresh > 1000 {
+            bail!("refresh must be between 1 and 1000 Hz");
+        }
+
+        let display_handle = display.borrow().handle();
+        let guest_size: Size<i32, Logical> = (args.width, args.height).into();
+        let refresh_mhz = (args.refresh as i32) * 1000;
+        let scale_mode = ScaleMode::from(args.scale);
+
+        let compositor_state = CompositorState::new::<Self>(&display_handle);
+        let xdg_shell_state = XdgShellState::new::<Self>(&display_handle);
+        let mut shm_state = ShmState::new::<Self>(&display_handle, vec![]);
+        shm_state.update_formats(backend.renderer().shm_formats());
+        let output_manager_state =
+            smithay::wayland::output::OutputManagerState::new_with_xdg_output::<Self>(
+                &display_handle,
+            );
+        let viewporter_state = ViewporterState::new::<Self>(&display_handle);
+        let data_device_state = DataDeviceState::new::<Self>(&display_handle);
+
+        let mut seat_state = SeatState::new();
+        let mut seat = seat_state.new_wl_seat(&display_handle, "bdroid");
+        seat.add_keyboard(XkbConfig::default(), 200, 25)
+            .map_err(|err| anyhow!("cannot create keyboard: {err}"))?;
+        seat.add_pointer();
+        seat.add_touch();
+
+        let guest_mode = Mode {
+            size: Size::from((args.width, args.height)),
+            refresh: refresh_mhz,
+        };
+        let guest_output = Output::new(
+            format!("bdroid-{}", args.socket),
+            PhysicalProperties {
+                size: (0, 0).into(),
+                subpixel: Subpixel::Unknown,
+                make: "blackdroid".into(),
+                model: "Android".into(),
+            },
+        );
+        guest_output.create_global::<Self>(&display_handle);
+        guest_output.change_current_state(
+            Some(guest_mode),
+            Some(Transform::Normal),
+            Some(OutputScale::Integer(1)),
+            Some(Point::from((0, 0))),
+        );
+        guest_output.set_preferred(guest_mode);
+
+        let host_size = backend.window_size();
+        let host_mode = Mode {
+            size: host_size,
+            refresh: refresh_mhz,
+        };
+        let host_output = Output::new(
+            "bdroid-host".into(),
+            PhysicalProperties {
+                size: (0, 0).into(),
+                subpixel: Subpixel::Unknown,
+                make: "blackdroid".into(),
+                model: "Host".into(),
+            },
+        );
+        // Winit's EGL surface is presented with the opposite vertical origin, so the
+        // damage tracker must render the host frame through a 180-degree flip. This
+        // matches the winit backend in Smithay's `anvil` example.
+        host_output.change_current_state(
+            Some(host_mode),
+            Some(Transform::Flipped180),
+            Some(OutputScale::Integer(1)),
+            Some(Point::from((0, 0))),
+        );
+        host_output.set_preferred(host_mode);
+        let damage_tracker = OutputDamageTracker::from_output(&host_output);
+
+        let (dmabuf_state, dmabuf_global) =
+            Self::create_dmabuf_global(&display_handle, &mut backend);
+
+        let socket = ListeningSocketSource::with_name(&args.socket)
+            .map_err(|err| anyhow!("cannot bind Wayland socket {:?}: {err}", args.socket))?;
+        event_loop
+            .handle()
+            .insert_source(socket, |stream, _, state: &mut Self| {
+                match state
+                    .display_handle
+                    .insert_client(stream, Arc::new(ClientState::default()))
+                {
+                    Ok(_) => info!("wayland client connected"),
+                    Err(err) => warn!(%err, "failed to accept wayland client"),
+                }
+            })
+            .map_err(|err| anyhow!("cannot watch Wayland socket: {err:?}"))?;
+
+        let display_fd = {
+            let display = display.borrow();
+            display
+                .as_fd()
+                .try_clone_to_owned()
+                .context("cannot duplicate the Wayland display fd")?
+        };
+        event_loop
+            .handle()
+            .insert_source(
+                Generic::new(display_fd, Interest::READ, CalloopMode::Level),
+                |_, _, state: &mut Self| {
+                    let display = state.display.clone();
+                    let mut display = display.borrow_mut();
+                    if let Err(err) = display.dispatch_clients(state) {
+                        warn!(%err, "wayland dispatch failed");
+                    }
+                    if let Err(err) = display.flush_clients() {
+                        warn!(%err, "wayland flush failed");
+                    }
+                    Ok(PostAction::Continue)
+                },
+            )
+            .map_err(|err| anyhow!("cannot watch the Wayland display: {err:?}"))?;
+
+        let loop_signal = event_loop.get_signal();
+        let viewport = Viewport::new(scale_mode, host_size, guest_size);
+        let mut space = Space::default();
+        space.map_output(&guest_output, (0, 0));
+
+        Ok(Self {
+            display,
+            display_handle,
+            loop_signal,
+            running: true,
+            start_time: Instant::now(),
+            backend,
+            guest_output,
+            host_output,
+            damage_tracker,
+            guest_size,
+            refresh: args.refresh,
+            scale_mode,
+            viewport,
+            space,
+            popups: PopupManager::default(),
+            compositor_state,
+            xdg_shell_state,
+            shm_state,
+            _output_manager_state: output_manager_state,
+            _viewporter_state: viewporter_state,
+            data_device_state,
+            dmabuf_state,
+            _dmabuf_global: dmabuf_global,
+            seat_state,
+            seat,
+            pointer_location: Point::from((0.0, 0.0)),
+            cursor_status: CursorImageStatus::default_named(),
+        })
+    }
+
+    fn create_dmabuf_global(
+        display_handle: &DisplayHandle,
+        backend: &mut WinitGraphicsBackend<GlesRenderer>,
+    ) -> (DmabufState, DmabufGlobal) {
+        let mut state = DmabufState::new();
+        let global =
+            state.create_global::<Self>(display_handle, backend.renderer().dmabuf_formats());
+        (state, global)
+    }
+
+    fn refresh_mhz(&self) -> i32 {
+        (self.refresh as i32) * 1000
+    }
+
+    fn handle_winit_event(&mut self, event: WinitEvent) {
+        match event {
+            WinitEvent::Resized { size, .. } => self.resize(size),
+            WinitEvent::Input(event) => self.handle_input(event),
+            WinitEvent::CloseRequested => {
+                self.running = false;
+                self.loop_signal.stop();
+            }
+            WinitEvent::Focus(_) | WinitEvent::Redraw => {}
+        }
+    }
+
+    fn resize(&mut self, size: Size<i32, Physical>) {
+        let size = Size::from((size.w.max(1), size.h.max(1)));
+        let mode = Mode {
+            size,
+            refresh: self.refresh_mhz(),
+        };
+        self.host_output.change_current_state(
+            Some(mode),
+            Some(Transform::Flipped180),
+            Some(OutputScale::Integer(1)),
+            Some(Point::from((0, 0))),
+        );
+        self.host_output.set_preferred(mode);
+        self.damage_tracker = OutputDamageTracker::from_output(&self.host_output);
+        self.viewport = Viewport::new(self.scale_mode, size, self.guest_size);
+    }
+
+    fn toggle_fullscreen(&mut self) {
+        let window = self.backend.window();
+        if window.fullscreen().is_some() {
+            window.set_fullscreen(None);
+        } else {
+            window.set_fullscreen(Some(Fullscreen::Borderless(None)));
+        }
+    }
+}
+
+pub fn run(args: Args) -> anyhow::Result<()> {
+    let mut event_loop =
+        EventLoop::<Shell>::try_new().context("cannot create the shell event loop")?;
+    let display = Rc::new(RefCell::new(
+        Display::new().context("cannot create the Wayland display")?,
+    ));
+
+    let attributes = WindowAttributes::default()
+        .with_title(args.title.clone())
+        .with_inner_size(LogicalSize::new(
+            f64::from(args.width.max(1)),
+            f64::from(args.height.max(1)),
+        ));
+    let (backend, mut winit) = winit::init_from_attributes::<GlesRenderer>(attributes)
+        .map_err(|err| anyhow!("cannot create the host window: {err:?}"))?;
+
+    let mut shell = Shell::new(&mut event_loop, display, args, backend)?;
+    let frame_budget = Duration::from_secs_f64(1.0 / f64::from(shell.refresh.max(1)));
+
+    while shell.running {
+        let status = winit.dispatch_new_events(|event| shell.handle_winit_event(event));
+        if matches!(status, PumpStatus::Exit(_)) {
+            break;
+        }
+
+        if let Err(err) = event_loop.dispatch(Some(frame_budget), &mut shell) {
+            warn!(%err, "shell event loop failed");
+            break;
+        }
+
+        shell.space.refresh();
+        shell.popups.cleanup();
+
+        if let Err(err) = shell.render_frame() {
+            warn!(%err, "shell render failed");
+        }
+        if let Err(err) = shell.display_handle.flush_clients() {
+            warn!(%err, "wayland flush failed");
+        }
+    }
+
+    Ok(())
+}

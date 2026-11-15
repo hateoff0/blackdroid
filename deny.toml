@@ -3,6 +3,10 @@
 [graph]
 
 [advisories]
+# RUSTSEC-2026-0196: cgmath is unmaintained. It is a non-optional transitive
+# dependency of smithay 0.7.0 (the only released version), used by its GL
+# renderer. No fixed release exists; drop this ignore once smithay does.
+ignore = ["RUSTSEC-2026-0196"]
 
 [licenses]
 allow = [

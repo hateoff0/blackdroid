@@ -1,0 +1,320 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Shell handoff tests: fake compositor, fake rootd and a fake session child.
+
+use super::*;
+use bdroid_proto::{
+    InstanceDeleteParams, PROTOCOL_VERSION, Request, Response, RuntimeSection, WindowScale,
+};
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::fs::PermissionsExt;
+use std::os::unix::net::UnixListener;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+fn config() -> InstanceConfig {
+    let mut cfg = bdroid_core::default_config(&bdroid_core::InstanceName::new("gaming").unwrap());
+    cfg.display.scale = WindowScale::Fit;
+    cfg.waydroid.width = Some(1600);
+    cfg.waydroid.height = Some(900);
+    cfg.waydroid.refresh_hz = Some(120);
+    cfg
+}
+
+fn executable(path: &Path, text: &str) {
+    fs::write(path, text).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+/// A compositor that records its arguments and environment, then binds a real socket.
+fn fake_shell(dir: &Path, capture: &Path) -> PathBuf {
+    let path = dir.join("fake-shell");
+    let capture = capture.display();
+    executable(
+        &path,
+        &format!(
+            r#"#!/usr/bin/python3
+import os, socket, sys, time
+with open("{capture}.args", "w") as out:
+    out.write("\n".join(sys.argv[1:]) + "\n")
+with open("{capture}.runtime", "w") as out:
+    out.write(os.environ.get("XDG_RUNTIME_DIR", "") + "\n")
+args = sys.argv[1:]
+name = args[args.index("--socket") + 1]
+sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+sock.bind(os.path.join(os.environ["XDG_RUNTIME_DIR"], name))
+sock.listen(1)
+time.sleep(30)
+"#
+        ),
+    );
+    path
+}
+
+fn fake_python(dir: &Path, capture: &Path) -> PathBuf {
+    let path = dir.join("fake-python");
+    let capture = capture.display();
+    executable(
+        &path,
+        &format!(
+            r#"#!/usr/bin/python3
+import os, sys
+runtime = os.environ.get("XDG_RUNTIME_DIR", "")
+name = os.environ.get("WAYLAND_DISPLAY", "")
+path = os.path.join(runtime, name)
+with open("{capture}.session", "w") as out:
+    out.write("XDG_RUNTIME_DIR=" + runtime + "\n")
+    out.write("WAYLAND_DISPLAY=" + name + "\n")
+    out.write("socket=" + str(os.path.exists(path)) + "\n")
+sys.exit(0 if os.path.exists(path) else 9)
+"#
+        ),
+    );
+    path
+}
+
+fn fake_rootd(socket: &Path) -> (Arc<AtomicBool>, std::thread::JoinHandle<()>) {
+    let listener = UnixListener::bind(socket).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let stop = Arc::new(AtomicBool::new(false));
+    let flag = stop.clone();
+    let handle = std::thread::spawn(move || {
+        while !flag.load(Ordering::Relaxed) {
+            match listener.accept() {
+                Ok((stream, _)) => serve_rootd(stream),
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Err(_) => break,
+            }
+        }
+    });
+    (stop, handle)
+}
+
+fn serve_rootd(stream: std::os::unix::net::UnixStream) {
+    let mut reader = BufReader::new(stream.try_clone().unwrap());
+    let mut writer = stream;
+    loop {
+        let mut line = String::new();
+        match reader.read_line(&mut line) {
+            Ok(0) | Err(_) => return,
+            Ok(_) => {}
+        }
+        let Ok(request) = serde_json::from_str::<Request>(&line) else {
+            return;
+        };
+        let result = match request.method.as_str() {
+            "hello" => serde_json::json!({
+                "protocol": PROTOCOL_VERSION,
+                "daemon_version": "test",
+                "features": [],
+            }),
+            "container.status" => serde_json::json!({
+                "id": "gaming",
+                "state": "running",
+                "boot_completed": true,
+            }),
+            "container.stop" => serde_json::json!({"id": "gaming", "state": "stopped"}),
+            "instance.delete" => serde_json::json!({"id": "gaming", "state": "deleted"}),
+            _ => serde_json::json!({}),
+        };
+        let response = Response::ok(request.id, result);
+        let mut text = serde_json::to_string(&response).unwrap();
+        text.push('\n');
+        if writer.write_all(text.as_bytes()).is_err() {
+            return;
+        }
+    }
+}
+
+fn with_shell(dir: &Path) -> Server {
+    let runtime = dir.join("runtime");
+    fs::create_dir_all(&runtime).unwrap();
+    Server::with_root_home(
+        dir.join("home"),
+        dir.join("root"),
+        dir.join("run/bdroidd.sock"),
+        dir.join("run/rootd.sock"),
+    )
+    .with_config_path(dir.join("config.toml"))
+    .with_shell_bin(fake_shell(dir, &dir.join("capture")))
+    .with_shell_runtime(runtime)
+}
+
+#[test]
+fn start_shell_binds_the_socket_and_passes_the_instance_display() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = with_shell(dir.path());
+    let socket = server.start_shell("gaming", &config()).unwrap();
+    assert_eq!(socket, "bdroid-gaming");
+    assert!(is_socket(&server.shell_socket_path("gaming")));
+
+    let args = fs::read_to_string(dir.path().join("capture.args")).unwrap();
+    for expected in [
+        "--socket",
+        "bdroid-gaming",
+        "--width",
+        "1600",
+        "--height",
+        "900",
+        "--refresh",
+        "120",
+        "--scale",
+        "fit",
+        "blackdroid (gaming)",
+    ] {
+        assert!(
+            args.lines().any(|line| line == expected),
+            "{expected}: {args}"
+        );
+    }
+    let runtime = fs::read_to_string(dir.path().join("capture.runtime")).unwrap();
+    assert_eq!(runtime.trim(), server.shell_runtime.display().to_string());
+    server.stop_shell("gaming");
+}
+
+#[test]
+fn a_shell_that_exits_before_the_socket_is_reported() {
+    let dir = tempfile::tempdir().unwrap();
+    let runtime = dir.path().join("runtime");
+    fs::create_dir_all(&runtime).unwrap();
+    let shell = dir.path().join("broken-shell");
+    executable(&shell, "#!/bin/sh\nexit 3\n");
+    let (server, _temp) = crate::test_support::server();
+    let server = server
+        .with_shell_bin(shell)
+        .with_shell_runtime(runtime.clone());
+    let error = server.start_shell("gaming", &config()).unwrap_err();
+    assert_eq!(error.data.kind, ErrorKind::StartFailed);
+    assert!(error.message.contains("exited"), "{error:?}");
+    assert!(!is_socket(&runtime.join("bdroid-gaming")));
+    assert!(server.shells.lock().unwrap().is_empty());
+}
+
+#[test]
+fn stop_shell_kills_the_process_and_removes_its_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = with_shell(dir.path());
+    server.start_shell("gaming", &config()).unwrap();
+    let pid: u32 = fs::read_to_string(server.shell_pid_path("gaming"))
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    let socket = server.shell_socket_path("gaming");
+
+    server.stop_shell("gaming");
+
+    assert!(!socket.exists());
+    assert!(!Path::new(&format!("/proc/{pid}")).exists());
+    assert!(server.shells.lock().unwrap().is_empty());
+}
+
+#[test]
+fn container_stop_stops_the_shell() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = with_shell(dir.path());
+    fs::create_dir_all(server.rootd_socket().parent().unwrap()).unwrap();
+    let (stop, handle) = fake_rootd(server.rootd_socket());
+    server.start_shell("gaming", &config()).unwrap();
+    let socket = server.shell_socket_path("gaming");
+
+    let result = server.container_op("gaming", false).unwrap();
+
+    assert_eq!(result.state, "stopped");
+    assert!(!socket.exists());
+    assert!(server.shells.lock().unwrap().is_empty());
+    stop.store(true, Ordering::Relaxed);
+    handle.join().unwrap();
+}
+
+#[test]
+fn delete_stops_the_shell() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = with_shell(dir.path());
+    fs::create_dir_all(server.rootd_socket().parent().unwrap()).unwrap();
+    let (stop, handle) = fake_rootd(server.rootd_socket());
+    server.start_shell("gaming", &config()).unwrap();
+    let socket = server.shell_socket_path("gaming");
+
+    server
+        .delete_instance(InstanceDeleteParams {
+            name: "gaming".to_owned(),
+            force: false,
+        })
+        .unwrap();
+
+    assert!(!socket.exists());
+    assert!(server.shells.lock().unwrap().is_empty());
+    stop.store(true, Ordering::Relaxed);
+    handle.join().unwrap();
+}
+
+#[test]
+fn the_session_inherits_the_shell_display() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = with_shell(dir.path());
+    let runtime = RuntimeSection {
+        python: "/usr/bin/python3".to_owned(),
+        waydroid: "/waydroid.py".to_owned(),
+    };
+    let command = server.session_command(&runtime, "gaming", Some("bdroid-gaming"));
+    let env: std::collections::HashMap<_, _> = command
+        .get_envs()
+        .map(|(key, value)| (key.to_owned(), value.map(|value| value.to_owned())))
+        .collect();
+    assert_eq!(
+        env.get(std::ffi::OsStr::new("WAYLAND_DISPLAY")),
+        Some(&Some("bdroid-gaming".into()))
+    );
+    assert_eq!(
+        env.get(std::ffi::OsStr::new("XDG_RUNTIME_DIR")),
+        Some(&Some(server.shell_runtime.clone().into_os_string()))
+    );
+
+    let direct = server.session_command(&runtime, "gaming", None);
+    assert!(
+        direct
+            .get_envs()
+            .all(|(key, _)| key != std::ffi::OsStr::new("WAYLAND_DISPLAY"))
+    );
+}
+
+#[test]
+fn session_start_creates_the_socket_before_the_guest_session() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = with_shell(dir.path());
+    let capture = dir.path().join("capture");
+    let python = fake_python(dir.path(), &capture);
+
+    let instance = bdroid_core::instance_dir(server.root_home(), "gaming");
+    fs::create_dir_all(&instance).unwrap();
+    let mut cfg = config();
+    cfg.runtime_id = None;
+    cfg.runtime = Some(RuntimeSection {
+        python: python.display().to_string(),
+        waydroid: "/waydroid.py".to_owned(),
+    });
+    fs::write(
+        instance.join(bdroid_core::INSTANCE_FILE),
+        toml::to_string(&cfg).unwrap(),
+    )
+    .unwrap();
+
+    fs::create_dir_all(server.rootd_socket().parent().unwrap()).unwrap();
+    let (stop, handle) = fake_rootd(server.rootd_socket());
+
+    let result = server.start_session("gaming").unwrap();
+
+    assert_eq!(result.id, "gaming");
+    let session = fs::read_to_string(format!("{}.session", capture.display())).unwrap();
+    assert!(
+        session.contains("WAYLAND_DISPLAY=bdroid-gaming"),
+        "{session}"
+    );
+    assert!(session.contains("socket=True"), "{session}");
+    assert!(is_socket(&server.shell_socket_path("gaming")));
+    server.stop_shell("gaming");
+    stop.store(true, Ordering::Relaxed);
+    handle.join().unwrap();
+}

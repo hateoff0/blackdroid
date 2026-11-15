@@ -3,16 +3,16 @@
 
 use bdroid_core::{InstanceName, ensure_private_dir, list_instances, load_instance};
 use bdroid_proto::{
-    ErrorKind, InstanceList, InstanceOpResult, InstanceState, InstanceStatus,
-    PrepareInstanceParams, PrepareInstanceResult, RpcError, RuntimeList,
+    DisplayMode, ErrorKind, InstanceList, InstanceOpResult, InstanceState, InstanceStatus,
+    PrepareInstanceParams, PrepareInstanceResult, RpcError, RuntimeList, RuntimeSection,
 };
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use crate::server::Server;
 
-fn rotate_log(path: &Path) {
+pub(crate) fn rotate_log(path: &Path) {
     const LIMIT: u64 = 8 * 1024 * 1024;
     let Ok(meta) = std::fs::metadata(path) else {
         return;
@@ -114,17 +114,20 @@ impl Server {
     ) -> Result<InstanceOpResult, RpcError> {
         // The per-instance server outlives the guest; kill it before rootd removes the
         // instance file that still names a legacy fixed port.
+        self.reap_shells();
         self.stop_adb(&params.name);
         let mut client = self.rootd()?;
-        client
+        let result = client
             .delete_instance(&params.name, params.force)
-            .map_err(|e| RpcError::new(ErrorKind::Precondition, e.to_string()))
+            .map_err(|e| RpcError::new(ErrorKind::Precondition, e.to_string()))?;
+        self.stop_shell(&params.name);
+        Ok(result)
     }
 
     pub(crate) fn start_session(&self, name: &str) -> Result<InstanceOpResult, RpcError> {
         let name = InstanceName::new(name)
             .map_err(|e| RpcError::new(ErrorKind::InvalidParams, e.to_string()))?;
-        load_instance(self.root_home(), name.as_str())
+        let record = load_instance(self.root_home(), name.as_str())
             .map_err(|e| RpcError::new(ErrorKind::Precondition, e.to_string()))?;
         let runtime = self.bindings(name.as_str())?;
         let log_dir = self.home.join("logs");
@@ -132,34 +135,86 @@ impl Server {
             .map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string()))?;
         let log = log_dir.join(format!("{}-session.log", name.as_str()));
         rotate_log(&log);
+
+        self.reap_shells();
+        let shell = match record.config.display.mode {
+            DisplayMode::Shell => Some(self.start_shell(name.as_str(), &record.config)?),
+            DisplayMode::Direct => {
+                self.stop_shell(name.as_str());
+                None
+            }
+        };
+
+        let child = match self.spawn_session(name.as_str(), &runtime, shell.as_deref(), &log) {
+            Ok(child) => child,
+            Err(error) => {
+                self.stop_shell(name.as_str());
+                return Err(error);
+            }
+        };
+        self.set_state(name.as_str(), InstanceState::Starting);
+        let result = self.wait_for_boot(name.as_str(), child.id());
+        if result.is_err() {
+            self.stop_shell(name.as_str());
+        }
+        result
+    }
+
+    fn spawn_session(
+        &self,
+        name: &str,
+        runtime: &RuntimeSection,
+        shell: Option<&str>,
+        log: &Path,
+    ) -> Result<Child, RpcError> {
         let out = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
-            .open(&log)
+            .open(log)
             .map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string()))?;
-        let child = Command::new(&runtime.python)
-            .arg(&runtime.waydroid)
-            .arg("-n")
-            .arg(name.as_str())
-            .arg("session")
-            .arg("start")
-            .env("WAYDROID_ROOT", self.root_home())
+        self.session_command(runtime, name, shell)
             .stdin(Stdio::null())
             .stdout(Stdio::from(out))
             .stderr(Stdio::null())
             .spawn()
-            .map_err(|e| RpcError::new(ErrorKind::StartFailed, e.to_string()))?;
-        self.set_state(name.as_str(), InstanceState::Starting);
+            .map_err(|e| RpcError::new(ErrorKind::StartFailed, e.to_string()))
+    }
+
+    /// The guest session joins these variables and bind mounts the socket into the
+    /// container. `Direct` keeps the inherited host display instead.
+    pub(crate) fn session_command(
+        &self,
+        runtime: &RuntimeSection,
+        name: &str,
+        shell: Option<&str>,
+    ) -> Command {
+        let mut command = Command::new(&runtime.python);
+        command
+            .arg(&runtime.waydroid)
+            .arg("-n")
+            .arg(name)
+            .arg("session")
+            .arg("start")
+            .env("WAYDROID_ROOT", self.root_home());
+        if let Some(socket) = shell {
+            command
+                .env("XDG_RUNTIME_DIR", &self.shell_runtime)
+                .env("WAYLAND_DISPLAY", socket);
+        }
+        command
+    }
+
+    fn wait_for_boot(&self, name: &str, pid: u32) -> Result<InstanceOpResult, RpcError> {
         let deadline = Instant::now() + Duration::from_secs(600);
         let started = Instant::now();
         loop {
-            let status = self.container_status(name.as_str())?;
+            let status = self.container_status(name)?;
             match status.state {
                 InstanceState::Running if status.boot_completed => {
-                    self.set_state(name.as_str(), InstanceState::Running);
+                    self.set_state(name, InstanceState::Running);
                     return Ok(InstanceOpResult {
-                        id: name.as_str().to_owned(),
-                        state: format!("running pid {}", child.id()),
+                        id: name.to_owned(),
+                        state: format!("running pid {pid}"),
                     });
                 }
                 InstanceState::Stopped | InstanceState::Frozen | InstanceState::Broken => {
@@ -169,7 +224,7 @@ impl Server {
                     }
                     return Err(RpcError::new(
                         ErrorKind::StartFailed,
-                        format!("session {} is {:?}", name.as_str(), status.state),
+                        format!("session {name} is {:?}", status.state),
                     ));
                 }
                 _ => {}
@@ -177,7 +232,7 @@ impl Server {
             if Instant::now() >= deadline {
                 return Err(RpcError::new(
                     ErrorKind::StartFailed,
-                    format!("{} did not boot within 600s", name.as_str()),
+                    format!("{name} did not boot within 600s"),
                 ));
             }
             std::thread::sleep(Duration::from_secs(1));
@@ -189,6 +244,7 @@ impl Server {
         name: &str,
         start: bool,
     ) -> Result<InstanceOpResult, RpcError> {
+        self.reap_shells();
         let mut client = self.rootd()?;
         self.set_state(
             name,
@@ -214,6 +270,7 @@ impl Server {
             let result = client
                 .stop_container(name)
                 .map_err(|e| RpcError::new(ErrorKind::State, e.to_string()))?;
+            self.stop_shell(name);
             self.stop_adb(name);
             self.set_state(name, InstanceState::Stopped);
             Ok(result)

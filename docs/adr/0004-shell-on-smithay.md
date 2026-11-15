@@ -1,6 +1,6 @@
 # 0004 – Instance window drawn by bdroid-shell (Smithay)
 
-- **Status:** accepted (S3 NVIDIA glibc-shim cell passed; Mesa and angle/native cells open)
+- **Status:** accepted (S3 NVIDIA glibc-shim cell passed; shell v0 live; Mesa and angle/native cells open)
 - **Date:** 2026-10-20
 - **Decisions:** D4, D6
 - **Gate:** S3 — Smithay shell on Mesa and NVIDIA
@@ -22,6 +22,13 @@ webview windows (ADR-0005). Built in stages (v0 basic window, v1 features).
 `display.mode = direct` (client talks to the host compositor) remains as a mode and
 as the fallback.
 
+### Dependency
+
+The shell builds against the released `smithay 0.7.0` crate with `backend_winit`,
+`desktop`, `renderer_gl`, and `wayland_frontend` — not a git pin. Smithay's
+non-optional `cgmath` dependency is unmaintained (RUSTSEC-2026-0196); `deny.toml`
+carries a scoped ignore until a release drops it.
+
 ### Window scaling
 
 `display.scale` selects how the fixed Android surface maps into the window:
@@ -37,6 +44,15 @@ as the fallback.
 All three are runtime choices, not instance-mode choices; F11 and resize work in each.
 The shell picks the cheapest correct blit path for the chosen mode; whether `fit`/`native`
 uses less GPU than `stretch` is measured, not assumed.
+
+### Full-ui guest mode
+
+A shell instance is prepared with `waydroid.active_apps=Waydroid` in the instance's
+`waydroid.cfg [properties]` (and therefore `waydroid_base.prop`); `display.mode=direct`
+removes it. With Waydroid's default `waydroid.background_start=true`, hwcomposer otherwise
+starts in closed mode (`active_apps=none`), destroys its calibration window and never
+presents a frame. Full-ui mode creates the real window on the first framebuffer target and
+keeps presenting the whole Android display; the guest's own window titles are not used.
 
 ### S3 result (2026-11-13)
 
@@ -60,6 +76,13 @@ Open cells: Mesa host (none available) and `angle`/`native` GPU modes (they need
 They stay verification items, not v0 blockers: v0 consumes the same `AB24`/`LINEAR` path the
 glibc-shim cell proved.
 
+### Shell v0 result (2026-11-15)
+
+`bdroidd` spawned the per-instance shell, the guest joined its socket, and the window showed
+live Android frames at 1280×720; pointer input, F11 and resize worked. The guest buffer was
+`AB24` with an NVIDIA block-linear modifier, imported by the GLES renderer. Keymap overlays
+and Tauri panels remain v1 work.
+
 ## Consequences
 
 - The headline UX ("window like BlueStacks") is ours to build: scale, letterbox,
@@ -68,8 +91,8 @@ glibc-shim cell proved.
   compositing vs forwarding, Sommelier precedent), window/rotate stability (R12).
 - Keymap input path is `wl_touch` injection (D6); fallback scrcpy-over-ADB shares
   the same mapping engine.
-- `unsafe_code` will likely need a justified exception for the EGL/dmabuf module —
-  future ADR if taken.
+- No `unsafe` exception is needed: the display lives in `Rc<RefCell<_>>` and is
+  dispatched from a calloop fd source, so the upstream `get_mut` pattern is avoided.
 
 ## Alternatives
 

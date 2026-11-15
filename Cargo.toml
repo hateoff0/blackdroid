@@ -10,9 +10,10 @@ members = [
     "crates/bdroidd",
     "crates/bdroid-cli",
     "crates/bdroid-rootd",
+    "crates/bdroid-shell",
 ]
 # Crates land with P1 (plan 01 §3); keep the list in sync with xtask's crate table.
-# Still to land: crates/bdroid-rootd, crates/bdroid-shell, apps/desktop/src-tauri.
+# Still to land: apps/desktop/src-tauri.
 
 [workspace.package]
 version = "0.1.0"

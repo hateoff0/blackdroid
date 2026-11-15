@@ -96,8 +96,9 @@ cd bdroid-<version>-<target>
 ./install.sh             # installs under /usr; asks for root through pkexec
 ```
 
-`install.sh` installs `bdroid`, `bdroidd` and `bdroid-rootd` under `/usr/bin`, the package
-manifest under `/usr/lib/bdroid`, and the guide/license under `/usr/share/doc/bdroid`. It
+`install.sh` installs `bdroid`, `bdroidd`, `bdroid-rootd` and `bdroid-shell` under
+`/usr/bin`, the package manifest under `/usr/lib/bdroid`, and the guide/license under
+`/usr/share/doc/bdroid`. It
 verifies the artifact checksums before any write and does not need a Rust toolchain. The host
 setup is still a separate, explicit step: `bdroid setup --check`, then `bdroid setup` (§3).
 
@@ -109,7 +110,7 @@ installer owns only the `/usr` layout.
 ### From a source checkout (contributors)
 
 ```sh
-cargo build -p bdroid-rootd -p bdroidd -p bdroid-cli
+cargo build -p bdroid-rootd -p bdroidd -p bdroid-cli -p bdroid-shell
 cargo xtask ci
 ```
 
@@ -151,7 +152,7 @@ documented command is always `bdroid setup`. `sudo bdroid setup` also works: roo
 
 - `/etc/bdroid/rootd.toml` with the invoking uid in `[access].uids`;
 - `/var/lib/bdroid/{runtimes,images,instances}` and `/run/bdroid`;
-- `/usr/bin/{bdroid,bdroidd,bdroid-rootd}` when it can see the binaries (a packaged install
+- `/usr/bin/{bdroid,bdroidd,bdroid-rootd,bdroid-shell}` when it can see the binaries (a packaged install
   already put them there; setup only verifies their mode);
 - both systemd units and `/etc/udev/rules.d/70-bdroid-udmabuf.rules`;
 - the private base cfg and the local/official image sets when stock images exist.
