@@ -480,6 +480,10 @@ Fake-boundary evidence still covers runtime/image hash failures, tamper refusal,
   per-instance netns is still the way to stop spending a host-visible `/24` per instance.
 - `bdroid prepare` re-applies the prepared display mode/scale (defaults `shell`/`stretch`);
   pass `--mode`/`--scale` for a non-default instance.
+- FPS touch-look is bounded by the guest screen: from the centre the look touch has roughly
+  335 px of vertical travel against 975 px horizontally, so fast vertical flicks reach the
+  recenter margin more often. Dual-touch recentering or a UHID relative-mouse device would
+  remove the limit; tuning `sensitivity` alone does not.
 - Shell `fit` keeps the guest's fixed aspect ratio, so a window dragged to another aspect gets
   letterbox/pillarbox bars; `stretch` fills it with distortion. Android resolution does not
   follow the window.

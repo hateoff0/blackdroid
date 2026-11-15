@@ -150,6 +150,35 @@ dual-touch or relative-mouse path would be needed to remove that limit.
 - `crates/bdroidd/src/shell/tests.rs`: an existing profile reaches the shell; a broken one is
   rejected before the spawn.
 
+## Compared with scrcpy-mask and XtMapper
+
+| | blackdroid | scrcpy-mask | XtMapper |
+|---|---|---|---|
+| Where it runs | host, inside the per-instance compositor | host client that streams the phone | inside Android |
+| Input path | host seat → `wl_touch`; no ADB control plane | scrcpy control messages over ADB | in-guest service via Shizuku/ADB |
+| Video path | none (guest output is rendered locally) | encode/decode plus USB/Wi-Fi transport | none |
+| Profile | scrcpy-mask JSON, one per instance | scrcpy-mask JSON, one per device | line format, per package |
+| Controllers | 8 (taps, swipe, dpad, fire, observation, FPS) | full set incl. cast-spell, raw input, scripts | dpads, keys, swipes, shift keys, mouse |
+| Extras | fixed-output scaling, multi-instance, focus/lock lifecycle | streaming, macros, HTTP/WS API, randomization | autonomy, per-app profiles, trackpad |
+
+blackdroid wins where the guest already runs on the host: there is no video transport and no
+ADB input channel, keymaps are per instance and scale with the fixed guest output, and the
+same process owns focus, F11, pointer lock and touch release. The profile vocabulary is
+scrcpy-mask's, so existing layouts import directly.
+
+scrcpy-mask remains the deeper mapper: cast-spell controllers, raw input, script hooks,
+randomization, dual-touch FPS and the HTTP/WebSocket API are not ported. XtMapper remains the
+better fit for a phone or an Android-x86 box without a host process; its in-guest model is
+not blackdroid's architecture.
+
+Latency and precision: blackdroid reads host input through a calloop source and applies one
+touch motion per guest frame, so a click or look delta does not wait for encode/decode,
+network or ADB. Relative deltas are raw (unaccelerated) from the compositor. The remaining
+precision limits are the touch path itself: a finite screen rectangle for look, single-touch
+recentering at the edges, and games whose own touch controls add acceleration or deadzones.
+scrcpy-mask's dual-touch/raw-input modes are more capable for FPS until blackdroid grows a
+UHID relative-mouse path.
+
 ## Open
 
 - `Fps` depends on the scoped Smithay fork (ADR-0025). Drop the patch when a Smithay release
