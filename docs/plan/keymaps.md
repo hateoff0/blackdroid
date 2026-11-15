@@ -86,7 +86,10 @@ and are not rewritten.
 2. F11 is reserved: it toggles host fullscreen and never reaches the guest.
 3. If the input is in any mapping's binding set, the shell updates the keymap engine and does
    not forward it to the guest keyboard/pointer. Chord members are captured too.
-4. Otherwise the event follows the normal seat path.
+4. While FPS mode holds the pointer, unbound mouse buttons and scroll are swallowed by the
+   shell: sending them to Android switches the guest from touch look to mouse input and
+   stalls the camera. Map fire/ADS with `Fire` or `SingleTap` if the game has a touch button.
+5. Otherwise the event follows the normal seat path.
 5. The engine emits `Down`/`Motion`/`Up` commands in guest coordinates; the shell applies
    them to `wl_touch` with a serial and the frame timestamp.
 6. Timed controllers are advanced once per frame by `Keymap::tick`; immediate edges are
@@ -115,6 +118,13 @@ The touch moves by `delta * sensitivity` within the physical margin (25 px) or t
 `max_offset` when non-zero. Crossing a bound sends `Move` to the edge, `Up`, `Down` at the
 mapping position, and continues with the remaining delta (up to four recenters per event).
 This keeps camera rotation continuous at screen edges.
+
+Winit events are read through a calloop source, so a click or relative delta does not wait
+for the render pass. Relative deltas are accumulated and applied as one touch motion per
+frame (the guest's display rate); this keeps latency at one frame without the jitter of a
+burst of sub-frame touch events. The vertical touch range is only the screen height, so a
+fast vertical flick reaches the margin and recenters more often than horizontal motion; a
+dual-touch or relative-mouse path would be needed to remove that limit.
 
 ## CLI
 

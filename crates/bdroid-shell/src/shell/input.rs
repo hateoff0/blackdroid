@@ -85,6 +85,7 @@ impl Shell {
                 .as_ref()
                 .is_some_and(|keymap| keymap.wants_pointer_lock())
         {
+            self.pending_motion = (0.0, 0.0);
             if let Some(keymap) = self.keymap.as_mut() {
                 keymap.exit_fps();
             }
@@ -172,6 +173,12 @@ impl Shell {
                 self.flush_keymap();
                 return;
             }
+            if keymap.wants_pointer_lock() {
+                // While FPS look owns the pointer, an unbound mouse button must not
+                // reach Android: the guest switches from touch look to mouse input
+                // and the camera stalls until the button is released.
+                return;
+            }
         }
 
         let Some(pointer) = self.seat.get_pointer() else {
@@ -247,6 +254,13 @@ impl Shell {
             }
         }
 
+        if self
+            .keymap
+            .as_ref()
+            .is_some_and(|keymap| keymap.wants_pointer_lock())
+        {
+            return;
+        }
         let Some(pointer) = self.seat.get_pointer() else {
             return;
         };
@@ -377,10 +391,15 @@ impl Shell {
         }
     }
 
-    /// Advance tap/swipe/repeat timers once per frame.
+    /// Advance tap/swipe/repeat timers and flush accumulated pointer motion once
+    /// per frame.
     pub(super) fn tick_keymap(&mut self) {
+        let motion = std::mem::take(&mut self.pending_motion);
         let commands = match self.keymap.as_mut() {
             Some(keymap) => {
+                if motion != (0.0, 0.0) {
+                    keymap.relative_motion(motion.0, motion.1);
+                }
                 keymap.tick(Instant::now());
                 keymap.drain()
             }
@@ -394,6 +413,7 @@ impl Shell {
 
     /// Focus loss: lift every synthesized touch so the guest cannot see a stuck finger.
     pub(super) fn release_keymap(&mut self) {
+        self.pending_motion = (0.0, 0.0);
         if let Some(keymap) = self.keymap.as_mut() {
             keymap.release_all();
         }

@@ -39,7 +39,6 @@ use smithay::{
         wayland_server::{Display, DisplayHandle, backend::ClientData},
         winit::{
             dpi::LogicalSize,
-            platform::pump_events::PumpStatus,
             window::{Fullscreen, WindowAttributes},
         },
     },
@@ -110,6 +109,7 @@ pub struct Shell {
     cursor_status: CursorImageStatus,
     keymap: Option<Keymap>,
     pointer_locked: bool,
+    pending_motion: (f64, f64),
 }
 
 impl Shell {
@@ -291,6 +291,7 @@ impl Shell {
             cursor_status: CursorImageStatus::default_named(),
             keymap,
             pointer_locked: false,
+            pending_motion: (0.0, 0.0),
         })
     }
 
@@ -318,10 +319,11 @@ impl Shell {
             }
             WinitEvent::Focus(false) => self.release_keymap(),
             WinitEvent::PointerMotionRelative { delta_x, delta_y } => {
-                if let Some(keymap) = self.keymap.as_mut() {
-                    keymap.relative_motion(delta_x, delta_y);
-                }
-                self.flush_keymap();
+                // Read immediately, apply once per frame: the guest samples touches
+                // at its display rate, and one motion per frame avoids jitter from
+                // a burst of sub-frame touch events.
+                self.pending_motion.0 += delta_x;
+                self.pending_motion.1 += delta_y;
             }
             WinitEvent::Focus(true) | WinitEvent::Redraw => {}
         }
@@ -367,21 +369,26 @@ pub fn run(args: Args) -> anyhow::Result<()> {
             f64::from(args.width.max(1)),
             f64::from(args.height.max(1)),
         ));
-    let (backend, mut winit) = winit::init_from_attributes::<GlesRenderer>(attributes)
+    let (backend, winit) = winit::init_from_attributes::<GlesRenderer>(attributes)
         .map_err(|err| anyhow!("cannot create the host window: {err:?}"))?;
 
     let mut shell = Shell::new(&mut event_loop, display, args, backend)?;
+    event_loop
+        .handle()
+        .insert_source(winit, |event, _, shell| shell.handle_winit_event(event))
+        .map_err(|err| anyhow!("cannot watch the host window: {err:?}"))?;
     let frame_budget = Duration::from_secs_f64(1.0 / f64::from(shell.refresh.max(1)));
 
     while shell.running {
-        let status = winit.dispatch_new_events(|event| shell.handle_winit_event(event));
-        if matches!(status, PumpStatus::Exit(_)) {
-            break;
-        }
-
         if let Err(err) = event_loop.dispatch(Some(frame_budget), &mut shell) {
             warn!(%err, "shell event loop failed");
             break;
+        }
+
+        // Input may have arrived during the wait; flush touch events before the
+        // render so the guest sees them one frame earlier.
+        if let Err(err) = shell.display_handle.flush_clients() {
+            warn!(%err, "wayland flush failed");
         }
 
         shell.tick_keymap();
