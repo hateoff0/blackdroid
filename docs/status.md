@@ -59,11 +59,11 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
   pointer (`pointer locked for fps mode`) and relative uinput motion dragged Android
   Settings from `Network & internet` at the top to `Storage`/`Display`; Escape released the
   pointer (`pointer released`). This runs through the scoped Smithay fork in ADR-0025.
-- UHID relative-mouse spike passed at the OS level: a virtual mouse created on the host
-  before container start is visible to Android at boot (`bdroid-relative-mouse`, `REL_X/Y`
-  in `getevent`), while the host compositor ignores it via `LIBINPUT_IGNORE_DEVICE=1`.
-  Product integration (rootd-owned device, per-instance node, shell pointer mode) is pending;
-  the manual hook and helper were removed after the spike.
+- A host-side relative-mouse spike did not become a product path (ADR-0026). UHID before boot
+  blocked Android `init`; a hotplugged UHID enumerated but its pointer controller stayed at
+  (0,0); the native `wl_pointer_events` FIFO moved the system cursor and registered clicks but
+  no app-level `AXIS_RELATIVE` consumer was demonstrated. scrcpy-mask and XtMapper inject
+  synthetic touch for FPS look; the shipped path is `pointer: touch` with opt-in dual-touch.
 
 ### 2026-11-13
 
@@ -489,8 +489,8 @@ Fake-boundary evidence still covers runtime/image hash failures, tamper refusal,
   the second-pointer handoff while `single` stayed smooth. `single` remains the default.
 - FPS touch-look is bounded by the guest screen: from the centre the look touch has roughly
   335 px of vertical travel against 975 px horizontally, so fast vertical flicks reach the
-  recenter margin more often. Dual-touch recentering or a UHID relative-mouse device would
-  remove the limit; tuning `sensitivity` alone does not.
+  recenter margin more often. Dual-touch recentering is the supported mitigation; a host-side
+  relative mouse was rejected (ADR-0026). Tuning `sensitivity` alone does not remove the limit.
 - Shell `fit` keeps the guest's fixed aspect ratio, so a window dragged to another aspect gets
   letterbox/pillarbox bars; `stretch` fills it with distortion. Android resolution does not
   follow the window.

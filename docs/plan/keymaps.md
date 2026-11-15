@@ -134,7 +134,8 @@ for the render pass. Relative deltas are accumulated and applied as one touch mo
 frame (the guest's display rate); this keeps latency at one frame without the jitter of a
 burst of sub-frame touch events. The vertical touch range is only the screen height, so a
 fast vertical flick reaches the margin and recenters more often than horizontal motion; dual
-touch removes the Up/Down gap, and a UHID relative mouse would remove the bound entirely.
+touch removes the Up/Down gap; a host-side relative mouse was rejected (ADR-0026), so
+dual-touch is the supported way to reduce the bound.
 
 ## CLI
 
@@ -186,20 +187,18 @@ touch motion per guest frame, so a click or look delta does not wait for encode/
 network or ADB. Relative deltas are raw (unaccelerated) from the compositor. The remaining
 precision limits are the touch path itself: a finite screen rectangle for look, single-touch
 recentering at the edges, and games whose own touch controls add acceleration or deadzones.
-scrcpy-mask's dual-touch/raw-input modes are more capable for FPS until blackdroid grows a
-UHID relative-mouse path.
+scrcpy-mask's dual-touch/raw-input modes are more capable; blackdroid keeps synthetic touch
+and adopts dual-touch/recenter rather than a host relative mouse (ADR-0026).
 
 ## Next input work (before the desktop UI)
 
-1. **UHID relative mouse (product).** The spike passed: a host-created virtual mouse is
-   visible to Android at container boot (`bdroid-relative-mouse`, `REL_X/Y` in `getevent`)
-   and is ignored by the host compositor through `LIBINPUT_IGNORE_DEVICE=1`. Productize it:
-   rootd creates one UHID device per instance before `lxc-start`, a mount hook puts the event
-   node into the container's `/dev/input`, setup installs the udev ignore rule, and the shell
-   sends relative deltas/buttons through a rootd broker (or an fd) in a `pointer: mouse`
-   mode. Needs an ADR (device ownership, broker interface, `unsafe`/crate policy) and a
-   security review. This is the only path to true FPS camera precision; dual-touch remains
-   the fallback for touch-only games.
+1. **Touch FPS tuning.** A host-side relative mouse is not a product path (ADR-0026):
+   UHID blocks `init` before boot or leaves the pointer controller at (0,0) after hotplug,
+   the native FIFO moves the cursor but no app-level relative consumer was demonstrated, and
+   the installed games ignore it. Improve synthetic touch instead: non-linear sensitivity,
+   limited-bounds reset, dual-touch edge behavior and per-game tuning. Revisit a relative
+   pointer only with a native test app that prints changing `AXIS_RELATIVE_X/Y` and a real
+   game that uses it.
 
 ## Open
 
