@@ -10,12 +10,15 @@ use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use bdroid_core::keymap::{
-    DirectionBinding, InputBinding, InputId, KeymapProfile, Mapping, Position,
+    DirectionBinding, FpsTouchMode, InputBinding, InputId, KeymapProfile, Mapping, Position,
 };
 
 mod controllers;
 
-use controllers::{apply_relative_motion, exit_fps, update_mappings, update_pads, update_repeats};
+use controllers::{
+    apply_relative_motion, exit_fps, release_fps_pending, update_mappings, update_pads,
+    update_repeats,
+};
 
 /// One synthesized touch event, in guest logical coordinates.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -152,12 +155,13 @@ impl Keymap {
     }
 
     /// Feed relative pointer motion while the cursor is locked.
-    pub fn relative_motion(&mut self, delta_x: f64, delta_y: f64) {
-        apply_relative_motion(&mut self.state, delta_x, delta_y);
+    pub fn relative_motion(&mut self, delta_x: f64, delta_y: f64, now: Instant) {
+        apply_relative_motion(&mut self.state, delta_x, delta_y, now);
     }
 
     /// Advance timed controllers and return everything that is due.
     pub fn tick(&mut self, now: Instant) {
+        release_fps_pending(&mut self.state, now);
         update_repeats(&mut self.state, now);
         update_pads(&mut self.state, now);
         self.state.flush(now);
@@ -323,12 +327,22 @@ struct PadState {
 #[derive(Clone, Copy)]
 struct FpsState {
     slot: u32,
+    other_slot: Option<u32>,
+    touch_mode: FpsTouchMode,
+    pending: Option<PendingFpsRelease>,
     center: (f64, f64),
     position: (f64, f64),
     sensitivity: (f32, f32),
     max_offset: (f64, f64),
     width: f64,
     height: f64,
+}
+
+#[derive(Clone, Copy)]
+struct PendingFpsRelease {
+    old_slot: u32,
+    at: Instant,
+    remaining: (f64, f64),
 }
 
 enum Hold {

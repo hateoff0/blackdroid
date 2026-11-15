@@ -125,7 +125,7 @@ fn parses_fps_and_reports_deferred_touch_modes() {
         .iter()
         .map(|diagnostic| diagnostic.message.as_str())
         .collect::<Vec<_>>();
-    assert!(messages.iter().any(|m| m.contains("dual touch")));
+    assert!(!messages.iter().any(|m| m.contains("dual touch")));
     assert!(messages.iter().any(|m| m.contains("interaction")));
 }
 

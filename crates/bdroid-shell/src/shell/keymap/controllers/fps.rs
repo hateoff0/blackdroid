@@ -1,20 +1,37 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! FPS mouse-look: pointer-locked relative motion with boundary recentering.
+//!
+//! `Single` lifts and re-downs the same touch at the mapping position. `Dual`
+//! hands the look over to a second pointer before lifting the first, avoiding
+//! the Up/Down gap at the screen edge.
 
-use bdroid_core::keymap::FpsMapping;
+use std::time::{Duration, Instant};
 
-use super::super::{FpsState, Scale, State, TouchCommand};
+use bdroid_core::keymap::{FpsDualStrategy, FpsMapping, FpsTouchMode};
+
+use super::super::{FpsState, PendingFpsRelease, Scale, State, TouchCommand};
 use super::slot;
 
 pub(crate) fn enter_fps(mapping: &FpsMapping, scale: &Scale, state: &mut State) {
     let center = clamp_margin(scale.position(mapping.position), scale.width, scale.height);
-    let slot = slot(mapping.pointer_id);
+    let active = slot(mapping.pointer_id);
+    let (other_slot, touch_mode) = match mapping.touch_mode {
+        FpsTouchMode::Dual {
+            another_pointer_id, ..
+        } if another_pointer_id != mapping.pointer_id => {
+            (Some(slot(another_pointer_id)), mapping.touch_mode)
+        }
+        _ => (None, FpsTouchMode::Single { interval: 0 }),
+    };
     state.emit(TouchCommand::Down {
-        slot,
+        slot: active,
         position: center,
     });
     state.fps = Some(FpsState {
-        slot,
+        slot: active,
+        other_slot,
+        touch_mode,
+        pending: None,
         center,
         position: center,
         sensitivity: (mapping.sensitivity_x, mapping.sensitivity_y),
@@ -29,37 +46,117 @@ pub(crate) fn enter_fps(mapping: &FpsMapping, scale: &Scale, state: &mut State) 
 
 pub(crate) fn exit_fps(state: &mut State) {
     if let Some(fps) = state.fps.take() {
+        if let Some(pending) = fps.pending {
+            state.emit(TouchCommand::Up {
+                slot: pending.old_slot,
+            });
+        }
         state.emit(TouchCommand::Up { slot: fps.slot });
     }
 }
 
-pub(crate) fn apply_relative_motion(state: &mut State, delta_x: f64, delta_y: f64) {
+pub(crate) fn apply_relative_motion(state: &mut State, delta_x: f64, delta_y: f64, now: Instant) {
     let Some(mut fps) = state.fps else {
         return;
     };
-    let mut remaining = (
+    let delta = (
         delta_x * f64::from(fps.sensitivity.0),
         delta_y * f64::from(fps.sensitivity.1),
     );
+    if let Some(pending) = fps.pending {
+        if now < pending.at {
+            fps.pending = Some(PendingFpsRelease {
+                remaining: (pending.remaining.0 + delta.0, pending.remaining.1 + delta.1),
+                ..pending
+            });
+            state.fps = Some(fps);
+            return;
+        }
+        fps.pending = None;
+        state.emit(TouchCommand::Up {
+            slot: pending.old_slot,
+        });
+        apply_delta(
+            state,
+            &mut fps,
+            (pending.remaining.0 + delta.0, pending.remaining.1 + delta.1),
+            now,
+        );
+        state.fps = Some(fps);
+        return;
+    }
+    apply_delta(state, &mut fps, delta, now);
+    state.fps = Some(fps);
+}
+
+pub(crate) fn release_fps_pending(state: &mut State, now: Instant) {
+    let Some(mut fps) = state.fps else {
+        return;
+    };
+    let Some(pending) = fps.pending else {
+        return;
+    };
+    if now < pending.at {
+        return;
+    }
+    fps.pending = None;
+    state.emit(TouchCommand::Up {
+        slot: pending.old_slot,
+    });
+    apply_delta(state, &mut fps, pending.remaining, now);
+    state.fps = Some(fps);
+}
+
+fn apply_delta(state: &mut State, fps: &mut FpsState, mut remaining: (f64, f64), now: Instant) {
     let mut position = fps.position;
     for _ in 0..4 {
         if remaining == (0.0, 0.0) {
             break;
         }
-        let (min, max) = fps_bounds(&fps);
+        let (min, max) = fps_bounds(fps);
         match first_crossing(position, remaining, min, max) {
             Some((boundary, rest)) => {
                 state.emit(TouchCommand::Motion {
                     slot: fps.slot,
                     position: boundary,
                 });
-                state.emit(TouchCommand::Up { slot: fps.slot });
-                position = fps.center;
-                state.emit(TouchCommand::Down {
-                    slot: fps.slot,
-                    position,
-                });
-                remaining = rest;
+                if let Some(other) = fps.other_slot {
+                    let old = fps.slot;
+                    state.emit(TouchCommand::Down {
+                        slot: other,
+                        position: fps.center,
+                    });
+                    fps.slot = other;
+                    fps.other_slot = Some(old);
+                    position = fps.center;
+                    match dual_strategy(fps.touch_mode) {
+                        Some(FpsDualStrategy::Overlap)
+                        | Some(FpsDualStrategy::Delay { interval: 0 }) => {
+                            state.emit(TouchCommand::Up { slot: old });
+                            remaining = rest;
+                        }
+                        Some(FpsDualStrategy::Delay { interval }) => {
+                            fps.pending = Some(PendingFpsRelease {
+                                old_slot: old,
+                                at: now + Duration::from_millis(interval),
+                                remaining: rest,
+                            });
+                            remaining = (0.0, 0.0);
+                        }
+                        None => {
+                            state.emit(TouchCommand::Up { slot: old });
+                            remaining = rest;
+                        }
+                    }
+                } else {
+                    state.emit(TouchCommand::Up { slot: fps.slot });
+                    position = fps.center;
+                    state.emit(TouchCommand::Down {
+                        slot: fps.slot,
+                        position,
+                    });
+                    remaining = rest;
+                }
             }
             None => {
                 position = (
@@ -75,7 +172,14 @@ pub(crate) fn apply_relative_motion(state: &mut State, delta_x: f64, delta_y: f6
         }
     }
     fps.position = position;
-    state.fps = Some(fps);
+}
+
+fn dual_strategy(mode: FpsTouchMode) -> Option<FpsDualStrategy> {
+    if let FpsTouchMode::Dual { strategy, .. } = mode {
+        Some(strategy)
+    } else {
+        None
+    }
 }
 
 fn clamp_margin(position: (f64, f64), width: f64, height: f64) -> (f64, f64) {

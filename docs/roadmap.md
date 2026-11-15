@@ -253,9 +253,9 @@ real hardware, not fake.
 instances at the host refresh presented frames. Keymap engine and `bdroid keymap` CLI landed; S5 passed
 live on 2026-11-15 (a bound key opened Android's notification shade). FPS mouse-look passed live
 the same day on the scoped Smithay fork (ADR-0025): pointer lock, relative motion and recenter.
-Open: FPS dual-touch recenter and the UHID relative-mouse spike, then Tauri
-launcher/sidebar/overlay, Mesa and `angle`/`native` cells. Input depth comes before the
-desktop UI.
+Dual-touch recentering landed and is unit-tested; the UHID relative-mouse spike is the
+remaining FPS input item. Open: UHID, then Tauri launcher/sidebar/overlay, Mesa and
+`angle`/`native` cells. Input depth comes before the desktop UI.
 
 - `bdroid-shell`: Smithay, fixed Android resolution, `stretch|fit|native`, F11, scrcpy-mask
   controllers injected as `wl_touch` (ADR-0004, ADR-0006);

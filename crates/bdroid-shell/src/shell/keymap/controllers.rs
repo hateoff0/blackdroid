@@ -11,7 +11,7 @@ use super::{Hold, PadState, RepeatState, Scale, State, TouchCommand, ms};
 
 mod fps;
 
-pub(super) use fps::{apply_relative_motion, enter_fps, exit_fps};
+pub(super) use fps::{apply_relative_motion, enter_fps, exit_fps, release_fps_pending};
 
 pub(super) fn update_mappings(
     profile: &KeymapProfile,

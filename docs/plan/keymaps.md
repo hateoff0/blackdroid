@@ -71,7 +71,7 @@ Supported `type`s in v1:
 | `DirectionPad` | Holds a touch at `position`; the initial swipe to the direction offset takes `initial_duration`; eight directions via two axes; opposite directions cancel back to the centre without lifting; Up only when all four keys are released. `up_boost_key` scales upward movement by `up_boost_scale`. |
 | `Fire` | Holds a touch at `position` while the binding is held. |
 | `Observation` | Holds a touch at `position` and moves it with the host pointer, scaled by `sensitivity_x/y`, clamped to `max_radius` when non-zero. |
-| `Fps` | Toggle: locks and hides the host pointer, holds a touch at `position`, and turns relative `delta_x/y * sensitivity` into touch motion inside `max_offset`; at a bound it lifts, re-centers and continues with the remaining delta. Escape, focus loss or the toggle lifts the touch and releases the pointer. |
+| `Fps` | Toggle: locks and hides the host pointer, holds a touch at `position`, and turns relative `delta_x/y * sensitivity` into touch motion inside `max_offset`. `touch_mode` is `single` (lift/re-center the same slot) or `dual` (hand look to `another_pointer_id` before lifting, with `overlap` or `delay`). Escape, focus loss or the toggle lifts the touch(es) and releases the pointer. |
 
 Deferred and kept verbatim as `Unsupported` (the rest of the profile still works):
 `MouseCastSpell`, `PadCastSpell`, `CancelCast`, `RawInput`, `Script`.
@@ -119,12 +119,19 @@ The touch moves by `delta * sensitivity` within the physical margin (25 px) or t
 mapping position, and continues with the remaining delta (up to four recenters per event).
 This keeps camera rotation continuous at screen edges.
 
+`touch_mode: single` is the compatible default: on a bound it sends Move, Up, Down at the
+mapping position and continues. `touch_mode: dual` uses a second `another_pointer_id`: it
+puts the second touch down at the mapping position before lifting the first, then continues
+on it. `overlap` lifts the old touch immediately; `delay` keeps it for `interval` ms and
+defers the remaining delta. Dual is opt-in because some games treat a second finger as
+fire/aim.
+
 Winit events are read through a calloop source, so a click or relative delta does not wait
 for the render pass. Relative deltas are accumulated and applied as one touch motion per
 frame (the guest's display rate); this keeps latency at one frame without the jitter of a
 burst of sub-frame touch events. The vertical touch range is only the screen height, so a
-fast vertical flick reaches the margin and recenters more often than horizontal motion; a
-dual-touch or relative-mouse path would be needed to remove that limit.
+fast vertical flick reaches the margin and recenters more often than horizontal motion; dual
+touch removes the Up/Down gap, and a UHID relative mouse would remove the bound entirely.
 
 ## CLI
 
@@ -181,12 +188,7 @@ UHID relative-mouse path.
 
 ## Next input work (before the desktop UI)
 
-1. **Dual-touch recenter.** Implement `FpsTouchMode::Dual` with the scrcpy-mask `Delay` and
-   `Overlap` strategies: put down a second touch before lifting the one that reached the
-   bound, then continue on the alternate pointer. Shell/core only, no privileges; an optional
-   profile mode because some games treat a second finger as fire/aim. Removes the Up/Down gap
-   and the vertical edge jump.
-2. **UHID relative-mouse spike.** Create a virtual relative mouse (UHID) for one instance and
+1. **UHID relative-mouse spike.** Create a virtual relative mouse (UHID) for one instance and
    verify: `/dev/uhid` inside the guest, Android reports `SOURCE_MOUSE_RELATIVE`, the host
    compositor ignores the device, a second instance does not receive the reports, and a real
    game reads `AXIS_RELATIVE_X/Y`. Productizing needs an ADR (device creation, fd ownership,
@@ -197,8 +199,8 @@ UHID relative-mouse path.
 
 - `Fps` depends on the scoped Smithay fork (ADR-0025). Drop the patch when a Smithay release
   forwards `DeviceEvent::MouseMotion`; until then the fork must stay readable to builders.
-- FPS dual-touch mode and open/close interaction taps are parsed but not implemented; single
-  touch with recentering is the v1 behavior.
+- FPS open/close interaction taps are parsed but not implemented. Single and dual touch modes
+  are implemented; dual is opt-in per profile.
 - Gamepad bindings (`G-*`) parse but the shell has no gamepad seat/device path.
 - Randomization, script hooks and the HTTP/WebSocket API are scrcpy-mask features not ported.
 - S5 used SystemUI's notification shade; a real game with visible touch feedback remains the

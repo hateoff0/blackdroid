@@ -121,15 +121,20 @@ impl KeymapProfile {
                     if m.interaction.is_some() {
                         messages.push("fps interaction taps are not implemented".to_owned());
                     }
-                    match &m.touch_mode {
-                        FpsTouchMode::Single { interval } if *interval > 0 => {
-                            messages.push("fps single-touch interval is ignored".to_owned());
-                        }
-                        FpsTouchMode::Dual { .. } => messages.push(
-                            "fps dual touch mode is not implemented; single touch is used"
+                    if let FpsTouchMode::Single { interval } = m.touch_mode
+                        && interval > 0
+                    {
+                        messages.push("fps single-touch interval is ignored".to_owned());
+                    }
+                    if let FpsTouchMode::Dual {
+                        another_pointer_id, ..
+                    } = m.touch_mode
+                        && another_pointer_id == m.pointer_id
+                    {
+                        messages.push(
+                            "fps dual touch another_pointer_id must differ from pointer_id"
                                 .to_owned(),
-                        ),
-                        _ => {}
+                        );
                     }
                 }
                 Mapping::Observation(m) => check_binding(&mut active, &mut messages, &m.bind),

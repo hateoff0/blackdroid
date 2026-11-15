@@ -398,7 +398,7 @@ impl Shell {
         let commands = match self.keymap.as_mut() {
             Some(keymap) => {
                 if motion != (0.0, 0.0) {
-                    keymap.relative_motion(motion.0, motion.1);
+                    keymap.relative_motion(motion.0, motion.1, Instant::now());
                 }
                 keymap.tick(Instant::now());
                 keymap.drain()

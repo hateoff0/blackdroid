@@ -230,10 +230,10 @@ fn fps_toggles_and_recenters_at_the_offset_edge() {
     assert_eq!(keymap.drain(), vec![down(9, (640.0, 360.0))]);
     assert!(keymap.wants_pointer_lock());
 
-    keymap.relative_motion(10.0, 5.0);
+    keymap.relative_motion(10.0, 5.0, start);
     assert_eq!(keymap.drain(), vec![motion(9, (650.0, 365.0))]);
 
-    keymap.relative_motion(150.0, 0.0);
+    keymap.relative_motion(150.0, 0.0, start);
     assert_eq!(
         keymap.drain(),
         vec![
@@ -260,5 +260,85 @@ fn focus_loss_leaves_fps_mode_and_lifts_the_look_touch() {
     keymap.drain();
     keymap.release_all();
     assert_eq!(keymap.drain(), vec![up(10)]);
+    assert!(!keymap.wants_pointer_lock());
+}
+
+#[test]
+fn fps_dual_overlap_hands_look_to_the_second_touch() {
+    let mut keymap = engine(
+        r#"{"type": "Fps", "pointer_id": 9, "position": {"x": 640, "y": 360},
+            "sensitivity_x": 1.0, "sensitivity_y": 1.0,
+            "max_offset_x": 100.0, "max_offset_y": 100.0,
+            "touch_mode": {"type": "dual", "another_pointer_id": 10,
+                           "strategy": "overlap"},
+            "bind": ["KeyF"]}"#,
+    );
+    let start = Instant::now();
+    keymap.press(key("KeyF"), start);
+    assert_eq!(keymap.drain(), vec![down(9, (640.0, 360.0))]);
+
+    keymap.relative_motion(150.0, 0.0, start);
+    assert_eq!(
+        keymap.drain(),
+        vec![
+            motion(9, (740.0, 360.0)),
+            down(10, (640.0, 360.0)),
+            up(9),
+            motion(10, (690.0, 360.0)),
+        ]
+    );
+
+    keymap.release(key("KeyF"), start);
+    keymap.press(key("KeyF"), start);
+    assert_eq!(keymap.drain(), vec![up(10)]);
+}
+
+#[test]
+fn fps_dual_delay_keeps_the_old_touch_until_the_interval() {
+    let mut keymap = engine(
+        r#"{"type": "Fps", "pointer_id": 9, "position": {"x": 640, "y": 360},
+            "sensitivity_x": 1.0, "sensitivity_y": 1.0,
+            "max_offset_x": 100.0, "max_offset_y": 100.0,
+            "touch_mode": {"type": "dual", "another_pointer_id": 10,
+                           "strategy": "delay", "interval": 100},
+            "bind": ["KeyF"]}"#,
+    );
+    let start = Instant::now();
+    keymap.press(key("KeyF"), start);
+    keymap.drain();
+
+    keymap.relative_motion(150.0, 0.0, start);
+    assert_eq!(
+        keymap.drain(),
+        vec![motion(9, (740.0, 360.0)), down(10, (640.0, 360.0))]
+    );
+    keymap.tick(start + ms(50));
+    assert!(keymap.drain().is_empty());
+    keymap.tick(start + ms(100));
+    assert_eq!(keymap.drain(), vec![up(9), motion(10, (690.0, 360.0))]);
+
+    keymap.release(key("KeyF"), start);
+    keymap.press(key("KeyF"), start);
+    assert_eq!(keymap.drain(), vec![up(10)]);
+}
+
+#[test]
+fn fps_dual_exit_lifts_a_pending_old_touch() {
+    let mut keymap = engine(
+        r#"{"type": "Fps", "pointer_id": 9, "position": {"x": 640, "y": 360},
+            "sensitivity_x": 1.0, "sensitivity_y": 1.0,
+            "max_offset_x": 100.0, "max_offset_y": 100.0,
+            "touch_mode": {"type": "dual", "another_pointer_id": 10,
+                           "strategy": "delay", "interval": 100},
+            "bind": ["KeyF"]}"#,
+    );
+    let start = Instant::now();
+    keymap.press(key("KeyF"), start);
+    keymap.drain();
+    keymap.relative_motion(150.0, 0.0, start);
+    keymap.drain();
+
+    keymap.exit_fps();
+    assert_eq!(keymap.drain(), vec![up(9), up(10)]);
     assert!(!keymap.wants_pointer_lock());
 }
