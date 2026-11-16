@@ -19,7 +19,7 @@
 | Translators | default `none`; on-demand libndk/libhoudini or local source; props in `waydroid.cfg` **and** `waydroid_base.prop`; verify ABI; remove | rootd + daemon + CLI |
 | Runtime registry | admin install/remove with hashes/atomic staging, list, per-instance `use`/`rollback` | rootd + daemon + CLI |
 | Images | official OTA catalog/list/download, `--base-url` mirror or `file://` offline tree, local/URL bundle install, remove, per-instance view/`images_path`, runtime-requirement checks | rootd + daemon + CLI |
-| Shell | per-instance Smithay compositor (`display.mode=shell`), fixed guest output, `stretch|fit|native`, resize, F11, pointer/keyboard input, scrcpy-mask controllers injected as `wl_touch`, per-app profiles selected by the foreground package, opt-in mouse-as-touch, mouse and pad cast spells, FPS mouse-look with pointer lock (touch with per-mapping acceleration and a per-frame delta cap, or opt-in native relative pointer), gamepad input through evdev (`G-*`, `JoyStick`, hotplug, no grab), socket handoff and daemon supervision; title `blackdroid (<name>)` | `bdroid-shell` + `bdroidd` |
+| Shell | per-instance Smithay compositor (`display.mode=shell`), fixed guest output, `stretch|fit|native`, resize, F11, pointer/keyboard input, scrcpy-mask controllers injected as `wl_touch`, per-app profiles selected by the foreground package, opt-in mouse-as-touch, mouse and pad cast spells, FPS mouse-look with pointer lock (touch with per-mapping acceleration and a per-frame delta cap, or opt-in native relative pointer), gamepad input through evdev (`G-*`, `JoyStick`, hotplug, no grab), socket handoff and daemon supervision (an unrequested shell exit stops the instance); title `blackdroid (<name>)` | `bdroid-shell` + `bdroidd` |
 | Logging | rootd phase log, per-instance `init.log`, daemon/session log rotation at 8 MiB | rootd + daemon |
 
 ## Live evidence
@@ -29,6 +29,13 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
 
 ### 2026-11-16
 
+- Closing the instance window now stops the instance (ADR-0031). `bdroidd` watches every
+  shell child it spawns; an exit it did not request stops the container and the per-instance
+  ADB server, removes the pid/socket/foreground files and records `Stopped`. An intentional
+  `stop_shell` removes the child from the registry first, so `bdroid stop`, `delete` and a
+  shell restart do not trigger the exit path. A failed stop clears the cached state instead
+  of claiming `Stopped`. Unit tests cover a self-exiting fake shell and an intentional stop;
+  a live window close is still pending because the installed binaries predate this commit.
 - Relative FPS look is an opt-in product path through Waydroid's native pointer FIFO
   (ADR-0026), not UHID. UHID devices were rejected: before boot they block `init` on
   `/dev/input/wl_pointer_events`, and after hotplug the new device gets its own pointer
@@ -568,6 +575,9 @@ Fake-boundary evidence still covers runtime/image hash failures, tamper refusal,
 - Shell `fit` keeps the guest's fixed aspect ratio, so a window dragged to another aspect gets
   letterbox/pillarbox bars; `stretch` fills it with distortion. Android resolution does not
   follow the window.
+- Shell supervision lives in the daemon's process table. After a daemon restart the pid file
+  still lets an explicit stop kill the shell, but a spontaneous shell exit is observed only
+  by the next lifecycle command.
 - Relative pointer motion needs the scoped Smithay fork (ADR-0025); builds must read
   `hateoff0/smithay-relative` until the change lands upstream. The fork is private at the time
   of writing, so CI needs a deploy key or a public mirror.

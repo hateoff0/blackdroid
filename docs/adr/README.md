@@ -23,6 +23,7 @@
 | 0028 | Per-app keymap profiles selected by the foreground package | accepted | a live instance switching profiles when a game enters the foreground |
 | 0029 | Mouse as one absolute touch | accepted | a live touch-only app where a click and drag act as a finger and no pointer appears |
 | 0030 | Cast spells with the mouse and a pad | accepted | a live directional ability whose aim follows the mouse or a stick and whose cancel interrupts it |
+| 0031 | Closing the instance window stops the instance | accepted | headless instances or a background/detach mode become a product surface |
 
 Planned as phases land: 0008 JSON-RPC transport (D10) · 0009 files-as-database (D11) · 0010 data layout (D12) ·
 0011 install method (D13) · 0012 v1.0 boundary (D14/D15) · 0013 Conventional Commits +

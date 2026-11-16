@@ -6,8 +6,8 @@ use bdroid_proto::{PROTOCOL_VERSION, Request, Response};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 pub(crate) fn server() -> (Server, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
@@ -34,6 +34,14 @@ pub(crate) fn fake_rootd(
     socket: &Path,
     home: &Path,
 ) -> (Arc<AtomicBool>, std::thread::JoinHandle<()>) {
+    fake_rootd_calls(socket, home, Arc::new(Mutex::new(Vec::new())))
+}
+
+pub(crate) fn fake_rootd_calls(
+    socket: &Path,
+    home: &Path,
+    calls: Arc<Mutex<Vec<String>>>,
+) -> (Arc<AtomicBool>, std::thread::JoinHandle<()>) {
     let listener = UnixListener::bind(socket).unwrap();
     listener.set_nonblocking(true).unwrap();
     let stop = Arc::new(AtomicBool::new(false));
@@ -42,7 +50,7 @@ pub(crate) fn fake_rootd(
     let handle = std::thread::spawn(move || {
         while !flag.load(Ordering::Relaxed) {
             match listener.accept() {
-                Ok((stream, _)) => serve_rootd(stream, &home),
+                Ok((stream, _)) => serve_rootd(stream, &home, &calls),
                 Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                     std::thread::sleep(std::time::Duration::from_millis(10));
                 }
@@ -53,7 +61,7 @@ pub(crate) fn fake_rootd(
     (stop, handle)
 }
 
-fn serve_rootd(stream: UnixStream, home: &Path) {
+fn serve_rootd(stream: UnixStream, home: &Path, calls: &Mutex<Vec<String>>) {
     let mut reader = BufReader::new(stream.try_clone().unwrap());
     let mut writer = stream;
     loop {
@@ -65,6 +73,9 @@ fn serve_rootd(stream: UnixStream, home: &Path) {
         let Ok(request) = serde_json::from_str::<Request>(&line) else {
             return;
         };
+        if let Ok(mut calls) = calls.lock() {
+            calls.push(request.method.clone());
+        }
         let result = match request.method.as_str() {
             "hello" => serde_json::json!({
                 "protocol": PROTOCOL_VERSION,

@@ -7,20 +7,29 @@
 //! private `bdroid/` runtime directory.
 
 use bdroid_core::ensure_private_dir;
-use bdroid_proto::{ErrorKind, InstanceConfig, RpcError};
+use bdroid_proto::{ErrorKind, InstanceConfig, InstanceState, RpcError};
 use std::fs;
 use std::os::unix::fs::FileTypeExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use crate::server::Server;
 
 const SOCKET_TIMEOUT: Duration = Duration::from_secs(5);
 const POLL: Duration = Duration::from_millis(50);
+const EXIT_POLL: Duration = Duration::from_millis(250);
 
 fn socket_name(name: &str) -> String {
     format!("bdroid-{name}")
+}
+
+enum ShellState {
+    Running,
+    Gone,
+    Exited(String),
 }
 
 impl Server {
@@ -32,28 +41,6 @@ impl Server {
         self.shell_runtime
             .join("bdroid-shells")
             .join(format!("{name}.pid"))
-    }
-
-    /// Drop handles of shells that exited on their own. Called from the lifecycle paths so a
-    /// crashed shell does not leave a zombie or a stale registry entry behind.
-    pub(crate) fn reap_shells(&self) {
-        let Ok(mut shells) = self.shells.lock() else {
-            return;
-        };
-        let mut dead = Vec::new();
-        for (name, child) in shells.iter_mut() {
-            match child.try_wait() {
-                Ok(Some(status)) => dead.push((name.clone(), status.to_string())),
-                Ok(None) => {}
-                Err(error) => dead.push((name.clone(), error.to_string())),
-            }
-        }
-        for (name, status) in dead {
-            shells.remove(&name);
-            let _ = fs::remove_file(self.shell_pid_path(&name));
-            self.stop_foreground_monitor(&name);
-            eprintln!("bdroidd: shell for {name} is gone ({status})");
-        }
     }
 
     /// Keymaps live next to the configured `config.toml`, not next to the daemon's
@@ -175,6 +162,7 @@ impl Server {
             .lock()
             .map_err(|_| RpcError::new(ErrorKind::Internal, "shell registry poisoned"))?
             .insert(name.to_owned(), child);
+        self.start_shell_monitor(name);
         self.start_foreground_monitor(name);
         Ok(socket)
     }
@@ -188,6 +176,7 @@ impl Server {
     }
 
     fn stop_shell_locked(&self, name: &str) {
+        self.stop_shell_monitor(name);
         self.stop_foreground_monitor(name);
         let child = self
             .shells
@@ -205,6 +194,133 @@ impl Server {
         let socket = self.shell_socket_path(name);
         if is_socket(&socket) {
             let _ = fs::remove_file(socket);
+        }
+    }
+
+    fn start_shell_monitor(&self, name: &str) {
+        let Ok(mut monitors) = self.shell_monitors.lock() else {
+            return;
+        };
+        if monitors.contains_key(name) {
+            return;
+        }
+        let stop = Arc::new(AtomicBool::new(false));
+        monitors.insert(name.to_owned(), Arc::clone(&stop));
+        drop(monitors);
+        let server = self.clone();
+        let owned = name.to_owned();
+        let label = owned.clone();
+        if let Err(error) = std::thread::Builder::new()
+            .name("bdroid-shell-exit".to_owned())
+            .spawn(move || server.monitor_shell(&owned, &stop))
+        {
+            eprintln!("bdroidd: cannot start the shell monitor for {label}: {error}");
+            self.stop_shell_monitor(&label);
+        }
+    }
+
+    fn stop_shell_monitor(&self, name: &str) {
+        if let Ok(mut monitors) = self.shell_monitors.lock()
+            && let Some(stop) = monitors.remove(name)
+        {
+            stop.store(true, Ordering::Relaxed);
+        }
+    }
+
+    /// Remove the monitor entry only if it still belongs to this thread. A restart replaces
+    /// the entry, and an intentional stop removes it before killing the child.
+    fn claim_shell_exit(&self, name: &str, stop: &Arc<AtomicBool>) -> bool {
+        let Ok(mut monitors) = self.shell_monitors.lock() else {
+            return false;
+        };
+        match monitors.get(name) {
+            Some(current) if Arc::ptr_eq(current, stop) => {
+                monitors.remove(name);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn monitor_shell(&self, name: &str, stop: &Arc<AtomicBool>) {
+        loop {
+            if stop.load(Ordering::Relaxed) {
+                return;
+            }
+            match self.exited_shell(name) {
+                ShellState::Gone => return,
+                ShellState::Running => {}
+                ShellState::Exited(status) => {
+                    self.shell_exited(name, &status, stop);
+                    return;
+                }
+            }
+            for _ in 0..EXIT_POLL.as_millis() / POLL.as_millis() {
+                if stop.load(Ordering::Relaxed) {
+                    return;
+                }
+                std::thread::sleep(POLL);
+            }
+        }
+    }
+
+    /// Reap the child and drop its registry entry.
+    fn exited_shell(&self, name: &str) -> ShellState {
+        let Ok(mut shells) = self.shells.lock() else {
+            return ShellState::Gone;
+        };
+        let exited = {
+            let Some(child) = shells.get_mut(name) else {
+                return ShellState::Gone;
+            };
+            match child.try_wait() {
+                Ok(Some(status)) => ShellState::Exited(status.to_string()),
+                Ok(None) => return ShellState::Running,
+                Err(error) => ShellState::Exited(format!("cannot check: {error}")),
+            }
+        };
+        shells.remove(name);
+        exited
+    }
+
+    fn shell_exited(&self, name: &str, status: &str, stop: &Arc<AtomicBool>) {
+        if !self.claim_shell_exit(name, stop) {
+            return;
+        }
+        eprintln!("bdroidd: shell for {name} is gone ({status}); stopping the instance");
+        self.stop_foreground_monitor(name);
+        let _ = fs::remove_file(self.shell_pid_path(name));
+        let socket = self.shell_socket_path(name);
+        if is_socket(&socket) {
+            let _ = fs::remove_file(socket);
+        }
+        self.stop_after_shell_exit(name);
+    }
+
+    /// Closing the window exits the shell; the guest has no display after that, so the
+    /// instance must not keep running. An intentional stop removes the child from the
+    /// registry first, which is how the monitor tells the two cases apart.
+    fn stop_after_shell_exit(&self, name: &str) {
+        if matches!(
+            self.state(name),
+            Some(InstanceState::Stopped | InstanceState::Stopping)
+        ) {
+            return;
+        }
+        self.set_state(name, InstanceState::Stopping);
+        let stopped = self.rootd().and_then(|mut client| {
+            client
+                .stop_container(name)
+                .map_err(|error| RpcError::new(ErrorKind::State, error.to_string()))
+        });
+        self.stop_adb(name);
+        match stopped {
+            Ok(_) => self.set_state(name, InstanceState::Stopped),
+            Err(error) => {
+                eprintln!("bdroidd: cannot stop {name} after its shell exited: {error:?}");
+                // Do not cache a state we could not reach; the next list asks rootd.
+                self.clear_state(name);
+            }
         }
     }
 

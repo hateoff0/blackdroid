@@ -114,7 +114,9 @@ container manager; wait D-Bus name) → session start with shell's `WAYLAND_DISP
 
 Current implementation: `session.start` starts `bdroid-shell` for `display.mode=shell`,
 waits for `$XDG_RUNTIME_DIR/bdroid-<id>`, and passes that directory and socket name to the
-runtime session; `container.stop` and `instance.delete` stop the shell. `instance.prepare`
+runtime session; `container.stop` and `instance.delete` stop the shell. The daemon also
+supervises the shell child: if it exits without an intentional stop (window closed, crash,
+SIGKILL), the daemon stops the container and ADB and records `Stopped` (ADR-0031). `instance.prepare`
 also writes `waydroid.active_apps=Waydroid` into the instance `[properties]` so hwcomposer's
 full-ui mode presents the whole Android display; `Direct` removes it and keeps the inherited
 host display. No `show-full-ui`; `instance.prepare` invokes the resolved runtime's

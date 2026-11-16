@@ -118,7 +118,6 @@ impl Server {
     ) -> Result<InstanceOpResult, RpcError> {
         // The per-instance server outlives the guest; kill it before rootd removes the
         // instance file that still names a legacy fixed port.
-        self.reap_shells();
         self.stop_adb(&params.name);
         let mut client = self.rootd()?;
         let result = client
@@ -151,7 +150,6 @@ impl Server {
                 .map_err(|e| RpcError::new(ErrorKind::StartFailed, e.to_string()))?;
         }
 
-        self.reap_shells();
         let shell = match record.config.display.mode {
             DisplayMode::Shell => Some(self.start_shell(name.as_str(), &record.config)?),
             DisplayMode::Direct => {
@@ -279,7 +277,6 @@ impl Server {
         name: &str,
         start: bool,
     ) -> Result<InstanceOpResult, RpcError> {
-        self.reap_shells();
         let mut client = self.rootd()?;
         self.set_state(
             name,

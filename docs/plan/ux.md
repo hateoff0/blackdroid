@@ -101,7 +101,8 @@ Hub: sidebar (Instances, Runtime, Images, Settings) + main panel.
 - Status with `Starting` substep (`Preparing host`, `Container`, `Android boot`, `Ready`).
 - Runtime, image set, mode, scale, ADB port/state, translator, disk use.
 - Start/Stop, Open window (when shell exists), ADB connect, Install APK, Runtime change
-  (disabled while running with “stop first”), Rollback, Delete.
+  (disabled while running with “stop first”), Rollback, Delete. Closing the window stops the
+  instance, same as Stop; it does not leave a background guest.
 - Broken binding banner with remedy and copyable details.
 
 ### Errors and honesty

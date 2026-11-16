@@ -59,6 +59,10 @@ Stop:
 2. clear session state in `finally`, tolerate already-unmounted overlay;
 3. state `Stopped`; idempotent.
 
+Closing the instance window runs the same stop: the daemon supervises the shell child and
+treats an exit it did not request as a stop request (ADR-0031). A shell crash is handled the
+same way. Background/detach instances are a separate mode, not a window-close behavior.
+
 Delete (planned):
 
 1. refuse running without `--force`;

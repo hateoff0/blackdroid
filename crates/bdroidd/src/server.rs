@@ -49,6 +49,8 @@ pub struct Server {
     pub(crate) adb_lock: Arc<Mutex<()>>,
     pub(crate) shells: Arc<Mutex<HashMap<String, Child>>>,
     pub(crate) shell_lock: Arc<Mutex<()>>,
+    /// Stop flags for the per-instance shell-exit monitors.
+    pub(crate) shell_monitors: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>,
     /// Stop flags for the per-instance foreground-package monitors.
     pub(crate) foreground_monitors: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>,
     pub(crate) version: String,
@@ -81,6 +83,7 @@ impl Server {
             adb_lock: Arc::new(Mutex::new(())),
             shells: Arc::new(Mutex::new(HashMap::new())),
             shell_lock: Arc::new(Mutex::new(())),
+            shell_monitors: Arc::new(Mutex::new(HashMap::new())),
             foreground_monitors: Arc::new(Mutex::new(HashMap::new())),
             version: env!("CARGO_PKG_VERSION").to_owned(),
         }
@@ -147,6 +150,13 @@ impl Server {
     pub(crate) fn set_state(&self, name: &str, state: InstanceState) {
         if let Ok(mut states) = self.states.lock() {
             states.insert(name.to_owned(), state);
+        }
+    }
+
+    /// Forget the cached state so the next `instance.list` asks rootd again.
+    pub(crate) fn clear_state(&self, name: &str) {
+        if let Ok(mut states) = self.states.lock() {
+            states.remove(name);
         }
     }
 

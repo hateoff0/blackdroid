@@ -2,9 +2,10 @@
 //! Shell handoff tests: fake compositor, fake rootd and a fake session child.
 
 use super::*;
-use crate::test_support::fake_rootd;
-use bdroid_proto::{InstanceDeleteParams, RuntimeSection, WindowScale};
+use crate::test_support::{fake_rootd, fake_rootd_calls};
+use bdroid_proto::{InstanceDeleteParams, InstanceState, RuntimeSection, WindowScale};
 use std::os::unix::fs::PermissionsExt;
+use std::sync::Mutex;
 use std::sync::atomic::Ordering;
 
 fn config() -> InstanceConfig {
@@ -53,6 +54,26 @@ sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
 sock.bind(os.path.join(os.environ["XDG_RUNTIME_DIR"], name))
 sock.listen(1)
 time.sleep(30)
+"#
+        ),
+    );
+    path
+}
+
+/// A compositor that binds its socket, then exits on its own like a closed window.
+fn exiting_shell(dir: &Path, delay: f64) -> PathBuf {
+    let path = dir.join("exiting-shell");
+    executable(
+        &path,
+        &format!(
+            r#"#!/usr/bin/python3
+import os, socket, sys, time
+args = sys.argv[1:]
+name = args[args.index("--socket") + 1]
+sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+sock.bind(os.path.join(os.environ["XDG_RUNTIME_DIR"], name))
+sock.listen(1)
+time.sleep({delay})
 "#
         ),
     );
@@ -277,6 +298,72 @@ fn stop_shell_kills_the_process_and_removes_its_files() {
     assert!(!socket.exists());
     assert!(!Path::new(&format!("/proc/{pid}")).exists());
     assert!(server.shells.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_shell_that_exits_on_its_own_stops_the_instance() {
+    let dir = tempfile::tempdir().unwrap();
+    let runtime = dir.path().join("runtime");
+    fs::create_dir_all(&runtime).unwrap();
+    let (server, _temp) = crate::test_support::server();
+    let server = server
+        .with_shell_bin(exiting_shell(dir.path(), 0.2))
+        .with_shell_runtime(runtime);
+    fs::create_dir_all(server.rootd_socket().parent().unwrap()).unwrap();
+    let calls = std::sync::Arc::new(Mutex::new(Vec::new()));
+    let (stop, handle) = fake_rootd_calls(
+        server.rootd_socket(),
+        server.root_home(),
+        std::sync::Arc::clone(&calls),
+    );
+
+    server.start_shell("gaming", &config()).unwrap();
+    let socket = server.shell_socket_path("gaming");
+    let pid = server.shell_pid_path("gaming");
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline && server.state("gaming") != Some(InstanceState::Stopped) {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+
+    assert_eq!(server.state("gaming"), Some(InstanceState::Stopped));
+    let calls = calls.lock().unwrap();
+    assert!(
+        calls.iter().any(|method| method == "container.stop"),
+        "{calls:?}"
+    );
+    assert!(!socket.exists());
+    assert!(!pid.exists());
+    assert!(server.shells.lock().unwrap().is_empty());
+    drop(calls);
+    stop.store(true, Ordering::Relaxed);
+    handle.join().unwrap();
+}
+
+#[test]
+fn stopping_the_shell_does_not_stop_the_instance() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = with_shell(dir.path());
+    fs::create_dir_all(server.rootd_socket().parent().unwrap()).unwrap();
+    let calls = std::sync::Arc::new(Mutex::new(Vec::new()));
+    let (stop, handle) = fake_rootd_calls(
+        server.rootd_socket(),
+        server.root_home(),
+        std::sync::Arc::clone(&calls),
+    );
+    server.start_shell("gaming", &config()).unwrap();
+
+    server.stop_shell("gaming");
+    std::thread::sleep(Duration::from_millis(600));
+
+    let calls = calls.lock().unwrap();
+    assert!(
+        !calls.iter().any(|method| method == "container.stop"),
+        "{calls:?}"
+    );
+    drop(calls);
+    stop.store(true, Ordering::Relaxed);
+    handle.join().unwrap();
 }
 
 #[test]
