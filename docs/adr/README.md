@@ -19,6 +19,7 @@
 | 0024 | Settings: typed global registry | accepted | desktop settings surface grows |
 | 0025 | Relative pointer motion through a scoped Smithay patch | accepted | a Smithay release with `DeviceEvent::MouseMotion` |
 | 0026 | Relative FPS look through the native Waydroid pointer FIFO (opt-in) | accepted | a real game that requests pointer capture |
+| 0027 | Gamepad input through evdev | accepted | a real controller and a touch game with visible movement |
 
 Planned as phases land: 0008 JSON-RPC transport (D10) · 0009 files-as-database (D11) · 0010 data layout (D12) ·
 0011 install method (D13) · 0012 v1.0 boundary (D14/D15) · 0013 Conventional Commits +

@@ -121,6 +121,53 @@ fn direction_pad_swipes_out_cancels_to_center_and_lifts() {
 }
 
 #[test]
+fn joy_stick_drives_the_pad_analogously_with_a_deadzone() {
+    let mut keymap = engine(
+        r#"{"type": "DirectionPad", "pointer_id": 7,
+            "position": {"x": 400, "y": 400}, "initial_duration": 0,
+            "max_offset_x": 100.0, "max_offset_y": 100.0,
+            "bind": {"type": "JoyStick", "x": "LeftStickX", "y": "LeftStickY"}}"#,
+    );
+    let start = Instant::now();
+    keymap.axis("LeftStickX", 0.1, start);
+    assert!(keymap.drain().is_empty());
+
+    keymap.axis("LeftStickX", 0.5, start);
+    assert_eq!(
+        keymap.drain(),
+        vec![down(7, (400.0, 400.0)), motion(7, (450.0, 400.0))]
+    );
+    keymap.axis("LeftStickX", 0.0, start);
+    assert_eq!(keymap.drain(), vec![up(7)]);
+
+    // Source Y is up-positive; the pad's screen Y is down-positive.
+    keymap.axis("LeftStickY", 1.0, start);
+    assert_eq!(
+        keymap.drain(),
+        vec![down(7, (400.0, 400.0)), motion(7, (400.0, 300.0))]
+    );
+    keymap.axis("LeftStickY", -1.0, start);
+    assert_eq!(keymap.drain(), vec![motion(7, (400.0, 500.0))]);
+    keymap.axis("LeftStickY", 0.0, start);
+    assert_eq!(keymap.drain(), vec![up(7)]);
+}
+
+#[test]
+fn gamepad_buttons_trigger_and_are_intercepted() {
+    let mut keymap = engine(
+        r#"{"type": "SingleTap", "position": {"x": 100, "y": 200},
+            "pointer_id": 0, "duration": 50, "bind": ["G-South"]}"#,
+    );
+    assert!(keymap.uses_gamepad());
+    assert!(keymap.intercepts(&InputId::Gamepad("South".to_owned())));
+    let start = Instant::now();
+    keymap.press(InputId::Gamepad("South".to_owned()), start);
+    assert_eq!(keymap.drain(), vec![down(0, (100.0, 200.0))]);
+    keymap.tick(start + ms(50));
+    assert_eq!(keymap.drain(), vec![up(0)]);
+}
+
+#[test]
 fn repeat_tap_waits_for_the_interval() {
     let mut keymap = engine(
         r#"{"type": "RepeatTap", "position": {"x": 5, "y": 6}, "pointer_id": 4,

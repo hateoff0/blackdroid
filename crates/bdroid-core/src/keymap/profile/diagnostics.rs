@@ -5,6 +5,7 @@ use std::collections::HashSet;
 use std::fmt;
 
 use super::{DirectionBinding, FpsPointer, FpsTouchMode, InputBinding, KeymapProfile, Mapping};
+use crate::keymap::is_gamepad_axis;
 
 /// A non-fatal problem found by `KeymapProfile::diagnostics`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -101,9 +102,13 @@ impl KeymapProfile {
                                 .filter(|binding| !binding.is_empty())
                                 .count();
                         }
-                        DirectionBinding::JoyStick { x, y } => messages.push(format!(
-                            "gamepad axes `{x}`/`{y}` are not delivered by the shell"
-                        )),
+                        DirectionBinding::JoyStick { x, y } => {
+                            for axis in [x, y] {
+                                if !is_gamepad_axis(axis) {
+                                    messages.push(format!("unknown gamepad axis `{axis}`"));
+                                }
+                            }
+                        }
                     }
                 }
                 Mapping::Fire(m) => check_binding(&mut active, &mut messages, &m.bind),

@@ -29,6 +29,7 @@ use smithay::{
 
 use super::{
     Shell,
+    gamepad::{GamepadEvent, GamepadSource},
     keymap::{Keymap, TouchCommand},
 };
 
@@ -470,13 +471,53 @@ impl Shell {
         }
         self.pending_motion = (0.0, 0.0);
         self.keymap = Some(Keymap::new(profile, (self.guest_size.w, self.guest_size.h)));
+        if self.gamepad.is_none()
+            && self
+                .keymap
+                .as_ref()
+                .is_some_and(|keymap| keymap.uses_gamepad())
+        {
+            self.gamepad = Some(GamepadSource::start());
+        }
         self.sync_pointer_lock();
+    }
+
+    /// Feed gamepad edges from the background readers. Input is ignored while
+    /// the host window is unfocused, but the channel is still drained so it
+    /// cannot grow in the background.
+    fn drain_gamepad(&mut self) {
+        let events = match self.gamepad.as_ref() {
+            Some(gamepad) => gamepad.poll().collect::<Vec<_>>(),
+            None => return,
+        };
+        if events.is_empty() || !self.focused {
+            return;
+        }
+        let now = Instant::now();
+        for event in events {
+            let Some(keymap) = self.keymap.as_mut() else {
+                break;
+            };
+            match event {
+                GamepadEvent::Button { name, pressed } => {
+                    let input = InputId::Gamepad(name.to_owned());
+                    if pressed {
+                        keymap.press(input, now);
+                    } else {
+                        keymap.release(input, now);
+                    }
+                }
+                GamepadEvent::Axis { name, value } => keymap.axis(name, value, now),
+            }
+        }
+        self.flush_keymap();
     }
 
     /// Advance tap/swipe/repeat timers and flush accumulated pointer motion once
     /// per frame.
     pub(super) fn tick_keymap(&mut self) {
         self.poll_keymap_reload();
+        self.drain_gamepad();
         let motion = std::mem::take(&mut self.pending_motion);
         let mouse =
             self.keymap.as_ref().and_then(|keymap| keymap.fps_pointer()) == Some(FpsPointer::Mouse);

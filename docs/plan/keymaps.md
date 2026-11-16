@@ -2,9 +2,10 @@
 
 Status: implemented in `bdroid-core`, `bdroid-shell` and `bdroid-cli`; S5 passed live on
 2026-11-15 (a bound key opened Android's notification shade), and FPS mouse-look passed live
-the same day (relative motion scrolled Android Settings). Evidence is tracked in
-[`../status.md`](../status.md). Decisions: ADR-0004 (shell), ADR-0006 (input path),
-ADR-0017 (profile format), ADR-0025 (relative pointer patch).
+the same day (relative motion scrolled Android Settings). Gamepad buttons and `JoyStick` are
+implemented through evdev and unit-tested; a real controller is the live gate (ADR-0027).
+Evidence is tracked in [`../status.md`](../status.md). Decisions: ADR-0004 (shell), ADR-0006
+(input path), ADR-0017 (profile format), ADR-0025 (relative pointer patch).
 
 ## Goal
 
@@ -64,7 +65,8 @@ The file is scrcpy-mask's `MappingConfig` JSON, unchanged:
 - `bind` is an array of scrcpy-mask input names (`KeyW`, `ControlLeft`, `M-Left`, `ScrollUp`,
   `G-South`). Several elements are a chord: every input must be held. An empty array is a
   placeholder and never triggers. `KeyW+ShiftLeft` inside one element is accepted for
-  hand-written files.
+  hand-written files. Gamepad buttons and `JoyStick` axes are read from the host's evdev
+  devices; see [Gamepad](#gamepad).
 - `recenter` is an optional bdroid extension on `Fps` (default `true`). With `false` the look
   touch clamps at a bound instead of lifting and re-downing; use it for games that read the
   re-down as a double tap. scrcpy-mask ignores unknown fields.
@@ -92,7 +94,7 @@ Supported `type`s in v1:
 | `RepeatTap` | While held, a `duration`-long tap every `interval` ms; the first tap fires after one interval. Releasing lifts a tap that is still down. |
 | `MultipleTap` | One sequence of down/up items; each item waits `wait`, holds `duration`. |
 | `Swipe` | Down at the first point, linear interpolation through `positions` over `duration` per segment, then Up. |
-| `DirectionPad` | Holds a touch at `position`; the initial swipe to the direction offset takes `initial_duration`; eight directions via two axes; opposite directions cancel back to the centre without lifting; Up only when all four keys are released. `up_boost_key` scales upward movement by `up_boost_scale`. |
+| `DirectionPad` | Holds a touch at `position`; the initial swipe to the direction offset takes `initial_duration`; eight directions via two axes; opposite directions cancel back to the centre without lifting; Up only when all four keys are released. `bind` is either four buttons or `JoyStick` with two gamepad axes; stick deflection scales the offset. `up_boost_key` scales upward movement by `up_boost_scale`. |
 | `Fire` | Holds a touch at `position` while the binding is held. `preserve_fps_control` (default `true`) keeps the FPS look touch; `false` lifts it while firing and restores it afterwards. `follow_fps_motion` (default `false`) moves the fire touch with the look delta, scaled by `sensitivity_x/y`. |
 | `Observation` | Holds a touch at `position` and moves it with the host pointer, scaled by `sensitivity_x/y`, clamped to `max_radius` when non-zero. |
 | `Fps` | Toggle: locks and hides the host pointer. `pointer: touch` (default) holds a touch at `position` and turns relative `delta_x/y * sensitivity` into touch motion inside `max_offset`, optionally boosted by `acceleration`/`knee`; `pointer: mouse` sends the deltas to the guest's native pointer FIFO for apps that request pointer capture and stays linear. `touch_mode` is `single` (lift/re-center the same slot; `interval` delays the re-down) or `dual` (hand look to `another_pointer_id` before lifting, with `overlap` or `delay`). `interaction` taps `close_position` on toggle-on and `open_position` on toggle-off, using its own `pointer_id`. One frame is capped to one recenter. Escape, focus loss or the toggle lifts the touch(es) and releases the pointer. |
@@ -101,9 +103,9 @@ Deferred and kept verbatim as `Unsupported` (the rest of the profile still works
 `MouseCastSpell`, `PadCastSpell`, `CancelCast`, `RawInput`, `Script`.
 `Fps` open/close `interaction` taps are implemented: toggle-on taps `close_position` when
 set, toggle-off taps `open_position`. Escape and focus loss never tap. Dual-touch mode is
-implemented and opt-in per mapping. `DirectionBinding::JoyStick` parses but is reported
-because the shell has no gamepad input path. Randomization and script hooks are ignored by
-v1 and are not rewritten.
+implemented and opt-in per mapping. `DirectionBinding::JoyStick` reads gamepad axes and
+moves the same direction pad; see [Gamepad](#gamepad). Randomization and script hooks are
+ignored by v1 and are not rewritten.
 
 ## Input path
 
@@ -119,6 +121,9 @@ v1 and are not rewritten.
    them to `wl_touch` with a serial and the frame timestamp.
 7. Timed controllers are advanced once per frame by `Keymap::tick`; immediate edges are
    flushed at the end of the input event.
+8. Gamepads bypass winit: reader threads send normalized edges over a channel, and the shell
+   feeds them to the same engine once per frame. Edges are dropped while the host window is
+   unfocused.
 
 Focus loss calls `release_all`: pending timers are dropped, pressed state is cleared, and
 every touch that is still down receives an `Up`. The guest cannot see a stuck finger.
@@ -222,6 +227,31 @@ fast vertical flick reaches the margin and recenters more often than horizontal 
 touch removes the Up/Down gap, and `pointer: mouse` (ADR-0026) removes the bound entirely
 for apps that request pointer capture.
 
+## Gamepad
+
+A profile that contains a `G-*` binding or a `JoyStick` direction pad starts the gamepad
+source. The shell scans `/dev/input/event*` every two seconds, opens devices that report
+gamepad buttons, and never grabs them: the host keeps receiving every event. Hotplug works
+without a restart, and multiple controllers drive the same bindings. A keyboard-only profile
+never opens `/dev/input`; a hot reload that adds a gamepad binding starts the source
+(ADR-0027).
+
+Buttons use scrcpy-mask's names: `South`, `East`, `North`, `West`, `C`, `Z`,
+`LeftTrigger`, `LeftTrigger2`, `RightTrigger`, `RightTrigger2`, `Select`, `Start`, `Mode`,
+`LeftThumb`, `RightThumb`, `DPadUp`, `DPadDown`, `DPadLeft`, `DPadRight`. Bind them as
+`G-South`, `G-DPadUp`, and so on. A hat axis (`ABS_HAT0X/Y`) is translated into d-pad
+edges, so controllers that report a hat work without a special mapping.
+
+`JoyStick` takes two axis names: `LeftStickX/Y`, `LeftZ`, `RightStickX/Y` or `RightZ`.
+Sticks and triggers are normalized to `-1..=1` from the device's `absinfo`, with the middle
+at zero; a released trigger is `-1`. A `0.15` deadzone removes drift, deflection scales the
+direction-pad offset, and the source Y is negated because the device is up-positive while
+touch coordinates are down-positive. `G-Other-N` and `Other-N` parse for compatibility but
+are not emitted: Linux has no portable numbering for them.
+
+Gamepad edges are ignored while the host window is unfocused. Focus loss already lifts every
+touch, so a controller cannot leave a finger down in the background.
+
 ## CLI
 
 | Command | Effect |
@@ -249,6 +279,12 @@ for apps that request pointer capture.
   focus loss, scaling, interception set.
 - `crates/bdroid-shell/src/shell/reload.rs`: mtime/size polling, one reload per change, 500 ms
   throttle.
+- `crates/bdroid-shell/src/shell/gamepad.rs`: gamepad button ranges, button and axis names,
+  stick/trigger normalization, hat press/release edges, unknown-key filtering.
+- `cargo test -p bdroid-shell virtual_gamepad_edges_reach_the_source -- --ignored`: a uinput
+  gamepad drives the real monitor and reader path; needs `/dev/uinput` and an input ACL.
+- `crates/bdroid-shell/src/shell/keymap/tests.rs`: `G-South` interception, `JoyStick`
+  deadzone, analog offset scaling and Y sign.
 - `crates/bdroid-shell/src/shell/pointer.rs`: five-byte datagram, button mask, release.
 - `crates/bdroid-pointer`: kernel `input_event` layout, button transitions, display size.
 - `crates/bdroidd/src/shell/tests.rs`: an existing profile reaches the shell; a broken one is
@@ -296,7 +332,7 @@ default so existing profiles do not change.
 | 3 | `Fps.interaction` | scrcpy-mask `fire.rs` | Toggle-on taps `close_position` when set, toggle-off taps `open_position`; Escape and focus loss do not tap. Reject pointer-id collisions in diagnostics. | done |
 | 4 | `Fire.preserve_fps_control` / `follow_fps_motion` | scrcpy-mask `fire.rs` | Defaults `true`/`false` match today. `preserve_fps_control: false` lifts the look touch while firing and restores it after; `follow_fps_motion: true` moves the fire touch with the look delta. | done |
 | 5 | Keymap hot reload | bdroid | Poll the profile mtime, parse and swap on success, keep the old profile and log a warning on failure. No restart to tune FPS. | done |
-| 6 | Gamepad input | scrcpy-mask `G-*`, `JoyStick` | A gamepad source feeds `InputId::Gamepad`; `JoyStick` reads axes, not four buttons. Only if gamepads are in scope. | planned |
+| 6 | Gamepad input | scrcpy-mask `G-*`, `JoyStick` | A gamepad source feeds `InputId::Gamepad`; `JoyStick` reads axes, not four buttons. Only if gamepads are in scope. | done |
 | 7 | Per-app profiles | XtMapper `Profiles.java` | Foreground package selects `<instance>/<package>.json`, with an instance-level fallback when ADB is unavailable. | planned |
 | 8 | Mouse-as-touch | XtMapper `TouchPointer.java` | Opt-in mode: host motion drives one absolute touch, left button is Down/Up, pointer events are not forwarded, exit and focus loss lift the touch. | planned |
 | 9 | Cast spells + `CancelCast` | scrcpy-mask `cast_spell.rs` | One subsystem: shared active-cast state, pointer capture outside FPS, release modes, initial swipe, drag/cast radius, cancel animation. Needs a real directional-ability game. | planned |
@@ -311,7 +347,9 @@ ADR-0017).
 
 - `Fps` depends on the scoped Smithay fork (ADR-0025). Drop the patch when a Smithay release
   forwards `DeviceEvent::MouseMotion`; until then the fork must stay readable to builders.
-- Gamepad bindings (`G-*`) parse but the shell has no gamepad seat/device path.
+- Gamepad input is implemented and unit-tested (ADR-0027); a real controller in a touch game
+  with visible movement is still the live acceptance check. A virtual uinput gamepad can
+  prove the plumbing before that.
 - Randomization, script hooks and the HTTP/WebSocket API are scrcpy-mask features not ported.
 - S5 used SystemUI's notification shade; a real game with visible touch feedback remains the
   recommended acceptance check for controller tuning, including the `acceleration` curve.

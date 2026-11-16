@@ -81,6 +81,7 @@ impl Keymap {
                 queue: Vec::new(),
                 down: HashMap::new(),
                 pointer: (0.0, 0.0),
+                axes: HashMap::new(),
                 fps: None,
                 seq: 0,
                 out: Vec::new(),
@@ -106,6 +107,18 @@ impl Keymap {
         if !self.state.pressed.remove(&input) {
             return;
         }
+        update_mappings(&self.profile, &self.scale, &mut self.state, now);
+        self.state.flush(now);
+    }
+
+    /// Feed a normalized gamepad axis (`-1..=1`). Only `JoyStick` direction
+    /// pads read axes; button bindings keep using `press`/`release`.
+    pub fn axis(&mut self, name: &str, value: f64, now: Instant) {
+        let value = value.clamp(-1.0, 1.0);
+        if self.state.axes.get(name).copied() == Some(value) {
+            return;
+        }
+        self.state.axes.insert(name.to_owned(), value);
         update_mappings(&self.profile, &self.scale, &mut self.state, now);
         self.state.flush(now);
     }
@@ -159,6 +172,11 @@ impl Keymap {
         self.profile.uses_mouse_fps()
     }
 
+    /// True when the profile has a `G-*` binding or a `JoyStick` direction pad.
+    pub fn uses_gamepad(&self) -> bool {
+        self.profile.uses_gamepad()
+    }
+
     /// Scaled relative delta for the native pointer; `None` when touch mode owns the look.
     pub fn mouse_delta(&self, delta_x: f64, delta_y: f64) -> Option<(i16, i16)> {
         let fps = self
@@ -204,6 +222,7 @@ impl Keymap {
         self.state.pads.clear();
         self.state.repeats.clear();
         self.state.holds.clear();
+        self.state.axes.clear();
         self.state.fps = None;
     }
 
@@ -261,6 +280,7 @@ struct State {
     queue: Vec<Scheduled>,
     down: HashMap<u32, usize>,
     pointer: (f64, f64),
+    axes: HashMap<String, f64>,
     fps: Option<FpsState>,
     seq: u64,
     out: Vec<TouchCommand>,

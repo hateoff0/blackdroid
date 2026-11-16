@@ -21,7 +21,7 @@ pub enum InputId {
     /// Mouse wheel direction; accepted but not implemented by the shell yet.
     ScrollUp,
     ScrollDown,
-    /// Gamepad button; parsed for compatibility, not delivered by the shell yet.
+    /// Gamepad button; delivered by the shell's evdev gamepad source.
     Gamepad(String),
 }
 
@@ -77,6 +77,12 @@ impl InputBinding {
         self.buttons
             .iter()
             .any(|button| matches!(button, InputId::Key(_)))
+    }
+
+    pub fn has_gamepad(&self) -> bool {
+        self.buttons
+            .iter()
+            .any(|button| matches!(button, InputId::Gamepad(_)))
     }
 }
 
@@ -140,6 +146,17 @@ pub fn parse_input(name: &str) -> Result<InputId, String> {
         return Ok(InputId::Key(code));
     }
     Err(format!("unknown key `{name}`"))
+}
+
+/// True for a scrcpy-mask gamepad axis name. `Other-N` follows Bevy's
+/// `GamepadAxis::Other(u8)` spelling.
+pub fn is_gamepad_axis(name: &str) -> bool {
+    matches!(
+        name,
+        "LeftStickX" | "LeftStickY" | "LeftZ" | "RightStickX" | "RightStickY" | "RightZ"
+    ) || name
+        .strip_prefix("Other-")
+        .is_some_and(|code| code.parse::<u8>().is_ok())
 }
 
 fn mouse_code(name: &str) -> Option<u32> {
@@ -446,6 +463,20 @@ mod tests {
             InputId::Gamepad("South".to_owned())
         );
         assert!(parse_input("KeyNope").is_err());
+
+        let gamepad = InputBinding::parse(&["G-South".to_owned()]).unwrap();
+        assert!(gamepad.has_gamepad());
+        let keyboard = InputBinding::parse(&["KeyW".to_owned()]).unwrap();
+        assert!(!keyboard.has_gamepad());
+    }
+
+    #[test]
+    fn accepts_known_gamepad_axes() {
+        assert!(is_gamepad_axis("LeftStickX"));
+        assert!(is_gamepad_axis("RightZ"));
+        assert!(is_gamepad_axis("Other-3"));
+        assert!(!is_gamepad_axis("LeftStick"));
+        assert!(!is_gamepad_axis("Other-300"));
     }
 
     #[test]

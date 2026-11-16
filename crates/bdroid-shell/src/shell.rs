@@ -9,6 +9,7 @@
 //! source. That avoids the `unsafe { display.get_mut() }` pattern used by the
 //! upstream examples, because the workspace forbids `unsafe`.
 
+mod gamepad;
 mod handlers;
 mod input;
 mod keymap;
@@ -62,6 +63,7 @@ use crate::{
     scaling::{ScaleMode, Viewport},
 };
 
+use gamepad::GamepadSource;
 use keymap::Keymap;
 use pointer::PointerClient;
 use reload::KeymapWatcher;
@@ -113,8 +115,10 @@ pub struct Shell {
     cursor_status: CursorImageStatus,
     keymap: Option<Keymap>,
     keymap_reload: Option<KeymapWatcher>,
+    gamepad: Option<GamepadSource>,
     pointer: Option<PointerClient>,
     pointer_locked: bool,
+    focused: bool,
     pending_motion: (f64, f64),
 }
 
@@ -152,6 +156,10 @@ impl Shell {
             }
             None => None,
         };
+        let gamepad = keymap
+            .as_ref()
+            .filter(|keymap| keymap.uses_gamepad())
+            .map(|_| GamepadSource::start());
         let mouse_profile = keymap.as_ref().is_some_and(|keymap| keymap.has_mouse_fps());
         let pointer = match (&args.pointer_socket, mouse_profile) {
             (Some(path), true) => Some(PointerClient::connect(path).with_context(|| {
@@ -313,8 +321,10 @@ impl Shell {
                 .keymap
                 .as_ref()
                 .map(|path| KeymapWatcher::new(path.clone())),
+            gamepad,
             pointer,
             pointer_locked: false,
+            focused: true,
             pending_motion: (0.0, 0.0),
         })
     }
@@ -341,7 +351,12 @@ impl Shell {
                 self.running = false;
                 self.loop_signal.stop();
             }
-            WinitEvent::Focus(false) => self.release_keymap(),
+            WinitEvent::Focus(focused) => {
+                self.focused = focused;
+                if !focused {
+                    self.release_keymap();
+                }
+            }
             WinitEvent::PointerMotionRelative { delta_x, delta_y } => {
                 // Read immediately, apply once per frame: the guest samples touches
                 // at its display rate, and one motion per frame avoids jitter from
@@ -349,7 +364,7 @@ impl Shell {
                 self.pending_motion.0 += delta_x;
                 self.pending_motion.1 += delta_y;
             }
-            WinitEvent::Focus(true) | WinitEvent::Redraw => {}
+            WinitEvent::Redraw => {}
         }
     }
 

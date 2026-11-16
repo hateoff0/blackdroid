@@ -15,6 +15,7 @@ path = "src/main.rs"
 anyhow = "1"
 bdroid-core = { version = "0.1.0", path = "../bdroid-core" }
 clap = { version = "4", features = ["derive"] }
+evdev = "0.13"
 smithay = { version = "0.7", default-features = false, features = [
     "backend_winit",
     "desktop",

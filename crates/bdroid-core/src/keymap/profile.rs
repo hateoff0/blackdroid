@@ -347,6 +347,32 @@ impl KeymapProfile {
             .any(|mapping| matches!(mapping, Mapping::Fps(fps) if fps.pointer == FpsPointer::Mouse))
     }
 
+    /// True when the profile needs a gamepad source: any `G-*` binding or a
+    /// `JoyStick` direction pad.
+    pub fn uses_gamepad(&self) -> bool {
+        self.mappings.iter().any(|mapping| match mapping {
+            Mapping::SingleTap(m) => m.bind.has_gamepad(),
+            Mapping::RepeatTap(m) => m.bind.has_gamepad(),
+            Mapping::MultipleTap(m) => m.bind.has_gamepad(),
+            Mapping::Swipe(m) => m.bind.has_gamepad(),
+            Mapping::Fire(m) => m.bind.has_gamepad(),
+            Mapping::Fps(m) => m.bind.has_gamepad(),
+            Mapping::Observation(m) => m.bind.has_gamepad(),
+            Mapping::DirectionPad(m) => match &m.bind {
+                DirectionBinding::Button {
+                    up,
+                    down,
+                    left,
+                    right,
+                } => [up, down, left, right]
+                    .iter()
+                    .any(|binding| binding.has_gamepad()),
+                DirectionBinding::JoyStick { .. } => true,
+            },
+            Mapping::Unsupported { .. } => false,
+        })
+    }
+
     /// An empty profile in scrcpy-mask's shape, for `bdroid keymap init`.
     pub fn empty(width: u32, height: u32) -> Self {
         Self {

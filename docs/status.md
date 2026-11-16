@@ -19,7 +19,7 @@
 | Translators | default `none`; on-demand libndk/libhoudini or local source; props in `waydroid.cfg` **and** `waydroid_base.prop`; verify ABI; remove | rootd + daemon + CLI |
 | Runtime registry | admin install/remove with hashes/atomic staging, list, per-instance `use`/`rollback` | rootd + daemon + CLI |
 | Images | official OTA catalog/list/download, `--base-url` mirror or `file://` offline tree, local/URL bundle install, remove, per-instance view/`images_path`, runtime-requirement checks | rootd + daemon + CLI |
-| Shell | per-instance Smithay compositor (`display.mode=shell`), fixed guest output, `stretch|fit|native`, resize, F11, pointer/keyboard input, scrcpy-mask controllers injected as `wl_touch`, FPS mouse-look with pointer lock (touch with per-mapping acceleration and a per-frame delta cap, or opt-in native relative pointer), socket handoff and daemon supervision; title `blackdroid (<name>)` | `bdroid-shell` + `bdroidd` |
+| Shell | per-instance Smithay compositor (`display.mode=shell`), fixed guest output, `stretch|fit|native`, resize, F11, pointer/keyboard input, scrcpy-mask controllers injected as `wl_touch`, FPS mouse-look with pointer lock (touch with per-mapping acceleration and a per-frame delta cap, or opt-in native relative pointer), gamepad input through evdev (`G-*`, `JoyStick`, hotplug, no grab), socket handoff and daemon supervision; title `blackdroid (<name>)` | `bdroid-shell` + `bdroidd` |
 | Logging | rootd phase log, per-instance `init.log`, daemon/session log rotation at 8 MiB | rootd + daemon |
 
 ## Live evidence
@@ -51,6 +51,15 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
   `acceleration: 0` keeps the linear path; `pointer: mouse` stays linear. Unit tests cover
   the curve, frame-rate independence, the cap and one-recenter behavior. The feel in a real
   touch-only game is still untuned; `max_offset`/`recenter: false` remain the other knobs.
+- Gamepad input is implemented through evdev (ADR-0027). A profile with `G-*` bindings or a
+  `JoyStick` direction pad starts a source that scans `/dev/input/event*` every two seconds,
+  opens gamepad-like devices without grabbing them, and feeds button, stick, trigger and hat
+  edges to the keymap engine. Unit tests cover names, normalization, hat edges, the `0.15`
+  deadzone and the Y sign. The ignored uinput test
+  (`cargo test -p bdroid-shell virtual_gamepad_edges_reach_the_source -- --ignored`) proves
+  that the monitor, reader thread and normalized channel deliver button, stick and hat
+  edges. A real controller in a touch game with visible movement is still the live
+  acceptance check.
 - `bdroid session` now starts the container supervisor, per-bridge firewall rules and the
   optional pointer helper before the guest session. Running the session alone no longer
   boots an Android whose DHCP is blocked by the host firewall; `bdroid start` remains

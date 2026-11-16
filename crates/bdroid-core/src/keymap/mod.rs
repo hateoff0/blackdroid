@@ -7,7 +7,7 @@
 pub mod binding;
 pub mod profile;
 
-pub use binding::{InputBinding, InputId, key_code, parse_input};
+pub use binding::{InputBinding, InputId, is_gamepad_axis, key_code, parse_input};
 pub use profile::{
     DirectionBinding, DirectionPadMapping, FireMapping, FpsDualStrategy, FpsInteraction,
     FpsMapping, FpsPointer, FpsTouchMode, KEYMAP_VERSION, KeymapDiagnostic, KeymapProfile,

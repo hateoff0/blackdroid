@@ -244,6 +244,9 @@ fn schedule_swipe(state: &mut State, scale: &Scale, mapping: &SwipeMapping, now:
     state.schedule(now + ms(elapsed), TouchCommand::Up { slot });
 }
 
+/// Ignore stick drift and small trigger noise before a direction pad moves.
+const GAMEPAD_DEADZONE: f64 = 0.15;
+
 fn update_direction_pad(
     index: usize,
     mapping: &DirectionPadMapping,
@@ -252,21 +255,31 @@ fn update_direction_pad(
     now: Instant,
     was: bool,
 ) {
-    let DirectionBinding::Button {
-        up,
-        down,
-        left,
-        right,
-    } = &mapping.bind
-    else {
-        state.active[index] = false;
-        return;
+    let (x, mut y, any_pressed) = match &mapping.bind {
+        DirectionBinding::Button {
+            up,
+            down,
+            left,
+            right,
+        } => {
+            let up_pressed = is_pressed(state, up);
+            let down_pressed = is_pressed(state, down);
+            let left_pressed = is_pressed(state, left);
+            let right_pressed = is_pressed(state, right);
+            (
+                f64::from(right_pressed as i8) - f64::from(left_pressed as i8),
+                f64::from(down_pressed as i8) - f64::from(up_pressed as i8),
+                up_pressed || down_pressed || left_pressed || right_pressed,
+            )
+        }
+        DirectionBinding::JoyStick { x, y } => {
+            let x = axis_value(state, x);
+            // Bevy/gilrs Y is up-positive; direction pads use screen
+            // coordinates where up is negative.
+            let y = -axis_value(state, y);
+            (x, y, x != 0.0 || y != 0.0)
+        }
     };
-    let up_pressed = is_pressed(state, up);
-    let down_pressed = is_pressed(state, down);
-    let left_pressed = is_pressed(state, left);
-    let right_pressed = is_pressed(state, right);
-    let any_pressed = up_pressed || down_pressed || left_pressed || right_pressed;
     let slot = slot(mapping.pointer_id);
     let center = scale.position(mapping.position);
 
@@ -278,8 +291,6 @@ fn update_direction_pad(
         return;
     }
 
-    let x = f64::from(right_pressed as i8) - f64::from(left_pressed as i8);
-    let mut y = f64::from(down_pressed as i8) - f64::from(up_pressed as i8);
     if y < 0.0
         && mapping
             .up_boost_key
@@ -338,6 +349,15 @@ fn update_direction_pad(
     }
     if let Some(command) = command {
         state.emit(command);
+    }
+}
+
+fn axis_value(state: &State, name: &str) -> f64 {
+    let value = state.axes.get(name).copied().unwrap_or(0.0);
+    if value.abs() < GAMEPAD_DEADZONE {
+        0.0
+    } else {
+        value
     }
 }
 

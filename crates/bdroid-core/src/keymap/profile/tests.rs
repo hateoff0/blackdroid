@@ -170,6 +170,61 @@ fn single_tap_sync_defaults_off_and_roundtrips() {
 }
 
 #[test]
+fn detects_gamepad_profiles_and_joy_stick_axes() {
+    let profile = KeymapProfile::parse(
+        r#"{
+            "version": "0.0.1",
+            "original_size": {"width": 1280, "height": 720},
+            "mappings": [
+                {"type": "SingleTap", "position": {"x": 10, "y": 20},
+                 "pointer_id": 0, "duration": 50, "bind": ["G-South"]},
+                {"type": "DirectionPad", "position": {"x": 640, "y": 360},
+                 "pointer_id": 1, "initial_duration": 0,
+                 "max_offset_x": 100.0, "max_offset_y": 100.0,
+                 "bind": {"type": "JoyStick", "x": "LeftStickX", "y": "LeftStickY"}}
+            ]
+        }"#,
+    )
+    .unwrap();
+    assert!(profile.uses_gamepad());
+    assert!(
+        !profile
+            .diagnostics()
+            .iter()
+            .any(|diagnostic| diagnostic.message.contains("gamepad axis"))
+    );
+
+    let keyboard = KeymapProfile::parse(
+        r#"{
+            "version": "0.0.1",
+            "original_size": {"width": 1280, "height": 720},
+            "mappings": [{"type": "SingleTap", "position": {"x": 10, "y": 20},
+                          "pointer_id": 0, "duration": 50, "bind": ["KeyW"]}]
+        }"#,
+    )
+    .unwrap();
+    assert!(!keyboard.uses_gamepad());
+
+    let broken = KeymapProfile::parse(
+        r#"{
+            "version": "0.0.1",
+            "original_size": {"width": 1280, "height": 720},
+            "mappings": [{"type": "DirectionPad", "position": {"x": 10, "y": 20},
+                          "pointer_id": 0, "initial_duration": 0,
+                          "max_offset_x": 10.0, "max_offset_y": 10.0,
+                          "bind": {"type": "JoyStick", "x": "Nope", "y": "LeftStickY"}}]
+        }"#,
+    )
+    .unwrap();
+    assert!(
+        broken
+            .diagnostics()
+            .iter()
+            .any(|diagnostic| diagnostic.message.contains("unknown gamepad axis `Nope`"))
+    );
+}
+
+#[test]
 fn keeps_unsupported_mappings_verbatim_and_roundtrips() {
     let profile = KeymapProfile::parse(PROFILE).unwrap();
     let diagnostics = profile.diagnostics();
