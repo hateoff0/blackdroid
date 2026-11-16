@@ -237,8 +237,12 @@ enum CliCommand {
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
 enum ModeArg {
+    /// Compositor with a host window.
     Shell,
+    /// The guest draws to the inherited host display; no compositor.
     Direct,
+    /// Compositor without a host window; input is ADB-only.
+    Headless,
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -279,6 +283,7 @@ impl From<ModeArg> for DisplayMode {
         match value {
             ModeArg::Shell => Self::Shell,
             ModeArg::Direct => Self::Direct,
+            ModeArg::Headless => Self::Headless,
         }
     }
 }

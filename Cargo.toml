@@ -23,7 +23,9 @@ rust-version = "1.98"
 license = "GPL-3.0-or-later"
 
 [workspace.lints.rust]
-unsafe_code = "forbid"
+# `deny`, not `forbid`: the shell's headless EGL setup needs one allowed unsafe
+# function (ADR-0032). Every other crate keeps the deny level.
+unsafe_code = "deny"
 
 [workspace.lints.clippy]
 # "Never crash" (plan 00 §3): enforced in non-test code via cfg_attr in crate roots;

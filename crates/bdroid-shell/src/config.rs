@@ -24,6 +24,9 @@ pub struct Args {
     /// Android output refresh rate, Hz.
     #[arg(long, default_value_t = 60)]
     pub refresh: u32,
+    /// Run without a host window: offscreen renderer, no host input, ADB only.
+    #[arg(long)]
+    pub headless: bool,
     /// Host window title.
     #[arg(long, default_value = "blackdroid")]
     pub title: String,

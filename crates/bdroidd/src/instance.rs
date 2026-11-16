@@ -151,7 +151,9 @@ impl Server {
         }
 
         let shell = match record.config.display.mode {
-            DisplayMode::Shell => Some(self.start_shell(name.as_str(), &record.config)?),
+            DisplayMode::Shell | DisplayMode::Headless => {
+                Some(self.start_shell(name.as_str(), &record.config)?)
+            }
             DisplayMode::Direct => {
                 self.stop_shell(name.as_str());
                 None

@@ -108,18 +108,21 @@ list, never crash the daemon. `Starting` substates: `PreparingHost → Container
 
 Start target: validate `instance.toml` + installed runtime/images + doctor-lite
 (`E_PRECONDITION`) → allocate ADB port, Wayland socket `bdroid-<id>`, runtime dir → start
-shell if `display.mode=shell` → `rootd: instance.prepare` + `container.start` (patched
-container manager; wait D-Bus name) → session start with shell's `WAYLAND_DISPLAY` → wait
-`sys.boot_completed=1` (120 s default) → `show-full-ui`, ADB connect if enabled → `Running`.
+shell if `display.mode=shell|headless` → `rootd: instance.prepare` + `container.start`
+(patched container manager; wait D-Bus name) → session start with shell's `WAYLAND_DISPLAY`
+→ wait `sys.boot_completed=1` (120 s default) → `show-full-ui`, ADB connect if enabled →
+`Running`.
 
-Current implementation: `session.start` starts `bdroid-shell` for `display.mode=shell`,
-waits for `$XDG_RUNTIME_DIR/bdroid-<id>`, and passes that directory and socket name to the
-runtime session; `container.stop` and `instance.delete` stop the shell. The daemon also
-supervises the shell child: if it exits without an intentional stop (window closed, crash,
-SIGKILL), the daemon stops the container and ADB and records `Stopped` (ADR-0031). `instance.prepare`
-also writes `waydroid.active_apps=Waydroid` into the instance `[properties]` so hwcomposer's
-full-ui mode presents the whole Android display; `Direct` removes it and keeps the inherited
-host display. No `show-full-ui`; `instance.prepare` invokes the resolved runtime's
+Current implementation: `session.start` starts `bdroid-shell` for `display.mode=shell` and
+`display.mode=headless`, waits for `$XDG_RUNTIME_DIR/bdroid-<id>`, and passes that directory
+and socket name to the runtime session; `container.stop` and `instance.delete` stop the
+shell. The daemon also supervises the shell child: if it exits without an intentional stop
+(crash or SIGKILL), the daemon stops the container and ADB and records `Stopped` (ADR-0031).
+`instance.prepare` also writes `waydroid.active_apps=Waydroid` into the instance
+`[properties]` so hwcomposer's full-ui mode presents the whole Android display; `Direct`
+removes it and keeps the inherited host display. A headless shell has no winit window: it
+renders the guest into an offscreen EGL texture, starts no host input and is controlled
+through ADB (ADR-0032). No `show-full-ui`; `instance.prepare` invokes the resolved runtime's
 `init`, `container.start/stop` invoke the per-instance runtime, `session.start` spawns the
 runtime session and polls rootd `container.status` for boot (600 s). ADB start/connect is
 explicit after session; rootd stages the user ADB key and allocates a static guest IP. See

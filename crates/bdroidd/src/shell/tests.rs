@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::test_support::{fake_rootd, fake_rootd_calls};
-use bdroid_proto::{InstanceDeleteParams, InstanceState, RuntimeSection, WindowScale};
+use bdroid_proto::{DisplayMode, InstanceDeleteParams, InstanceState, RuntimeSection, WindowScale};
 use std::os::unix::fs::PermissionsExt;
 use std::sync::Mutex;
 use std::sync::atomic::Ordering;
@@ -145,6 +145,24 @@ fn start_shell_binds_the_socket_and_passes_the_instance_display() {
     }
     let runtime = fs::read_to_string(dir.path().join("capture.runtime")).unwrap();
     assert_eq!(runtime.trim(), server.shell_runtime.display().to_string());
+    server.stop_shell("gaming");
+}
+
+#[test]
+fn a_headless_shell_gets_no_host_input_or_foreground_monitor() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = with_shell(dir.path());
+    let mut cfg = config();
+    cfg.display.mode = DisplayMode::Headless;
+
+    server.start_shell("gaming", &cfg).unwrap();
+
+    let args = fs::read_to_string(dir.path().join("capture.args")).unwrap();
+    assert!(args.lines().any(|line| line == "--headless"), "{args}");
+    for absent in ["--pointer-socket", "--foreground", "--keymap", "--profiles"] {
+        assert!(!args.lines().any(|line| line == absent), "{absent}: {args}");
+    }
+    assert!(server.foreground_monitors.lock().unwrap().is_empty());
     server.stop_shell("gaming");
 }
 

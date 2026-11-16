@@ -10,7 +10,7 @@ runtime_id = "nvidia-multi-1.6.3-mi27"
 image_system = "official-a13"
 image_vendor = "nvidia-a13"
 
-display.mode = "shell"       # shell | direct
+display.mode = "shell"       # shell | headless | direct
 display.scale = "stretch"    # stretch | fit | native
 
 adb.port = 5555
@@ -59,9 +59,11 @@ Stop:
 2. clear session state in `finally`, tolerate already-unmounted overlay;
 3. state `Stopped`; idempotent.
 
-Closing the instance window runs the same stop: the daemon supervises the shell child and
-treats an exit it did not request as a stop request (ADR-0031). A shell crash is handled the
-same way. Background/detach instances are a separate mode, not a window-close behavior.
+The daemon supervises the shell child and treats an exit it did not request as a stop request
+(ADR-0031). A shell crash is handled the same way. `display.mode=headless` runs the same
+compositor without a host window, renders offscreen and exposes no host input; control is
+ADB-only (ADR-0032). `display.mode=direct` starts no shell and uses the inherited host
+display.
 
 Delete (planned):
 

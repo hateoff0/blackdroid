@@ -49,7 +49,7 @@ pub const CRATES: &[Crate] = &[
     Crate {
         name: "bdroid-shell",
         path: "crates/bdroid-shell",
-        loc_budget: 4000,
+        loc_budget: 5500,
         dep_budget: None,
     },
     Crate {

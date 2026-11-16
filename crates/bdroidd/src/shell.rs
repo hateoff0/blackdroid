@@ -100,7 +100,12 @@ impl Server {
             bdroid_proto::WindowScale::Fit => "fit",
             bdroid_proto::WindowScale::Native => "native",
         };
-        let keymap = self.keymap_path(name);
+        let headless = cfg.display.mode == bdroid_proto::DisplayMode::Headless;
+        let keymap = if headless {
+            None
+        } else {
+            self.keymap_path(name)
+        };
         if let Some(path) = &keymap {
             bdroid_core::keymap::KeymapProfile::load(path).map_err(|error| {
                 RpcError::new(
@@ -109,8 +114,11 @@ impl Server {
                 )
             })?;
         }
-        let profiles = self.keymap_profiles_dir(name);
-        let foreground = self.foreground_path(name);
+        let profiles = if headless {
+            None
+        } else {
+            self.keymap_profiles_dir(name)
+        };
 
         let mut command = Command::new(&self.shell_bin);
         command
@@ -125,16 +133,22 @@ impl Server {
             .arg("--scale")
             .arg(scale)
             .arg("--title")
-            .arg(format!("blackdroid ({name})"))
-            .arg("--pointer-socket")
-            .arg(bdroid_core::pointer_socket_path(name));
+            .arg(format!("blackdroid ({name})"));
+        if headless {
+            command.arg("--headless");
+        } else {
+            command
+                .arg("--pointer-socket")
+                .arg(bdroid_core::pointer_socket_path(name))
+                .arg("--foreground")
+                .arg(self.foreground_path(name));
+        }
         if let Some(path) = &keymap {
             command.arg("--keymap").arg(path);
         }
         if let Some(path) = &profiles {
             command.arg("--profiles").arg(path);
         }
-        command.arg("--foreground").arg(&foreground);
         let mut child = command
             .env("XDG_RUNTIME_DIR", &self.shell_runtime)
             .stdin(Stdio::null())
@@ -163,7 +177,9 @@ impl Server {
             .map_err(|_| RpcError::new(ErrorKind::Internal, "shell registry poisoned"))?
             .insert(name.to_owned(), child);
         self.start_shell_monitor(name);
-        self.start_foreground_monitor(name);
+        if !headless {
+            self.start_foreground_monitor(name);
+        }
         Ok(socket)
     }
 

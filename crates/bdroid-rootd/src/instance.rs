@@ -265,10 +265,11 @@ impl RootdServer {
                 bdroid_core::set_cfg_value(cfg, "waydroid", key, value)?;
             }
         }
-        // The shell compositor shows the whole Android display in one window. Without this,
-        // hwcomposer starts in closed mode (active_apps=none), destroys its only window and
-        // never presents a frame. Direct mode leaves the guest's per-app windows alone.
-        if mode == DisplayMode::Shell {
+        // The shell compositor shows the whole Android display in one window, and the
+        // headless sink still needs hwcomposer's full-ui mode. Without this, hwcomposer
+        // starts in closed mode (active_apps=none), destroys its only window and never
+        // presents a frame. Direct mode leaves the guest's per-app windows alone.
+        if mode != DisplayMode::Direct {
             bdroid_core::update_cfg_properties(
                 cfg,
                 &[("waydroid.active_apps", "Waydroid".to_owned())],
@@ -709,6 +710,11 @@ mod tests {
                     .is_err()
             );
         }
+        server
+            .apply_waydroid_options(&cfg, &Default::default(), DisplayMode::Headless)
+            .unwrap();
+        let text = std::fs::read_to_string(&cfg).unwrap();
+        assert!(text.contains("waydroid.active_apps = Waydroid"), "{text}");
         server
             .apply_waydroid_options(&cfg, &Default::default(), DisplayMode::Direct)
             .unwrap();

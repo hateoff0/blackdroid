@@ -19,7 +19,7 @@
 | Translators | default `none`; on-demand libndk/libhoudini or local source; props in `waydroid.cfg` **and** `waydroid_base.prop`; verify ABI; remove | rootd + daemon + CLI |
 | Runtime registry | admin install/remove with hashes/atomic staging, list, per-instance `use`/`rollback` | rootd + daemon + CLI |
 | Images | official OTA catalog/list/download, `--base-url` mirror or `file://` offline tree, local/URL bundle install, remove, per-instance view/`images_path`, runtime-requirement checks | rootd + daemon + CLI |
-| Shell | per-instance Smithay compositor (`display.mode=shell`), fixed guest output, `stretch|fit|native`, resize, F11, pointer/keyboard input, scrcpy-mask controllers injected as `wl_touch`, per-app profiles selected by the foreground package, opt-in mouse-as-touch, mouse and pad cast spells, FPS mouse-look with pointer lock (touch with per-mapping acceleration and a per-frame delta cap, or opt-in native relative pointer), gamepad input through evdev (`G-*`, `JoyStick`, hotplug, no grab), socket handoff and daemon supervision (an unrequested shell exit stops the instance); title `blackdroid (<name>)` | `bdroid-shell` + `bdroidd` |
+| Shell | per-instance Smithay compositor (`display.mode=shell`), fixed guest output, `stretch|fit|native`, resize, F11, pointer/keyboard input, scrcpy-mask controllers injected as `wl_touch`, per-app profiles selected by the foreground package, opt-in mouse-as-touch, mouse and pad cast spells, FPS mouse-look with pointer lock (touch with per-mapping acceleration and a per-frame delta cap, or opt-in native relative pointer), gamepad input through evdev (`G-*`, `JoyStick`, hotplug, no grab), socket handoff and daemon supervision (an unrequested shell exit stops the instance); title `blackdroid (<name>)`; `display.mode=headless` runs the same compositor without a window, renders to an offscreen EGL target and exposes no host input (ADB-only, ADR-0032) | `bdroid-shell` + `bdroidd` |
 | Logging | rootd phase log, per-instance `init.log`, daemon/session log rotation at 8 MiB | rootd + daemon |
 
 ## Live evidence
@@ -29,6 +29,13 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
 
 ### 2026-11-16
 
+- Headless instances are implemented as `display.mode=headless` (ADR-0032). `bdroid-shell
+  --headless` uses the same Wayland socket, seat and dmabuf global as the window shell but
+  no winit window: EGL surfaceless plus a persistent offscreen texture, no host input, ADB
+  only. The daemon passes no keymap, pointer socket or foreground marker and starts no
+  foreground monitor; rootd keeps `waydroid.active_apps=Waydroid` for headless. A host
+  smoke test started the compositor on the surfaceless platform, created a GLES 3.2
+  renderer and bound the offscreen texture; a live guest and ADB run is still pending.
 - Closing the instance window now stops the instance (ADR-0031). `bdroidd` watches every
   shell child it spawns; an exit it did not request stops the container and the per-instance
   ADB server, removes the pid/socket/foreground files and records `Stopped`. An intentional

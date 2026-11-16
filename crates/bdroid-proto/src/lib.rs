@@ -278,6 +278,8 @@ pub struct InstanceStatus {
 pub enum DisplayMode {
     Shell,
     Direct,
+    /// No host window: the compositor renders offscreen and input is ADB-only.
+    Headless,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -686,6 +688,16 @@ mod tests {
         let text = toml_like(&cfg);
         assert!(text.contains("schema_version = 1"));
         assert!(text.contains("scale = \"stretch\""));
+    }
+
+    #[test]
+    fn headless_display_mode_round_trips_through_json() {
+        let value = serde_json::to_value(DisplayMode::Headless).unwrap();
+        assert_eq!(value, serde_json::json!("headless"));
+        assert_eq!(
+            serde_json::from_value::<DisplayMode>(value).unwrap(),
+            DisplayMode::Headless
+        );
     }
 
     #[test]

@@ -196,7 +196,7 @@ impl DmabufHandler for Shell {
         dmabuf: Dmabuf,
         notifier: ImportNotifier,
     ) {
-        match self.backend.renderer().import_dmabuf(&dmabuf, None) {
+        match self.graphics.renderer().import_dmabuf(&dmabuf, None) {
             Ok(_) => {
                 let _ = notifier.successful::<Self>();
             }

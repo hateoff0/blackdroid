@@ -141,7 +141,7 @@ impl Shell {
     }
 
     fn handle_pointer_motion(&mut self, event: impl AbsolutePositionEvent<WinitInput>) {
-        let host_size = self.backend.window_size();
+        let host_size = self.graphics.host_size();
         let host = Point::<f64, Physical>::from((
             event.x_transformed(host_size.w),
             event.y_transformed(host_size.h),
@@ -359,7 +359,7 @@ impl Shell {
         let serial = SERIAL_COUNTER.next_serial();
         let slot = event.slot();
         let time = event.time_msec();
-        let host_size = self.backend.window_size();
+        let host_size = self.graphics.host_size();
         let host = Point::<f64, Physical>::from((
             event.x_transformed(host_size.w),
             event.y_transformed(host_size.h),
@@ -391,7 +391,7 @@ impl Shell {
     ) {
         let slot = event.slot();
         let time = event.time_msec();
-        let host_size = self.backend.window_size();
+        let host_size = self.graphics.host_size();
         let host = Point::<f64, Physical>::from((
             event.x_transformed(host_size.w),
             event.y_transformed(host_size.h),
@@ -456,7 +456,9 @@ impl Shell {
         if wanted == self.pointer_locked {
             return;
         }
-        let window = self.backend.window();
+        let Some(window) = self.graphics.window() else {
+            return;
+        };
         if wanted {
             match window.set_cursor_grab(smithay::reexports::winit::window::CursorGrabMode::Locked)
             {

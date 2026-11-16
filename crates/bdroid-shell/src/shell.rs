@@ -10,6 +10,7 @@
 //! upstream examples, because the workspace forbids `unsafe`.
 
 mod gamepad;
+mod graphics;
 mod handlers;
 mod input;
 mod keymap;
@@ -31,7 +32,7 @@ use bdroid_core::keymap::KeymapProfile;
 use smithay::{
     backend::{
         renderer::{ImportDma, ImportMemWl, damage::OutputDamageTracker, gles::GlesRenderer},
-        winit::{self, WinitEvent, WinitGraphicsBackend},
+        winit::{self, WinitEvent},
     },
     desktop::{PopupManager, Space, Window},
     input::{Seat, SeatState, keyboard::XkbConfig, pointer::CursorImageStatus},
@@ -65,6 +66,7 @@ use crate::{
 };
 
 use gamepad::GamepadSource;
+use graphics::Graphics;
 use keymap::Keymap;
 use pointer::PointerClient;
 use reload::KeymapSource;
@@ -86,7 +88,7 @@ pub struct Shell {
     running: bool,
     start_time: Instant,
 
-    backend: WinitGraphicsBackend<GlesRenderer>,
+    graphics: Graphics,
 
     /// The fixed output advertised to the guest.
     guest_output: Output,
@@ -125,43 +127,41 @@ pub struct Shell {
 }
 
 impl Shell {
-    pub fn new(
+    fn new(
         event_loop: &mut EventLoop<Self>,
         display: Rc<RefCell<Display<Self>>>,
         args: Args,
-        mut backend: WinitGraphicsBackend<GlesRenderer>,
+        mut graphics: Graphics,
     ) -> anyhow::Result<Self> {
-        if args.width <= 0 || args.height <= 0 {
-            bail!("width and height must be positive");
-        }
-        if args.refresh == 0 || args.refresh > 1000 {
-            bail!("refresh must be between 1 and 1000 Hz");
-        }
-
+        let headless = graphics.is_headless();
         let display_handle = display.borrow().handle();
         let guest_size: Size<i32, Logical> = (args.width, args.height).into();
         let refresh_mhz = (args.refresh as i32) * 1000;
         let scale_mode = ScaleMode::from(args.scale);
-        if let Some(path) = &args.keymap
-            && !path.is_file()
-        {
-            bail!("cannot load keymap {}: not found", path.display());
-        }
-        let keymap = match &args.keymap {
-            Some(path) => {
-                let profile = KeymapProfile::load(path)
-                    .with_context(|| format!("cannot load keymap {}", path.display()))?;
-                for diagnostic in profile.diagnostics() {
-                    warn!(%diagnostic, "keymap");
-                }
-                info!(
-                    mappings = profile.mappings.len(),
-                    path = %path.display(),
-                    "keymap loaded"
-                );
-                Some(Keymap::new(profile, (args.width, args.height)))
+        let keymap = if headless {
+            None
+        } else {
+            if let Some(path) = &args.keymap
+                && !path.is_file()
+            {
+                bail!("cannot load keymap {}: not found", path.display());
             }
-            None => None,
+            match &args.keymap {
+                Some(path) => {
+                    let profile = KeymapProfile::load(path)
+                        .with_context(|| format!("cannot load keymap {}", path.display()))?;
+                    for diagnostic in profile.diagnostics() {
+                        warn!(%diagnostic, "keymap");
+                    }
+                    info!(
+                        mappings = profile.mappings.len(),
+                        path = %path.display(),
+                        "keymap loaded"
+                    );
+                    Some(Keymap::new(profile, (args.width, args.height)))
+                }
+                None => None,
+            }
         };
         let gamepad = keymap
             .as_ref()
@@ -169,23 +169,27 @@ impl Shell {
             .map(|_| GamepadSource::start());
         let mouse_profile = keymap.as_ref().is_some_and(|keymap| keymap.has_mouse_fps());
         let pointer_socket = args.pointer_socket.clone();
-        let pointer = match (&pointer_socket, mouse_profile) {
-            (Some(path), true) => Some(PointerClient::connect(path).with_context(|| {
-                format!(
-                    "cannot connect to the POINTER input socket {}",
-                    path.display()
-                )
-            })?),
-            (None, true) => {
-                bail!("the keymap uses pointer = \"mouse\" but --pointer-socket is missing")
+        let pointer = if headless {
+            None
+        } else {
+            match (&pointer_socket, mouse_profile) {
+                (Some(path), true) => Some(PointerClient::connect(path).with_context(|| {
+                    format!(
+                        "cannot connect to the POINTER input socket {}",
+                        path.display()
+                    )
+                })?),
+                (None, true) => {
+                    bail!("the keymap uses pointer = \"mouse\" but --pointer-socket is missing")
+                }
+                _ => None,
             }
-            _ => None,
         };
 
         let compositor_state = CompositorState::new::<Self>(&display_handle);
         let xdg_shell_state = XdgShellState::new::<Self>(&display_handle);
         let mut shm_state = ShmState::new::<Self>(&display_handle, vec![]);
-        shm_state.update_formats(backend.renderer().shm_formats());
+        shm_state.update_formats(graphics.renderer().shm_formats());
         let output_manager_state =
             smithay::wayland::output::OutputManagerState::new_with_xdg_output::<Self>(
                 &display_handle,
@@ -222,7 +226,7 @@ impl Shell {
         );
         guest_output.set_preferred(guest_mode);
 
-        let host_size = backend.window_size();
+        let host_size = graphics.host_size();
         let host_mode = Mode {
             size: host_size,
             refresh: refresh_mhz,
@@ -238,10 +242,11 @@ impl Shell {
         );
         // Winit's EGL surface is presented with the opposite vertical origin, so the
         // damage tracker must render the host frame through a 180-degree flip. This
-        // matches the winit backend in Smithay's `anvil` example.
+        // matches the winit backend in Smithay's `anvil` example. The offscreen
+        // target has no such flip.
         host_output.change_current_state(
             Some(host_mode),
-            Some(Transform::Flipped180),
+            Some(graphics.host_transform()),
             Some(OutputScale::Integer(1)),
             Some(Point::from((0, 0))),
         );
@@ -249,7 +254,7 @@ impl Shell {
         let damage_tracker = OutputDamageTracker::from_output(&host_output);
 
         let (dmabuf_state, dmabuf_global) =
-            Self::create_dmabuf_global(&display_handle, &mut backend);
+            Self::create_dmabuf_global(&display_handle, &mut graphics);
 
         let socket = ListeningSocketSource::with_name(&args.socket)
             .map_err(|err| anyhow!("cannot bind Wayland socket {:?}: {err}", args.socket))?;
@@ -302,7 +307,7 @@ impl Shell {
             loop_signal,
             running: true,
             start_time: Instant::now(),
-            backend,
+            graphics,
             guest_output,
             host_output,
             damage_tracker,
@@ -325,13 +330,15 @@ impl Shell {
             pointer_location: Point::from((0.0, 0.0)),
             cursor_status: CursorImageStatus::default_named(),
             keymap,
-            keymap_reload: (args.keymap.is_some() || args.profiles.is_some()).then(|| {
-                KeymapSource::new(
-                    args.keymap.clone(),
-                    args.profiles.clone(),
-                    args.foreground.clone(),
-                )
-            }),
+            keymap_reload: (!headless && (args.keymap.is_some() || args.profiles.is_some())).then(
+                || {
+                    KeymapSource::new(
+                        args.keymap.clone(),
+                        args.profiles.clone(),
+                        args.foreground.clone(),
+                    )
+                },
+            ),
             gamepad,
             pointer,
             pointer_socket,
@@ -343,11 +350,11 @@ impl Shell {
 
     fn create_dmabuf_global(
         display_handle: &DisplayHandle,
-        backend: &mut WinitGraphicsBackend<GlesRenderer>,
+        graphics: &mut Graphics,
     ) -> (DmabufState, DmabufGlobal) {
         let mut state = DmabufState::new();
         let global =
-            state.create_global::<Self>(display_handle, backend.renderer().dmabuf_formats());
+            state.create_global::<Self>(display_handle, graphics.renderer().dmabuf_formats());
         (state, global)
     }
 
@@ -388,7 +395,7 @@ impl Shell {
         };
         self.host_output.change_current_state(
             Some(mode),
-            Some(Transform::Flipped180),
+            Some(self.graphics.host_transform()),
             Some(OutputScale::Integer(1)),
             Some(Point::from((0, 0))),
         );
@@ -398,7 +405,9 @@ impl Shell {
     }
 
     fn toggle_fullscreen(&mut self) {
-        let window = self.backend.window();
+        let Some(window) = self.graphics.window() else {
+            return;
+        };
         if window.fullscreen().is_some() {
             window.set_fullscreen(None);
         } else {
@@ -408,26 +417,40 @@ impl Shell {
 }
 
 pub fn run(args: Args) -> anyhow::Result<()> {
+    if args.width <= 0 || args.height <= 0 {
+        bail!("width and height must be positive");
+    }
+    if args.refresh == 0 || args.refresh > 1000 {
+        bail!("refresh must be between 1 and 1000 Hz");
+    }
+
     let mut event_loop =
         EventLoop::<Shell>::try_new().context("cannot create the shell event loop")?;
     let display = Rc::new(RefCell::new(
         Display::new().context("cannot create the Wayland display")?,
     ));
 
-    let attributes = WindowAttributes::default()
-        .with_title(args.title.clone())
-        .with_inner_size(LogicalSize::new(
-            f64::from(args.width.max(1)),
-            f64::from(args.height.max(1)),
-        ));
-    let (backend, winit) = winit::init_from_attributes::<GlesRenderer>(attributes)
-        .map_err(|err| anyhow!("cannot create the host window: {err:?}"))?;
+    let (graphics, event_source) = if args.headless {
+        (Graphics::headless(args.width, args.height)?, None)
+    } else {
+        let attributes = WindowAttributes::default()
+            .with_title(args.title.clone())
+            .with_inner_size(LogicalSize::new(
+                f64::from(args.width),
+                f64::from(args.height),
+            ));
+        let (backend, source) = winit::init_from_attributes::<GlesRenderer>(attributes)
+            .map_err(|err| anyhow!("cannot create the host window: {err:?}"))?;
+        (Graphics::Window(Box::new(backend)), Some(source))
+    };
 
-    let mut shell = Shell::new(&mut event_loop, display, args, backend)?;
-    event_loop
-        .handle()
-        .insert_source(winit, |event, _, shell| shell.handle_winit_event(event))
-        .map_err(|err| anyhow!("cannot watch the host window: {err:?}"))?;
+    let mut shell = Shell::new(&mut event_loop, display, args, graphics)?;
+    if let Some(source) = event_source {
+        event_loop
+            .handle()
+            .insert_source(source, |event, _, shell| shell.handle_winit_event(event))
+            .map_err(|err| anyhow!("cannot watch the host window: {err:?}"))?;
+    }
     let frame_budget = Duration::from_secs_f64(1.0 / f64::from(shell.refresh.max(1)));
 
     while shell.running {

@@ -38,7 +38,8 @@ it is only a behavioural reference for direction pads.
 - The daemon parses the fallback before spawning the shell, so a broken fallback fails
   `session start` with a `Precondition` error instead of a dead window. A broken per-app
   profile does not block startup; selecting it logs a warning and keeps the current profile.
-- `display.mode=direct` never starts the shell, so keymaps apply to `shell` mode only.
+- `display.mode=direct` never starts the shell and `display.mode=headless` starts it without
+  host input, so keymaps apply to `shell` mode only.
 
 ## Per-app selection
 
