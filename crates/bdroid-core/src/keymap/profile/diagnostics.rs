@@ -118,6 +118,47 @@ impl KeymapProfile {
                     }
                 }
                 Mapping::Fire(m) => check_binding(&mut active, &mut messages, &m.bind),
+                Mapping::MouseCastSpell(m) => {
+                    check_binding(&mut active, &mut messages, &m.bind);
+                    if m.cast_radius <= 0.0 {
+                        messages.push("mouse cast cast_radius must be positive".to_owned());
+                    }
+                    if m.drag_radius < 0.0 {
+                        messages.push("mouse cast drag_radius must be 0 or greater".to_owned());
+                    }
+                    if m.horizontal_scale_factor <= 0.0 || m.vertical_scale_factor <= 0.0 {
+                        messages.push("mouse cast scale factors must be positive".to_owned());
+                    }
+                }
+                Mapping::PadCastSpell(m) => {
+                    check_binding(&mut active, &mut messages, &m.bind);
+                    if m.drag_radius < 0.0 {
+                        messages.push("pad cast drag_radius must be 0 or greater".to_owned());
+                    }
+                    match &m.pad_bind {
+                        DirectionBinding::Button {
+                            up,
+                            down,
+                            left,
+                            right,
+                        } => {
+                            if [up, down, left, right]
+                                .iter()
+                                .all(|binding| binding.is_empty())
+                            {
+                                messages.push("pad cast has no direction bindings".to_owned());
+                            }
+                        }
+                        DirectionBinding::JoyStick { x, y } => {
+                            for axis in [x, y] {
+                                if !is_gamepad_axis(axis) {
+                                    messages.push(format!("unknown gamepad axis `{axis}`"));
+                                }
+                            }
+                        }
+                    }
+                }
+                Mapping::CancelCast(m) => check_binding(&mut active, &mut messages, &m.bind),
                 Mapping::Fps(m) => {
                     check_binding(&mut active, &mut messages, &m.bind);
                     if m.max_offset_x < 0.0 || m.max_offset_y < 0.0 {

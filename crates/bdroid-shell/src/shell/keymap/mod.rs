@@ -17,8 +17,8 @@ use bdroid_core::keymap::{
 mod controllers;
 
 use controllers::{
-    apply_relative_motion, exit_fps, release_fps_pending, update_mappings, update_pads,
-    update_repeats,
+    abort_cast as abort_active_cast, apply_relative_motion, cast_motion, exit_fps,
+    release_fps_pending, tick_cast, update_mappings, update_pads, update_repeats,
 };
 
 /// One synthesized touch event, in guest logical coordinates.
@@ -64,6 +64,22 @@ impl Keymap {
                         extend(&mut bound, boost);
                     }
                 }
+                Mapping::MouseCastSpell(m) => extend(&mut bound, &m.bind),
+                Mapping::PadCastSpell(m) => {
+                    extend(&mut bound, &m.bind);
+                    if let DirectionBinding::Button {
+                        up,
+                        down,
+                        left,
+                        right,
+                    } = &m.pad_bind
+                    {
+                        for binding in [up, down, left, right] {
+                            extend(&mut bound, binding);
+                        }
+                    }
+                }
+                Mapping::CancelCast(m) => extend(&mut bound, &m.bind),
                 Mapping::Unsupported { .. } => {}
             }
         }
@@ -89,6 +105,8 @@ impl Keymap {
                 axes: HashMap::new(),
                 fps: None,
                 mouse,
+                cast: None,
+                pads_dirty: false,
                 seq: 0,
                 out: Vec::new(),
             },
@@ -211,9 +229,24 @@ impl Keymap {
         self.state.emit(TouchCommand::Up { slot });
     }
 
-    /// True while an FPS mapping is active and the host pointer should be locked.
+    /// True while an FPS mapping or a captured cast owns the host pointer.
     pub fn wants_pointer_lock(&self) -> bool {
         self.state.fps.is_some()
+            || self
+                .state
+                .cast
+                .as_ref()
+                .is_some_and(CastState::captures_pointer)
+    }
+
+    /// True while a directional cast is held, including its cancel animation.
+    pub fn cast_active(&self) -> bool {
+        self.state.cast.is_some()
+    }
+
+    /// Drop the active cast without waiting for its release mode.
+    pub fn abort_cast(&mut self) {
+        abort_active_cast(&mut self.state);
     }
 
     pub fn fps_pointer(&self) -> Option<FpsPointer> {
@@ -251,7 +284,14 @@ impl Keymap {
 
     /// Feed relative pointer motion while the cursor is locked.
     pub fn relative_motion(&mut self, delta_x: f64, delta_y: f64, now: Instant) {
+        // The host cursor is hidden while captured, so keep a virtual cursor for
+        // a cast that starts in the middle of FPS look.
+        if self.wants_pointer_lock() {
+            self.state.pointer.0 += delta_x;
+            self.state.pointer.1 += delta_y;
+        }
         apply_relative_motion(&mut self.state, &self.scale, delta_x, delta_y, now);
+        cast_motion(&mut self.state, delta_x, delta_y);
     }
 
     /// Advance timed controllers and return everything that is due.
@@ -259,6 +299,13 @@ impl Keymap {
         release_fps_pending(&mut self.state, now);
         update_repeats(&mut self.state, now);
         update_pads(&mut self.state, now);
+        tick_cast(&mut self.state, now);
+        if self.state.pads_dirty {
+            // A blocking pad cast ended; restart any direction pad whose
+            // buttons are still held without waiting for a new input edge.
+            self.state.pads_dirty = false;
+            update_mappings(&self.profile, &self.scale, &mut self.state, now);
+        }
         self.state.flush(now);
     }
 
@@ -277,6 +324,8 @@ impl Keymap {
         self.state.holds.clear();
         self.state.axes.clear();
         self.state.fps = None;
+        self.state.cast = None;
+        self.state.pads_dirty = false;
         if let Some(mouse) = self.state.mouse.as_mut() {
             mouse.down = false;
         }
@@ -339,6 +388,10 @@ struct State {
     axes: HashMap<String, f64>,
     fps: Option<FpsState>,
     mouse: Option<MouseTouchState>,
+    cast: Option<CastState>,
+    /// A blocking pad cast ended; direction pads must be re-evaluated even
+    /// without a new input event.
+    pads_dirty: bool,
     seq: u64,
     out: Vec<TouchCommand>,
 }
@@ -348,6 +401,71 @@ struct MouseTouchState {
     slot: u32,
     position: (f64, f64),
     down: bool,
+}
+
+/// One active directional cast. Only one cast exists at a time.
+struct CastState {
+    index: usize,
+    slot: u32,
+    position: (f64, f64),
+    center: (f64, f64),
+    cast_pos: (f64, f64),
+    /// Virtual pointer position while the host cursor is captured.
+    cursor: (f64, f64),
+    drag_radius: f64,
+    cast_radius: f64,
+    horizontal_scale: f64,
+    vertical_scale: f64,
+    release: CastRelease,
+    no_direction: bool,
+    mouse: bool,
+    blocks_pads: bool,
+    phase: CastPhase,
+    /// A cancel request arrived during the initial swipe.
+    pending_cancel: Option<(f64, f64)>,
+    pad: Option<DirectionBinding>,
+    width: f64,
+    height: f64,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CastRelease {
+    Press,
+    Release,
+    SecondPress,
+}
+
+#[derive(Clone, Copy)]
+enum CastPhase {
+    Initial {
+        from: (f64, f64),
+        to: (f64, f64),
+        started: Instant,
+        duration: Duration,
+    },
+    Held,
+    Cancel {
+        from: (f64, f64),
+        to: (f64, f64),
+        started: Instant,
+        duration: Duration,
+    },
+}
+
+impl CastState {
+    /// The host pointer must stay locked while the cast follows relative motion.
+    /// Cancelling releases the cursor before the cancel animation finishes.
+    fn captures_pointer(&self) -> bool {
+        self.mouse
+            && !self.no_direction
+            && self.release != CastRelease::Press
+            && self.pending_cancel.is_none()
+            && !self.canceling()
+    }
+
+    fn canceling(&self) -> bool {
+        matches!(self.phase, CastPhase::Cancel { .. })
+    }
 }
 
 impl State {

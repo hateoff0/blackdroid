@@ -19,7 +19,7 @@
 | Translators | default `none`; on-demand libndk/libhoudini or local source; props in `waydroid.cfg` **and** `waydroid_base.prop`; verify ABI; remove | rootd + daemon + CLI |
 | Runtime registry | admin install/remove with hashes/atomic staging, list, per-instance `use`/`rollback` | rootd + daemon + CLI |
 | Images | official OTA catalog/list/download, `--base-url` mirror or `file://` offline tree, local/URL bundle install, remove, per-instance view/`images_path`, runtime-requirement checks | rootd + daemon + CLI |
-| Shell | per-instance Smithay compositor (`display.mode=shell`), fixed guest output, `stretch|fit|native`, resize, F11, pointer/keyboard input, scrcpy-mask controllers injected as `wl_touch`, per-app profiles selected by the foreground package, opt-in mouse-as-touch, FPS mouse-look with pointer lock (touch with per-mapping acceleration and a per-frame delta cap, or opt-in native relative pointer), gamepad input through evdev (`G-*`, `JoyStick`, hotplug, no grab), socket handoff and daemon supervision; title `blackdroid (<name>)` | `bdroid-shell` + `bdroidd` |
+| Shell | per-instance Smithay compositor (`display.mode=shell`), fixed guest output, `stretch|fit|native`, resize, F11, pointer/keyboard input, scrcpy-mask controllers injected as `wl_touch`, per-app profiles selected by the foreground package, opt-in mouse-as-touch, mouse and pad cast spells, FPS mouse-look with pointer lock (touch with per-mapping acceleration and a per-frame delta cap, or opt-in native relative pointer), gamepad input through evdev (`G-*`, `JoyStick`, hotplug, no grab), socket handoff and daemon supervision; title `blackdroid (<name>)` | `bdroid-shell` + `bdroidd` |
 | Logging | rootd phase log, per-instance `init.log`, daemon/session log rotation at 8 MiB | rootd + daemon |
 
 ## Live evidence
@@ -83,6 +83,18 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
   while active. Unit tests cover the parser, slot choice, diagnostics, press/drag/release,
   release/reset and the plain-profile case. A live touch-only app is still the acceptance
   gate.
+- Cast spells are implemented as the three scrcpy-mask types (ADR-0030). `MouseCastSpell`
+  opens a touch at `position`, swipes to a target derived from the cursor offset around
+  `center` (`horizontal_scale_factor`/`vertical_scale_factor`, `cast_radius`, `drag_radius`)
+  and follows relative mouse motion while held; `OnPress` releases after the initial swipe,
+  `OnRelease` on key-up, `OnSecondPress` on the next press. `PadCastSpell` aims the same touch
+  with four buttons or a `JoyStick` and can block direction pads for the duration.
+  `CancelCast` swipes to its position, nudges ten times and lifts. One cast is active at a
+  time; the pointer is captured outside FPS and released on cancel or Escape; focus loss and
+  reload lift it. Randomization and script hooks are parsed but not executed. Unit tests
+  cover parsing and diagnostics, mouse aim and radius clamping, the initial swipe, all
+  release modes, pad axes, blocking pads, cancel timing, Escape/abort, replacement and
+  `release_all`. A real directional ability with visible aim is still the acceptance gate.
 
 ### 2026-11-15
 

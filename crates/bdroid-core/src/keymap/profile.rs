@@ -169,6 +169,127 @@ pub struct ObservationMapping {
     pub bind: InputBinding,
 }
 
+/// How a mouse cast ends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum MouseCastReleaseMode {
+    /// Release after the initial swipe completes.
+    OnPress,
+    /// Release when the binding is released.
+    OnRelease,
+    /// Release on a second press of the same binding.
+    OnSecondPress,
+}
+
+/// Directional ability aimed with the mouse. The binding is held while aiming;
+/// `position` is the touch that opens the ability, `center` is the screen point
+/// the cursor offset is measured from.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MouseCastSpellMapping {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub note: String,
+    pub pointer_id: u64,
+    pub position: Position,
+    pub center: Position,
+    #[serde(default = "default_scale_factor")]
+    pub horizontal_scale_factor: f32,
+    #[serde(default = "default_scale_factor")]
+    pub vertical_scale_factor: f32,
+    pub drag_radius: f32,
+    pub cast_radius: f32,
+    pub release_mode: MouseCastReleaseMode,
+    #[serde(default)]
+    pub cast_no_direction: bool,
+    #[serde(default)]
+    pub initial_duration: u64,
+    /// Parsed for compatibility; randomization is not implemented.
+    #[serde(default)]
+    pub enable_initial_swipe_randomization: bool,
+    pub bind: InputBinding,
+    /// Parsed for compatibility; randomization is not implemented.
+    #[serde(default)]
+    pub random_offset_x: f32,
+    /// Parsed for compatibility; randomization is not implemented.
+    #[serde(default)]
+    pub random_offset_y: f32,
+    /// Parsed and preserved; script hooks are not executed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub script_hooks: Option<serde_json::Value>,
+}
+
+/// How a pad cast ends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PadCastReleaseMode {
+    /// Release when the binding is released.
+    OnRelease,
+    /// Release on a second press of the same binding.
+    OnSecondPress,
+}
+
+/// Directional ability aimed with a direction pad or a stick.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PadCastSpellMapping {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub note: String,
+    pub pointer_id: u64,
+    pub position: Position,
+    pub release_mode: PadCastReleaseMode,
+    pub drag_radius: f32,
+    /// Lift active direction pads when the cast starts and keep them off until
+    /// it ends.
+    #[serde(default)]
+    pub block_direction_pad: bool,
+    pub pad_bind: DirectionBinding,
+    pub bind: InputBinding,
+    /// Parsed for compatibility; randomization is not implemented.
+    #[serde(default)]
+    pub random_offset_x: f32,
+    /// Parsed for compatibility; randomization is not implemented.
+    #[serde(default)]
+    pub random_offset_y: f32,
+    /// Parsed for compatibility; randomization is not implemented.
+    #[serde(default)]
+    pub enable_randomization: bool,
+    /// Parsed and preserved; script hooks are not executed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub script_hooks: Option<serde_json::Value>,
+}
+
+/// Cancel an active cast with a short swipe to `position`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CancelCastMapping {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub note: String,
+    pub position: Position,
+    pub bind: InputBinding,
+    /// Parsed and preserved; script hooks are not executed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub script_hooks: Option<serde_json::Value>,
+}
+
+fn default_scale_factor() -> f32 {
+    1.0
+}
+
+fn direction_uses_gamepad(binding: &DirectionBinding) -> bool {
+    match binding {
+        DirectionBinding::Button {
+            up,
+            down,
+            left,
+            right,
+        } => [up, down, left, right]
+            .iter()
+            .any(|binding| binding.has_gamepad()),
+        DirectionBinding::JoyStick { .. } => true,
+    }
+}
+
 /// One entry of `mappings[]`.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Mapping {
@@ -177,6 +298,9 @@ pub enum Mapping {
     MultipleTap(MultipleTapMapping),
     Swipe(SwipeMapping),
     DirectionPad(DirectionPadMapping),
+    MouseCastSpell(MouseCastSpellMapping),
+    PadCastSpell(PadCastSpellMapping),
+    CancelCast(CancelCastMapping),
     Fire(FireMapping),
     Fps(FpsMapping),
     Observation(ObservationMapping),
@@ -196,6 +320,9 @@ impl Mapping {
             Self::MultipleTap(_) => "MultipleTap",
             Self::Swipe(_) => "Swipe",
             Self::DirectionPad(_) => "DirectionPad",
+            Self::MouseCastSpell(_) => "MouseCastSpell",
+            Self::PadCastSpell(_) => "PadCastSpell",
+            Self::CancelCast(_) => "CancelCast",
             Self::Fire(_) => "Fire",
             Self::Fps(_) => "Fps",
             Self::Observation(_) => "Observation",
@@ -211,6 +338,8 @@ impl Mapping {
             Self::MultipleTap(m) => vec![m.pointer_id],
             Self::Swipe(m) => vec![m.pointer_id],
             Self::DirectionPad(m) => vec![m.pointer_id],
+            Self::MouseCastSpell(m) => vec![m.pointer_id],
+            Self::PadCastSpell(m) => vec![m.pointer_id],
             Self::Fire(m) => vec![m.pointer_id],
             Self::Observation(m) => vec![m.pointer_id],
             Self::Fps(m) => {
@@ -226,7 +355,7 @@ impl Mapping {
                 }
                 ids
             }
-            Self::Unsupported { .. } => Vec::new(),
+            Self::CancelCast(_) | Self::Unsupported { .. } => Vec::new(),
         }
     }
 
@@ -237,6 +366,9 @@ impl Mapping {
             Self::MultipleTap(m) => Some(&m.id),
             Self::Swipe(m) => Some(&m.id),
             Self::DirectionPad(m) => Some(&m.id),
+            Self::MouseCastSpell(m) => Some(&m.id),
+            Self::PadCastSpell(m) => Some(&m.id),
+            Self::CancelCast(m) => Some(&m.id),
             Self::Fire(m) => Some(&m.id),
             Self::Fps(m) => Some(&m.id),
             Self::Observation(m) => Some(&m.id),
@@ -252,6 +384,9 @@ impl Mapping {
             Self::MultipleTap(m) => m.items.iter().map(|item| item.position).collect(),
             Self::Swipe(m) => m.positions.clone(),
             Self::DirectionPad(m) => vec![m.position],
+            Self::MouseCastSpell(m) => vec![m.position, m.center],
+            Self::PadCastSpell(m) => vec![m.position],
+            Self::CancelCast(m) => vec![m.position],
             Self::Fire(m) => vec![m.position],
             Self::Fps(m) => {
                 let mut positions = vec![m.position];
@@ -269,12 +404,15 @@ impl Mapping {
     }
 }
 
-const MAPPING_TYPES: [&str; 8] = [
+const MAPPING_TYPES: [&str; 11] = [
     "SingleTap",
     "RepeatTap",
     "MultipleTap",
     "Swipe",
     "DirectionPad",
+    "MouseCastSpell",
+    "PadCastSpell",
+    "CancelCast",
     "Fire",
     "Fps",
     "Observation",
@@ -288,6 +426,9 @@ enum MappingWire {
     MultipleTap(MultipleTapMapping),
     Swipe(SwipeMapping),
     DirectionPad(DirectionPadMapping),
+    MouseCastSpell(MouseCastSpellMapping),
+    PadCastSpell(PadCastSpellMapping),
+    CancelCast(CancelCastMapping),
     Fire(FireMapping),
     Fps(FpsMapping),
     Observation(ObservationMapping),
@@ -301,6 +442,9 @@ enum MappingRef<'a> {
     MultipleTap(&'a MultipleTapMapping),
     Swipe(&'a SwipeMapping),
     DirectionPad(&'a DirectionPadMapping),
+    MouseCastSpell(&'a MouseCastSpellMapping),
+    PadCastSpell(&'a PadCastSpellMapping),
+    CancelCast(&'a CancelCastMapping),
     Fire(&'a FireMapping),
     Fps(&'a FpsMapping),
     Observation(&'a ObservationMapping),
@@ -335,6 +479,9 @@ impl<'de> Deserialize<'de> for Mapping {
             MappingWire::MultipleTap(m) => Self::MultipleTap(m),
             MappingWire::Swipe(m) => Self::Swipe(m),
             MappingWire::DirectionPad(m) => Self::DirectionPad(m),
+            MappingWire::MouseCastSpell(m) => Self::MouseCastSpell(m),
+            MappingWire::PadCastSpell(m) => Self::PadCastSpell(m),
+            MappingWire::CancelCast(m) => Self::CancelCast(m),
             MappingWire::Fire(m) => Self::Fire(m),
             MappingWire::Fps(m) => Self::Fps(m),
             MappingWire::Observation(m) => Self::Observation(m),
@@ -353,6 +500,9 @@ impl Serialize for Mapping {
             Self::MultipleTap(m) => MappingRef::MultipleTap(m).serialize(serializer),
             Self::Swipe(m) => MappingRef::Swipe(m).serialize(serializer),
             Self::DirectionPad(m) => MappingRef::DirectionPad(m).serialize(serializer),
+            Self::MouseCastSpell(m) => MappingRef::MouseCastSpell(m).serialize(serializer),
+            Self::PadCastSpell(m) => MappingRef::PadCastSpell(m).serialize(serializer),
+            Self::CancelCast(m) => MappingRef::CancelCast(m).serialize(serializer),
             Self::Fire(m) => MappingRef::Fire(m).serialize(serializer),
             Self::Fps(m) => MappingRef::Fps(m).serialize(serializer),
             Self::Observation(m) => MappingRef::Observation(m).serialize(serializer),
@@ -390,20 +540,13 @@ impl KeymapProfile {
             Mapping::RepeatTap(m) => m.bind.has_gamepad(),
             Mapping::MultipleTap(m) => m.bind.has_gamepad(),
             Mapping::Swipe(m) => m.bind.has_gamepad(),
+            Mapping::MouseCastSpell(m) => m.bind.has_gamepad(),
+            Mapping::PadCastSpell(m) => m.bind.has_gamepad() || direction_uses_gamepad(&m.pad_bind),
+            Mapping::CancelCast(m) => m.bind.has_gamepad(),
             Mapping::Fire(m) => m.bind.has_gamepad(),
             Mapping::Fps(m) => m.bind.has_gamepad(),
             Mapping::Observation(m) => m.bind.has_gamepad(),
-            Mapping::DirectionPad(m) => match &m.bind {
-                DirectionBinding::Button {
-                    up,
-                    down,
-                    left,
-                    right,
-                } => [up, down, left, right]
-                    .iter()
-                    .any(|binding| binding.has_gamepad()),
-                DirectionBinding::JoyStick { .. } => true,
-            },
+            Mapping::DirectionPad(m) => direction_uses_gamepad(&m.bind),
             Mapping::Unsupported { .. } => false,
         })
     }

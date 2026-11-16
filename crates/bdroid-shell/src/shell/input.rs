@@ -37,7 +37,7 @@ use super::{
 
 /// Linux evdev code for F11, reserved for the host window.
 const KEY_F11: u32 = 87;
-/// Linux evdev code for Escape, used to leave FPS mouse-look mode.
+/// Linux evdev code for Escape, used to leave FPS look or cancel a cast.
 const KEY_ESC: u32 = 1;
 /// Linux evdev code for the left mouse button.
 const BTN_LEFT: u32 = 0x110;
@@ -90,20 +90,27 @@ impl Shell {
             let fps = self
                 .keymap
                 .as_ref()
-                .is_some_and(|keymap| keymap.wants_pointer_lock());
+                .is_some_and(|keymap| keymap.fps_pointer().is_some());
+            let cast = self
+                .keymap
+                .as_ref()
+                .is_some_and(|keymap| keymap.cast_active());
             let mouse_touch = self
                 .keymap
                 .as_ref()
                 .is_some_and(|keymap| keymap.mouse_touch_down());
-            if fps || mouse_touch {
+            if fps || cast || mouse_touch {
                 self.pending_motion = (0.0, 0.0);
-                if fps {
-                    if let Some(pointer) = self.pointer.as_mut() {
-                        pointer.release_buttons();
-                    }
-                    if let Some(keymap) = self.keymap.as_mut() {
-                        keymap.exit_fps();
-                    }
+                if (fps || cast)
+                    && let Some(pointer) = self.pointer.as_mut()
+                {
+                    pointer.release_buttons();
+                }
+                if fps && let Some(keymap) = self.keymap.as_mut() {
+                    keymap.exit_fps();
+                }
+                if cast && let Some(keymap) = self.keymap.as_mut() {
+                    keymap.abort_cast();
                 }
                 if mouse_touch && let Some(keymap) = self.keymap.as_mut() {
                     keymap.mouse_up();
@@ -440,7 +447,7 @@ impl Shell {
         self.sync_pointer_lock();
     }
 
-    /// Lock and hide the host pointer while an FPS mapping is active.
+    /// Lock and hide the host pointer while FPS look or a captured cast is active.
     pub(super) fn sync_pointer_lock(&mut self) {
         let wanted = self
             .keymap
@@ -456,7 +463,7 @@ impl Shell {
                 Ok(()) => {
                     window.set_cursor_visible(false);
                     self.pointer_locked = true;
-                    tracing::info!("pointer locked for fps mode");
+                    tracing::info!("pointer locked for fps look or a cast");
                 }
                 Err(error) => {
                     self.pointer_locked = false;

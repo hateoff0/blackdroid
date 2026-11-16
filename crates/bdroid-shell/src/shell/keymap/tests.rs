@@ -926,3 +926,310 @@ fn mouse_as_touch_is_off_for_a_plain_profile() {
     keymap.mouse_down();
     assert!(keymap.drain().is_empty());
 }
+
+#[test]
+fn mouse_cast_follows_relative_motion_and_releases_on_key_up() {
+    let mut keymap = engine(
+        r#"{"type": "MouseCastSpell", "pointer_id": 4,
+            "position": {"x": 100, "y": 100}, "center": {"x": 640, "y": 360},
+            "horizontal_scale_factor": 1.0, "vertical_scale_factor": 1.0,
+            "drag_radius": 100.0, "cast_radius": 100.0,
+            "release_mode": "OnRelease", "initial_duration": 0,
+            "bind": ["KeyQ"]}"#,
+    );
+    let start = Instant::now();
+    keymap.pointer_motion((640.0, 360.0));
+    keymap.press(key("KeyQ"), start);
+    assert_eq!(keymap.drain(), vec![down(4, (100.0, 100.0))]);
+    assert!(keymap.cast_active());
+    assert!(keymap.wants_pointer_lock());
+
+    keymap.relative_motion(50.0, 0.0, start);
+    assert_eq!(keymap.drain(), vec![motion(4, (150.0, 100.0))]);
+    keymap.relative_motion(100.0, 0.0, start);
+    assert_eq!(keymap.drain(), vec![motion(4, (200.0, 100.0))]);
+
+    keymap.release(key("KeyQ"), start);
+    assert_eq!(keymap.drain(), vec![up(4)]);
+    assert!(!keymap.cast_active());
+    assert!(!keymap.wants_pointer_lock());
+}
+
+#[test]
+fn mouse_cast_initial_swipe_moves_to_the_aim_point() {
+    let mut keymap = engine(
+        r#"{"type": "MouseCastSpell", "pointer_id": 4,
+            "position": {"x": 100, "y": 100}, "center": {"x": 640, "y": 360},
+            "horizontal_scale_factor": 1.0, "vertical_scale_factor": 1.0,
+            "drag_radius": 100.0, "cast_radius": 100.0,
+            "release_mode": "OnRelease", "initial_duration": 100,
+            "bind": ["KeyQ"]}"#,
+    );
+    let start = Instant::now();
+    keymap.pointer_motion((690.0, 360.0));
+    keymap.press(key("KeyQ"), start);
+    assert_eq!(keymap.drain(), vec![down(4, (100.0, 100.0))]);
+
+    keymap.tick(start + ms(50));
+    assert_eq!(keymap.drain(), vec![motion(4, (125.0, 100.0))]);
+    keymap.tick(start + ms(100));
+    assert_eq!(keymap.drain(), vec![motion(4, (150.0, 100.0))]);
+    assert!(keymap.cast_active());
+
+    keymap.relative_motion(50.0, 0.0, start + ms(101));
+    assert_eq!(keymap.drain(), vec![motion(4, (200.0, 100.0))]);
+    keymap.release(key("KeyQ"), start + ms(102));
+    assert_eq!(keymap.drain(), vec![up(4)]);
+}
+
+#[test]
+fn mouse_cast_on_press_releases_after_the_initial_swipe() {
+    let mut keymap = engine(
+        r#"{"type": "MouseCastSpell", "pointer_id": 4,
+            "position": {"x": 100, "y": 100}, "center": {"x": 640, "y": 360},
+            "horizontal_scale_factor": 1.0, "vertical_scale_factor": 1.0,
+            "drag_radius": 100.0, "cast_radius": 100.0,
+            "release_mode": "OnPress", "initial_duration": 100,
+            "bind": ["KeyQ"]}"#,
+    );
+    let start = Instant::now();
+    keymap.pointer_motion((690.0, 360.0));
+    keymap.press(key("KeyQ"), start);
+    assert_eq!(keymap.drain(), vec![down(4, (100.0, 100.0))]);
+    assert!(!keymap.wants_pointer_lock());
+
+    keymap.tick(start + ms(100));
+    assert_eq!(keymap.drain(), vec![motion(4, (150.0, 100.0)), up(4)]);
+    assert!(!keymap.cast_active());
+    keymap.release(key("KeyQ"), start + ms(101));
+    assert!(keymap.drain().is_empty());
+}
+
+#[test]
+fn mouse_cast_without_direction_stays_at_its_position() {
+    let mut keymap = engine(
+        r#"{"type": "MouseCastSpell", "pointer_id": 4,
+            "position": {"x": 100, "y": 100}, "center": {"x": 640, "y": 360},
+            "horizontal_scale_factor": 1.0, "vertical_scale_factor": 1.0,
+            "drag_radius": 100.0, "cast_radius": 100.0,
+            "release_mode": "OnRelease", "cast_no_direction": true,
+            "initial_duration": 0, "bind": ["KeyQ"]}"#,
+    );
+    let start = Instant::now();
+    keymap.pointer_motion((690.0, 360.0));
+    keymap.press(key("KeyQ"), start);
+    assert_eq!(keymap.drain(), vec![down(4, (100.0, 100.0))]);
+    assert!(!keymap.wants_pointer_lock());
+    keymap.relative_motion(100.0, 0.0, start);
+    assert!(keymap.drain().is_empty());
+    keymap.release(key("KeyQ"), start);
+    assert_eq!(keymap.drain(), vec![up(4)]);
+}
+
+#[test]
+fn mouse_cast_on_second_press_ignores_the_first_release() {
+    let mut keymap = engine(
+        r#"{"type": "MouseCastSpell", "pointer_id": 4,
+            "position": {"x": 100, "y": 100}, "center": {"x": 640, "y": 360},
+            "horizontal_scale_factor": 1.0, "vertical_scale_factor": 1.0,
+            "drag_radius": 100.0, "cast_radius": 100.0,
+            "release_mode": "OnSecondPress", "initial_duration": 0,
+            "bind": ["KeyQ"]}"#,
+    );
+    let start = Instant::now();
+    keymap.pointer_motion((640.0, 360.0));
+    keymap.press(key("KeyQ"), start);
+    assert_eq!(keymap.drain(), vec![down(4, (100.0, 100.0))]);
+    keymap.release(key("KeyQ"), start);
+    assert!(keymap.drain().is_empty());
+    assert!(keymap.cast_active());
+
+    keymap.press(key("KeyQ"), start + ms(10));
+    assert_eq!(keymap.drain(), vec![up(4)]);
+    assert!(!keymap.cast_active());
+    keymap.release(key("KeyQ"), start + ms(11));
+    assert!(keymap.drain().is_empty());
+}
+
+#[test]
+fn cancel_cast_swipes_then_nudges_before_lifting() {
+    let mut keymap = engine(
+        r#"{"type": "MouseCastSpell", "pointer_id": 4,
+            "position": {"x": 100, "y": 100}, "center": {"x": 640, "y": 360},
+            "horizontal_scale_factor": 1.0, "vertical_scale_factor": 1.0,
+            "drag_radius": 100.0, "cast_radius": 100.0,
+            "release_mode": "OnRelease", "initial_duration": 0,
+            "bind": ["KeyQ"]},
+           {"type": "CancelCast", "position": {"x": 40, "y": 40},
+            "bind": ["KeyX"]}"#,
+    );
+    let start = Instant::now();
+    keymap.pointer_motion((640.0, 360.0));
+    keymap.press(key("KeyQ"), start);
+    assert_eq!(keymap.drain(), vec![down(4, (100.0, 100.0))]);
+
+    keymap.press(key("KeyX"), start + ms(10));
+    assert!(keymap.drain().is_empty());
+    assert!(!keymap.wants_pointer_lock());
+    assert!(keymap.cast_active());
+
+    keymap.tick(start + ms(35));
+    assert_eq!(keymap.drain(), vec![motion(4, (70.0, 70.0))]);
+    keymap.tick(start + ms(60));
+    assert_eq!(keymap.drain(), vec![motion(4, (40.0, 40.0))]);
+    keymap.tick(start + ms(110));
+    assert_eq!(keymap.drain(), vec![motion(4, (90.0, 40.0)), up(4)]);
+    assert!(!keymap.cast_active());
+}
+
+#[test]
+fn abort_cast_lifts_the_active_touch_immediately() {
+    let mut keymap = engine(
+        r#"{"type": "MouseCastSpell", "pointer_id": 4,
+            "position": {"x": 100, "y": 100}, "center": {"x": 640, "y": 360},
+            "horizontal_scale_factor": 1.0, "vertical_scale_factor": 1.0,
+            "drag_radius": 100.0, "cast_radius": 100.0,
+            "release_mode": "OnRelease", "initial_duration": 0,
+            "bind": ["KeyQ"]}"#,
+    );
+    let start = Instant::now();
+    keymap.pointer_motion((640.0, 360.0));
+    keymap.press(key("KeyQ"), start);
+    keymap.drain();
+    keymap.abort_cast();
+    assert_eq!(keymap.drain(), vec![up(4)]);
+    assert!(!keymap.cast_active());
+    assert!(!keymap.wants_pointer_lock());
+    keymap.release(key("KeyQ"), start);
+    assert!(keymap.drain().is_empty());
+}
+
+#[test]
+fn pad_cast_follows_a_stick_and_releases_on_key_up() {
+    let mut keymap = engine(
+        r#"{"type": "PadCastSpell", "pointer_id": 5,
+            "position": {"x": 200, "y": 200}, "release_mode": "OnRelease",
+            "drag_radius": 100.0,
+            "pad_bind": {"type": "JoyStick", "x": "LeftStickX", "y": "LeftStickY"},
+            "bind": ["KeyE"]}"#,
+    );
+    let start = Instant::now();
+    keymap.axis("LeftStickX", 0.5, start);
+    keymap.press(key("KeyE"), start);
+    assert_eq!(
+        keymap.drain(),
+        vec![down(5, (200.0, 200.0)), motion(5, (250.0, 200.0))]
+    );
+    assert!(!keymap.wants_pointer_lock());
+
+    keymap.axis("LeftStickX", 0.0, start);
+    assert_eq!(keymap.drain(), vec![motion(5, (200.0, 200.0))]);
+    keymap.axis("LeftStickY", -1.0, start);
+    assert_eq!(keymap.drain(), vec![motion(5, (200.0, 300.0))]);
+
+    keymap.release(key("KeyE"), start);
+    assert_eq!(keymap.drain(), vec![up(5)]);
+    assert!(!keymap.cast_active());
+}
+
+#[test]
+fn blocking_pad_cast_lifts_and_restarts_direction_pads() {
+    let mut keymap = engine(
+        r#"{"type": "DirectionPad", "pointer_id": 3,
+            "position": {"x": 400, "y": 400}, "initial_duration": 0,
+            "max_offset_x": 100.0, "max_offset_y": 100.0,
+            "bind": {"type": "Button", "up": ["KeyW"], "down": ["KeyS"],
+                     "left": ["KeyA"], "right": ["KeyD"]}},
+           {"type": "PadCastSpell", "pointer_id": 5,
+            "position": {"x": 200, "y": 200}, "release_mode": "OnRelease",
+            "drag_radius": 100.0, "block_direction_pad": true,
+            "pad_bind": {"type": "JoyStick", "x": "LeftStickX", "y": "LeftStickY"},
+            "bind": ["KeyE"]}"#,
+    );
+    let start = Instant::now();
+    keymap.press(key("KeyW"), start);
+    assert_eq!(
+        keymap.drain(),
+        vec![down(3, (400.0, 400.0)), motion(3, (400.0, 300.0))]
+    );
+
+    keymap.press(key("KeyE"), start + ms(1));
+    assert_eq!(keymap.drain(), vec![up(3), down(5, (200.0, 200.0))]);
+    keymap.release(key("KeyW"), start + ms(2));
+    assert!(keymap.drain().is_empty());
+    keymap.press(key("KeyW"), start + ms(3));
+    assert!(keymap.drain().is_empty());
+
+    keymap.release(key("KeyE"), start + ms(4));
+    assert_eq!(keymap.drain(), vec![up(5)]);
+    keymap.tick(start + ms(5));
+    assert_eq!(
+        keymap.drain(),
+        vec![down(3, (400.0, 400.0)), motion(3, (400.0, 300.0))]
+    );
+    keymap.release(key("KeyW"), start + ms(6));
+    assert_eq!(keymap.drain(), vec![up(3)]);
+}
+
+#[test]
+fn starting_a_cast_lifts_the_previous_one() {
+    let mut keymap = engine(
+        r#"{"type": "MouseCastSpell", "pointer_id": 4,
+            "position": {"x": 100, "y": 100}, "center": {"x": 640, "y": 360},
+            "horizontal_scale_factor": 1.0, "vertical_scale_factor": 1.0,
+            "drag_radius": 100.0, "cast_radius": 100.0,
+            "release_mode": "OnRelease", "initial_duration": 0,
+            "bind": ["KeyQ"]},
+           {"type": "MouseCastSpell", "pointer_id": 6,
+            "position": {"x": 300, "y": 300}, "center": {"x": 640, "y": 360},
+            "horizontal_scale_factor": 1.0, "vertical_scale_factor": 1.0,
+            "drag_radius": 100.0, "cast_radius": 100.0,
+            "release_mode": "OnRelease", "initial_duration": 0,
+            "bind": ["KeyE"]}"#,
+    );
+    let start = Instant::now();
+    keymap.pointer_motion((640.0, 360.0));
+    keymap.press(key("KeyQ"), start);
+    assert_eq!(keymap.drain(), vec![down(4, (100.0, 100.0))]);
+    keymap.press(key("KeyE"), start + ms(1));
+    assert_eq!(keymap.drain(), vec![up(4), down(6, (300.0, 300.0))]);
+    keymap.release(key("KeyE"), start + ms(2));
+    assert_eq!(keymap.drain(), vec![up(6)]);
+}
+
+#[test]
+fn release_all_lifts_a_cast_and_clears_its_state() {
+    let mut keymap = engine(
+        r#"{"type": "MouseCastSpell", "pointer_id": 4,
+            "position": {"x": 100, "y": 100}, "center": {"x": 640, "y": 360},
+            "horizontal_scale_factor": 1.0, "vertical_scale_factor": 1.0,
+            "drag_radius": 100.0, "cast_radius": 100.0,
+            "release_mode": "OnRelease", "initial_duration": 0,
+            "bind": ["KeyQ"]}"#,
+    );
+    let start = Instant::now();
+    keymap.pointer_motion((640.0, 360.0));
+    keymap.press(key("KeyQ"), start);
+    keymap.drain();
+    keymap.release_all();
+    assert_eq!(keymap.drain(), vec![up(4)]);
+    assert!(!keymap.cast_active());
+    assert!(!keymap.wants_pointer_lock());
+}
+
+#[test]
+fn cast_bindings_and_pad_direction_buttons_are_intercepted() {
+    let keymap = engine(
+        r#"{"type": "PadCastSpell", "pointer_id": 5,
+            "position": {"x": 200, "y": 200}, "release_mode": "OnRelease",
+            "drag_radius": 100.0,
+            "pad_bind": {"type": "Button", "up": ["KeyI"], "down": ["KeyK"],
+                         "left": ["KeyJ"], "right": ["KeyL"]},
+            "bind": ["KeyE"]},
+           {"type": "CancelCast", "position": {"x": 40, "y": 40},
+            "bind": ["KeyX"]}"#,
+    );
+    for name in ["KeyE", "KeyX", "KeyI", "KeyK", "KeyJ", "KeyL"] {
+        assert!(keymap.intercepts(&key(name)), "{name}");
+    }
+}

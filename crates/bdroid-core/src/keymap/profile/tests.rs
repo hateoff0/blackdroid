@@ -535,3 +535,108 @@ fn mouse_as_touch_reports_when_every_slot_is_taken() {
             .any(|diagnostic| diagnostic.message.contains("free touch slot"))
     );
 }
+
+#[test]
+fn cast_spell_mappings_parse_and_round_trip() {
+    let profile = KeymapProfile::parse(
+        r#"{"version": "0.0.1", "original_size": {"width": 1280, "height": 720},
+            "mappings": [
+                {"type": "MouseCastSpell", "id": "mouse", "note": "aim",
+                 "pointer_id": 4, "position": {"x": 100, "y": 200},
+                 "center": {"x": 640, "y": 360},
+                 "horizontal_scale_factor": 1.0, "vertical_scale_factor": 0.5,
+                 "drag_radius": 180, "cast_radius": 220,
+                 "release_mode": "OnRelease", "cast_no_direction": false,
+                 "initial_duration": 80, "enable_initial_swipe_randomization": false,
+                 "bind": ["KeyQ"], "random_offset_x": 0, "random_offset_y": 0,
+                 "script_hooks": {"before_script": "", "after_script": ""}},
+                {"type": "PadCastSpell", "id": "pad", "pointer_id": 5,
+                 "position": {"x": 1100, "y": 600},
+                 "release_mode": "OnSecondPress", "drag_radius": 160,
+                 "block_direction_pad": true,
+                 "pad_bind": {"type": "JoyStick", "x": "RightStickX", "y": "RightStickY"},
+                 "bind": ["KeyE"], "random_offset_x": 0, "random_offset_y": 0,
+                 "enable_randomization": false},
+                {"type": "CancelCast", "id": "cancel", "position": {"x": 100, "y": 100},
+                 "bind": ["KeyX"]}
+            ]}"#,
+    )
+    .unwrap();
+    assert_eq!(profile.mappings.len(), 3);
+    assert!(matches!(
+        &profile.mappings[0],
+        Mapping::MouseCastSpell(m) if m.release_mode == MouseCastReleaseMode::OnRelease
+            && m.pointer_id == 4 && m.center == Position { x: 640, y: 360 }
+    ));
+    assert!(matches!(
+        &profile.mappings[1],
+        Mapping::PadCastSpell(m) if m.release_mode == PadCastReleaseMode::OnSecondPress
+            && m.block_direction_pad
+    ));
+    assert!(matches!(&profile.mappings[2], Mapping::CancelCast(m) if m.id == "cancel"));
+    assert!(profile.uses_gamepad());
+    assert!(
+        profile.diagnostics().is_empty(),
+        "{:?}",
+        profile.diagnostics()
+    );
+
+    let text = serde_json::to_string_pretty(&profile).unwrap();
+    assert!(text.contains("script_hooks"));
+    assert!(text.contains("\"release_mode\": \"OnSecondPress\""));
+    assert_eq!(KeymapProfile::parse(&text).unwrap(), profile);
+}
+
+#[test]
+fn diagnostics_report_broken_cast_spells() {
+    let profile = KeymapProfile::parse(
+        r#"{"version": "0.0.1", "original_size": {"width": 100, "height": 100},
+            "mappings": [
+                {"type": "MouseCastSpell", "pointer_id": 0,
+                 "position": {"x": 1, "y": 1}, "center": {"x": 200, "y": 1},
+                 "horizontal_scale_factor": 0.0, "vertical_scale_factor": 1.0,
+                 "drag_radius": -1.0, "cast_radius": 0.0,
+                 "release_mode": "OnRelease", "bind": []},
+                {"type": "PadCastSpell", "pointer_id": 1,
+                 "position": {"x": 1, "y": 1}, "release_mode": "OnRelease",
+                 "drag_radius": -1.0,
+                 "pad_bind": {"type": "JoyStick", "x": "Nope", "y": "RightStickY"},
+                 "bind": []},
+                {"type": "CancelCast", "position": {"x": 1, "y": 1}, "bind": []}
+            ]}"#,
+    )
+    .unwrap();
+    let messages = profile
+        .diagnostics()
+        .iter()
+        .map(|diagnostic| diagnostic.to_string())
+        .collect::<Vec<_>>();
+    assert!(messages.iter().any(|m| m.contains("outside 100x100")));
+    assert!(messages.iter().any(|m| m.contains("cast_radius")));
+    assert!(messages.iter().any(|m| m.contains("drag_radius")));
+    assert!(messages.iter().any(|m| m.contains("scale factors")));
+    assert!(messages.iter().any(|m| m.contains("unknown gamepad axis")));
+    assert!(messages.iter().any(|m| m.contains("binding is empty")));
+}
+
+#[test]
+fn mouse_as_touch_avoids_cast_slots() {
+    let profile = KeymapProfile::parse(
+        r#"{"version": "0.0.1", "original_size": {"width": 100, "height": 100},
+            "mouse_as_touch": true,
+            "mappings": [
+                {"type": "MouseCastSpell", "pointer_id": 0,
+                 "position": {"x": 1, "y": 1}, "center": {"x": 50, "y": 50},
+                 "horizontal_scale_factor": 1.0, "vertical_scale_factor": 1.0,
+                 "drag_radius": 10.0, "cast_radius": 20.0,
+                 "release_mode": "OnRelease", "bind": ["KeyQ"]},
+                {"type": "PadCastSpell", "pointer_id": 1,
+                 "position": {"x": 1, "y": 1}, "release_mode": "OnRelease",
+                 "drag_radius": 10.0,
+                 "pad_bind": {"type": "JoyStick", "x": "LeftStickX", "y": "LeftStickY"},
+                 "bind": ["KeyE"]}
+            ]}"#,
+    )
+    .unwrap();
+    assert_eq!(profile.mouse_touch_slot(), Some(2));
+}

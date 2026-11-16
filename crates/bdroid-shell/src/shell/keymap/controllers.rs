@@ -4,13 +4,18 @@
 use std::time::Instant;
 
 use bdroid_core::keymap::{
-    DirectionBinding, DirectionPadMapping, InputBinding, KeymapProfile, Mapping, SwipeMapping,
+    DirectionBinding, DirectionPadMapping, InputBinding, KeymapProfile, Mapping,
+    MouseCastReleaseMode, PadCastReleaseMode, SwipeMapping,
 };
 
 use super::{Hold, PadState, RepeatState, Scale, State, TouchCommand, ms};
 
+mod cast;
 mod fps;
 
+pub(super) use cast::{
+    abort_cast, cast_motion, start_cancel, start_mouse_cast, start_pad_cast, tick_cast, update_cast,
+};
 pub(super) use fps::{
     apply_relative_motion, enter_fps, exit_fps, release_fps_pending, resume_fps, suspend_fps,
 };
@@ -186,9 +191,63 @@ pub(super) fn update_mappings(
                 }
             }
             Mapping::DirectionPad(m) => update_direction_pad(index, m, scale, state, now, was),
+            Mapping::MouseCastSpell(m) => {
+                let pressed = is_pressed(state, &m.bind);
+                if pressed && !was {
+                    state.active[index] = true;
+                    let same = state.cast.as_ref().is_some_and(|cast| cast.index == index);
+                    if same && m.release_mode == MouseCastReleaseMode::OnSecondPress {
+                        abort_cast(state);
+                    } else {
+                        start_mouse_cast(index, m, scale, state, now);
+                    }
+                } else if !pressed && was {
+                    state.active[index] = false;
+                    let same = state
+                        .cast
+                        .as_ref()
+                        .is_some_and(|cast| cast.index == index && !cast.canceling());
+                    if same && m.release_mode == MouseCastReleaseMode::OnRelease {
+                        abort_cast(state);
+                    }
+                }
+            }
+            Mapping::PadCastSpell(m) => {
+                let pressed = is_pressed(state, &m.bind);
+                if pressed && !was {
+                    state.active[index] = true;
+                    let same = state.cast.as_ref().is_some_and(|cast| cast.index == index);
+                    if same && m.release_mode == PadCastReleaseMode::OnSecondPress {
+                        abort_cast(state);
+                    } else {
+                        start_pad_cast(index, m, scale, state);
+                    }
+                } else if !pressed && was {
+                    state.active[index] = false;
+                    let same = state
+                        .cast
+                        .as_ref()
+                        .is_some_and(|cast| cast.index == index && !cast.canceling());
+                    if same && m.release_mode == PadCastReleaseMode::OnRelease {
+                        abort_cast(state);
+                    }
+                }
+            }
+            Mapping::CancelCast(m) => {
+                let pressed = is_pressed(state, &m.bind);
+                if pressed && !was {
+                    state.active[index] = true;
+                    start_cancel(m, scale, state, now);
+                } else if !pressed && was {
+                    state.active[index] = false;
+                }
+            }
             Mapping::Unsupported { .. } => {}
         }
     }
+    // Pad casts read the direction bindings on every edge, not only when their
+    // own trigger changes.
+    update_cast(state);
 }
 
 fn has_suspending_fire(state: &State) -> bool {
@@ -255,6 +314,15 @@ fn update_direction_pad(
     now: Instant,
     was: bool,
 ) {
+    if state.cast.as_ref().is_some_and(|cast| cast.blocks_pads) {
+        // A blocking pad cast lifted this pad and owns the direction input
+        // until it ends; `pads_dirty` restarts it afterwards.
+        if let Some(pad) = state.pads.remove(&index) {
+            state.emit(TouchCommand::Up { slot: pad.slot });
+        }
+        state.active[index] = false;
+        return;
+    }
     let (x, mut y, any_pressed) = match &mapping.bind {
         DirectionBinding::Button {
             up,

@@ -9,8 +9,10 @@ pub mod profile;
 
 pub use binding::{InputBinding, InputId, is_gamepad_axis, key_code, parse_input};
 pub use profile::{
-    DirectionBinding, DirectionPadMapping, FireMapping, FpsDualStrategy, FpsInteraction,
-    FpsMapping, FpsPointer, FpsTouchMode, KEYMAP_VERSION, KeymapDiagnostic, KeymapProfile,
-    MAX_KEYMAP_BYTES, MAX_MAPPINGS, Mapping, MultipleTapItem, MultipleTapMapping,
-    ObservationMapping, Position, RepeatTapMapping, Size, SwipeMapping, TapMapping,
+    CancelCastMapping, DirectionBinding, DirectionPadMapping, FireMapping, FpsDualStrategy,
+    FpsInteraction, FpsMapping, FpsPointer, FpsTouchMode, KEYMAP_VERSION, KeymapDiagnostic,
+    KeymapProfile, MAX_KEYMAP_BYTES, MAX_MAPPINGS, Mapping, MouseCastReleaseMode,
+    MouseCastSpellMapping, MultipleTapItem, MultipleTapMapping, ObservationMapping,
+    PadCastReleaseMode, PadCastSpellMapping, Position, RepeatTapMapping, Size, SwipeMapping,
+    TapMapping,
 };

@@ -6,9 +6,11 @@ the same day (relative motion scrolled Android Settings). Gamepad buttons and `J
 implemented through evdev and unit-tested; a real controller is the live gate (ADR-0027).
 Per-app profiles are implemented and unit-tested; a live package switch is the gate
 (ADR-0028). Mouse-as-touch is implemented and unit-tested; a live touch-only app is the gate
-(ADR-0029). Evidence is tracked in [`../status.md`](../status.md). Decisions: ADR-0004
-(shell), ADR-0006 (input path), ADR-0017 (profile format), ADR-0025 (relative pointer
-patch), ADR-0028 (per-app profiles), ADR-0029 (mouse-as-touch).
+(ADR-0029). Cast spells (`MouseCastSpell`, `PadCastSpell`, `CancelCast`) are implemented and
+unit-tested; a live directional-ability test is the gate (ADR-0030). Evidence is tracked in
+[`../status.md`](../status.md). Decisions: ADR-0004 (shell), ADR-0006 (input path), ADR-0017
+(profile format), ADR-0025 (relative pointer patch), ADR-0028 (per-app profiles), ADR-0029
+(mouse-as-touch), ADR-0030 (cast spells).
 
 ## Goal
 
@@ -127,12 +129,15 @@ Supported `type`s in v1:
 | `MultipleTap` | One sequence of down/up items; each item waits `wait`, holds `duration`. |
 | `Swipe` | Down at the first point, linear interpolation through `positions` over `duration` per segment, then Up. |
 | `DirectionPad` | Holds a touch at `position`; the initial swipe to the direction offset takes `initial_duration`; eight directions via two axes; opposite directions cancel back to the centre without lifting; Up only when all four keys are released. `bind` is either four buttons or `JoyStick` with two gamepad axes; stick deflection scales the offset. `up_boost_key` scales upward movement by `up_boost_scale`. |
+| `MouseCastSpell` | Holds a touch at `position` while the binding is held (or until the initial swipe for `OnPress`). The cursor offset from `center`, scaled by `horizontal_scale_factor`/`vertical_scale_factor`, maps to a swipe of up to `drag_radius` inside `cast_radius`; `initial_duration` is the opening swipe. `release_mode` is `OnPress`, `OnRelease` or `OnSecondPress`; `cast_no_direction` keeps the touch at `position`. The pointer is captured for `OnRelease`/`OnSecondPress` unless FPS look owns it. |
+| `PadCastSpell` | Holds a touch at `position` and moves it by up to `drag_radius` from `pad_bind` (four buttons or `JoyStick`). `release_mode` is `OnRelease` or `OnSecondPress`; `block_direction_pad` lifts direction pads when the cast starts and keeps them off until it ends. |
+| `CancelCast` | While a cast is active, swipes to `position` in 50 ms, nudges `+5 px` ten times over the next 50 ms, then lifts. Does nothing without an active cast. |
 | `Fire` | Holds a touch at `position` while the binding is held. `preserve_fps_control` (default `true`) keeps the FPS look touch; `false` lifts it while firing and restores it afterwards. `follow_fps_motion` (default `false`) moves the fire touch with the look delta, scaled by `sensitivity_x/y`. |
 | `Observation` | Holds a touch at `position` and moves it with the host pointer, scaled by `sensitivity_x/y`, clamped to `max_radius` when non-zero. |
 | `Fps` | Toggle: locks and hides the host pointer. `pointer: touch` (default) holds a touch at `position` and turns relative `delta_x/y * sensitivity` into touch motion inside `max_offset`, optionally boosted by `acceleration`/`knee`; `pointer: mouse` sends the deltas to the guest's native pointer FIFO for apps that request pointer capture and stays linear. `touch_mode` is `single` (lift/re-center the same slot; `interval` delays the re-down) or `dual` (hand look to `another_pointer_id` before lifting, with `overlap` or `delay`). `interaction` taps `close_position` on toggle-on and `open_position` on toggle-off, using its own `pointer_id`. One frame is capped to one recenter. Escape, focus loss or the toggle lifts the touch(es) and releases the pointer. |
 
 Deferred and kept verbatim as `Unsupported` (the rest of the profile still works):
-`MouseCastSpell`, `PadCastSpell`, `CancelCast`, `RawInput`, `Script`.
+`RawInput`, `Script`.
 `Fps` open/close `interaction` taps are implemented: toggle-on taps `close_position` when
 set, toggle-off taps `open_position`. Escape and focus loss never tap. Dual-touch mode is
 implemented and opt-in per mapping. `DirectionBinding::JoyStick` reads gamepad axes and
@@ -145,9 +150,10 @@ ignored by v1 and are not rewritten.
 2. F11 is reserved: it toggles host fullscreen and never reaches the guest.
 3. If the input is in any mapping's binding set, the shell updates the keymap engine and does
    not forward it to the guest keyboard/pointer. Chord members are captured too.
-4. While FPS mode holds the pointer, unbound mouse buttons and scroll are swallowed by the
-   shell: sending them to Android switches the guest from touch look to mouse input and
-   stalls the camera. Map fire/ADS with `Fire` or `SingleTap` if the game has a touch button.
+4. While FPS look or a captured cast holds the pointer, unbound mouse buttons and scroll are
+   swallowed by the shell: sending them to Android switches the guest from touch look to
+   mouse input and stalls the camera. Map fire/ADS with `Fire` or `SingleTap` if the game has
+   a touch button.
 5. Otherwise the event follows the normal seat path.
 6. The engine emits `Down`/`Motion`/`Up` commands in guest coordinates; the shell applies
    them to `wl_touch` with a serial and the frame timestamp.
@@ -353,7 +359,7 @@ touch down until release, Escape or focus loss.
 | Input path | host seat → `wl_touch`; no ADB control plane | scrcpy control messages over ADB | in-guest service via Shizuku/ADB |
 | Video path | none (guest output is rendered locally) | encode/decode plus USB/Wi-Fi transport | none |
 | Profile | scrcpy-mask JSON; fallback per instance plus optional per-app files | scrcpy-mask JSON, one per device | line format, per package |
-| Controllers | 8 (taps, swipe, dpad, fire, observation, FPS) | full set incl. cast-spell, raw input, scripts | dpads, keys, swipes, shift keys, mouse |
+| Controllers | 11 (taps, swipe, dpad, cast spells, fire, observation, FPS) | full set incl. raw input, scripts | dpads, keys, swipes, shift keys, mouse |
 | Extras | fixed-output scaling, multi-instance, per-app profiles, mouse-as-touch, focus/lock lifecycle | streaming, macros, HTTP/WS API, randomization | autonomy, per-app profiles, trackpad |
 
 blackdroid wins where the guest already runs on the host: there is no video transport and no
@@ -361,8 +367,8 @@ ADB input channel, keymaps are per instance and scale with the fixed guest outpu
 same process owns focus, F11, pointer lock and touch release. The profile vocabulary is
 scrcpy-mask's, so existing layouts import directly.
 
-scrcpy-mask remains the deeper mapper: cast-spell controllers, raw input, script hooks,
-randomization and the HTTP/WebSocket API are not ported. XtMapper remains the
+scrcpy-mask remains the deeper mapper: raw input, script hooks, cast randomization and the
+HTTP/WebSocket API are not ported. XtMapper remains the
 better fit for a phone or an Android-x86 box without a host process; its in-guest model is
 not blackdroid's architecture.
 
@@ -390,7 +396,7 @@ default so existing profiles do not change.
 | 6 | Gamepad input | scrcpy-mask `G-*`, `JoyStick` | A gamepad source feeds `InputId::Gamepad`; `JoyStick` reads axes, not four buttons. Only if gamepads are in scope. | done |
 | 7 | Per-app profiles | XtMapper `Profiles.java` | Foreground package selects `<instance>/<package>.json`, with an instance-level fallback when ADB is unavailable. | done |
 | 8 | Mouse-as-touch | XtMapper `TouchPointer.java` | Opt-in mode: host motion drives one absolute touch, left button is Down/Up, pointer events are not forwarded, exit and focus loss lift the touch. | done |
-| 9 | Cast spells + `CancelCast` | scrcpy-mask `cast_spell.rs` | One subsystem: shared active-cast state, pointer capture outside FPS, release modes, initial swipe, drag/cast radius, cancel animation. Needs a real directional-ability game. | planned |
+| 9 | Cast spells + `CancelCast` | scrcpy-mask `cast_spell.rs` | One subsystem: shared active-cast state, pointer capture outside FPS, release modes, initial swipe, drag/cast radius, cancel animation. Needs a real directional-ability game. | done |
 | 10 | `RawInput` / `Script` | scrcpy-mask | Only on explicit request. Unbound keys already use the normal seat path; common automation is covered by `MultipleTap` and `Swipe`. | planned |
 
 Not planned: randomization/jitter/arc strategies, the HTTP/WebSocket API and web UI, the
@@ -405,6 +411,9 @@ ADR-0017).
 - Gamepad input is implemented and unit-tested (ADR-0027); a real controller in a touch game
   with visible movement is still the live acceptance check. A virtual uinput gamepad can
   prove the plumbing before that.
-- Randomization, script hooks and the HTTP/WebSocket API are scrcpy-mask features not ported.
+- Cast spells are implemented and unit-tested (ADR-0030); a real directional ability with a
+  visible aim is still the live acceptance check.
+- Cast randomization, script hooks and the HTTP/WebSocket API are scrcpy-mask features not
+  ported.
 - S5 used SystemUI's notification shade; a real game with visible touch feedback remains the
   recommended acceptance check for controller tuning, including the `acceleration` curve.

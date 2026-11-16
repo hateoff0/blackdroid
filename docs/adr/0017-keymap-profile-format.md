@@ -35,9 +35,9 @@ and reported as deferred. A malformed supported mapping, an unknown key name or 
 
 v1 ports `SingleTap`, `RepeatTap`, `MultipleTap`, `Swipe`, `DirectionPad`, `Fire`,
 `Observation` and `Fps` (the latter through the scoped Smithay fork, ADR-0025).
-`MouseCastSpell`, `PadCastSpell`, `CancelCast`, `RawInput` and `Script` remain in the file and
-are ignored by the engine. FPS open/close interaction taps are implemented, and FPS dual
-touch is an opt-in profile mode. `Fps` carries optional bdroid extensions `recenter` (default
+`MouseCastSpell`, `PadCastSpell`, `CancelCast`, `RawInput` and `Script` remain in the file; at
+the time of this decision the engine ignored them. FPS open/close interaction taps are
+implemented, and FPS dual touch is an opt-in profile mode. `Fps` carries optional bdroid extensions `recenter` (default
 `true`), `pointer` (default `"touch"`), `acceleration` (default `0`) and `knee` (default
 `1200`); a scrcpy-mask reader ignores the unknown fields. `SingleTap.sync` is honored.
 `Fire.preserve_fps_control` (default `true`) and `Fire.follow_fps_motion` (default `false`)
@@ -46,6 +46,9 @@ control how a fire touch coexists with the FPS look touch. `mouse_as_touch` (def
 (ADR-0029). `DirectionBinding::JoyStick` reads gamepad axes through the shell's evdev source
 (ADR-0027); `G-*` buttons use the same source. Randomization and script hooks are ignored and
 preserved on rewrite.
+
+Amended 2026-11-16: `MouseCastSpell`, `PadCastSpell` and `CancelCast` are implemented
+(ADR-0030). `RawInput` and `Script` remain deferred and are still preserved verbatim.
 
 ## Consequences
 
