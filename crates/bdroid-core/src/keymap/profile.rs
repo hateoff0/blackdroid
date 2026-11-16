@@ -53,6 +53,10 @@ pub struct TapMapping {
     pub pointer_id: u64,
     pub position: Position,
     pub duration: u64,
+    /// scrcpy-mask's hold mode: Down on press, Up on release. `duration` is
+    /// ignored when set.
+    #[serde(default)]
+    pub sync: bool,
     pub bind: InputBinding,
 }
 

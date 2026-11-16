@@ -80,6 +80,45 @@ fn parses_a_scrcpy_mask_profile() {
         panic!("expected a single tap");
     };
     assert_eq!(tap.bind.buttons().len(), 1);
+    assert!(!tap.sync);
+}
+
+#[test]
+fn single_tap_sync_defaults_off_and_roundtrips() {
+    let profile = KeymapProfile::parse(
+        r#"{
+            "version": "0.0.1",
+            "original_size": {"width": 1280, "height": 720},
+            "mappings": [{
+                "type": "SingleTap", "position": {"x": 10, "y": 20},
+                "pointer_id": 0, "duration": 50, "sync": true, "bind": ["KeyW"]
+            }]
+        }"#,
+    )
+    .unwrap();
+    let Mapping::SingleTap(tap) = &profile.mappings[0] else {
+        panic!("expected a single tap");
+    };
+    assert!(tap.sync);
+    let text = serde_json::to_string(&profile).unwrap();
+    assert!(text.contains(r#""sync":true"#));
+    assert_eq!(KeymapProfile::parse(&text).unwrap(), profile);
+
+    let profile = KeymapProfile::parse(
+        r#"{
+            "version": "0.0.1",
+            "original_size": {"width": 1280, "height": 720},
+            "mappings": [{
+                "type": "SingleTap", "position": {"x": 10, "y": 20},
+                "pointer_id": 0, "duration": 50, "bind": ["KeyW"]
+            }]
+        }"#,
+    )
+    .unwrap();
+    let Mapping::SingleTap(tap) = &profile.mappings[0] else {
+        panic!("expected a single tap");
+    };
+    assert!(!tap.sync);
 }
 
 #[test]

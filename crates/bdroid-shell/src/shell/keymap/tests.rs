@@ -46,6 +46,21 @@ fn single_tap_holds_for_its_duration() {
 }
 
 #[test]
+fn sync_single_tap_holds_until_release() {
+    let mut keymap = engine(
+        r#"{"type": "SingleTap", "position": {"x": 100, "y": 200},
+            "pointer_id": 0, "duration": 50, "sync": true, "bind": ["KeyW"]}"#,
+    );
+    let start = Instant::now();
+    keymap.press(key("KeyW"), start);
+    assert_eq!(keymap.drain(), vec![down(0, (100.0, 200.0))]);
+    keymap.tick(start + ms(500));
+    assert!(keymap.drain().is_empty());
+    keymap.release(key("KeyW"), start + ms(600));
+    assert_eq!(keymap.drain(), vec![up(0)]);
+}
+
+#[test]
 fn chords_require_every_key_and_release_lifts_holds() {
     let mut keymap = engine(
         r#"{"type": "Fire", "position": {"x": 10, "y": 20}, "pointer_id": 1,

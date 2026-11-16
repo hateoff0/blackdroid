@@ -62,6 +62,8 @@ The file is scrcpy-mask's `MappingConfig` JSON, unchanged:
 - `pointer` is an optional bdroid extension on `Fps` (default `"touch"`). `"mouse"` sends
   relative deltas to the guest's native pointer FIFO for apps that request pointer capture;
   it requires the per-instance `bdroid-pointer` helper. See ADR-0026.
+- `sync` on `SingleTap` is scrcpy-mask's hold mode: `true` sends Down on press and Up on
+  release, and `duration` is ignored. The default `false` keeps the timed tap.
 - `acceleration` and `knee` are optional bdroid extensions on `Fps` for the touch path.
   `acceleration` (default `0`, off) is the maximum extra factor past `knee`; `knee`
   (default `1200` guest px/s) is where the boost starts. `pointer: mouse` stays linear.
@@ -74,7 +76,7 @@ Supported `type`s in v1:
 
 | Type | Behaviour |
 |---|---|
-| `SingleTap` | Down at `position`, Up after `duration` ms. The release does not shorten it (scrcpy-mask's non-`sync` behaviour). |
+| `SingleTap` | Down at `position`, Up after `duration` ms; the release does not shorten it. With `sync: true`, Down on press and Up on release, and `duration` is ignored. |
 | `RepeatTap` | While held, a `duration`-long tap every `interval` ms; the first tap fires after one interval. Releasing lifts a tap that is still down. |
 | `MultipleTap` | One sequence of down/up items; each item waits `wait`, holds `duration`. |
 | `Swipe` | Down at the first point, linear interpolation through `positions` over `duration` per segment, then Up. |
@@ -87,8 +89,8 @@ Deferred and kept verbatim as `Unsupported` (the rest of the profile still works
 `MouseCastSpell`, `PadCastSpell`, `CancelCast`, `RawInput`, `Script`.
 `Fps` open/close `interaction` taps parse but are not implemented. Dual-touch mode is
 implemented and opt-in per mapping. `DirectionBinding::JoyStick` parses but is reported
-because the shell has no gamepad input path. Randomization, script hooks and `sync` are
-ignored by v1 and are not rewritten.
+because the shell has no gamepad input path. Randomization and script hooks are ignored by
+v1 and are not rewritten.
 
 ## Input path
 
@@ -206,12 +208,12 @@ for apps that request pointer capture.
 - `crates/bdroid-core/src/keymap/binding.rs`: key names, chords, mouse/gamepad names, evdev
   codes.
 - `crates/bdroid-core/src/keymap/profile.rs`: a realistic scrcpy-mask profile with all v1
-  types plus deferred ones, round-trip, case-insensitive type names, FPS defaults,
-  diagnostics, zero size, unknown key, size limit.
-- `crates/bdroid-shell/src/shell/keymap/tests.rs`: tap duration, chords, swipe interpolation,
-  direction-pad initial swipe/cancel/lift, repeat timing, multiple taps, observation clamp,
-  FPS toggle/recenter, dual handoff, acceleration/cap math, mouse mode emits no touch, focus
-  loss, scaling, interception set.
+  types plus deferred ones, round-trip, case-insensitive type names, `SingleTap.sync`, FPS
+  defaults, diagnostics, zero size, unknown key, size limit.
+- `crates/bdroid-shell/src/shell/keymap/tests.rs`: tap duration and sync hold, chords, swipe
+  interpolation, direction-pad initial swipe/cancel/lift, repeat timing, multiple taps,
+  observation clamp, FPS toggle/recenter, dual handoff, acceleration/cap math, mouse mode
+  emits no touch, focus loss, scaling, interception set.
 - `crates/bdroid-shell/src/shell/pointer.rs`: five-byte datagram, button mask, release.
 - `crates/bdroid-pointer`: kernel `input_event` layout, button transitions, display size.
 - `crates/bdroidd/src/shell/tests.rs`: an existing profile reaches the shell; a broken one is
@@ -254,7 +256,7 @@ default so existing profiles do not change.
 
 | Order | Item | Source | Acceptance | Status |
 |---|---|---|---|---|
-| 1 | `SingleTap.sync` | scrcpy-mask `tap.rs` | `true` = Down on press, Up on release, `duration` ignored; `false` keeps the timed tap. | planned |
+| 1 | `SingleTap.sync` | scrcpy-mask `tap.rs` | `true` = Down on press, Up on release, `duration` ignored; `false` keeps the timed tap. | done |
 | 2 | `Fps.touch_mode.single.interval` | scrcpy-mask cursor | Re-down after a recenter waits `interval` ms; `0` keeps today's immediate re-down. | planned |
 | 3 | `Fps.interaction` | scrcpy-mask `fire.rs` | Toggle-on taps `close_position` when set, toggle-off taps `open_position`; Escape and focus loss do not tap. Reject pointer-id collisions in diagnostics. | planned |
 | 4 | `Fire.preserve_fps_control` / `follow_fps_motion` | scrcpy-mask `fire.rs` | Defaults `true`/`false` match today. `preserve_fps_control: false` lifts the look touch while firing and restores it after; `follow_fps_motion: true` moves the fire touch with the look delta. | planned |

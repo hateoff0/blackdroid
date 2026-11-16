@@ -29,9 +29,16 @@ pub(super) fn update_mappings(
                     let slot = slot(m.pointer_id);
                     let position = scale.position(m.position);
                     state.schedule(now, TouchCommand::Down { slot, position });
-                    state.schedule(now + ms(m.duration), TouchCommand::Up { slot });
+                    if !m.sync {
+                        state.schedule(now + ms(m.duration), TouchCommand::Up { slot });
+                    }
                 } else if !pressed && was {
                     state.active[index] = false;
+                    if m.sync {
+                        state.emit(TouchCommand::Up {
+                            slot: slot(m.pointer_id),
+                        });
+                    }
                 }
             }
             Mapping::RepeatTap(m) => {
