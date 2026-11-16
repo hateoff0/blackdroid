@@ -19,7 +19,7 @@
 | Translators | default `none`; on-demand libndk/libhoudini or local source; props in `waydroid.cfg` **and** `waydroid_base.prop`; verify ABI; remove | rootd + daemon + CLI |
 | Runtime registry | admin install/remove with hashes/atomic staging, list, per-instance `use`/`rollback` | rootd + daemon + CLI |
 | Images | official OTA catalog/list/download, `--base-url` mirror or `file://` offline tree, local/URL bundle install, remove, per-instance view/`images_path`, runtime-requirement checks | rootd + daemon + CLI |
-| Shell | per-instance Smithay compositor (`display.mode=shell`), fixed guest output, `stretch|fit|native`, resize, F11, pointer/keyboard input, scrcpy-mask controllers injected as `wl_touch`, FPS mouse-look with pointer lock (touch with per-mapping acceleration and a per-frame delta cap, or opt-in native relative pointer), gamepad input through evdev (`G-*`, `JoyStick`, hotplug, no grab), socket handoff and daemon supervision; title `blackdroid (<name>)` | `bdroid-shell` + `bdroidd` |
+| Shell | per-instance Smithay compositor (`display.mode=shell`), fixed guest output, `stretch|fit|native`, resize, F11, pointer/keyboard input, scrcpy-mask controllers injected as `wl_touch`, per-app profiles selected by the foreground package, FPS mouse-look with pointer lock (touch with per-mapping acceleration and a per-frame delta cap, or opt-in native relative pointer), gamepad input through evdev (`G-*`, `JoyStick`, hotplug, no grab), socket handoff and daemon supervision; title `blackdroid (<name>)` | `bdroid-shell` + `bdroidd` |
 | Logging | rootd phase log, per-instance `init.log`, daemon/session log rotation at 8 MiB | rootd + daemon |
 
 ## Live evidence
@@ -64,6 +64,16 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
   optional pointer helper before the guest session. Running the session alone no longer
   boots an Android whose DHCP is blocked by the host firewall; `bdroid start` remains
   available as the supervisor-only step.
+- Per-app keymap profiles are implemented (ADR-0028). The instance file remains the fallback;
+  `keymaps/<instance>/<package>.json` overrides it while that Android package is in the
+  foreground. The daemon polls `dumpsys` every 2 s and publishes a validated package name in
+  `$XDG_RUNTIME_DIR/bdroid-shells/<instance>.foreground`; the shell resolves the marker and
+  the profile directory every 500 ms, falls back on a missing/invalid marker or a package
+  without a profile, keeps the old keymap on a parse error, and unloads when no profile
+  applies. A per-app `pointer: "mouse"` profile connects to the relative-pointer helper
+  lazily, and the daemon scans the per-app directory at instance start so the helper is
+  already running. Unit tests cover the package-name rules, the `dumpsys` parser, shell args,
+  selection, fallback, reload and unload. A live package switch is still the acceptance gate.
 
 ### 2026-11-15
 

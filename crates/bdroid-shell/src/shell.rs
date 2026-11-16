@@ -20,6 +20,7 @@ mod render;
 use std::{
     cell::RefCell,
     os::fd::AsFd,
+    path::PathBuf,
     rc::Rc,
     sync::Arc,
     time::{Duration, Instant},
@@ -66,7 +67,7 @@ use crate::{
 use gamepad::GamepadSource;
 use keymap::Keymap;
 use pointer::PointerClient;
-use reload::KeymapWatcher;
+use reload::KeymapSource;
 
 /// State associated with one Wayland client. Every accepted client gets its own
 /// `CompositorClientState`, as required by Smithay.
@@ -114,9 +115,10 @@ pub struct Shell {
     pointer_location: Point<f64, Logical>,
     cursor_status: CursorImageStatus,
     keymap: Option<Keymap>,
-    keymap_reload: Option<KeymapWatcher>,
+    keymap_reload: Option<KeymapSource>,
     gamepad: Option<GamepadSource>,
     pointer: Option<PointerClient>,
+    pointer_socket: Option<PathBuf>,
     pointer_locked: bool,
     focused: bool,
     pending_motion: (f64, f64),
@@ -140,6 +142,11 @@ impl Shell {
         let guest_size: Size<i32, Logical> = (args.width, args.height).into();
         let refresh_mhz = (args.refresh as i32) * 1000;
         let scale_mode = ScaleMode::from(args.scale);
+        if let Some(path) = &args.keymap
+            && !path.is_file()
+        {
+            bail!("cannot load keymap {}: not found", path.display());
+        }
         let keymap = match &args.keymap {
             Some(path) => {
                 let profile = KeymapProfile::load(path)
@@ -161,7 +168,8 @@ impl Shell {
             .filter(|keymap| keymap.uses_gamepad())
             .map(|_| GamepadSource::start());
         let mouse_profile = keymap.as_ref().is_some_and(|keymap| keymap.has_mouse_fps());
-        let pointer = match (&args.pointer_socket, mouse_profile) {
+        let pointer_socket = args.pointer_socket.clone();
+        let pointer = match (&pointer_socket, mouse_profile) {
             (Some(path), true) => Some(PointerClient::connect(path).with_context(|| {
                 format!(
                     "cannot connect to the POINTER input socket {}",
@@ -317,12 +325,16 @@ impl Shell {
             pointer_location: Point::from((0.0, 0.0)),
             cursor_status: CursorImageStatus::default_named(),
             keymap,
-            keymap_reload: args
-                .keymap
-                .as_ref()
-                .map(|path| KeymapWatcher::new(path.clone())),
+            keymap_reload: (args.keymap.is_some() || args.profiles.is_some()).then(|| {
+                KeymapSource::new(
+                    args.keymap.clone(),
+                    args.profiles.clone(),
+                    args.foreground.clone(),
+                )
+            }),
             gamepad,
             pointer,
+            pointer_socket,
             pointer_locked: false,
             focused: true,
             pending_motion: (0.0, 0.0),

@@ -30,6 +30,12 @@ pub struct Args {
     /// scrcpy-mask JSON profile; bound keys and buttons become guest touches.
     #[arg(long)]
     pub keymap: Option<PathBuf>,
+    /// Directory with per-app profiles, `<keymaps>/<instance>/`.
+    #[arg(long)]
+    pub profiles: Option<PathBuf>,
+    /// Runtime file with the foreground Android package written by the daemon.
+    #[arg(long)]
+    pub foreground: Option<PathBuf>,
     /// Per-instance relative-pointer socket from bdroid-rootd.
     #[arg(long)]
     pub pointer_socket: Option<PathBuf>,

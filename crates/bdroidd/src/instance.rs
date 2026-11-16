@@ -25,6 +25,10 @@ pub(crate) fn rotate_log(path: &Path) {
     let _ = std::fs::rename(path, backup);
 }
 
+fn profile_uses_mouse(path: &Path) -> bool {
+    bdroid_core::keymap::KeymapProfile::load(path).is_ok_and(|profile| profile.uses_mouse_fps())
+}
+
 fn default_from_list(list: &RuntimeList, id: &str) -> Result<Option<String>, RpcError> {
     match list.runtimes.iter().find(|runtime| runtime.id == id) {
         None => Err(RpcError::new(
@@ -251,9 +255,22 @@ impl Server {
     }
 
     fn pointer_requested(&self, name: &str) -> bool {
-        self.keymap_path(name).is_some_and(|path| {
-            bdroid_core::keymap::KeymapProfile::load(&path)
-                .is_ok_and(|profile| profile.uses_mouse_fps())
+        if self
+            .keymap_path(name)
+            .is_some_and(|path| profile_uses_mouse(&path))
+        {
+            return true;
+        }
+        // A per-app profile may switch in at any time; start the helper if any of
+        // them needs the native relative pointer.
+        self.keymap_profiles_dir(name).is_some_and(|dir| {
+            std::fs::read_dir(dir).is_ok_and(|entries| {
+                entries.flatten().any(|entry| {
+                    let path = entry.path();
+                    path.extension().and_then(|ext| ext.to_str()) == Some("json")
+                        && profile_uses_mouse(&path)
+                })
+            })
         })
     }
 
@@ -360,6 +377,24 @@ mod tests {
         let list: InstanceList = response.into_result().unwrap();
         assert_eq!(list.instances.len(), 1);
         assert_eq!(list.instances[0].id, id);
+    }
+
+    #[test]
+    fn a_per_app_mouse_profile_starts_the_pointer_helper() {
+        let (server, dir) = server();
+        let profiles = dir.path().join("keymaps/gaming");
+        std::fs::create_dir_all(&profiles).unwrap();
+        std::fs::write(
+            profiles.join("com.example.game.json"),
+            r#"{"version": "0.0.1", "original_size": {"width": 1280, "height": 720},
+                "mappings": [{"type": "Fps", "pointer_id": 9,
+                    "position": {"x": 640, "y": 360},
+                    "sensitivity_x": 1.0, "sensitivity_y": 1.0,
+                    "pointer": "mouse", "bind": ["KeyF"]}]}"#,
+        )
+        .unwrap();
+
+        assert!(server.pointer_requested("gaming"));
     }
 
     #[test]

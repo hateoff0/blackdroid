@@ -74,6 +74,7 @@ impl Server {
         }
         if let Some(port) = self.read_adb_port(name) {
             if self.adb_output(port, &["start-server"], None, 30).is_ok() {
+                self.start_foreground_monitor(name);
                 return Ok(port);
             }
             // The recorded port was taken or its server cannot start; allocate a new one.
@@ -85,6 +86,7 @@ impl Server {
             }
             if self.adb_output(port, &["start-server"], None, 30).is_ok() {
                 self.write_adb_port(name, port)?;
+                self.start_foreground_monitor(name);
                 return Ok(port);
             }
         }
@@ -96,6 +98,7 @@ impl Server {
 
     /// Kill this instance's ADB server and release its port.
     pub(crate) fn stop_adb(&self, name: &str) -> u16 {
+        self.stop_foreground_monitor(name);
         let port = self.read_adb_port(name).unwrap_or(0);
         if port != 0 {
             let _ = self.adb_output(port, &["kill-server"], None, 15);

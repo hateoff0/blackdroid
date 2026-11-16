@@ -41,6 +41,35 @@ pub fn keymap_path(instance: &str) -> PathBuf {
     keymap_dir().join(format!("{instance}.json"))
 }
 
+/// Per-app profiles: `~/.config/bdroid/keymaps/<instance>/<package>.json`.
+fn keymap_profiles_dir(instance: &str) -> PathBuf {
+    keymap_dir().join(instance)
+}
+
+/// Path of a per-app profile, or `None` when `package` is not a safe file name.
+pub fn keymap_package_path(instance: &str, package: &str) -> Option<PathBuf> {
+    valid_package(package).then(|| keymap_profiles_dir(instance).join(format!("{package}.json")))
+}
+
+/// Android package names are dot-separated Java identifiers. The same check keeps
+/// the name safe as one file name: no separators, no `..`, no empty segments.
+pub fn valid_package(package: &str) -> bool {
+    if package.is_empty() || package.len() > 250 {
+        return false;
+    }
+    package.split('.').all(|segment| {
+        !segment.is_empty()
+            && segment.len() <= 63
+            && segment
+                .chars()
+                .next()
+                .is_some_and(|first| first.is_ascii_alphabetic() || first == '_')
+            && segment
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+    })
+}
+
 /// A missing file is the empty configuration, not an error.
 pub fn load_user_config(path: &Path) -> Result<UserConfig, CoreError> {
     let text = match fs::read_to_string(path) {
@@ -104,5 +133,34 @@ mod tests {
         std::fs::write(&path, "schema_version = 99\n").unwrap();
         let error = load_user_config(&path).unwrap_err();
         assert!(error.to_string().contains("schema_version 99"));
+    }
+
+    #[test]
+    fn package_names_are_safe_profile_file_names() {
+        for good in [
+            "com.example.game",
+            "com.example.game_2",
+            "android",
+            "_private.app",
+        ] {
+            assert!(valid_package(good), "{good}");
+        }
+        for bad in [
+            "",
+            ".",
+            "com..game",
+            ".com.game",
+            "com.game.",
+            "com/example",
+            "../escape",
+            "com example",
+            "2com.example",
+            "com.example:remote",
+        ] {
+            assert!(!valid_package(bad), "{bad}");
+        }
+        assert!(keymap_package_path("gaming", "../escape").is_none());
+        let path = keymap_package_path("gaming", "com.example.game").unwrap();
+        assert!(path.ends_with("keymaps/gaming/com.example.game.json"));
     }
 }

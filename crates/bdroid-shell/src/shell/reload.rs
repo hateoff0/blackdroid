@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Poll the keymap profile so edits apply without restarting the shell.
+//! Resolve and poll the keymap profile so edits and foreground-app changes apply
+//! without restarting the shell.
 
 use std::{
     fs,
@@ -7,42 +8,100 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 
+use bdroid_core::valid_package;
+
 /// mtime polling is enough for a hand-edited profile and avoids a watcher
 /// dependency; 500 ms keeps tuning responsive without touching the file often.
 const RELOAD_INTERVAL: Duration = Duration::from_millis(500);
 
-pub(crate) struct KeymapWatcher {
-    path: PathBuf,
-    modified: Option<SystemTime>,
-    len: u64,
-    last_check: Instant,
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum KeymapChange {
+    Load(PathBuf),
+    Unload,
 }
 
-impl KeymapWatcher {
-    pub(crate) fn new(path: PathBuf) -> Self {
-        let (modified, len) = metadata(&path);
+/// Selects the fallback profile or a per-app profile from the foreground package.
+///
+/// The daemon writes the package name to `foreground`; the shell re-resolves the
+/// path on every poll so a new profile file is picked up without a restart. A
+/// missing or invalid foreground file, or a package without a profile, selects
+/// the instance fallback.
+pub(crate) struct KeymapSource {
+    fallback: Option<PathBuf>,
+    profiles: Option<PathBuf>,
+    foreground: Option<PathBuf>,
+    active: Option<PathBuf>,
+    stamp: (Option<SystemTime>, u64),
+    last_check: Option<Instant>,
+}
+
+impl KeymapSource {
+    pub(crate) fn new(
+        fallback: Option<PathBuf>,
+        profiles: Option<PathBuf>,
+        foreground: Option<PathBuf>,
+    ) -> Self {
+        let active = fallback.as_ref().filter(|path| path.is_file()).cloned();
+        let stamp = active.as_deref().map(metadata).unwrap_or((None, 0));
         Self {
-            path,
-            modified,
-            len,
-            last_check: Instant::now(),
+            fallback,
+            profiles,
+            foreground,
+            active,
+            stamp,
+            last_check: None,
         }
     }
 
-    /// Return the path once when the file's mtime or size changed.
-    pub(crate) fn poll(&mut self, now: Instant) -> Option<PathBuf> {
-        if now.saturating_duration_since(self.last_check) < RELOAD_INTERVAL {
+    /// Return a profile once when the selected path or its contents changed.
+    pub(crate) fn poll(&mut self, now: Instant) -> Option<KeymapChange> {
+        if self
+            .last_check
+            .is_some_and(|last| now.saturating_duration_since(last) < RELOAD_INTERVAL)
+        {
             return None;
         }
-        self.last_check = now;
-        let (modified, len) = metadata(&self.path);
-        if modified == self.modified && len == self.len {
+        self.last_check = Some(now);
+        let next = self.resolve();
+        if next != self.active {
+            self.active = next;
+            self.stamp = self.active.as_deref().map(metadata).unwrap_or((None, 0));
+            return Some(match &self.active {
+                Some(path) => KeymapChange::Load(path.clone()),
+                None => KeymapChange::Unload,
+            });
+        }
+        let Some(path) = &self.active else {
+            return None;
+        };
+        let stamp = metadata(path);
+        if stamp == self.stamp {
             return None;
         }
-        self.modified = modified;
-        self.len = len;
-        Some(self.path.clone())
+        self.stamp = stamp;
+        Some(KeymapChange::Load(path.clone()))
     }
+
+    fn resolve(&self) -> Option<PathBuf> {
+        if let (Some(dir), Some(foreground)) = (&self.profiles, &self.foreground)
+            && let Some(package) = read_package(foreground)
+        {
+            let path = dir.join(format!("{package}.json"));
+            if path.is_file() {
+                return Some(path);
+            }
+        }
+        self.fallback
+            .as_ref()
+            .filter(|path| path.is_file())
+            .cloned()
+    }
+}
+
+fn read_package(path: &Path) -> Option<String> {
+    let text = fs::read_to_string(path).ok()?;
+    let package = text.trim();
+    valid_package(package).then(|| package.to_owned())
 }
 
 fn metadata(path: &Path) -> (Option<SystemTime>, u64) {
@@ -61,31 +120,41 @@ mod tests {
 
     use super::*;
 
-    fn temp_path() -> PathBuf {
+    fn temp_dir() -> PathBuf {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
-        std::env::temp_dir().join(format!(
-            "bdroid-keymap-reload-{}-{id}.json",
-            std::process::id()
-        ))
+        let path =
+            std::env::temp_dir().join(format!("bdroid-keymap-source-{}-{id}", std::process::id()));
+        fs::create_dir_all(&path).unwrap();
+        path
+    }
+
+    fn write(path: &Path, text: &str) {
+        fs::write(path, text).unwrap();
+    }
+
+    fn profile() -> &'static str {
+        r#"{"version":"0.0.1","original_size":{"width":1280,"height":720},"mappings":[]}"#
     }
 
     #[test]
     fn reports_a_changed_file_once_and_throttles_checks() {
-        let path = temp_path();
-        fs::write(&path, b"a").unwrap();
-        let mut watcher = KeymapWatcher::new(path.clone());
+        let dir = temp_dir();
+        let path = dir.join("gaming.json");
+        write(&path, "a");
+        let mut source = KeymapSource::new(Some(path.clone()), None, None);
         let start = Instant::now();
 
-        assert_eq!(watcher.poll(start), None);
-        assert_eq!(watcher.poll(start + Duration::from_millis(499)), None);
+        // The first poll resolves the fallback; it is already active.
+        assert_eq!(source.poll(start), None);
+        assert_eq!(source.poll(start + Duration::from_millis(499)), None);
 
-        fs::write(&path, b"ab").unwrap();
+        write(&path, "ab");
         assert_eq!(
-            watcher.poll(start + Duration::from_millis(500)),
-            Some(path.clone())
+            source.poll(start + Duration::from_millis(500)),
+            Some(KeymapChange::Load(path.clone()))
         );
-        assert_eq!(watcher.poll(start + Duration::from_secs(1)), None);
+        assert_eq!(source.poll(start + Duration::from_secs(1)), None);
 
         // Same length, different mtime: still a change.
         let file = fs::File::options().write(true).open(&path).unwrap();
@@ -93,11 +162,101 @@ mod tests {
             .unwrap();
         drop(file);
         assert_eq!(
-            watcher.poll(start + Duration::from_secs(2)),
-            Some(path.clone())
+            source.poll(start + Duration::from_secs(2)),
+            Some(KeymapChange::Load(path.clone()))
         );
-        assert_eq!(watcher.poll(start + Duration::from_secs(3)), None);
+        assert_eq!(source.poll(start + Duration::from_secs(3)), None);
 
-        let _ = fs::remove_file(&path);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn selects_the_foreground_package_and_falls_back() {
+        let dir = temp_dir();
+        let fallback = dir.join("gaming.json");
+        let profiles = dir.join("gaming");
+        fs::create_dir_all(&profiles).unwrap();
+        let foreground = dir.join("gaming.foreground");
+        write(&fallback, profile());
+        let app = profiles.join("com.example.game.json");
+        write(&app, profile());
+
+        let mut source = KeymapSource::new(
+            Some(fallback.clone()),
+            Some(profiles),
+            Some(foreground.clone()),
+        );
+        let start = Instant::now();
+        assert_eq!(source.poll(start), None);
+
+        write(&foreground, "com.example.game\n");
+        assert_eq!(
+            source.poll(start + Duration::from_secs(1)),
+            Some(KeymapChange::Load(app))
+        );
+
+        // A package without a profile selects the instance fallback.
+        write(&foreground, "com.example.other\n");
+        assert_eq!(
+            source.poll(start + Duration::from_secs(2)),
+            Some(KeymapChange::Load(fallback.clone()))
+        );
+
+        // An invalid package must not escape the profile directory.
+        write(&foreground, "../escape\n");
+        assert_eq!(source.poll(start + Duration::from_secs(3)), None);
+
+        // A missing marker also selects the fallback.
+        fs::remove_file(&foreground).unwrap();
+        assert_eq!(source.poll(start + Duration::from_secs(4)), None);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_new_package_profile_is_picked_up_without_a_foreground_change() {
+        let dir = temp_dir();
+        let fallback = dir.join("gaming.json");
+        let profiles = dir.join("gaming");
+        fs::create_dir_all(&profiles).unwrap();
+        let foreground = dir.join("gaming.foreground");
+        write(&fallback, profile());
+        write(&foreground, "com.example.game\n");
+        let app = profiles.join("com.example.game.json");
+
+        let mut source =
+            KeymapSource::new(Some(fallback.clone()), Some(profiles), Some(foreground));
+        let start = Instant::now();
+        assert_eq!(source.poll(start), None);
+        write(&app, profile());
+        assert_eq!(
+            source.poll(start + Duration::from_secs(1)),
+            Some(KeymapChange::Load(app))
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_removed_profile_unloads_when_no_fallback_exists() {
+        let dir = temp_dir();
+        let profiles = dir.join("gaming");
+        fs::create_dir_all(&profiles).unwrap();
+        let foreground = dir.join("gaming.foreground");
+        write(&foreground, "com.example.game\n");
+        let app = profiles.join("com.example.game.json");
+        write(&app, profile());
+
+        let mut source = KeymapSource::new(None, Some(profiles), Some(foreground));
+        let start = Instant::now();
+        assert_eq!(source.poll(start), Some(KeymapChange::Load(app.clone())));
+        fs::remove_file(&app).unwrap();
+        assert_eq!(
+            source.poll(start + Duration::from_secs(1)),
+            Some(KeymapChange::Unload)
+        );
+        assert_eq!(source.poll(start + Duration::from_secs(2)), None);
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

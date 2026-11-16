@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! `bdroid keymap`: per-instance scrcpy-mask profiles in `~/.config/bdroid/keymaps`.
+//! `bdroid keymap`: per-instance and per-app scrcpy-mask profiles in
+//! `~/.config/bdroid/keymaps`.
 
 use std::error::Error;
 use std::fs;
@@ -7,20 +8,35 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use bdroid_core::keymap::KeymapProfile;
-use bdroid_core::{InstanceName, ensure_private_dir, keymap_path};
+use bdroid_core::{InstanceName, ensure_private_dir, keymap_package_path, keymap_path};
 use clap::Subcommand;
 
 #[derive(Debug, Subcommand)]
 pub enum KeymapCommand {
-    /// Print the profile path for an instance.
-    Path { name: String },
+    /// Print the profile path for an instance, or for one app.
+    Path {
+        name: String,
+        /// Android package; selects `keymaps/<instance>/<package>.json`.
+        #[arg(long)]
+        package: Option<String>,
+    },
     /// Print a profile as normalized JSON.
-    Show { name: String },
+    Show {
+        name: String,
+        #[arg(long)]
+        package: Option<String>,
+    },
     /// Check a profile and report deferred or broken mappings.
-    Validate { name: String },
+    Validate {
+        name: String,
+        #[arg(long)]
+        package: Option<String>,
+    },
     /// Write an empty profile if the instance has none.
     Init {
         name: String,
+        #[arg(long)]
+        package: Option<String>,
         #[arg(long, default_value_t = 1280)]
         width: u32,
         #[arg(long, default_value_t = 720)]
@@ -32,21 +48,21 @@ pub enum KeymapCommand {
 
 pub fn run(command: KeymapCommand, json: bool) -> Result<ExitCode, Box<dyn Error>> {
     match command {
-        KeymapCommand::Path { name } => {
-            let path = instance_keymap(&name)?;
+        KeymapCommand::Path { name, package } => {
+            let path = profile_path(&name, package.as_deref())?;
             if json {
                 println!("{}", serde_json::json!({ "path": path }));
             } else {
                 println!("{}", path.display());
             }
         }
-        KeymapCommand::Show { name } => {
-            let path = instance_keymap(&name)?;
+        KeymapCommand::Show { name, package } => {
+            let path = profile_path(&name, package.as_deref())?;
             let profile = KeymapProfile::load(&path)?;
             println!("{}", serde_json::to_string_pretty(&profile)?);
         }
-        KeymapCommand::Validate { name } => {
-            let path = instance_keymap(&name)?;
+        KeymapCommand::Validate { name, package } => {
+            let path = profile_path(&name, package.as_deref())?;
             let profile = KeymapProfile::load(&path)?;
             let diagnostics = profile
                 .diagnostics()
@@ -77,11 +93,12 @@ pub fn run(command: KeymapCommand, json: bool) -> Result<ExitCode, Box<dyn Error
         }
         KeymapCommand::Init {
             name,
+            package,
             width,
             height,
             force,
         } => {
-            let path = instance_keymap(&name)?;
+            let path = profile_path(&name, package.as_deref())?;
             if path.exists() && !force {
                 return Err(format!(
                     "{} already exists; pass --force to replace it",
@@ -108,7 +125,13 @@ pub fn run(command: KeymapCommand, json: bool) -> Result<ExitCode, Box<dyn Error
     Ok(ExitCode::SUCCESS)
 }
 
-fn instance_keymap(name: &str) -> Result<PathBuf, Box<dyn Error>> {
+fn profile_path(name: &str, package: Option<&str>) -> Result<PathBuf, Box<dyn Error>> {
     let name = InstanceName::new(name)?;
-    Ok(keymap_path(name.as_str()))
+    match package {
+        None => Ok(keymap_path(name.as_str())),
+        Some(package) => match keymap_package_path(name.as_str(), package) {
+            Some(path) => Ok(path),
+            None => Err(format!("invalid package name: {package}").into()),
+        },
+    }
 }

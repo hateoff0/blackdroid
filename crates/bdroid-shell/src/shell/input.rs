@@ -31,6 +31,8 @@ use super::{
     Shell,
     gamepad::{GamepadEvent, GamepadSource},
     keymap::{Keymap, TouchCommand},
+    pointer::PointerClient,
+    reload::KeymapChange,
 };
 
 /// Linux evdev code for F11, reserved for the host window.
@@ -420,30 +422,38 @@ impl Shell {
         }
     }
 
-    /// Poll the profile and swap it in when the file changed and parses.
+    /// Poll the resolved profile and swap it in when it changed and parses.
     fn poll_keymap_reload(&mut self) {
-        let Some(path) = self
+        let Some(change) = self
             .keymap_reload
             .as_mut()
-            .and_then(|watcher| watcher.poll(Instant::now()))
+            .and_then(|source| source.poll(Instant::now()))
         else {
             return;
         };
-        let profile = match KeymapProfile::load(&path) {
-            Ok(profile) => profile,
-            Err(error) => {
-                tracing::warn!(
-                    %error,
-                    path = %path.display(),
-                    "keymap reload failed; keeping the old profile"
-                );
-                return;
-            }
+        let profile = match change {
+            KeymapChange::Load(path) => match KeymapProfile::load(&path) {
+                Ok(profile) => Some((path, profile)),
+                Err(error) => {
+                    tracing::warn!(
+                        %error,
+                        path = %path.display(),
+                        "keymap reload failed; keeping the old profile"
+                    );
+                    return;
+                }
+            },
+            KeymapChange::Unload => None,
         };
-        if profile.uses_mouse_fps() && self.pointer.is_none() {
+        let Some((path, profile)) = profile else {
+            tracing::info!("keymap unloaded; no profile applies");
+            self.replace_keymap(None);
+            return;
+        };
+        if profile.uses_mouse_fps() && !self.ensure_pointer() {
             tracing::warn!(
                 path = %path.display(),
-                "keymap reload needs pointer = \"mouse\" but --pointer-socket is missing; keeping the old profile"
+                "keymap reload needs pointer = \"mouse\" but the POINTER socket is unavailable; keeping the old profile"
             );
             return;
         }
@@ -455,10 +465,35 @@ impl Shell {
             path = %path.display(),
             "keymap reloaded"
         );
-        self.replace_keymap(profile);
+        self.replace_keymap(Some(profile));
     }
 
-    fn replace_keymap(&mut self, profile: KeymapProfile) {
+    /// Connect the relative-pointer helper on first use so a profile selected
+    /// after startup does not need a shell restart.
+    fn ensure_pointer(&mut self) -> bool {
+        if self.pointer.is_some() {
+            return true;
+        }
+        let Some(path) = self.pointer_socket.clone() else {
+            return false;
+        };
+        match PointerClient::connect(&path) {
+            Ok(pointer) => {
+                self.pointer = Some(pointer);
+                true
+            }
+            Err(error) => {
+                tracing::warn!(
+                    %error,
+                    path = %path.display(),
+                    "cannot connect to the POINTER input socket"
+                );
+                false
+            }
+        }
+    }
+
+    fn replace_keymap(&mut self, profile: Option<KeymapProfile>) {
         let commands = match self.keymap.as_mut() {
             Some(keymap) => {
                 keymap.release_all();
@@ -470,7 +505,8 @@ impl Shell {
             self.apply_touch(command);
         }
         self.pending_motion = (0.0, 0.0);
-        self.keymap = Some(Keymap::new(profile, (self.guest_size.w, self.guest_size.h)));
+        self.keymap =
+            profile.map(|profile| Keymap::new(profile, (self.guest_size.w, self.guest_size.h)));
         if self.gamepad.is_none()
             && self
                 .keymap

@@ -153,6 +153,79 @@ fn an_existing_keymap_profile_is_passed_to_the_shell() {
     server.stop_shell("gaming");
 }
 
+const EMPTY_PROFILE: &str = r#"{"version": "0.0.1", "original_size": {"width": 1280, "height": 720},
+    "mappings": []}"#;
+
+#[test]
+fn per_app_profiles_and_the_foreground_file_are_passed_to_the_shell() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = with_shell(dir.path());
+    let keymaps = dir.path().join("keymaps");
+    fs::create_dir_all(keymaps.join("gaming")).unwrap();
+    fs::write(keymaps.join("gaming.json"), EMPTY_PROFILE).unwrap();
+    fs::write(keymaps.join("gaming/com.example.game.json"), EMPTY_PROFILE).unwrap();
+
+    server.start_shell("gaming", &config()).unwrap();
+
+    let args = fs::read_to_string(dir.path().join("capture.args")).unwrap();
+    let profiles = keymaps.join("gaming").display().to_string();
+    let foreground = server.foreground_path("gaming").display().to_string();
+    for expected in [
+        "--profiles",
+        profiles.as_str(),
+        "--foreground",
+        foreground.as_str(),
+    ] {
+        assert!(
+            args.lines().any(|line| line == expected),
+            "{expected}: {args}"
+        );
+    }
+    server.stop_shell("gaming");
+}
+
+#[test]
+fn a_per_app_directory_without_a_fallback_still_starts_the_shell() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = with_shell(dir.path());
+    let profiles = dir.path().join("keymaps/gaming");
+    fs::create_dir_all(&profiles).unwrap();
+    fs::write(profiles.join("com.example.game.json"), EMPTY_PROFILE).unwrap();
+
+    server.start_shell("gaming", &config()).unwrap();
+
+    let args = fs::read_to_string(dir.path().join("capture.args")).unwrap();
+    assert!(args.lines().any(|line| line == "--profiles"), "{args}");
+    assert!(!args.lines().any(|line| line == "--keymap"), "{args}");
+    server.stop_shell("gaming");
+}
+
+#[test]
+fn a_broken_per_app_profile_does_not_block_the_shell() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = with_shell(dir.path());
+    let keymaps = dir.path().join("keymaps");
+    fs::create_dir_all(keymaps.join("gaming")).unwrap();
+    fs::write(keymaps.join("gaming.json"), EMPTY_PROFILE).unwrap();
+    fs::write(keymaps.join("gaming/com.example.game.json"), "not json").unwrap();
+
+    server.start_shell("gaming", &config()).unwrap();
+
+    assert!(is_socket(&server.shell_socket_path("gaming")));
+    server.stop_shell("gaming");
+}
+
+#[test]
+fn no_foreground_monitor_starts_without_adb() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = with_shell(dir.path());
+    server.start_shell("gaming", &config()).unwrap();
+
+    assert!(server.foreground_monitors.lock().unwrap().is_empty());
+    assert!(!server.foreground_path("gaming").exists());
+    server.stop_shell("gaming");
+}
+
 #[test]
 fn a_broken_keymap_is_rejected_before_the_shell_starts() {
     let dir = tempfile::tempdir().unwrap();

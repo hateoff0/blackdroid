@@ -7,6 +7,7 @@ use bdroid_proto::{ErrorKind, InstanceState, RpcError};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Child;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
 pub const FEATURES: &[&str] = &[
@@ -48,6 +49,8 @@ pub struct Server {
     pub(crate) adb_lock: Arc<Mutex<()>>,
     pub(crate) shells: Arc<Mutex<HashMap<String, Child>>>,
     pub(crate) shell_lock: Arc<Mutex<()>>,
+    /// Stop flags for the per-instance foreground-package monitors.
+    pub(crate) foreground_monitors: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>,
     pub(crate) version: String,
 }
 
@@ -78,6 +81,7 @@ impl Server {
             adb_lock: Arc::new(Mutex::new(())),
             shells: Arc::new(Mutex::new(HashMap::new())),
             shell_lock: Arc::new(Mutex::new(())),
+            foreground_monitors: Arc::new(Mutex::new(HashMap::new())),
             version: env!("CARGO_PKG_VERSION").to_owned(),
         }
     }

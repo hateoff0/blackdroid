@@ -56,8 +56,9 @@ on rewrite.
 - Ported controller semantics are Apache-2.0; `THIRD_PARTY.md` records the upstream commit,
   files and modifications. XtMapper contributes behaviour (8-direction dpad, opposite
   cancellation) only; no Kotlin code is copied.
-- XtMapper's per-package auto-switching is not part of the profile. If added, it belongs to
-  the daemon (foreground-app detection), not to this file format.
+- XtMapper's per-package auto-switching is not part of the profile. The format stays
+  package-agnostic; selection by foreground package is the file layout in ADR-0028, owned by
+  the daemon and the shell.
 
 ## Alternatives
 

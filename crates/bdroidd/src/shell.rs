@@ -51,17 +51,29 @@ impl Server {
         for (name, status) in dead {
             shells.remove(&name);
             let _ = fs::remove_file(self.shell_pid_path(&name));
+            self.stop_foreground_monitor(&name);
             eprintln!("bdroidd: shell for {name} is gone ({status})");
         }
     }
 
-    /// The profile next to the configured `config.toml`; the shell and the
-    /// pointer opt-in must read the same file.
+    /// Keymaps live next to the configured `config.toml`, not next to the daemon's
+    /// private state. The shell, the pointer opt-in and the CLI must agree.
+    fn keymaps_dir(&self) -> Option<PathBuf> {
+        self.config.parent().map(|dir| dir.join("keymaps"))
+    }
+
+    /// The instance fallback profile.
     pub(crate) fn keymap_path(&self, name: &str) -> Option<PathBuf> {
-        self.config
-            .parent()
-            .map(|dir| dir.join("keymaps").join(format!("{name}.json")))
+        self.keymaps_dir()
+            .map(|dir| dir.join(format!("{name}.json")))
             .filter(|path| path.is_file())
+    }
+
+    /// Per-app profiles for one instance: `keymaps/<instance>/<package>.json`. The
+    /// directory may not exist yet; the shell watches it so a profile created after
+    /// startup is picked up without a restart.
+    pub(crate) fn keymap_profiles_dir(&self, name: &str) -> Option<PathBuf> {
+        self.keymaps_dir().map(|dir| dir.join(name))
     }
 
     /// Start the compositor for one instance and wait until its Wayland socket accepts.
@@ -110,6 +122,8 @@ impl Server {
                 )
             })?;
         }
+        let profiles = self.keymap_profiles_dir(name);
+        let foreground = self.foreground_path(name);
 
         let mut command = Command::new(&self.shell_bin);
         command
@@ -130,6 +144,10 @@ impl Server {
         if let Some(path) = &keymap {
             command.arg("--keymap").arg(path);
         }
+        if let Some(path) = &profiles {
+            command.arg("--profiles").arg(path);
+        }
+        command.arg("--foreground").arg(&foreground);
         let mut child = command
             .env("XDG_RUNTIME_DIR", &self.shell_runtime)
             .stdin(Stdio::null())
@@ -157,6 +175,7 @@ impl Server {
             .lock()
             .map_err(|_| RpcError::new(ErrorKind::Internal, "shell registry poisoned"))?
             .insert(name.to_owned(), child);
+        self.start_foreground_monitor(name);
         Ok(socket)
     }
 
@@ -169,6 +188,7 @@ impl Server {
     }
 
     fn stop_shell_locked(&self, name: &str) {
+        self.stop_foreground_monitor(name);
         let child = self
             .shells
             .lock()

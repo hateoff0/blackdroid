@@ -4,8 +4,10 @@ Status: implemented in `bdroid-core`, `bdroid-shell` and `bdroid-cli`; S5 passed
 2026-11-15 (a bound key opened Android's notification shade), and FPS mouse-look passed live
 the same day (relative motion scrolled Android Settings). Gamepad buttons and `JoyStick` are
 implemented through evdev and unit-tested; a real controller is the live gate (ADR-0027).
-Evidence is tracked in [`../status.md`](../status.md). Decisions: ADR-0004 (shell), ADR-0006
-(input path), ADR-0017 (profile format), ADR-0025 (relative pointer patch).
+Per-app profiles are implemented and unit-tested; a live package switch is the gate
+(ADR-0028). Evidence is tracked in [`../status.md`](../status.md). Decisions: ADR-0004
+(shell), ADR-0006 (input path), ADR-0017 (profile format), ADR-0025 (relative pointer
+patch), ADR-0028 (per-app profiles).
 
 ## Goal
 
@@ -21,18 +23,44 @@ it is only a behavioural reference for direction pads.
 
 ## Profile location
 
-- `~/.config/bdroid/keymaps/<instance>.json`, one file per instance.
-- The daemon resolves the profile next to the user config and passes it as
-  `bdroid-shell --keymap <path>` when the file exists. A missing file means "no keymap".
-- The daemon parses the profile before spawning the shell, so a broken profile fails
-  `session start` with a `Precondition` error instead of a dead window.
+- `~/.config/bdroid/keymaps/<instance>.json`, the fallback profile for the instance.
+- `~/.config/bdroid/keymaps/<instance>/<package>.json`, an optional profile for one Android
+  app. It overrides the fallback only while that package is in the foreground; a package
+  without a file uses the fallback.
+- The daemon resolves the profiles next to the user config and passes
+  `bdroid-shell --keymap <fallback> --profiles <dir> --foreground <marker>`. The fallback
+  argument is present only when the file exists; the profile directory and marker are always
+  passed, so a per-app directory created after the session starts is picked up without a
+  restart. A missing fallback file means the instance starts without a keymap.
+- The daemon parses the fallback before spawning the shell, so a broken fallback fails
+  `session start` with a `Precondition` error instead of a dead window. A broken per-app
+  profile does not block startup; selecting it logs a warning and keeps the current profile.
 - `display.mode=direct` never starts the shell, so keymaps apply to `shell` mode only.
+
+## Per-app selection
+
+The shell has no ADB connection, so the daemon polls the guest while the shell and ADB are
+running: `dumpsys activity activities` every 2 s, then `dumpsys window` if no resumed
+activity line matches. The parser prefers `topResumedActivity=` over `mResumedActivity:`,
+`mFocusedApp=` and `mCurrentFocus=`, because a notification shade can hold focus while the
+game is still resumed. The package is validated as a Java package name and written atomically
+to `$XDG_RUNTIME_DIR/bdroid-shells/<instance>.foreground`; an empty or missing file means
+"use the fallback". Two consecutive ADB errors clear the marker so one transient failure does
+not drop a game profile. The monitor starts with the shell plus ADB and stops with either.
+
+The shell polls the marker and the profile directory every 500 ms. A foreground change, a new
+profile file or a profile edit reloads once; a parse error keeps the old profile. If the
+selected profile disappears and no fallback exists, the keymap unloads and lifts every touch.
+A profile with `pointer: "mouse"` connects to the existing relative-pointer socket lazily; the
+daemon scans the per-app directory when the container starts, so a profile present at that
+point has the helper already running. A mouse profile created later needs an instance restart
+for the helper.
 
 ## Reload
 
-The shell polls the profile's mtime and size every 500 ms and swaps the keymap when either
-changes, so FPS and controller tuning does not need a restart. A parse error, or a profile
-that asks for `pointer: "mouse"` while the shell runs without `--pointer-socket`, logs a
+The shell polls the selected profile's mtime and size every 500 ms and swaps the keymap when
+either changes, so FPS and controller tuning does not need a restart. A parse error, or a
+profile that asks for `pointer: "mouse"` while the shell has no `--pointer-socket`, logs a
 warning and keeps the old profile; a half-written file cannot break input. A successful
 reload lifts every touch from the old profile, clears accumulated motion and leaves FPS mode,
 so the next FPS toggle starts from the new mapping.
@@ -256,13 +284,13 @@ touch, so a controller cannot leave a finger down in the background.
 
 | Command | Effect |
 |---|---|
-| `bdroid keymap path <name>` | Print `~/.config/bdroid/keymaps/<name>.json`. |
-| `bdroid keymap show <name>` | Print the normalized profile as JSON. |
-| `bdroid keymap validate <name>` | Parse the profile, print warnings for deferred/broken mappings; non-zero only on parse errors. |
-| `bdroid keymap init <name> [--width N] [--height N] [--force]` | Write an empty profile atomically if none exists. |
+| `bdroid keymap path <name> [--package P]` | Print the fallback path, or `keymaps/<name>/<P>.json`. |
+| `bdroid keymap show <name> [--package P]` | Print the normalized profile as JSON. |
+| `bdroid keymap validate <name> [--package P]` | Parse the profile, print warnings for deferred/broken mappings; non-zero only on parse errors. |
+| `bdroid keymap init <name> [--package P] [--width N] [--height N] [--force]` | Write an empty profile atomically if none exists. |
 
 `--json` is honoured by `path`, `validate` and `init`. Instance names are validated with
-`InstanceName`, so a name cannot escape the keymap directory.
+`InstanceName` and packages with `valid_package`, so neither can escape the keymap directory.
 
 ## Checks
 
@@ -277,8 +305,9 @@ touch, so a controller cannot leave a finger down in the background.
   observation clamp, FPS toggle/recenter, single interval, interaction taps, dual handoff,
   fire/FPS suspension and follow motion, acceleration/cap math, mouse mode emits no touch,
   focus loss, scaling, interception set.
-- `crates/bdroid-shell/src/shell/reload.rs`: mtime/size polling, one reload per change, 500 ms
-  throttle.
+- `crates/bdroid-shell/src/shell/reload.rs`: foreground selection and fallback, invalid and
+  missing marker, a new profile file without a foreground change, unload without a fallback,
+  mtime/size polling, one reload per change, 500 ms throttle.
 - `crates/bdroid-shell/src/shell/gamepad.rs`: gamepad button ranges, button and axis names,
   stick/trigger normalization, hat press/release edges, unknown-key filtering.
 - `cargo test -p bdroid-shell virtual_gamepad_edges_reach_the_source -- --ignored`: a uinput
@@ -288,7 +317,11 @@ touch, so a controller cannot leave a finger down in the background.
 - `crates/bdroid-shell/src/shell/pointer.rs`: five-byte datagram, button mask, release.
 - `crates/bdroid-pointer`: kernel `input_event` layout, button transitions, display size.
 - `crates/bdroidd/src/shell/tests.rs`: an existing profile reaches the shell; a broken one is
-  rejected before the spawn.
+  rejected before the spawn; per-app profiles and the foreground marker reach the shell; a
+  per-app directory without a fallback still starts; a broken per-app profile does not block.
+- `crates/bdroidd/src/foreground.rs`: resumed/focused activity parsing, resumed-over-focused,
+  null/malformed focus, system packages.
+- `crates/bdroid-core/src/config.rs`: package-name validation and the profile path.
 
 ## Compared with scrcpy-mask and XtMapper
 
@@ -297,9 +330,9 @@ touch, so a controller cannot leave a finger down in the background.
 | Where it runs | host, inside the per-instance compositor | host client that streams the phone | inside Android |
 | Input path | host seat → `wl_touch`; no ADB control plane | scrcpy control messages over ADB | in-guest service via Shizuku/ADB |
 | Video path | none (guest output is rendered locally) | encode/decode plus USB/Wi-Fi transport | none |
-| Profile | scrcpy-mask JSON, one per instance | scrcpy-mask JSON, one per device | line format, per package |
+| Profile | scrcpy-mask JSON; fallback per instance plus optional per-app files | scrcpy-mask JSON, one per device | line format, per package |
 | Controllers | 8 (taps, swipe, dpad, fire, observation, FPS) | full set incl. cast-spell, raw input, scripts | dpads, keys, swipes, shift keys, mouse |
-| Extras | fixed-output scaling, multi-instance, focus/lock lifecycle | streaming, macros, HTTP/WS API, randomization | autonomy, per-app profiles, trackpad |
+| Extras | fixed-output scaling, multi-instance, per-app profiles, focus/lock lifecycle | streaming, macros, HTTP/WS API, randomization | autonomy, per-app profiles, trackpad |
 
 blackdroid wins where the guest already runs on the host: there is no video transport and no
 ADB input channel, keymaps are per instance and scale with the fixed guest output, and the
@@ -333,7 +366,7 @@ default so existing profiles do not change.
 | 4 | `Fire.preserve_fps_control` / `follow_fps_motion` | scrcpy-mask `fire.rs` | Defaults `true`/`false` match today. `preserve_fps_control: false` lifts the look touch while firing and restores it after; `follow_fps_motion: true` moves the fire touch with the look delta. | done |
 | 5 | Keymap hot reload | bdroid | Poll the profile mtime, parse and swap on success, keep the old profile and log a warning on failure. No restart to tune FPS. | done |
 | 6 | Gamepad input | scrcpy-mask `G-*`, `JoyStick` | A gamepad source feeds `InputId::Gamepad`; `JoyStick` reads axes, not four buttons. Only if gamepads are in scope. | done |
-| 7 | Per-app profiles | XtMapper `Profiles.java` | Foreground package selects `<instance>/<package>.json`, with an instance-level fallback when ADB is unavailable. | planned |
+| 7 | Per-app profiles | XtMapper `Profiles.java` | Foreground package selects `<instance>/<package>.json`, with an instance-level fallback when ADB is unavailable. | done |
 | 8 | Mouse-as-touch | XtMapper `TouchPointer.java` | Opt-in mode: host motion drives one absolute touch, left button is Down/Up, pointer events are not forwarded, exit and focus loss lift the touch. | planned |
 | 9 | Cast spells + `CancelCast` | scrcpy-mask `cast_spell.rs` | One subsystem: shared active-cast state, pointer capture outside FPS, release modes, initial swipe, drag/cast radius, cancel animation. Needs a real directional-ability game. | planned |
 | 10 | `RawInput` / `Script` | scrcpy-mask | Only on explicit request. Unbound keys already use the normal seat path; common automation is covered by `MultipleTap` and `Swipe`. | planned |
