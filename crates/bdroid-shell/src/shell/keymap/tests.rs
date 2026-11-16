@@ -266,6 +266,85 @@ fn fps_toggles_and_recenters_at_the_offset_edge() {
 }
 
 #[test]
+fn fps_single_interval_defers_the_recenter_down() {
+    let mut keymap = engine(
+        r#"{"type": "Fps", "pointer_id": 9, "position": {"x": 640, "y": 360},
+            "sensitivity_x": 1.0, "sensitivity_y": 1.0,
+            "max_offset_x": 100.0, "max_offset_y": 100.0,
+            "touch_mode": {"type": "single", "interval": 100},
+            "bind": ["KeyF"]}"#,
+    );
+    let start = Instant::now();
+    keymap.press(key("KeyF"), start);
+    keymap.drain();
+
+    // The first crossing lifts the touch and defers the re-down.
+    keymap.relative_motion(150.0, 0.0, start);
+    assert_eq!(keymap.drain(), vec![motion(9, (740.0, 360.0)), up(9)]);
+
+    // Motion during the pause is accumulated, not sent to a lifted touch.
+    keymap.relative_motion(10.0, 0.0, start + ms(50));
+    keymap.tick(start + ms(99));
+    assert!(keymap.drain().is_empty());
+
+    // At the deadline the touch re-downs at the mapping position and applies
+    // the deferred delta.
+    keymap.tick(start + ms(100));
+    assert_eq!(
+        keymap.drain(),
+        vec![down(9, (640.0, 360.0)), motion(9, (700.0, 360.0))]
+    );
+}
+
+#[test]
+fn fps_single_interval_exit_does_not_restore_the_touch() {
+    let mut keymap = engine(
+        r#"{"type": "Fps", "pointer_id": 9, "position": {"x": 640, "y": 360},
+            "sensitivity_x": 1.0, "sensitivity_y": 1.0,
+            "max_offset_x": 100.0, "max_offset_y": 100.0,
+            "touch_mode": {"type": "single", "interval": 100},
+            "bind": ["KeyF"]}"#,
+    );
+    let start = Instant::now();
+    keymap.press(key("KeyF"), start);
+    keymap.drain();
+    keymap.relative_motion(150.0, 0.0, start);
+    keymap.drain();
+
+    keymap.exit_fps();
+    assert!(keymap.drain().is_empty());
+    assert!(!keymap.wants_pointer_lock());
+    keymap.tick(start + ms(100));
+    assert!(keymap.drain().is_empty());
+}
+
+#[test]
+fn fps_single_interval_exit_keeps_a_shared_slot_down() {
+    let mut keymap = engine(
+        r#"{"type": "Fire", "position": {"x": 10, "y": 20}, "pointer_id": 9,
+            "sensitivity_x": 1.0, "sensitivity_y": 1.0, "bind": ["M-Left"]},
+           {"type": "Fps", "pointer_id": 9, "position": {"x": 640, "y": 360},
+            "sensitivity_x": 1.0, "sensitivity_y": 1.0,
+            "max_offset_x": 100.0, "max_offset_y": 100.0,
+            "touch_mode": {"type": "single", "interval": 100},
+            "bind": ["KeyF"]}"#,
+    );
+    let start = Instant::now();
+    keymap.press(mouse("M-Left"), start);
+    assert_eq!(keymap.drain(), vec![down(9, (10.0, 20.0))]);
+
+    keymap.press(key("KeyF"), start);
+    assert!(keymap.drain().is_empty());
+    keymap.relative_motion(150.0, 0.0, start);
+    assert_eq!(keymap.drain(), vec![motion(9, (740.0, 360.0))]);
+
+    keymap.exit_fps();
+    assert!(keymap.drain().is_empty());
+    keymap.release(mouse("M-Left"), start);
+    assert_eq!(keymap.drain(), vec![up(9)]);
+}
+
+#[test]
 fn focus_loss_leaves_fps_mode_and_lifts_the_look_touch() {
     let mut keymap = engine(
         r#"{"type": "Fps", "pointer_id": 10, "position": {"x": 640, "y": 360},

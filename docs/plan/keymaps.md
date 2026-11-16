@@ -83,7 +83,7 @@ Supported `type`s in v1:
 | `DirectionPad` | Holds a touch at `position`; the initial swipe to the direction offset takes `initial_duration`; eight directions via two axes; opposite directions cancel back to the centre without lifting; Up only when all four keys are released. `up_boost_key` scales upward movement by `up_boost_scale`. |
 | `Fire` | Holds a touch at `position` while the binding is held. |
 | `Observation` | Holds a touch at `position` and moves it with the host pointer, scaled by `sensitivity_x/y`, clamped to `max_radius` when non-zero. |
-| `Fps` | Toggle: locks and hides the host pointer. `pointer: touch` (default) holds a touch at `position` and turns relative `delta_x/y * sensitivity` into touch motion inside `max_offset`, optionally boosted by `acceleration`/`knee`; `pointer: mouse` sends the deltas to the guest's native pointer FIFO for apps that request pointer capture and stays linear. `touch_mode` is `single` (lift/re-center the same slot) or `dual` (hand look to `another_pointer_id` before lifting, with `overlap` or `delay`). One frame is capped to one recenter. Escape, focus loss or the toggle lifts the touch(es) and releases the pointer. |
+| `Fps` | Toggle: locks and hides the host pointer. `pointer: touch` (default) holds a touch at `position` and turns relative `delta_x/y * sensitivity` into touch motion inside `max_offset`, optionally boosted by `acceleration`/`knee`; `pointer: mouse` sends the deltas to the guest's native pointer FIFO for apps that request pointer capture and stays linear. `touch_mode` is `single` (lift/re-center the same slot; `interval` delays the re-down) or `dual` (hand look to `another_pointer_id` before lifting, with `overlap` or `delay`). One frame is capped to one recenter. Escape, focus loss or the toggle lifts the touch(es) and releases the pointer. |
 
 Deferred and kept verbatim as `Unsupported` (the rest of the profile still works):
 `MouseCastSpell`, `PadCastSpell`, `CancelCast`, `RawInput`, `Script`.
@@ -134,7 +134,9 @@ delta is clamped at the edge. This keeps camera rotation continuous at screen ed
 turning a lag spike into a burst of taps.
 
 `touch_mode: single` is the compatible default: on a bound it sends Move, Up, Down at the
-mapping position and continues. `touch_mode: dual` uses a second `another_pointer_id`: it
+mapping position and continues. `interval` delays the Down after the Up; deltas that arrive
+during the pause are accumulated and applied once the touch is down again. `interval: 0`
+keeps the immediate re-down. `touch_mode: dual` uses a second `another_pointer_id`: it
 puts the second touch down at the mapping position before lifting the first, then continues
 on it. `overlap` lifts the old touch immediately; `delay` keeps it for `interval` ms and
 defers the remaining delta. Dual is opt-in: some games treat a second finger as fire/aim, and
@@ -209,11 +211,11 @@ for apps that request pointer capture.
   codes.
 - `crates/bdroid-core/src/keymap/profile.rs`: a realistic scrcpy-mask profile with all v1
   types plus deferred ones, round-trip, case-insensitive type names, `SingleTap.sync`, FPS
-  defaults, diagnostics, zero size, unknown key, size limit.
+  defaults and single interval, diagnostics, zero size, unknown key, size limit.
 - `crates/bdroid-shell/src/shell/keymap/tests.rs`: tap duration and sync hold, chords, swipe
   interpolation, direction-pad initial swipe/cancel/lift, repeat timing, multiple taps,
-  observation clamp, FPS toggle/recenter, dual handoff, acceleration/cap math, mouse mode
-  emits no touch, focus loss, scaling, interception set.
+  observation clamp, FPS toggle/recenter, single interval, dual handoff, acceleration/cap
+  math, mouse mode emits no touch, focus loss, scaling, interception set.
 - `crates/bdroid-shell/src/shell/pointer.rs`: five-byte datagram, button mask, release.
 - `crates/bdroid-pointer`: kernel `input_event` layout, button transitions, display size.
 - `crates/bdroidd/src/shell/tests.rs`: an existing profile reaches the shell; a broken one is
@@ -257,7 +259,7 @@ default so existing profiles do not change.
 | Order | Item | Source | Acceptance | Status |
 |---|---|---|---|---|
 | 1 | `SingleTap.sync` | scrcpy-mask `tap.rs` | `true` = Down on press, Up on release, `duration` ignored; `false` keeps the timed tap. | done |
-| 2 | `Fps.touch_mode.single.interval` | scrcpy-mask cursor | Re-down after a recenter waits `interval` ms; `0` keeps today's immediate re-down. | planned |
+| 2 | `Fps.touch_mode.single.interval` | scrcpy-mask cursor | Re-down after a recenter waits `interval` ms; `0` keeps today's immediate re-down. | done |
 | 3 | `Fps.interaction` | scrcpy-mask `fire.rs` | Toggle-on taps `close_position` when set, toggle-off taps `open_position`; Escape and focus loss do not tap. Reject pointer-id collisions in diagnostics. | planned |
 | 4 | `Fire.preserve_fps_control` / `follow_fps_motion` | scrcpy-mask `fire.rs` | Defaults `true`/`false` match today. `preserve_fps_control: false` lifts the look touch while firing and restores it after; `follow_fps_motion: true` moves the fire touch with the look delta. | planned |
 | 5 | Keymap hot reload | bdroid | Poll the profile mtime, parse and swap on success, keep the old profile and log a warning on failure. No restart to tune FPS. | planned |

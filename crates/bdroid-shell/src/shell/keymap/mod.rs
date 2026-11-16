@@ -354,7 +354,7 @@ struct FpsState {
     other_slot: Option<u32>,
     touch_mode: FpsTouchMode,
     pointer: FpsPointer,
-    pending: Option<PendingFpsRelease>,
+    pending: Option<PendingFpsTouch>,
     recenter: bool,
     center: (f64, f64),
     position: (f64, f64),
@@ -368,10 +368,49 @@ struct FpsState {
 }
 
 #[derive(Clone, Copy)]
-struct PendingFpsRelease {
-    old_slot: u32,
-    at: Instant,
-    remaining: (f64, f64),
+enum PendingFpsTouch {
+    /// Dual delay: the old slot stays down until `at`, then lifts.
+    Release {
+        old_slot: u32,
+        at: Instant,
+        remaining: (f64, f64),
+    },
+    /// Single interval: the look touch stays up until `at`, then re-downs at
+    /// the mapping position and applies the deferred delta.
+    Restore {
+        slot: u32,
+        at: Instant,
+        remaining: (f64, f64),
+    },
+}
+
+impl PendingFpsTouch {
+    fn at(self) -> Instant {
+        match self {
+            Self::Release { at, .. } | Self::Restore { at, .. } => at,
+        }
+    }
+
+    fn remaining(self) -> (f64, f64) {
+        match self {
+            Self::Release { remaining, .. } | Self::Restore { remaining, .. } => remaining,
+        }
+    }
+
+    fn with_remaining(self, remaining: (f64, f64)) -> Self {
+        match self {
+            Self::Release { old_slot, at, .. } => Self::Release {
+                old_slot,
+                at,
+                remaining,
+            },
+            Self::Restore { slot, at, .. } => Self::Restore {
+                slot,
+                at,
+                remaining,
+            },
+        }
+    }
 }
 
 enum Hold {

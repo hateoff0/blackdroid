@@ -130,11 +130,6 @@ impl KeymapProfile {
                     if m.interaction.is_some() {
                         messages.push("fps interaction taps are not implemented".to_owned());
                     }
-                    if let FpsTouchMode::Single { interval } = m.touch_mode
-                        && interval > 0
-                    {
-                        messages.push("fps single-touch interval is ignored".to_owned());
-                    }
                     if let FpsTouchMode::Dual {
                         another_pointer_id, ..
                     } = m.touch_mode

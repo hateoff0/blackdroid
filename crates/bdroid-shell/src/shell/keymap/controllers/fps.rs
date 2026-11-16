@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use bdroid_core::keymap::{FpsDualStrategy, FpsMapping, FpsPointer, FpsTouchMode};
 
-use super::super::{FpsState, PendingFpsRelease, Scale, State, TouchCommand};
+use super::super::{FpsState, PendingFpsTouch, Scale, State, TouchCommand};
 use super::slot;
 
 pub(crate) fn enter_fps(mapping: &FpsMapping, scale: &Scale, state: &mut State) {
@@ -21,7 +21,8 @@ pub(crate) fn enter_fps(mapping: &FpsMapping, scale: &Scale, state: &mut State) 
         } if another_pointer_id != mapping.pointer_id => {
             (Some(slot(another_pointer_id)), mapping.touch_mode)
         }
-        _ => (None, FpsTouchMode::Single { interval: 0 }),
+        FpsTouchMode::Dual { .. } => (None, FpsTouchMode::Single { interval: 0 }),
+        single @ FpsTouchMode::Single { .. } => (None, single),
     };
     if mapping.pointer == FpsPointer::Touch {
         state.emit(TouchCommand::Down {
@@ -56,10 +57,14 @@ pub(crate) fn exit_fps(state: &mut State) {
         if fps.pointer == FpsPointer::Mouse {
             return;
         }
-        if let Some(pending) = fps.pending {
-            state.emit(TouchCommand::Up {
-                slot: pending.old_slot,
-            });
+        match fps.pending {
+            Some(PendingFpsTouch::Release { old_slot, .. }) => {
+                state.emit(TouchCommand::Up { slot: old_slot });
+            }
+            // The single-interval touch is already up; an Up here would release
+            // another mapping that shares the slot.
+            Some(PendingFpsTouch::Restore { .. }) => return,
+            None => {}
         }
         state.emit(TouchCommand::Up { slot: fps.slot });
     }
@@ -72,26 +77,35 @@ pub(crate) fn apply_relative_motion(state: &mut State, delta_x: f64, delta_y: f6
     let delta = accelerated_delta(&mut fps, delta_x, delta_y, now);
     let delta = cap_delta(&fps, delta);
     if let Some(pending) = fps.pending {
-        if now < pending.at {
+        if now < pending.at() {
             let remaining = cap_delta(
                 &fps,
-                (pending.remaining.0 + delta.0, pending.remaining.1 + delta.1),
+                (
+                    pending.remaining().0 + delta.0,
+                    pending.remaining().1 + delta.1,
+                ),
             );
-            fps.pending = Some(PendingFpsRelease {
-                remaining,
-                ..pending
-            });
+            fps.pending = Some(pending.with_remaining(remaining));
             state.fps = Some(fps);
             return;
         }
         fps.pending = None;
-        state.emit(TouchCommand::Up {
-            slot: pending.old_slot,
-        });
+        let remaining = pending.remaining();
+        match pending {
+            PendingFpsTouch::Release { old_slot, .. } => {
+                state.emit(TouchCommand::Up { slot: old_slot });
+            }
+            PendingFpsTouch::Restore { slot, .. } => {
+                state.emit(TouchCommand::Down {
+                    slot,
+                    position: fps.center,
+                });
+            }
+        }
         apply_delta(
             state,
             &mut fps,
-            (pending.remaining.0 + delta.0, pending.remaining.1 + delta.1),
+            (remaining.0 + delta.0, remaining.1 + delta.1),
             now,
         );
         state.fps = Some(fps);
@@ -156,14 +170,23 @@ pub(crate) fn release_fps_pending(state: &mut State, now: Instant) {
     let Some(pending) = fps.pending else {
         return;
     };
-    if now < pending.at {
+    if now < pending.at() {
         return;
     }
     fps.pending = None;
-    state.emit(TouchCommand::Up {
-        slot: pending.old_slot,
-    });
-    apply_delta(state, &mut fps, pending.remaining, now);
+    let remaining = pending.remaining();
+    match pending {
+        PendingFpsTouch::Release { old_slot, .. } => {
+            state.emit(TouchCommand::Up { slot: old_slot });
+        }
+        PendingFpsTouch::Restore { slot, .. } => {
+            state.emit(TouchCommand::Down {
+                slot,
+                position: fps.center,
+            });
+        }
+    }
+    apply_delta(state, &mut fps, remaining, now);
     state.fps = Some(fps);
 }
 
@@ -209,7 +232,7 @@ fn apply_delta(state: &mut State, fps: &mut FpsState, remaining: (f64, f64), now
                             remaining = rest;
                         }
                         Some(FpsDualStrategy::Delay { interval }) => {
-                            fps.pending = Some(PendingFpsRelease {
+                            fps.pending = Some(PendingFpsTouch::Release {
                                 old_slot: old,
                                 at: now + Duration::from_millis(interval),
                                 remaining: rest,
@@ -222,13 +245,26 @@ fn apply_delta(state: &mut State, fps: &mut FpsState, remaining: (f64, f64), now
                         }
                     }
                 } else {
+                    let interval = match fps.touch_mode {
+                        FpsTouchMode::Single { interval } => interval,
+                        FpsTouchMode::Dual { .. } => 0,
+                    };
                     state.emit(TouchCommand::Up { slot: fps.slot });
                     position = fps.center;
-                    state.emit(TouchCommand::Down {
-                        slot: fps.slot,
-                        position,
-                    });
-                    remaining = rest;
+                    if interval > 0 {
+                        fps.pending = Some(PendingFpsTouch::Restore {
+                            slot: fps.slot,
+                            at: now + Duration::from_millis(interval),
+                            remaining: rest,
+                        });
+                        remaining = (0.0, 0.0);
+                    } else {
+                        state.emit(TouchCommand::Down {
+                            slot: fps.slot,
+                            position,
+                        });
+                        remaining = rest;
+                    }
                 }
                 recentered = true;
             }

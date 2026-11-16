@@ -189,9 +189,41 @@ fn fps_defaults_are_linear_and_accept_lowercase_type() {
     };
     assert_eq!(fps.acceleration, 0.0);
     assert_eq!(fps.knee, 1200.0);
+    assert_eq!(fps.touch_mode, FpsTouchMode::Single { interval: 0 });
 
     let text = serde_json::to_string(&profile).unwrap();
     assert!(text.contains(r#""type":"Fps""#));
+    assert_eq!(KeymapProfile::parse(&text).unwrap(), profile);
+}
+
+#[test]
+fn fps_single_touch_interval_parses_and_roundtrips() {
+    let profile = KeymapProfile::parse(
+        r#"{
+            "version": "0.0.1",
+            "original_size": {"width": 1280, "height": 720},
+            "mappings": [{
+                "type": "Fps", "id": "look", "pointer_id": 0,
+                "position": {"x": 640, "y": 360},
+                "sensitivity_x": 1.0, "sensitivity_y": 1.0,
+                "touch_mode": {"type": "single", "interval": 120},
+                "bind": ["KeyF"]
+            }]
+        }"#,
+    )
+    .unwrap();
+    let Mapping::Fps(fps) = &profile.mappings[0] else {
+        panic!("expected an fps mapping");
+    };
+    assert_eq!(fps.touch_mode, FpsTouchMode::Single { interval: 120 });
+    assert!(
+        !profile
+            .diagnostics()
+            .iter()
+            .any(|diagnostic| diagnostic.message.contains("interval"))
+    );
+
+    let text = serde_json::to_string(&profile).unwrap();
     assert_eq!(KeymapProfile::parse(&text).unwrap(), profile);
 }
 
