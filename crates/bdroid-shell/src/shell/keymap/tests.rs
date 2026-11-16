@@ -641,3 +641,173 @@ fn fps_mouse_mode_emits_no_touch_commands() {
     assert!(keymap.drain().is_empty());
     assert!(!keymap.wants_pointer_lock());
 }
+
+#[test]
+fn fire_preserves_fps_control_and_stays_fixed_by_default() {
+    let mut keymap = engine(
+        r#"{"type": "Fire", "position": {"x": 100, "y": 200}, "pointer_id": 5,
+            "sensitivity_x": 1.0, "sensitivity_y": 1.0, "bind": ["M-Left"]},
+           {"type": "Fps", "pointer_id": 9, "position": {"x": 640, "y": 360},
+            "sensitivity_x": 1.0, "sensitivity_y": 1.0, "bind": ["KeyF"]}"#,
+    );
+    let start = Instant::now();
+    keymap.press(key("KeyF"), start);
+    assert_eq!(keymap.drain(), vec![down(9, (640.0, 360.0))]);
+    keymap.press(mouse("M-Left"), start);
+    assert_eq!(keymap.drain(), vec![down(5, (100.0, 200.0))]);
+
+    keymap.relative_motion(10.0, 5.0, start);
+    assert_eq!(keymap.drain(), vec![motion(9, (650.0, 365.0))]);
+
+    keymap.release(mouse("M-Left"), start);
+    assert_eq!(keymap.drain(), vec![up(5)]);
+    assert!(keymap.wants_pointer_lock());
+}
+
+#[test]
+fn fire_without_fps_control_lifts_and_restores_the_look_touch() {
+    let mut keymap = engine(
+        r#"{"type": "Fire", "position": {"x": 100, "y": 200}, "pointer_id": 5,
+            "preserve_fps_control": false, "sensitivity_x": 1.0, "sensitivity_y": 1.0,
+            "bind": ["M-Left"]},
+           {"type": "Fps", "pointer_id": 9, "position": {"x": 640, "y": 360},
+            "sensitivity_x": 1.0, "sensitivity_y": 1.0, "bind": ["KeyF"]}"#,
+    );
+    let start = Instant::now();
+    keymap.press(key("KeyF"), start);
+    assert_eq!(keymap.drain(), vec![down(9, (640.0, 360.0))]);
+    keymap.press(mouse("M-Left"), start);
+    assert_eq!(keymap.drain(), vec![up(9), down(5, (100.0, 200.0))]);
+
+    keymap.relative_motion(10.0, 5.0, start);
+    assert_eq!(keymap.drain(), vec![motion(5, (110.0, 205.0))]);
+
+    keymap.release(mouse("M-Left"), start);
+    assert_eq!(keymap.drain(), vec![up(5), down(9, (640.0, 360.0))]);
+    keymap.relative_motion(10.0, 5.0, start);
+    assert_eq!(keymap.drain(), vec![motion(9, (650.0, 365.0))]);
+}
+
+#[test]
+fn fire_follows_fps_motion_when_opted_in() {
+    let mut keymap = engine(
+        r#"{"type": "Fire", "position": {"x": 100, "y": 200}, "pointer_id": 5,
+            "follow_fps_motion": true, "sensitivity_x": 2.0, "sensitivity_y": 1.0,
+            "bind": ["M-Left"]},
+           {"type": "Fps", "pointer_id": 9, "position": {"x": 640, "y": 360},
+            "sensitivity_x": 1.0, "sensitivity_y": 1.0, "bind": ["KeyF"]}"#,
+    );
+    let start = Instant::now();
+    keymap.press(key("KeyF"), start);
+    keymap.press(mouse("M-Left"), start);
+    keymap.drain();
+
+    keymap.relative_motion(10.0, 5.0, start);
+    assert_eq!(
+        keymap.drain(),
+        vec![motion(5, (120.0, 205.0)), motion(9, (650.0, 365.0))]
+    );
+
+    keymap.release(mouse("M-Left"), start);
+    assert_eq!(keymap.drain(), vec![up(5)]);
+    assert!(keymap.wants_pointer_lock());
+}
+
+#[test]
+fn only_the_last_suspending_fire_restores_fps_control() {
+    let mut keymap = engine(
+        r#"{"type": "Fire", "position": {"x": 100, "y": 200}, "pointer_id": 5,
+            "preserve_fps_control": false, "sensitivity_x": 1.0, "sensitivity_y": 1.0,
+            "bind": ["M-Left"]},
+           {"type": "Fire", "position": {"x": 300, "y": 200}, "pointer_id": 6,
+            "preserve_fps_control": false, "sensitivity_x": 1.0, "sensitivity_y": 1.0,
+            "bind": ["M-Right"]},
+           {"type": "Fps", "pointer_id": 9, "position": {"x": 640, "y": 360},
+            "sensitivity_x": 1.0, "sensitivity_y": 1.0, "bind": ["KeyF"]}"#,
+    );
+    let start = Instant::now();
+    keymap.press(key("KeyF"), start);
+    assert_eq!(keymap.drain(), vec![down(9, (640.0, 360.0))]);
+    keymap.press(mouse("M-Left"), start);
+    assert_eq!(keymap.drain(), vec![up(9), down(5, (100.0, 200.0))]);
+    keymap.press(mouse("M-Right"), start);
+    assert_eq!(keymap.drain(), vec![down(6, (300.0, 200.0))]);
+
+    keymap.release(mouse("M-Left"), start);
+    assert_eq!(keymap.drain(), vec![up(5)]);
+    keymap.relative_motion(10.0, 5.0, start);
+    assert_eq!(keymap.drain(), vec![motion(6, (310.0, 205.0))]);
+
+    keymap.release(mouse("M-Right"), start);
+    assert_eq!(keymap.drain(), vec![up(6), down(9, (640.0, 360.0))]);
+}
+
+#[test]
+fn escape_while_suspended_does_not_restore_fps_on_fire_release() {
+    let mut keymap = engine(
+        r#"{"type": "Fire", "position": {"x": 100, "y": 200}, "pointer_id": 5,
+            "preserve_fps_control": false, "sensitivity_x": 1.0, "sensitivity_y": 1.0,
+            "bind": ["M-Left"]},
+           {"type": "Fps", "pointer_id": 9, "position": {"x": 640, "y": 360},
+            "sensitivity_x": 1.0, "sensitivity_y": 1.0, "bind": ["KeyF"]}"#,
+    );
+    let start = Instant::now();
+    keymap.press(key("KeyF"), start);
+    keymap.drain();
+    keymap.press(mouse("M-Left"), start);
+    assert_eq!(keymap.drain(), vec![up(9), down(5, (100.0, 200.0))]);
+
+    keymap.exit_fps();
+    assert!(keymap.drain().is_empty());
+    assert!(!keymap.wants_pointer_lock());
+
+    keymap.release(mouse("M-Left"), start);
+    assert_eq!(keymap.drain(), vec![up(5)]);
+}
+
+#[test]
+fn fire_without_fps_control_suspends_mouse_fps_deltas() {
+    let mut keymap = engine(
+        r#"{"type": "Fire", "position": {"x": 100, "y": 200}, "pointer_id": 5,
+            "preserve_fps_control": false, "sensitivity_x": 1.0, "sensitivity_y": 1.0,
+            "bind": ["M-Left"]},
+           {"type": "Fps", "pointer_id": 9, "position": {"x": 640, "y": 360},
+            "sensitivity_x": 2.0, "sensitivity_y": 2.0, "pointer": "mouse",
+            "bind": ["KeyF"]}"#,
+    );
+    let start = Instant::now();
+    keymap.press(key("KeyF"), start);
+    assert!(keymap.drain().is_empty());
+    assert_eq!(keymap.mouse_delta(10.0, 5.0), Some((20, 10)));
+
+    keymap.press(mouse("M-Left"), start);
+    assert_eq!(keymap.drain(), vec![down(5, (100.0, 200.0))]);
+    assert_eq!(keymap.mouse_delta(10.0, 5.0), None);
+
+    keymap.relative_motion(10.0, 5.0, start);
+    assert_eq!(keymap.drain(), vec![motion(5, (110.0, 205.0))]);
+
+    keymap.release(mouse("M-Left"), start);
+    assert_eq!(keymap.drain(), vec![up(5)]);
+    assert_eq!(keymap.mouse_delta(10.0, 5.0), Some((20, 10)));
+}
+
+#[test]
+fn fire_follows_mouse_fps_motion_when_opted_in() {
+    let mut keymap = engine(
+        r#"{"type": "Fire", "position": {"x": 100, "y": 200}, "pointer_id": 5,
+            "follow_fps_motion": true, "sensitivity_x": 2.0, "sensitivity_y": 1.0,
+            "bind": ["M-Left"]},
+           {"type": "Fps", "pointer_id": 9, "position": {"x": 640, "y": 360},
+            "sensitivity_x": 2.0, "sensitivity_y": 2.0, "pointer": "mouse",
+            "bind": ["KeyF"]}"#,
+    );
+    let start = Instant::now();
+    keymap.press(key("KeyF"), start);
+    keymap.press(mouse("M-Left"), start);
+    keymap.drain();
+
+    keymap.relative_motion(10.0, 5.0, start);
+    assert_eq!(keymap.drain(), vec![motion(5, (120.0, 205.0))]);
+    assert_eq!(keymap.mouse_delta(10.0, 5.0), Some((20, 10)));
+}

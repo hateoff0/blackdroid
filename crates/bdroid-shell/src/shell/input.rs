@@ -431,7 +431,10 @@ impl Shell {
                 if let (Some(delta), Some(pointer)) = (delta, self.pointer.as_mut()) {
                     pointer.report(delta.0, delta.1);
                 }
-            } else if let Some(keymap) = self.keymap.as_mut() {
+            }
+            // Fire mappings that follow the look also need the delta while the
+            // FPS pointer is the native relative pointer.
+            if let Some(keymap) = self.keymap.as_mut() {
                 keymap.relative_motion(motion.0, motion.1, Instant::now());
             }
         }

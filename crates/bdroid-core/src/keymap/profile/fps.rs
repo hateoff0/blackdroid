@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::super::binding::InputBinding;
-use super::Position;
+use super::{Position, default_true};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FpsMapping {
@@ -36,10 +36,6 @@ pub struct FpsMapping {
     #[serde(default = "default_true")]
     pub recenter: bool,
     pub bind: InputBinding,
-}
-
-fn default_true() -> bool {
-    true
 }
 
 fn default_knee() -> f32 {

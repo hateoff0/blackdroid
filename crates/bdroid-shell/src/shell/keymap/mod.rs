@@ -164,7 +164,7 @@ impl Keymap {
         let fps = self
             .state
             .fps
-            .filter(|fps| fps.pointer == FpsPointer::Mouse)?;
+            .filter(|fps| fps.pointer == FpsPointer::Mouse && !fps.suspended)?;
         let dx = delta_x * f64::from(fps.sensitivity.0);
         let dy = delta_y * f64::from(fps.sensitivity.1);
         Some((
@@ -180,7 +180,7 @@ impl Keymap {
 
     /// Feed relative pointer motion while the cursor is locked.
     pub fn relative_motion(&mut self, delta_x: f64, delta_y: f64, now: Instant) {
-        apply_relative_motion(&mut self.state, delta_x, delta_y, now);
+        apply_relative_motion(&mut self.state, &self.scale, delta_x, delta_y, now);
     }
 
     /// Advance timed controllers and return everything that is due.
@@ -352,9 +352,13 @@ struct PadState {
 struct FpsState {
     slot: u32,
     other_slot: Option<u32>,
+    primary_slot: u32,
     touch_mode: FpsTouchMode,
     pointer: FpsPointer,
     pending: Option<PendingFpsTouch>,
+    /// A fire mapping with `preserve_fps_control: false` lifted the look touch
+    /// and asked for motion to be ignored until it is released.
+    suspended: bool,
     recenter: bool,
     center: (f64, f64),
     position: (f64, f64),
@@ -416,6 +420,10 @@ impl PendingFpsTouch {
 enum Hold {
     Fire {
         slot: u32,
+        position: (f64, f64),
+        sensitivity: (f32, f32),
+        move_with_look: bool,
+        preserves_fps: bool,
     },
     Observation {
         slot: u32,

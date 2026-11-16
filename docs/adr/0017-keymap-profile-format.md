@@ -40,6 +40,8 @@ are ignored by the engine. FPS open/close interaction taps are implemented, and 
 touch is an opt-in profile mode. `Fps` carries optional bdroid extensions `recenter` (default
 `true`), `pointer` (default `"touch"`), `acceleration` (default `0`) and `knee` (default
 `1200`); a scrcpy-mask reader ignores the unknown fields. `SingleTap.sync` is honored.
+`Fire.preserve_fps_control` (default `true`) and `Fire.follow_fps_motion` (default `false`)
+control how a fire touch coexists with the FPS look touch.
 `DirectionBinding::JoyStick` parses but is reported because the shell has no gamepad path.
 Randomization and script hooks are ignored and preserved on rewrite.
 

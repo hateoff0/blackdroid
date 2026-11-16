@@ -11,7 +11,9 @@ use super::{Hold, PadState, RepeatState, Scale, State, TouchCommand, ms};
 
 mod fps;
 
-pub(super) use fps::{apply_relative_motion, enter_fps, exit_fps, release_fps_pending};
+pub(super) use fps::{
+    apply_relative_motion, enter_fps, exit_fps, release_fps_pending, resume_fps, suspend_fps,
+};
 
 pub(super) fn update_mappings(
     profile: &KeymapProfile,
@@ -95,14 +97,34 @@ pub(super) fn update_mappings(
                 let pressed = is_pressed(state, &m.bind);
                 if pressed && !was {
                     state.active[index] = true;
+                    if !m.preserve_fps_control {
+                        suspend_fps(state);
+                    }
                     let slot = slot(m.pointer_id);
                     let position = scale.position(m.position);
                     state.emit(TouchCommand::Down { slot, position });
-                    state.holds.insert(index, Hold::Fire { slot });
+                    state.holds.insert(
+                        index,
+                        Hold::Fire {
+                            slot,
+                            position,
+                            sensitivity: (m.sensitivity_x, m.sensitivity_y),
+                            move_with_look: !m.preserve_fps_control || m.follow_fps_motion,
+                            preserves_fps: m.preserve_fps_control,
+                        },
+                    );
                 } else if !pressed && was {
                     state.active[index] = false;
-                    if let Some(Hold::Fire { slot }) = state.holds.remove(&index) {
+                    if let Some(Hold::Fire {
+                        slot,
+                        preserves_fps,
+                        ..
+                    }) = state.holds.remove(&index)
+                    {
                         state.emit(TouchCommand::Up { slot });
+                        if !preserves_fps && !has_suspending_fire(state) {
+                            resume_fps(state);
+                        }
                     }
                 }
             }
@@ -167,6 +189,18 @@ pub(super) fn update_mappings(
             Mapping::Unsupported { .. } => {}
         }
     }
+}
+
+fn has_suspending_fire(state: &State) -> bool {
+    state.holds.values().any(|hold| {
+        matches!(
+            hold,
+            Hold::Fire {
+                preserves_fps: false,
+                ..
+            }
+        )
+    })
 }
 
 fn interaction_tap(state: &mut State, pointer_id: u64, position: (f64, f64)) {

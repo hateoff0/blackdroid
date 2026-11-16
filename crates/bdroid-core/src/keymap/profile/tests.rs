@@ -81,6 +81,54 @@ fn parses_a_scrcpy_mask_profile() {
     };
     assert_eq!(tap.bind.buttons().len(), 1);
     assert!(!tap.sync);
+
+    let Mapping::Fire(fire) = &profile.mappings[5] else {
+        panic!("expected a fire mapping");
+    };
+    assert!(fire.preserve_fps_control);
+    assert!(fire.follow_fps_motion);
+}
+
+#[test]
+fn fire_fps_flags_default_and_roundtrip() {
+    let profile = KeymapProfile::parse(
+        r#"{
+            "version": "0.0.1",
+            "original_size": {"width": 1280, "height": 720},
+            "mappings": [{
+                "type": "Fire", "position": {"x": 10, "y": 20}, "pointer_id": 0,
+                "preserve_fps_control": false, "follow_fps_motion": true,
+                "sensitivity_x": 1.0, "sensitivity_y": 1.0, "bind": ["M-Left"]
+            }]
+        }"#,
+    )
+    .unwrap();
+    let Mapping::Fire(fire) = &profile.mappings[0] else {
+        panic!("expected a fire mapping");
+    };
+    assert!(!fire.preserve_fps_control);
+    assert!(fire.follow_fps_motion);
+    let text = serde_json::to_string(&profile).unwrap();
+    assert!(text.contains(r#""preserve_fps_control":false"#));
+    assert!(text.contains(r#""follow_fps_motion":true"#));
+    assert_eq!(KeymapProfile::parse(&text).unwrap(), profile);
+
+    let profile = KeymapProfile::parse(
+        r#"{
+            "version": "0.0.1",
+            "original_size": {"width": 1280, "height": 720},
+            "mappings": [{
+                "type": "Fire", "position": {"x": 10, "y": 20}, "pointer_id": 0,
+                "sensitivity_x": 1.0, "sensitivity_y": 1.0, "bind": ["M-Left"]
+            }]
+        }"#,
+    )
+    .unwrap();
+    let Mapping::Fire(fire) = &profile.mappings[0] else {
+        panic!("expected a fire mapping");
+    };
+    assert!(fire.preserve_fps_control);
+    assert!(!fire.follow_fps_motion);
 }
 
 #[test]

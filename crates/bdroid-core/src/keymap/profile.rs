@@ -117,6 +117,10 @@ fn default_up_boost_scale() -> f32 {
     1.4
 }
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type")]
 pub enum DirectionBinding {
@@ -136,6 +140,13 @@ pub struct FireMapping {
     pub id: String,
     pub pointer_id: u64,
     pub position: Position,
+    /// Keep the FPS look touch alive while firing. `false` lifts it for the
+    /// duration of the fire and restores it afterwards.
+    #[serde(default = "default_true")]
+    pub preserve_fps_control: bool,
+    /// Move the fire touch with the FPS look delta. `false` keeps it fixed.
+    #[serde(default)]
+    pub follow_fps_motion: bool,
     pub sensitivity_x: f32,
     pub sensitivity_y: f32,
     pub bind: InputBinding,

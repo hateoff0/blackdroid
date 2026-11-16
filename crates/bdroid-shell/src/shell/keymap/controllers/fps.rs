@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use bdroid_core::keymap::{FpsDualStrategy, FpsMapping, FpsPointer, FpsTouchMode};
 
-use super::super::{FpsState, PendingFpsTouch, Scale, State, TouchCommand};
+use super::super::{FpsState, Hold, PendingFpsTouch, Scale, State, TouchCommand};
 use super::slot;
 
 pub(crate) fn enter_fps(mapping: &FpsMapping, scale: &Scale, state: &mut State) {
@@ -33,9 +33,11 @@ pub(crate) fn enter_fps(mapping: &FpsMapping, scale: &Scale, state: &mut State) 
     state.fps = Some(FpsState {
         slot: active,
         other_slot,
+        primary_slot: active,
         touch_mode,
         pointer: mapping.pointer,
         pending: None,
+        suspended: false,
         recenter: mapping.recenter,
         center,
         position: center,
@@ -57,6 +59,11 @@ pub(crate) fn exit_fps(state: &mut State) {
         if fps.pointer == FpsPointer::Mouse {
             return;
         }
+        // A suspending fire already lifted the look touch; an Up here would
+        // release another mapping that shares the slot.
+        if fps.suspended {
+            return;
+        }
         match fps.pending {
             Some(PendingFpsTouch::Release { old_slot, .. }) => {
                 state.emit(TouchCommand::Up { slot: old_slot });
@@ -70,8 +77,18 @@ pub(crate) fn exit_fps(state: &mut State) {
     }
 }
 
-pub(crate) fn apply_relative_motion(state: &mut State, delta_x: f64, delta_y: f64, now: Instant) {
-    let Some(mut fps) = state.fps.filter(|fps| fps.pointer == FpsPointer::Touch) else {
+pub(crate) fn apply_relative_motion(
+    state: &mut State,
+    scale: &Scale,
+    delta_x: f64,
+    delta_y: f64,
+    now: Instant,
+) {
+    move_fire_touches(state, scale, delta_x, delta_y);
+    let Some(mut fps) = state
+        .fps
+        .filter(|fps| fps.pointer == FpsPointer::Touch && !fps.suspended)
+    else {
         return;
     };
     let delta = accelerated_delta(&mut fps, delta_x, delta_y, now);
@@ -112,6 +129,91 @@ pub(crate) fn apply_relative_motion(state: &mut State, delta_x: f64, delta_y: f6
         return;
     }
     apply_delta(state, &mut fps, delta, now);
+    state.fps = Some(fps);
+}
+
+/// Move every active fire touch that opted into following the look.
+fn move_fire_touches(state: &mut State, scale: &Scale, delta_x: f64, delta_y: f64) {
+    let mut motions = Vec::new();
+    for hold in state.holds.values_mut() {
+        let Hold::Fire {
+            slot,
+            position,
+            sensitivity,
+            move_with_look,
+            ..
+        } = hold
+        else {
+            continue;
+        };
+        if !*move_with_look {
+            continue;
+        }
+        let next = (
+            (position.0 + delta_x * f64::from(sensitivity.0)).clamp(0.0, scale.width - 1.0),
+            (position.1 + delta_y * f64::from(sensitivity.1)).clamp(0.0, scale.height - 1.0),
+        );
+        *position = next;
+        motions.push((*slot, next));
+    }
+    for (slot, position) in motions {
+        state.emit(TouchCommand::Motion { slot, position });
+    }
+}
+
+/// Lift the look touch and ignore look motion while a fire mapping with
+/// `preserve_fps_control: false` is held.
+pub(crate) fn suspend_fps(state: &mut State) {
+    let Some(mut fps) = state.fps.take() else {
+        return;
+    };
+    if fps.suspended {
+        state.fps = Some(fps);
+        return;
+    }
+    fps.suspended = true;
+    if fps.pointer == FpsPointer::Touch {
+        match fps.pending.take() {
+            Some(PendingFpsTouch::Release { old_slot, .. }) => {
+                state.emit(TouchCommand::Up { slot: old_slot });
+                state.emit(TouchCommand::Up { slot: fps.slot });
+            }
+            // The single-interval touch is already up; an Up here would release
+            // another mapping that shares the slot.
+            Some(PendingFpsTouch::Restore { .. }) => {}
+            None => {
+                state.emit(TouchCommand::Up { slot: fps.slot });
+            }
+        }
+    }
+    fps.pending = None;
+    fps.last_motion = None;
+    state.fps = Some(fps);
+}
+
+/// Re-down the look touch at its mapping position and resume look motion.
+pub(crate) fn resume_fps(state: &mut State) {
+    let Some(mut fps) = state.fps.take() else {
+        return;
+    };
+    if !fps.suspended {
+        state.fps = Some(fps);
+        return;
+    }
+    fps.suspended = false;
+    fps.pending = None;
+    fps.position = fps.center;
+    fps.last_motion = None;
+    if fps.pointer == FpsPointer::Touch {
+        if fps.slot != fps.primary_slot {
+            fps.other_slot = Some(fps.slot);
+            fps.slot = fps.primary_slot;
+        }
+        state.emit(TouchCommand::Down {
+            slot: fps.slot,
+            position: fps.center,
+        });
+    }
     state.fps = Some(fps);
 }
 
