@@ -7,7 +7,7 @@
 
 use std::time::Instant;
 
-use bdroid_core::keymap::{FpsPointer, InputId};
+use bdroid_core::keymap::{FpsPointer, InputId, KeymapProfile};
 use smithay::{
     backend::{
         input::{
@@ -27,7 +27,10 @@ use smithay::{
     utils::{Logical, Physical, Point, SERIAL_COUNTER},
 };
 
-use super::{Shell, keymap::TouchCommand};
+use super::{
+    Shell,
+    keymap::{Keymap, TouchCommand},
+};
 
 /// Linux evdev code for F11, reserved for the host window.
 const KEY_F11: u32 = 87;
@@ -416,9 +419,64 @@ impl Shell {
         }
     }
 
+    /// Poll the profile and swap it in when the file changed and parses.
+    fn poll_keymap_reload(&mut self) {
+        let Some(path) = self
+            .keymap_reload
+            .as_mut()
+            .and_then(|watcher| watcher.poll(Instant::now()))
+        else {
+            return;
+        };
+        let profile = match KeymapProfile::load(&path) {
+            Ok(profile) => profile,
+            Err(error) => {
+                tracing::warn!(
+                    %error,
+                    path = %path.display(),
+                    "keymap reload failed; keeping the old profile"
+                );
+                return;
+            }
+        };
+        if profile.uses_mouse_fps() && self.pointer.is_none() {
+            tracing::warn!(
+                path = %path.display(),
+                "keymap reload needs pointer = \"mouse\" but --pointer-socket is missing; keeping the old profile"
+            );
+            return;
+        }
+        for diagnostic in profile.diagnostics() {
+            tracing::warn!(%diagnostic, "keymap");
+        }
+        tracing::info!(
+            mappings = profile.mappings.len(),
+            path = %path.display(),
+            "keymap reloaded"
+        );
+        self.replace_keymap(profile);
+    }
+
+    fn replace_keymap(&mut self, profile: KeymapProfile) {
+        let commands = match self.keymap.as_mut() {
+            Some(keymap) => {
+                keymap.release_all();
+                keymap.drain()
+            }
+            None => Vec::new(),
+        };
+        for command in commands {
+            self.apply_touch(command);
+        }
+        self.pending_motion = (0.0, 0.0);
+        self.keymap = Some(Keymap::new(profile, (self.guest_size.w, self.guest_size.h)));
+        self.sync_pointer_lock();
+    }
+
     /// Advance tap/swipe/repeat timers and flush accumulated pointer motion once
     /// per frame.
     pub(super) fn tick_keymap(&mut self) {
+        self.poll_keymap_reload();
         let motion = std::mem::take(&mut self.pending_motion);
         let mouse =
             self.keymap.as_ref().and_then(|keymap| keymap.fps_pointer()) == Some(FpsPointer::Mouse);

@@ -27,6 +27,15 @@ it is only a behavioural reference for direction pads.
   `session start` with a `Precondition` error instead of a dead window.
 - `display.mode=direct` never starts the shell, so keymaps apply to `shell` mode only.
 
+## Reload
+
+The shell polls the profile's mtime and size every 500 ms and swaps the keymap when either
+changes, so FPS and controller tuning does not need a restart. A parse error, or a profile
+that asks for `pointer: "mouse"` while the shell runs without `--pointer-socket`, logs a
+warning and keeps the old profile; a half-written file cannot break input. A successful
+reload lifts every touch from the old profile, clears accumulated motion and leaves FPS mode,
+so the next FPS toggle starts from the new mapping.
+
 ## Format
 
 The file is scrcpy-mask's `MappingConfig` JSON, unchanged:
@@ -238,6 +247,8 @@ for apps that request pointer capture.
   observation clamp, FPS toggle/recenter, single interval, interaction taps, dual handoff,
   fire/FPS suspension and follow motion, acceleration/cap math, mouse mode emits no touch,
   focus loss, scaling, interception set.
+- `crates/bdroid-shell/src/shell/reload.rs`: mtime/size polling, one reload per change, 500 ms
+  throttle.
 - `crates/bdroid-shell/src/shell/pointer.rs`: five-byte datagram, button mask, release.
 - `crates/bdroid-pointer`: kernel `input_event` layout, button transitions, display size.
 - `crates/bdroidd/src/shell/tests.rs`: an existing profile reaches the shell; a broken one is
@@ -284,7 +295,7 @@ default so existing profiles do not change.
 | 2 | `Fps.touch_mode.single.interval` | scrcpy-mask cursor | Re-down after a recenter waits `interval` ms; `0` keeps today's immediate re-down. | done |
 | 3 | `Fps.interaction` | scrcpy-mask `fire.rs` | Toggle-on taps `close_position` when set, toggle-off taps `open_position`; Escape and focus loss do not tap. Reject pointer-id collisions in diagnostics. | done |
 | 4 | `Fire.preserve_fps_control` / `follow_fps_motion` | scrcpy-mask `fire.rs` | Defaults `true`/`false` match today. `preserve_fps_control: false` lifts the look touch while firing and restores it after; `follow_fps_motion: true` moves the fire touch with the look delta. | done |
-| 5 | Keymap hot reload | bdroid | Poll the profile mtime, parse and swap on success, keep the old profile and log a warning on failure. No restart to tune FPS. | planned |
+| 5 | Keymap hot reload | bdroid | Poll the profile mtime, parse and swap on success, keep the old profile and log a warning on failure. No restart to tune FPS. | done |
 | 6 | Gamepad input | scrcpy-mask `G-*`, `JoyStick` | A gamepad source feeds `InputId::Gamepad`; `JoyStick` reads axes, not four buttons. Only if gamepads are in scope. | planned |
 | 7 | Per-app profiles | XtMapper `Profiles.java` | Foreground package selects `<instance>/<package>.json`, with an instance-level fallback when ADB is unavailable. | planned |
 | 8 | Mouse-as-touch | XtMapper `TouchPointer.java` | Opt-in mode: host motion drives one absolute touch, left button is Down/Up, pointer events are not forwarded, exit and focus loss lift the touch. | planned |

@@ -76,7 +76,8 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
 - Keymap engine (`SingleTap`, `RepeatTap`, `MultipleTap`, `Swipe`, `DirectionPad`, `Fire`,
   `Observation`) and the `bdroid keymap` CLI are implemented and unit-tested. Profiles are
   scrcpy-mask JSON at `~/.config/bdroid/keymaps/<id>.json`; the daemon parses the file before
-  spawning and the shell injects `wl_touch` on captured keys.
+  spawning and the shell injects `wl_touch` on captured keys. The shell polls the file and
+  swaps a changed profile at runtime; a parse error keeps the old profile and logs a warning.
 - S5 passed live on `shell1` (1280×720): a profile bound `KeyW` to a swipe from the
   status bar to mid-screen. With the `blackdroid (shell1)` host window focused, a KEY_W
   press/release from a test uinput device moved Android's input focus from the launcher to

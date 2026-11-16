@@ -13,6 +13,7 @@ mod handlers;
 mod input;
 mod keymap;
 mod pointer;
+mod reload;
 mod render;
 
 use std::{
@@ -63,6 +64,7 @@ use crate::{
 
 use keymap::Keymap;
 use pointer::PointerClient;
+use reload::KeymapWatcher;
 
 /// State associated with one Wayland client. Every accepted client gets its own
 /// `CompositorClientState`, as required by Smithay.
@@ -110,6 +112,7 @@ pub struct Shell {
     pointer_location: Point<f64, Logical>,
     cursor_status: CursorImageStatus,
     keymap: Option<Keymap>,
+    keymap_reload: Option<KeymapWatcher>,
     pointer: Option<PointerClient>,
     pointer_locked: bool,
     pending_motion: (f64, f64),
@@ -306,6 +309,10 @@ impl Shell {
             pointer_location: Point::from((0.0, 0.0)),
             cursor_status: CursorImageStatus::default_named(),
             keymap,
+            keymap_reload: args
+                .keymap
+                .as_ref()
+                .map(|path| KeymapWatcher::new(path.clone())),
             pointer,
             pointer_locked: false,
             pending_motion: (0.0, 0.0),
