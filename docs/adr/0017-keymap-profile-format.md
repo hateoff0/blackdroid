@@ -36,11 +36,12 @@ and reported as deferred. A malformed supported mapping, an unknown key name or 
 v1 ports `SingleTap`, `RepeatTap`, `MultipleTap`, `Swipe`, `DirectionPad`, `Fire`,
 `Observation` and `Fps` (the latter through the scoped Smithay fork, ADR-0025).
 `MouseCastSpell`, `PadCastSpell`, `CancelCast`, `RawInput` and `Script` remain in the file and
-are ignored by the engine; FPS open/close interaction taps are parsed but reported. FPS dual
-touch is an opt-in profile mode, and `Fps` carries one optional bdroid extension, `recenter`
-(default `true`); a scrcpy-mask reader ignores the unknown field.
+are ignored by the engine. FPS open/close interaction taps are implemented, and FPS dual
+touch is an opt-in profile mode. `Fps` carries optional bdroid extensions `recenter` (default
+`true`), `pointer` (default `"touch"`), `acceleration` (default `0`) and `knee` (default
+`1200`); a scrcpy-mask reader ignores the unknown fields. `SingleTap.sync` is honored.
 `DirectionBinding::JoyStick` parses but is reported because the shell has no gamepad path.
-Randomization, script hooks and `sync` are ignored and preserved on rewrite.
+Randomization and script hooks are ignored and preserved on rewrite.
 
 ## Consequences
 

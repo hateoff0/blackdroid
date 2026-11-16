@@ -266,6 +266,60 @@ fn fps_toggles_and_recenters_at_the_offset_edge() {
 }
 
 #[test]
+fn fps_interaction_taps_close_on_enter_and_open_on_exit() {
+    let mut keymap = engine(
+        r#"{"type": "Fps", "pointer_id": 9, "position": {"x": 640, "y": 360},
+            "sensitivity_x": 1.0, "sensitivity_y": 1.0,
+            "interaction": {"pointer_id": 8, "open_position": {"x": 100, "y": 100},
+                            "close_position": {"x": 200, "y": 200}},
+            "bind": ["KeyF"]}"#,
+    );
+    let start = Instant::now();
+    keymap.press(key("KeyF"), start);
+    assert_eq!(
+        keymap.drain(),
+        vec![down(8, (200.0, 200.0)), up(8), down(9, (640.0, 360.0))]
+    );
+
+    keymap.release(key("KeyF"), start);
+    keymap.press(key("KeyF"), start);
+    assert_eq!(keymap.drain(), vec![up(9), down(8, (100.0, 100.0)), up(8)]);
+    assert!(!keymap.wants_pointer_lock());
+}
+
+#[test]
+fn fps_interaction_without_close_position_only_taps_on_exit() {
+    let mut keymap = engine(
+        r#"{"type": "Fps", "pointer_id": 9, "position": {"x": 640, "y": 360},
+            "sensitivity_x": 1.0, "sensitivity_y": 1.0,
+            "interaction": {"pointer_id": 8, "open_position": {"x": 100, "y": 100}},
+            "bind": ["KeyF"]}"#,
+    );
+    let start = Instant::now();
+    keymap.press(key("KeyF"), start);
+    assert_eq!(keymap.drain(), vec![down(9, (640.0, 360.0))]);
+
+    keymap.release(key("KeyF"), start);
+    keymap.press(key("KeyF"), start);
+    assert_eq!(keymap.drain(), vec![up(9), down(8, (100.0, 100.0)), up(8)]);
+}
+
+#[test]
+fn fps_escape_does_not_tap_the_open_position() {
+    let mut keymap = engine(
+        r#"{"type": "Fps", "pointer_id": 9, "position": {"x": 640, "y": 360},
+            "sensitivity_x": 1.0, "sensitivity_y": 1.0,
+            "interaction": {"pointer_id": 8, "open_position": {"x": 100, "y": 100}},
+            "bind": ["KeyF"]}"#,
+    );
+    keymap.press(key("KeyF"), Instant::now());
+    keymap.drain();
+    keymap.exit_fps();
+    assert_eq!(keymap.drain(), vec![up(9)]);
+    assert!(!keymap.wants_pointer_lock());
+}
+
+#[test]
 fn fps_single_interval_defers_the_recenter_down() {
     let mut keymap = engine(
         r#"{"type": "Fps", "pointer_id": 9, "position": {"x": 640, "y": 360},

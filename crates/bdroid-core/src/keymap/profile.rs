@@ -211,7 +211,16 @@ impl Mapping {
             Self::Swipe(m) => m.positions.clone(),
             Self::DirectionPad(m) => vec![m.position],
             Self::Fire(m) => vec![m.position],
-            Self::Fps(m) => vec![m.position],
+            Self::Fps(m) => {
+                let mut positions = vec![m.position];
+                if let Some(interaction) = &m.interaction {
+                    positions.push(interaction.open_position);
+                    if let Some(close) = interaction.close_position {
+                        positions.push(close);
+                    }
+                }
+                positions
+            }
             Self::Observation(m) => vec![m.position],
             Self::Unsupported { .. } => Vec::new(),
         }

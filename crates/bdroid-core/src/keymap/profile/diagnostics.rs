@@ -127,8 +127,21 @@ impl KeymapProfile {
                                 .to_owned(),
                         );
                     }
-                    if m.interaction.is_some() {
-                        messages.push("fps interaction taps are not implemented".to_owned());
+                    if let Some(interaction) = &m.interaction {
+                        let shares_touch_slot = interaction.pointer_id == m.pointer_id
+                            || matches!(
+                                m.touch_mode,
+                                FpsTouchMode::Dual {
+                                    another_pointer_id,
+                                    ..
+                                } if another_pointer_id == interaction.pointer_id
+                            );
+                        if shares_touch_slot {
+                            messages.push(
+                                "fps interaction pointer_id must differ from FPS touch pointer ids"
+                                    .to_owned(),
+                            );
+                        }
                     }
                     if let FpsTouchMode::Dual {
                         another_pointer_id, ..

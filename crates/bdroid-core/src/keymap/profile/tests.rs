@@ -166,7 +166,49 @@ fn parses_fps_and_reports_deferred_touch_modes() {
         .map(|diagnostic| diagnostic.message.as_str())
         .collect::<Vec<_>>();
     assert!(!messages.iter().any(|m| m.contains("dual touch")));
-    assert!(messages.iter().any(|m| m.contains("interaction")));
+    assert!(!messages.iter().any(|m| m.contains("interaction")));
+}
+
+#[test]
+fn diagnostics_report_fps_interaction_pointer_conflicts_and_bounds() {
+    let profile = KeymapProfile::parse(
+        r#"{
+            "version": "0.0.1",
+            "original_size": {"width": 1280, "height": 720},
+            "mappings": [
+                {"type": "Fps", "pointer_id": 0, "position": {"x": 640, "y": 360},
+                 "sensitivity_x": 1.0, "sensitivity_y": 1.0,
+                 "interaction": {"pointer_id": 0,
+                                 "open_position": {"x": 2000, "y": 10},
+                                 "close_position": {"x": 20, "y": 20}},
+                 "bind": ["KeyF"]},
+                {"type": "Fps", "pointer_id": 1, "position": {"x": 640, "y": 360},
+                 "sensitivity_x": 1.0, "sensitivity_y": 1.0,
+                 "touch_mode": {"type": "dual", "another_pointer_id": 2,
+                                "strategy": "overlap"},
+                 "interaction": {"pointer_id": 2, "open_position": {"x": 10, "y": 10}},
+                 "bind": ["KeyG"]}
+            ]
+        }"#,
+    )
+    .unwrap();
+    let diagnostics = profile.diagnostics();
+    let messages = diagnostics
+        .iter()
+        .map(|diagnostic| diagnostic.message.as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        messages
+            .iter()
+            .filter(|message| message.contains("interaction pointer_id"))
+            .count(),
+        2
+    );
+    assert!(
+        messages
+            .iter()
+            .any(|message| message.contains("outside 1280x720"))
+    );
 }
 
 #[test]

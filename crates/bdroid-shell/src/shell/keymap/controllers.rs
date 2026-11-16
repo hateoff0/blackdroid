@@ -112,7 +112,23 @@ pub(super) fn update_mappings(
                     state.active[index] = true;
                     if state.fps.is_some() {
                         exit_fps(state);
+                        if let Some(interaction) = &m.interaction {
+                            interaction_tap(
+                                state,
+                                interaction.pointer_id,
+                                scale.position(interaction.open_position),
+                            );
+                        }
                     } else {
+                        if let Some(interaction) = &m.interaction
+                            && let Some(position) = interaction.close_position
+                        {
+                            interaction_tap(
+                                state,
+                                interaction.pointer_id,
+                                scale.position(position),
+                            );
+                        }
                         enter_fps(m, scale, state);
                     }
                 } else if !pressed && was {
@@ -151,6 +167,12 @@ pub(super) fn update_mappings(
             Mapping::Unsupported { .. } => {}
         }
     }
+}
+
+fn interaction_tap(state: &mut State, pointer_id: u64, position: (f64, f64)) {
+    let slot = slot(pointer_id);
+    state.emit(TouchCommand::Down { slot, position });
+    state.emit(TouchCommand::Up { slot });
 }
 
 fn schedule_swipe(state: &mut State, scale: &Scale, mapping: &SwipeMapping, now: Instant) {
