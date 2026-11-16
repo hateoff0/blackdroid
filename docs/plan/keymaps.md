@@ -246,6 +246,30 @@ lift/re-down per stalled frame, and games whose own touch controls add accelerat
 deadzones. `acceleration`/`knee` tune the synthetic touch; `pointer: mouse` (ADR-0026)
 removes the touch rectangle for apps that request pointer capture.
 
+## Next input work
+
+One item per commit, each with parser tests, controller tests where behaviour changes, and a
+doc update. Touch stays the default; every new field keeps the current behaviour as its
+default so existing profiles do not change.
+
+| Order | Item | Source | Acceptance | Status |
+|---|---|---|---|---|
+| 1 | `SingleTap.sync` | scrcpy-mask `tap.rs` | `true` = Down on press, Up on release, `duration` ignored; `false` keeps the timed tap. | planned |
+| 2 | `Fps.touch_mode.single.interval` | scrcpy-mask cursor | Re-down after a recenter waits `interval` ms; `0` keeps today's immediate re-down. | planned |
+| 3 | `Fps.interaction` | scrcpy-mask `fire.rs` | Toggle-on taps `close_position` when set, toggle-off taps `open_position`; Escape and focus loss do not tap. Reject pointer-id collisions in diagnostics. | planned |
+| 4 | `Fire.preserve_fps_control` / `follow_fps_motion` | scrcpy-mask `fire.rs` | Defaults `true`/`false` match today. `preserve_fps_control: false` lifts the look touch while firing and restores it after; `follow_fps_motion: true` moves the fire touch with the look delta. | planned |
+| 5 | Keymap hot reload | bdroid | Poll the profile mtime, parse and swap on success, keep the old profile and log a warning on failure. No restart to tune FPS. | planned |
+| 6 | Gamepad input | scrcpy-mask `G-*`, `JoyStick` | A gamepad source feeds `InputId::Gamepad`; `JoyStick` reads axes, not four buttons. Only if gamepads are in scope. | planned |
+| 7 | Per-app profiles | XtMapper `Profiles.java` | Foreground package selects `<instance>/<package>.json`, with an instance-level fallback when ADB is unavailable. | planned |
+| 8 | Mouse-as-touch | XtMapper `TouchPointer.java` | Opt-in mode: host motion drives one absolute touch, left button is Down/Up, pointer events are not forwarded, exit and focus loss lift the touch. | planned |
+| 9 | Cast spells + `CancelCast` | scrcpy-mask `cast_spell.rs` | One subsystem: shared active-cast state, pointer capture outside FPS, release modes, initial swipe, drag/cast radius, cancel animation. Needs a real directional-ability game. | planned |
+| 10 | `RawInput` / `Script` | scrcpy-mask | Only on explicit request. Unbound keys already use the normal seat path; common automation is covered by `MultipleTap` and `Swipe`. | planned |
+
+Not planned: randomization/jitter/arc strategies, the HTTP/WebSocket API and web UI, the
+XtMapper guest-side injector, and XtMapper's line format. They either make input
+non-deterministic or belong on the other side of the host/guest boundary (ADR-0006,
+ADR-0017).
+
 ## Open
 
 - `Fps` depends on the scoped Smithay fork (ADR-0025). Drop the patch when a Smithay release
