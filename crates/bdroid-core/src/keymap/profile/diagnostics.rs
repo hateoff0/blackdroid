@@ -40,6 +40,12 @@ impl KeymapProfile {
                 message: "profile has no mappings".to_owned(),
             });
         }
+        if self.mouse_as_touch && self.mouse_touch_slot().is_none() {
+            diagnostics.push(KeymapDiagnostic {
+                mapping: None,
+                message: "mouse_as_touch needs a free touch slot; all 0-9 are used".to_owned(),
+            });
+        }
 
         let mut ids = HashSet::new();
         let mut active = 0usize;

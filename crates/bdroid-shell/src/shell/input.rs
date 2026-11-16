@@ -39,6 +39,8 @@ use super::{
 const KEY_F11: u32 = 87;
 /// Linux evdev code for Escape, used to leave FPS mouse-look mode.
 const KEY_ESC: u32 = 1;
+/// Linux evdev code for the left mouse button.
+const BTN_LEFT: u32 = 0x110;
 
 impl Shell {
     /// Find the surface under a guest-space point. Smithay expects the second
@@ -84,22 +86,31 @@ impl Shell {
             }
             return;
         }
-        if evdev == KEY_ESC
-            && key_state == KeyState::Pressed
-            && self
+        if evdev == KEY_ESC && key_state == KeyState::Pressed {
+            let fps = self
                 .keymap
                 .as_ref()
-                .is_some_and(|keymap| keymap.wants_pointer_lock())
-        {
-            self.pending_motion = (0.0, 0.0);
-            if let Some(pointer) = self.pointer.as_mut() {
-                pointer.release_buttons();
+                .is_some_and(|keymap| keymap.wants_pointer_lock());
+            let mouse_touch = self
+                .keymap
+                .as_ref()
+                .is_some_and(|keymap| keymap.mouse_touch_down());
+            if fps || mouse_touch {
+                self.pending_motion = (0.0, 0.0);
+                if fps {
+                    if let Some(pointer) = self.pointer.as_mut() {
+                        pointer.release_buttons();
+                    }
+                    if let Some(keymap) = self.keymap.as_mut() {
+                        keymap.exit_fps();
+                    }
+                }
+                if mouse_touch && let Some(keymap) = self.keymap.as_mut() {
+                    keymap.mouse_up();
+                }
+                self.flush_keymap();
+                return;
             }
-            if let Some(keymap) = self.keymap.as_mut() {
-                keymap.exit_fps();
-            }
-            self.flush_keymap();
-            return;
         }
 
         if let Some(keymap) = self.keymap.as_mut() {
@@ -135,6 +146,13 @@ impl Shell {
         };
 
         let Some(guest) = self.viewport.host_to_guest(host, self.guest_size) else {
+            if self
+                .keymap
+                .as_ref()
+                .is_some_and(|keymap| keymap.mouse_as_touch())
+            {
+                return;
+            }
             pointer.motion(
                 self,
                 None,
@@ -159,10 +177,18 @@ impl Shell {
             // hover/press on fire or reload controls.
             return;
         }
+        let mouse_touch = self
+            .keymap
+            .as_ref()
+            .is_some_and(|keymap| keymap.mouse_as_touch());
         if let Some(keymap) = self.keymap.as_mut() {
             keymap.pointer_motion((guest.x, guest.y));
         }
         self.flush_keymap();
+        if mouse_touch {
+            // The mouse drives a touch; the guest must not also see a pointer.
+            return;
+        }
         let under = self.surface_under(guest);
         pointer.motion(
             self,
@@ -181,27 +207,48 @@ impl Shell {
         let button = event.button_code();
         let button_state = event.state();
         let time = event.time_msec();
+        let pointer_location = self.pointer_location;
 
         if let Some(keymap) = self.keymap.as_mut() {
             let input = InputId::Mouse(button);
+            if keymap.wants_pointer_lock() {
+                if keymap.intercepts(&input) {
+                    match button_state {
+                        ButtonState::Pressed => keymap.press(input, Instant::now()),
+                        ButtonState::Released => keymap.release(input, Instant::now()),
+                    }
+                    self.flush_keymap();
+                    return;
+                }
+                if keymap.fps_pointer() == Some(FpsPointer::Mouse) {
+                    if let Some(pointer) = self.pointer.as_mut() {
+                        pointer.set_button(button, button_state == ButtonState::Pressed);
+                    }
+                    return;
+                }
+                // While FPS look owns the pointer, an unbound mouse button must not
+                // reach Android: the guest switches from touch look to mouse input
+                // and the camera stalls until the button is released.
+                return;
+            }
+            if keymap.mouse_as_touch() {
+                if button == BTN_LEFT {
+                    keymap.pointer_motion((pointer_location.x, pointer_location.y));
+                    match button_state {
+                        ButtonState::Pressed => keymap.mouse_down(),
+                        ButtonState::Released => keymap.mouse_up(),
+                    }
+                    self.flush_keymap();
+                }
+                // Other buttons and scroll are pointer events, not touches.
+                return;
+            }
             if keymap.intercepts(&input) {
                 match button_state {
                     ButtonState::Pressed => keymap.press(input, Instant::now()),
                     ButtonState::Released => keymap.release(input, Instant::now()),
                 }
                 self.flush_keymap();
-                return;
-            }
-            if keymap.fps_pointer() == Some(FpsPointer::Mouse) {
-                if let Some(pointer) = self.pointer.as_mut() {
-                    pointer.set_button(button, button_state == ButtonState::Pressed);
-                }
-                return;
-            }
-            if keymap.wants_pointer_lock() {
-                // While FPS look owns the pointer, an unbound mouse button must not
-                // reach Android: the guest switches from touch look to mouse input
-                // and the camera stalls until the button is released.
                 return;
             }
         }
@@ -247,6 +294,14 @@ impl Shell {
     }
 
     fn handle_pointer_axis(&mut self, event: impl PointerAxisEvent<WinitInput>) {
+        if self
+            .keymap
+            .as_ref()
+            .is_some_and(|keymap| keymap.mouse_as_touch())
+        {
+            // Scroll is a pointer event; mouse-as-touch mode only emits touches.
+            return;
+        }
         let source = event.source();
         let horizontal = event
             .amount(Axis::Horizontal)
@@ -507,6 +562,11 @@ impl Shell {
         self.pending_motion = (0.0, 0.0);
         self.keymap =
             profile.map(|profile| Keymap::new(profile, (self.guest_size.w, self.guest_size.h)));
+        if let Some(keymap) = self.keymap.as_mut() {
+            // Seed mouse-as-touch with the cursor's current guest position so the
+            // first click after a reload lands where the user points.
+            keymap.pointer_motion((self.pointer_location.x, self.pointer_location.y));
+        }
         if self.gamepad.is_none()
             && self
                 .keymap

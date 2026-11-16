@@ -41,10 +41,11 @@ touch is an opt-in profile mode. `Fps` carries optional bdroid extensions `recen
 `true`), `pointer` (default `"touch"`), `acceleration` (default `0`) and `knee` (default
 `1200`); a scrcpy-mask reader ignores the unknown fields. `SingleTap.sync` is honored.
 `Fire.preserve_fps_control` (default `true`) and `Fire.follow_fps_motion` (default `false`)
-control how a fire touch coexists with the FPS look touch.
-`DirectionBinding::JoyStick` reads gamepad axes through the shell's evdev source (ADR-0027);
-`G-*` buttons use the same source. Randomization and script hooks are ignored and preserved
-on rewrite.
+control how a fire touch coexists with the FPS look touch. `mouse_as_touch` (default
+`false`) is a top-level bdroid extension that turns the host mouse into one absolute touch
+(ADR-0029). `DirectionBinding::JoyStick` reads gamepad axes through the shell's evdev source
+(ADR-0027); `G-*` buttons use the same source. Randomization and script hooks are ignored and
+preserved on rewrite.
 
 ## Consequences
 

@@ -121,6 +121,10 @@ fn default_true() -> bool {
     true
 }
 
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type")]
 pub enum DirectionBinding {
@@ -196,6 +200,33 @@ impl Mapping {
             Self::Fps(_) => "Fps",
             Self::Observation(_) => "Observation",
             Self::Unsupported { kind, .. } => kind,
+        }
+    }
+
+    /// Touch slots this mapping owns; used to keep mouse-as-touch off them.
+    fn pointer_ids(&self) -> Vec<u64> {
+        match self {
+            Self::SingleTap(m) => vec![m.pointer_id],
+            Self::RepeatTap(m) => vec![m.pointer_id],
+            Self::MultipleTap(m) => vec![m.pointer_id],
+            Self::Swipe(m) => vec![m.pointer_id],
+            Self::DirectionPad(m) => vec![m.pointer_id],
+            Self::Fire(m) => vec![m.pointer_id],
+            Self::Observation(m) => vec![m.pointer_id],
+            Self::Fps(m) => {
+                let mut ids = vec![m.pointer_id];
+                if let FpsTouchMode::Dual {
+                    another_pointer_id, ..
+                } = m.touch_mode
+                {
+                    ids.push(another_pointer_id);
+                }
+                if let Some(interaction) = &m.interaction {
+                    ids.push(interaction.pointer_id);
+                }
+                ids
+            }
+            Self::Unsupported { .. } => Vec::new(),
         }
     }
 
@@ -336,6 +367,10 @@ pub struct KeymapProfile {
     pub original_size: Size,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pin_order: Option<i64>,
+    /// bdroid extension: the host mouse acts as one absolute touch. Off by
+    /// default so existing scrcpy-mask profiles keep forwarding pointer events.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub mouse_as_touch: bool,
     pub mappings: Vec<Mapping>,
 }
 
@@ -373,12 +408,32 @@ impl KeymapProfile {
         })
     }
 
+    /// Touch slot reserved for mouse-as-touch: the first free slot in `0..=9`.
+    /// `None` when the mode is off or every standard slot is used by a mapping.
+    pub fn mouse_touch_slot(&self) -> Option<u32> {
+        if !self.mouse_as_touch {
+            return None;
+        }
+        let mut used = [false; 10];
+        for mapping in &self.mappings {
+            for id in mapping.pointer_ids() {
+                if let Ok(slot) = usize::try_from(id)
+                    && slot < used.len()
+                {
+                    used[slot] = true;
+                }
+            }
+        }
+        used.iter().position(|used| !used).map(|slot| slot as u32)
+    }
+
     /// An empty profile in scrcpy-mask's shape, for `bdroid keymap init`.
     pub fn empty(width: u32, height: u32) -> Self {
         Self {
             version: KEYMAP_VERSION.to_owned(),
             original_size: Size { width, height },
             pin_order: None,
+            mouse_as_touch: false,
             mappings: Vec::new(),
         }
     }

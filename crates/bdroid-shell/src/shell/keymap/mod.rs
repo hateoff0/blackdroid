@@ -68,6 +68,11 @@ impl Keymap {
             }
         }
         let active = vec![false; profile.mappings.len()];
+        let mouse = profile.mouse_touch_slot().map(|slot| MouseTouchState {
+            slot,
+            position: (0.0, 0.0),
+            down: false,
+        });
         Self {
             scale: Scale::new(&profile, guest_size),
             profile,
@@ -83,6 +88,7 @@ impl Keymap {
                 pointer: (0.0, 0.0),
                 axes: HashMap::new(),
                 fps: None,
+                mouse,
                 seq: 0,
                 out: Vec::new(),
             },
@@ -126,6 +132,16 @@ impl Keymap {
     /// Feed the current pointer position; active `Observation` mappings follow it.
     pub fn pointer_motion(&mut self, position: (f64, f64)) {
         self.state.pointer = position;
+        let mouse_motion = self
+            .state
+            .mouse
+            .and_then(|mouse| mouse.down.then_some(mouse.slot));
+        if let Some(mouse) = self.state.mouse.as_mut() {
+            mouse.position = position;
+        }
+        if let Some(slot) = mouse_motion {
+            self.state.emit(TouchCommand::Motion { slot, position });
+        }
         let mut motions = Vec::new();
         for hold in self.state.holds.values_mut() {
             if let Hold::Observation {
@@ -156,6 +172,43 @@ impl Keymap {
         for (slot, position) in motions {
             self.state.emit(TouchCommand::Motion { slot, position });
         }
+    }
+
+    /// True when the profile turns the host mouse into one absolute touch.
+    pub fn mouse_as_touch(&self) -> bool {
+        self.state.mouse.is_some()
+    }
+
+    /// True while the mouse touch is held down.
+    pub fn mouse_touch_down(&self) -> bool {
+        self.state.mouse.is_some_and(|mouse| mouse.down)
+    }
+
+    /// Press the left button: down at the last host position.
+    pub fn mouse_down(&mut self) {
+        let Some(mouse) = self.state.mouse.as_mut() else {
+            return;
+        };
+        if mouse.down {
+            return;
+        }
+        mouse.down = true;
+        let slot = mouse.slot;
+        let position = mouse.position;
+        self.state.emit(TouchCommand::Down { slot, position });
+    }
+
+    /// Release the left button, or lift the touch on Escape and focus loss.
+    pub fn mouse_up(&mut self) {
+        let Some(mouse) = self.state.mouse.as_mut() else {
+            return;
+        };
+        if !mouse.down {
+            return;
+        }
+        mouse.down = false;
+        let slot = mouse.slot;
+        self.state.emit(TouchCommand::Up { slot });
     }
 
     /// True while an FPS mapping is active and the host pointer should be locked.
@@ -224,6 +277,9 @@ impl Keymap {
         self.state.holds.clear();
         self.state.axes.clear();
         self.state.fps = None;
+        if let Some(mouse) = self.state.mouse.as_mut() {
+            mouse.down = false;
+        }
     }
 
     pub fn drain(&mut self) -> Vec<TouchCommand> {
@@ -282,8 +338,16 @@ struct State {
     pointer: (f64, f64),
     axes: HashMap<String, f64>,
     fps: Option<FpsState>,
+    mouse: Option<MouseTouchState>,
     seq: u64,
     out: Vec<TouchCommand>,
+}
+
+#[derive(Clone, Copy)]
+struct MouseTouchState {
+    slot: u32,
+    position: (f64, f64),
+    down: bool,
 }
 
 impl State {

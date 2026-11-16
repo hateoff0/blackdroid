@@ -5,9 +5,10 @@ Status: implemented in `bdroid-core`, `bdroid-shell` and `bdroid-cli`; S5 passed
 the same day (relative motion scrolled Android Settings). Gamepad buttons and `JoyStick` are
 implemented through evdev and unit-tested; a real controller is the live gate (ADR-0027).
 Per-app profiles are implemented and unit-tested; a live package switch is the gate
-(ADR-0028). Evidence is tracked in [`../status.md`](../status.md). Decisions: ADR-0004
+(ADR-0028). Mouse-as-touch is implemented and unit-tested; a live touch-only app is the gate
+(ADR-0029). Evidence is tracked in [`../status.md`](../status.md). Decisions: ADR-0004
 (shell), ADR-0006 (input path), ADR-0017 (profile format), ADR-0025 (relative pointer
-patch), ADR-0028 (per-app profiles).
+patch), ADR-0028 (per-app profiles), ADR-0029 (mouse-as-touch).
 
 ## Goal
 
@@ -101,6 +102,9 @@ The file is scrcpy-mask's `MappingConfig` JSON, unchanged:
 - `pointer` is an optional bdroid extension on `Fps` (default `"touch"`). `"mouse"` sends
   relative deltas to the guest's native pointer FIFO for apps that request pointer capture;
   it requires the per-instance `bdroid-pointer` helper. See ADR-0026.
+- `mouse_as_touch` is an optional top-level bdroid extension (default `false`). `true` turns
+  the host mouse into one absolute touch instead of forwarding a pointer; see
+  [Mouse as touch](#mouse-as-touch) and ADR-0029.
 - `sync` on `SingleTap` is scrcpy-mask's hold mode: `true` sends Down on press and Up on
   release, and `duration` is ignored. The default `false` keeps the timed tap.
 - `preserve_fps_control` (default `true`) and `follow_fps_motion` (default `false`) on `Fire`
@@ -280,6 +284,22 @@ are not emitted: Linux has no portable numbering for them.
 Gamepad edges are ignored while the host window is unfocused. Focus loss already lifts every
 touch, so a controller cannot leave a finger down in the background.
 
+## Mouse as touch
+
+`"mouse_as_touch": true` is a top-level bdroid extension (ADR-0029). It turns the host mouse
+into one absolute finger: the cursor position is the touch position, the left button sends
+`Down`/`Up`, and dragging sends touch motion. The guest receives no pointer motion, buttons or
+scroll while the mode is active, so Android does not show a mouse cursor next to the touch.
+Other buttons and the wheel do nothing.
+
+The engine reserves the first free touch slot in `0..=9` that no mapping uses; a profile that
+already owns every slot gets a `validate` warning and the mode stays off. Motion before the
+first press emits nothing. Escape lifts an active drag; when no drag is active, Escape reaches
+the guest normally. Focus loss, a reload and an unload lift the touch through `release_all`.
+FPS look wins while it is active; mouse-as-touch handles the mouse otherwise. The host cursor
+stays visible as the indicator, and leaving the guest rectangle stops motion but keeps the
+touch down until release, Escape or focus loss.
+
 ## CLI
 
 | Command | Effect |
@@ -299,11 +319,13 @@ touch, so a controller cannot leave a finger down in the background.
 - `crates/bdroid-core/src/keymap/profile.rs`: a realistic scrcpy-mask profile with all v1
   types plus deferred ones, round-trip, case-insensitive type names, `SingleTap.sync`, Fire
   FPS flags and defaults, FPS defaults and single interval, interaction conflicts and bounds,
-  diagnostics, zero size, unknown key, size limit.
+  diagnostics, zero size, unknown key, size limit, mouse-as-touch opt-in/round-trip, slot
+  choice around existing mappings and the all-slots-taken diagnostic.
 - `crates/bdroid-shell/src/shell/keymap/tests.rs`: tap duration and sync hold, chords, swipe
   interpolation, direction-pad initial swipe/cancel/lift, repeat timing, multiple taps,
   observation clamp, FPS toggle/recenter, single interval, interaction taps, dual handoff,
   fire/FPS suspension and follow motion, acceleration/cap math, mouse mode emits no touch,
+  mouse-as-touch press/drag/release, slot avoidance, `release_all` reset, plain profile,
   focus loss, scaling, interception set.
 - `crates/bdroid-shell/src/shell/reload.rs`: foreground selection and fallback, invalid and
   missing marker, a new profile file without a foreground change, unload without a fallback,
@@ -332,7 +354,7 @@ touch, so a controller cannot leave a finger down in the background.
 | Video path | none (guest output is rendered locally) | encode/decode plus USB/Wi-Fi transport | none |
 | Profile | scrcpy-mask JSON; fallback per instance plus optional per-app files | scrcpy-mask JSON, one per device | line format, per package |
 | Controllers | 8 (taps, swipe, dpad, fire, observation, FPS) | full set incl. cast-spell, raw input, scripts | dpads, keys, swipes, shift keys, mouse |
-| Extras | fixed-output scaling, multi-instance, per-app profiles, focus/lock lifecycle | streaming, macros, HTTP/WS API, randomization | autonomy, per-app profiles, trackpad |
+| Extras | fixed-output scaling, multi-instance, per-app profiles, mouse-as-touch, focus/lock lifecycle | streaming, macros, HTTP/WS API, randomization | autonomy, per-app profiles, trackpad |
 
 blackdroid wins where the guest already runs on the host: there is no video transport and no
 ADB input channel, keymaps are per instance and scale with the fixed guest output, and the
@@ -367,7 +389,7 @@ default so existing profiles do not change.
 | 5 | Keymap hot reload | bdroid | Poll the profile mtime, parse and swap on success, keep the old profile and log a warning on failure. No restart to tune FPS. | done |
 | 6 | Gamepad input | scrcpy-mask `G-*`, `JoyStick` | A gamepad source feeds `InputId::Gamepad`; `JoyStick` reads axes, not four buttons. Only if gamepads are in scope. | done |
 | 7 | Per-app profiles | XtMapper `Profiles.java` | Foreground package selects `<instance>/<package>.json`, with an instance-level fallback when ADB is unavailable. | done |
-| 8 | Mouse-as-touch | XtMapper `TouchPointer.java` | Opt-in mode: host motion drives one absolute touch, left button is Down/Up, pointer events are not forwarded, exit and focus loss lift the touch. | planned |
+| 8 | Mouse-as-touch | XtMapper `TouchPointer.java` | Opt-in mode: host motion drives one absolute touch, left button is Down/Up, pointer events are not forwarded, exit and focus loss lift the touch. | done |
 | 9 | Cast spells + `CancelCast` | scrcpy-mask `cast_spell.rs` | One subsystem: shared active-cast state, pointer capture outside FPS, release modes, initial swipe, drag/cast radius, cancel animation. Needs a real directional-ability game. | planned |
 | 10 | `RawInput` / `Script` | scrcpy-mask | Only on explicit request. Unbound keys already use the normal seat path; common automation is covered by `MultipleTap` and `Swipe`. | planned |
 

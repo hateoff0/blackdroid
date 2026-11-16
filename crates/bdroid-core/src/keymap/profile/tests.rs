@@ -470,4 +470,68 @@ fn empty_profile_is_valid_for_init() {
     assert_eq!(parsed, profile);
     assert_eq!(parsed.diagnostics().len(), 1);
     assert!(parsed.diagnostics()[0].message.contains("no mappings"));
+    assert!(!text.contains("mouse_as_touch"));
+}
+
+#[test]
+fn mouse_as_touch_is_opt_in_and_round_trips() {
+    let profile = KeymapProfile::parse(
+        r#"{"version": "0.0.1", "original_size": {"width": 100, "height": 100},
+            "mappings": []}"#,
+    )
+    .unwrap();
+    assert!(!profile.mouse_as_touch);
+    assert_eq!(profile.mouse_touch_slot(), None);
+
+    let profile = KeymapProfile::parse(
+        r#"{"version": "0.0.1", "original_size": {"width": 100, "height": 100},
+            "mouse_as_touch": true, "mappings": []}"#,
+    )
+    .unwrap();
+    assert!(profile.mouse_as_touch);
+    assert_eq!(profile.mouse_touch_slot(), Some(0));
+    let text = serde_json::to_string(&profile).unwrap();
+    assert!(text.contains("\"mouse_as_touch\":true"));
+    assert_eq!(KeymapProfile::parse(&text).unwrap(), profile);
+}
+
+#[test]
+fn mouse_as_touch_avoids_mapping_slots() {
+    let profile = KeymapProfile::parse(
+        r#"{"version": "0.0.1", "original_size": {"width": 100, "height": 100},
+            "mouse_as_touch": true,
+            "mappings": [
+                {"type": "SingleTap", "pointer_id": 0, "position": {"x": 1, "y": 1},
+                 "duration": 50, "bind": ["KeyW"]},
+                {"type": "SingleTap", "pointer_id": 2, "position": {"x": 1, "y": 1},
+                 "duration": 50, "bind": ["KeyE"]}
+            ]}"#,
+    )
+    .unwrap();
+    assert_eq!(profile.mouse_touch_slot(), Some(1));
+}
+
+#[test]
+fn mouse_as_touch_reports_when_every_slot_is_taken() {
+    let mappings = (0..10)
+        .map(|pointer_id| {
+            format!(
+                r#"{{"type": "SingleTap", "pointer_id": {pointer_id},
+                    "position": {{"x": 1, "y": 1}}, "duration": 50, "bind": ["KeyW"]}}"#
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(",");
+    let profile = KeymapProfile::parse(&format!(
+        r#"{{"version": "0.0.1", "original_size": {{"width": 100, "height": 100}},
+            "mouse_as_touch": true, "mappings": [{mappings}]}}"#
+    ))
+    .unwrap();
+    assert_eq!(profile.mouse_touch_slot(), None);
+    assert!(
+        profile
+            .diagnostics()
+            .iter()
+            .any(|diagnostic| diagnostic.message.contains("free touch slot"))
+    );
 }

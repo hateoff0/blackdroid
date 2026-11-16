@@ -19,7 +19,7 @@
 | Translators | default `none`; on-demand libndk/libhoudini or local source; props in `waydroid.cfg` **and** `waydroid_base.prop`; verify ABI; remove | rootd + daemon + CLI |
 | Runtime registry | admin install/remove with hashes/atomic staging, list, per-instance `use`/`rollback` | rootd + daemon + CLI |
 | Images | official OTA catalog/list/download, `--base-url` mirror or `file://` offline tree, local/URL bundle install, remove, per-instance view/`images_path`, runtime-requirement checks | rootd + daemon + CLI |
-| Shell | per-instance Smithay compositor (`display.mode=shell`), fixed guest output, `stretch|fit|native`, resize, F11, pointer/keyboard input, scrcpy-mask controllers injected as `wl_touch`, per-app profiles selected by the foreground package, FPS mouse-look with pointer lock (touch with per-mapping acceleration and a per-frame delta cap, or opt-in native relative pointer), gamepad input through evdev (`G-*`, `JoyStick`, hotplug, no grab), socket handoff and daemon supervision; title `blackdroid (<name>)` | `bdroid-shell` + `bdroidd` |
+| Shell | per-instance Smithay compositor (`display.mode=shell`), fixed guest output, `stretch|fit|native`, resize, F11, pointer/keyboard input, scrcpy-mask controllers injected as `wl_touch`, per-app profiles selected by the foreground package, opt-in mouse-as-touch, FPS mouse-look with pointer lock (touch with per-mapping acceleration and a per-frame delta cap, or opt-in native relative pointer), gamepad input through evdev (`G-*`, `JoyStick`, hotplug, no grab), socket handoff and daemon supervision; title `blackdroid (<name>)` | `bdroid-shell` + `bdroidd` |
 | Logging | rootd phase log, per-instance `init.log`, daemon/session log rotation at 8 MiB | rootd + daemon |
 
 ## Live evidence
@@ -74,6 +74,15 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
   lazily, and the daemon scans the per-app directory at instance start so the helper is
   already running. Unit tests cover the package-name rules, the `dumpsys` parser, shell args,
   selection, fallback, reload and unload. A live package switch is still the acceptance gate.
+- Mouse-as-touch is implemented as an opt-in top-level profile field (ADR-0029):
+  `"mouse_as_touch": true` makes the host cursor one absolute touch, the left button sends
+  `Down`/`Up`, dragging sends touch motion, and pointer motion, buttons and scroll are not
+  forwarded. The engine reserves the first free slot in `0..=9`; a profile that owns every
+  slot keeps the mode off and gets a `validate` warning. Escape lifts an active drag, while
+  focus loss, a reload and an unload lift it through `release_all`. FPS look takes precedence
+  while active. Unit tests cover the parser, slot choice, diagnostics, press/drag/release,
+  release/reset and the plain-profile case. A live touch-only app is still the acceptance
+  gate.
 
 ### 2026-11-15
 

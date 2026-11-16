@@ -858,3 +858,71 @@ fn fire_follows_mouse_fps_motion_when_opted_in() {
     assert_eq!(keymap.drain(), vec![motion(5, (120.0, 205.0))]);
     assert_eq!(keymap.mouse_delta(10.0, 5.0), Some((20, 10)));
 }
+
+fn mouse_engine(mappings: &str) -> Keymap {
+    let json = format!(
+        r#"{{"version": "0.0.1", {ORIGINAL}, "mouse_as_touch": true,
+            "mappings": [{mappings}]}}"#
+    );
+    Keymap::new(KeymapProfile::parse(&json).unwrap(), (1280, 720))
+}
+
+#[test]
+fn mouse_as_touch_moves_one_touch_and_left_button_presses_it() {
+    let mut keymap = mouse_engine("");
+    assert!(keymap.mouse_as_touch());
+    assert!(!keymap.mouse_touch_down());
+
+    keymap.pointer_motion((100.0, 200.0));
+    assert!(keymap.drain().is_empty());
+
+    keymap.mouse_down();
+    assert_eq!(keymap.drain(), vec![down(0, (100.0, 200.0))]);
+    assert!(keymap.mouse_touch_down());
+
+    keymap.pointer_motion((110.0, 210.0));
+    assert_eq!(keymap.drain(), vec![motion(0, (110.0, 210.0))]);
+
+    keymap.mouse_up();
+    assert_eq!(keymap.drain(), vec![up(0)]);
+    assert!(!keymap.mouse_touch_down());
+
+    keymap.mouse_up();
+    assert!(keymap.drain().is_empty());
+}
+
+#[test]
+fn mouse_as_touch_uses_a_slot_no_mapping_owns() {
+    let mut keymap = mouse_engine(
+        r#"{"type": "SingleTap", "position": {"x": 10, "y": 10},
+            "pointer_id": 0, "duration": 50, "bind": ["KeyW"]}"#,
+    );
+    keymap.pointer_motion((5.0, 6.0));
+    keymap.mouse_down();
+    assert_eq!(keymap.drain(), vec![down(1, (5.0, 6.0))]);
+    keymap.mouse_up();
+    assert_eq!(keymap.drain(), vec![up(1)]);
+}
+
+#[test]
+fn release_all_lifts_the_mouse_touch_and_resets_it() {
+    let mut keymap = mouse_engine("");
+    keymap.pointer_motion((10.0, 20.0));
+    keymap.mouse_down();
+    keymap.drain();
+
+    keymap.release_all();
+    assert_eq!(keymap.drain(), vec![up(0)]);
+    assert!(!keymap.mouse_touch_down());
+
+    keymap.mouse_down();
+    assert_eq!(keymap.drain(), vec![down(0, (10.0, 20.0))]);
+}
+
+#[test]
+fn mouse_as_touch_is_off_for_a_plain_profile() {
+    let mut keymap = engine("");
+    assert!(!keymap.mouse_as_touch());
+    keymap.mouse_down();
+    assert!(keymap.drain().is_empty());
+}
