@@ -31,15 +31,18 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
 
 - Closing the instance window now detaches it instead of stopping the instance (ADR-0033).
   `WinitEvent::CloseRequested` keeps the shell, the Wayland socket and the guest display
-  alive: the shell creates an offscreen `Xrgb8888` target with its existing renderer, hides
-  and minimizes the window, releases synthesized touches and pointer lock, and ignores host
-  input and resize events while detached. Every frame still goes through the damage tracker
-  into the offscreen target and is dropped, so dmabuf imports and guest buffer release keep
-  working. A real shell exit (crash, SIGKILL) and an intentional `stop_shell` still run the
-  stop path from ADR-0031. Reopening the window is not implemented; `bdroid stop` is the way
-  to stop a detached instance. A nested virtual-session smoke test closed the window through
-  the compositor's scripting API: the shell stayed alive, logged the detach and kept rendering
-  without errors. A live guest and ADB run is still pending.
+  alive: the shell creates a surfaceless `Xrgb8888` target at the window size, drops the
+  winit backend and removes its event loop, which destroys the toplevel, then releases
+  synthesized touches and pointer lock and ignores host input. Every frame still goes through
+  the damage tracker into the offscreen target and is dropped; render elements import the
+  guest buffer with the current renderer each frame, so the new context keeps dmabufs and
+  buffer release working. A real shell exit (crash, SIGKILL) and an intentional `stop_shell`
+  still run the stop path from ADR-0031. Reopening the window is not implemented; `bdroid stop`
+  is the way to stop a detached instance. Live on 2026-11-17: `shell1` was closed through
+  the compositor's scripting API; the window list went from one to zero (no task entry), the shell
+  stayed alive, `bdroid ls` reported `running`, the Wayland socket stayed, ADB connected and
+  `screencap` returned a 1280×720 PNG, with no render errors in the log. `bdroid stop shell1`
+  then removed the shell, the socket and the container.
 - Guest networking no longer races Android's `netd` (ADR-0034). The static fallback used to
   add `<gateway + 1>/24` as soon as the container had a pid; on a live instance that address
   landed before the DHCP ACK, `netd` removed it as unknown, and the guest's interface table

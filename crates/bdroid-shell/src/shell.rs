@@ -120,6 +120,9 @@ pub struct Shell {
     pointer_locked: bool,
     focused: bool,
     pending_motion: (f64, f64),
+    /// The compositor asked to close the window; the run loop destroys it after
+    /// the dispatch returns, because a calloop source cannot remove itself.
+    detach_requested: bool,
 }
 
 impl Shell {
@@ -338,6 +341,7 @@ impl Shell {
             pointer_locked: false,
             focused: true,
             pending_motion: (0.0, 0.0),
+            detach_requested: false,
         })
     }
 
@@ -359,7 +363,7 @@ impl Shell {
         match event {
             WinitEvent::Resized { size, .. } => self.resize(size),
             WinitEvent::Input(event) => self.handle_input(event),
-            WinitEvent::CloseRequested => self.detach_window(),
+            WinitEvent::CloseRequested => self.detach_requested = true,
             WinitEvent::Focus(focused) => {
                 self.focused = focused && !self.graphics.is_detached();
                 if !self.focused {
@@ -377,14 +381,15 @@ impl Shell {
         }
     }
 
+    fn take_detach_request(&mut self) -> bool {
+        std::mem::take(&mut self.detach_requested)
+    }
+
     /// Closing the window keeps the instance alive (ADR-0033). The compositor
     /// renders into an offscreen target so the guest keeps its display, and the
     /// daemon only stops the instance on a real shell exit.
-    fn detach_window(&mut self) {
-        if let Err(err) = self.graphics.detach() {
-            warn!(%err, "cannot detach the window; keeping it open");
-            return;
-        }
+    fn detach_window(&mut self) -> anyhow::Result<()> {
+        self.graphics.detach()?;
         self.focused = false;
         self.release_keymap();
         self.host_output.change_current_state(
@@ -395,10 +400,11 @@ impl Shell {
         );
         self.damage_tracker = OutputDamageTracker::from_output(&self.host_output);
         info!("window closed; the instance keeps running in the background");
+        Ok(())
     }
 
     fn resize(&mut self, size: Size<i32, Physical>) {
-        // The window is hidden; the offscreen target and the damage tracker keep
+        // The window is gone; the offscreen target and the damage tracker keep
         // the size they had when it was closed.
         if self.graphics.is_detached() {
             return;
@@ -460,16 +466,36 @@ pub fn run(args: Args) -> anyhow::Result<()> {
     };
 
     let mut shell = Shell::new(&mut event_loop, display, args, graphics)?;
+    let mut window_source = None;
     if let Some(source) = event_source {
-        event_loop
-            .handle()
-            .insert_source(source, |event, _, shell| shell.handle_winit_event(event))
-            .map_err(|err| anyhow!("cannot watch the host window: {err:?}"))?;
+        window_source = Some(
+            event_loop
+                .handle()
+                .insert_source(source, |event, _, shell| shell.handle_winit_event(event))
+                .map_err(|err| anyhow!("cannot watch the host window: {err:?}"))?,
+        );
     }
     let frame_budget = Duration::from_secs_f64(1.0 / f64::from(shell.refresh.max(1)));
 
     loop {
-        if let Err(err) = event_loop.dispatch(Some(frame_budget), &mut shell) {
+        let dispatch = event_loop.dispatch(Some(frame_budget), &mut shell);
+
+        // A calloop source cannot remove itself, so the close request is applied
+        // here. Dropping the winit event loop destroys the toplevel: Wayland has
+        // no unmap, and a minimized window keeps a task entry the user asked to
+        // remove. The guest display lives on the shell's own Wayland display.
+        if shell.take_detach_request() {
+            match shell.detach_window() {
+                Ok(()) => {
+                    if let Some(token) = window_source.take() {
+                        event_loop.handle().remove(token);
+                    }
+                }
+                Err(err) => warn!(%err, "cannot detach the window; keeping it open"),
+            }
+        }
+
+        if let Err(err) = dispatch {
             warn!(%err, "shell event loop failed");
             break;
         }

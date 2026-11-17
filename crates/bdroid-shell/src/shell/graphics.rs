@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The output sink of one shell: a host window or an offscreen EGL target (ADR-0032).
 //!
-//! Both variants own the same [`GlesRenderer`]. The window variant presents through
-//! winit; the headless variant renders the guest frame into a persistent texture and
-//! drops it, which keeps the dmabuf import and buffer-release paths identical.
+//! Both variants own a [`GlesRenderer`]. The window variant presents through winit;
+//! the headless variant renders the guest frame into a persistent texture and drops
+//! it, which keeps the dmabuf import and buffer-release paths identical. Closing the
+//! window replaces the window backend with the headless one (ADR-0033): Wayland has
+//! no unmap, so the toplevel is destroyed together with its winit event loop and the
+//! renderer is re-created surfaceless. Render elements import their buffer with the
+//! current renderer on every frame, so a new context keeps the guest buffers working.
 
 use anyhow::anyhow;
 use smithay::{
@@ -26,59 +30,8 @@ use crate::render::ScaledElement;
 const CLEAR: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
 
 pub(super) enum Graphics {
-    Window(Box<WindowGraphics>),
+    Window(Box<WinitGraphicsBackend<GlesRenderer>>),
     Headless(Box<Headless>),
-}
-
-pub(super) struct WindowGraphics {
-    backend: WinitGraphicsBackend<GlesRenderer>,
-    /// Set after the window is closed: frames go to this texture and are dropped,
-    /// while the guest keeps its display and buffer flow.
-    offscreen: Option<Offscreen>,
-}
-
-struct Offscreen {
-    target: GlesTexture,
-    size: Size<i32, Physical>,
-    first_frame: bool,
-}
-
-impl WindowGraphics {
-    pub(super) fn new(backend: WinitGraphicsBackend<GlesRenderer>) -> Self {
-        Self {
-            backend,
-            offscreen: None,
-        }
-    }
-
-    /// Keep the compositor and the Wayland socket alive without presenting to the
-    /// host. Frames still render into an offscreen target so the guest keeps its
-    /// display and its buffers are released.
-    fn detach(&mut self) -> anyhow::Result<()> {
-        if self.offscreen.is_some() {
-            return Ok(());
-        }
-        let size = self.backend.window_size();
-        let target = self
-            .backend
-            .renderer()
-            .create_buffer(
-                Fourcc::Xrgb8888,
-                Size::<i32, BufferCoords>::from((size.w, size.h)),
-            )
-            .map_err(|err| anyhow!("cannot create the detached render target: {err:?}"))?;
-        self.offscreen = Some(Offscreen {
-            target,
-            size,
-            first_frame: true,
-        });
-        let window = self.backend.window();
-        // Wayland ignores `set_visible`; `set_minimized` reaches xdg_toplevel.
-        // X11 hides on `set_visible` and also accepts the minimize request.
-        window.set_visible(false);
-        window.set_minimized(true);
-        Ok(())
-    }
 }
 
 pub(super) struct Headless {
@@ -90,12 +43,8 @@ pub(super) struct Headless {
     first_frame: bool,
 }
 
-impl Graphics {
-    pub(super) fn from_backend(backend: WinitGraphicsBackend<GlesRenderer>) -> Self {
-        Self::Window(Box::new(WindowGraphics::new(backend)))
-    }
-
-    pub(super) fn headless(width: i32, height: i32) -> anyhow::Result<Self> {
+impl Headless {
+    fn new(width: i32, height: i32) -> anyhow::Result<Self> {
         let size = Size::from((width, height));
         let mut renderer = surfaceless_renderer()?;
         let target = renderer
@@ -104,12 +53,22 @@ impl Graphics {
                 Size::<i32, BufferCoords>::from((width, height)),
             )
             .map_err(|err| anyhow!("cannot create the headless render target: {err:?}"))?;
-        Ok(Self::Headless(Box::new(Headless {
+        Ok(Self {
             renderer,
             target,
             size,
             first_frame: true,
-        })))
+        })
+    }
+}
+
+impl Graphics {
+    pub(super) fn from_backend(backend: WinitGraphicsBackend<GlesRenderer>) -> Self {
+        Self::Window(Box::new(backend))
+    }
+
+    pub(super) fn headless(width: i32, height: i32) -> anyhow::Result<Self> {
+        Ok(Self::Headless(Box::new(Headless::new(width, height)?)))
     }
 
     pub(super) fn is_headless(&self) -> bool {
@@ -117,24 +76,20 @@ impl Graphics {
     }
 
     pub(super) fn is_detached(&self) -> bool {
-        matches!(self, Self::Window(window) if window.offscreen.is_some())
+        matches!(self, Self::Headless(_))
     }
 
     pub(super) fn host_size(&self) -> Size<i32, Physical> {
         match self {
-            Self::Window(window) => window
-                .offscreen
-                .as_ref()
-                .map_or_else(|| window.backend.window_size(), |offscreen| offscreen.size),
+            Self::Window(backend) => backend.window_size(),
             Self::Headless(headless) => headless.size,
         }
     }
 
     /// The window backend presents through a surface whose vertical origin is
-    /// flipped; the offscreen targets use the normal orientation.
+    /// flipped; the offscreen target uses the normal orientation.
     pub(super) fn host_transform(&self) -> Transform {
         match self {
-            Self::Window(window) if window.offscreen.is_some() => Transform::Normal,
             Self::Window(_) => Transform::Flipped180,
             Self::Headless(_) => Transform::Normal,
         }
@@ -142,23 +97,31 @@ impl Graphics {
 
     pub(super) fn window(&self) -> Option<&WinitWindow> {
         match self {
-            Self::Window(window) => Some(window.backend.window()),
+            Self::Window(backend) => Some(backend.window()),
             Self::Headless(_) => None,
         }
     }
 
     pub(super) fn renderer(&mut self) -> &mut GlesRenderer {
         match self {
-            Self::Window(window) => window.backend.renderer(),
+            Self::Window(backend) => backend.renderer(),
             Self::Headless(headless) => &mut headless.renderer,
         }
     }
 
+    /// Replace the host window with the offscreen sink at its current size.
+    ///
+    /// The window backend is dropped here and the caller removes its winit event
+    /// loop, which destroys the toplevel. A failure leaves the window untouched so
+    /// the caller can keep it open.
     pub(super) fn detach(&mut self) -> anyhow::Result<()> {
-        match self {
-            Self::Window(window) => window.detach(),
-            Self::Headless(_) => Ok(()),
-        }
+        let Self::Window(backend) = self else {
+            return Ok(());
+        };
+        let size = backend.window_size();
+        let headless = Headless::new(size.w, size.h)?;
+        *self = Self::Headless(Box::new(headless));
+        Ok(())
     }
 
     pub(super) fn render(
@@ -167,23 +130,10 @@ impl Graphics {
         elements: &[ScaledElement],
     ) -> anyhow::Result<()> {
         match self {
-            Self::Window(window) => {
-                if let Some(offscreen) = window.offscreen.as_mut() {
-                    let age = if offscreen.first_frame { 0 } else { 1 };
-                    offscreen.first_frame = false;
-                    let renderer = window.backend.renderer();
-                    let mut framebuffer = renderer
-                        .bind(&mut offscreen.target)
-                        .map_err(|err| anyhow!("cannot bind the detached target: {err:?}"))?;
-                    let _ = damage_tracker
-                        .render_output(renderer, &mut framebuffer, age, elements, CLEAR)
-                        .map_err(|err| anyhow!("cannot render the detached frame: {err:?}"))?;
-                    return Ok(());
-                }
-                let age = window.backend.buffer_age().unwrap_or(0);
+            Self::Window(backend) => {
+                let age = backend.buffer_age().unwrap_or(0);
                 let damage = {
-                    let (renderer, mut framebuffer) = window
-                        .backend
+                    let (renderer, mut framebuffer) = backend
                         .bind()
                         .map_err(|err| anyhow!("cannot bind the host window: {err:?}"))?;
                     let result = damage_tracker
@@ -192,8 +142,7 @@ impl Graphics {
                     result.damage.cloned()
                 };
                 if let Some(damage) = damage {
-                    window
-                        .backend
+                    backend
                         .submit(Some(&damage))
                         .map_err(|err| anyhow!("cannot submit the host frame: {err:?}"))?;
                 }

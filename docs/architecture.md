@@ -118,8 +118,8 @@ Current implementation: `session.start` starts `bdroid-shell` for `display.mode=
 and socket name to the runtime session; `container.stop` and `instance.delete` stop the
 shell. The daemon also supervises the shell child: if it exits without an intentional stop
 (crash or SIGKILL), the daemon stops the container and ADB and records `Stopped` (ADR-0031).
-Closing the window does not exit: the shell hides the window, keeps rendering into an offscreen
-texture and leaves the instance reachable over ADB until `bdroid stop` (ADR-0033).
+Closing the window does not exit: the shell destroys the host window, keeps rendering into
+an offscreen texture and leaves the instance reachable over ADB until `bdroid stop` (ADR-0033).
 `instance.prepare` also writes `waydroid.active_apps=Waydroid` into the instance
 `[properties]` so hwcomposer's full-ui mode presents the whole Android display; `Direct`
 removes it and keeps the inherited host display. A headless shell has no winit window: it
