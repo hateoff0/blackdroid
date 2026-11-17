@@ -19,13 +19,27 @@
 | Translators | default `none`; on-demand libndk/libhoudini or local source; props in `waydroid.cfg` **and** `waydroid_base.prop`; verify ABI; remove | rootd + daemon + CLI |
 | Runtime registry | admin install/remove with hashes/atomic staging, list, per-instance `use`/`rollback` | rootd + daemon + CLI |
 | Images | official OTA catalog/list/download, `--base-url` mirror or `file://` offline tree, local/URL bundle install, remove, per-instance view/`images_path`, runtime-requirement checks | rootd + daemon + CLI |
-| Shell | per-instance Smithay compositor (`display.mode=shell`), fixed guest output, `stretch|fit|native`, resize, F11, pointer/keyboard input, scrcpy-mask controllers injected as `wl_touch`, per-app profiles selected by the foreground package, opt-in mouse-as-touch, mouse and pad cast spells, FPS mouse-look with pointer lock (touch with per-mapping acceleration and a per-frame delta cap, or opt-in native relative pointer), gamepad input through evdev (`G-*`, `JoyStick`, hotplug, no grab), socket handoff and daemon supervision (an unrequested shell exit stops the instance); title `blackdroid (<name>)`; `display.mode=headless` runs the same compositor without a window, renders to an offscreen EGL target and exposes no host input (ADB-only, ADR-0032) | `bdroid-shell` + `bdroidd` |
+| Shell | per-instance Smithay compositor (`display.mode=shell`), fixed guest output, `stretch|fit|native`, resize, F11, pointer/keyboard input, scrcpy-mask controllers injected as `wl_touch`, per-app profiles selected by the foreground package, opt-in mouse-as-touch, mouse and pad cast spells, FPS mouse-look with pointer lock (touch with per-mapping acceleration and a per-frame delta cap, or opt-in native relative pointer), gamepad input through evdev (`G-*`, `JoyStick`, hotplug, no grab), socket handoff and daemon supervision (an unrequested shell exit stops the instance), window close detaches and keeps rendering offscreen (ADR-0033); title `blackdroid (<name>)`; `display.mode=headless` runs the same compositor without a window, renders to an offscreen EGL target and exposes no host input (ADB-only, ADR-0032) | `bdroid-shell` + `bdroidd` |
 | Logging | rootd phase log, per-instance `init.log`, daemon/session log rotation at 8 MiB | rootd + daemon |
 
 ## Live evidence
 
 Host: 2026-11-04, NVIDIA example-gpu, LXC 7, WDN 0.2.0-1 (`nvidia-prolapse` vendor image
 v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
+
+### 2026-11-17
+
+- Closing the instance window now detaches it instead of stopping the instance (ADR-0033).
+  `WinitEvent::CloseRequested` keeps the shell, the Wayland socket and the guest display
+  alive: the shell creates an offscreen `Xrgb8888` target with its existing renderer, hides
+  and minimizes the window, releases synthesized touches and pointer lock, and ignores host
+  input and resize events while detached. Every frame still goes through the damage tracker
+  into the offscreen target and is dropped, so dmabuf imports and guest buffer release keep
+  working. A real shell exit (crash, SIGKILL) and an intentional `stop_shell` still run the
+  stop path from ADR-0031. Reopening the window is not implemented; `bdroid stop` is the way
+  to stop a detached instance. A nested virtual-session smoke test closed the window through
+  the compositor's scripting API: the shell stayed alive, logged the detach and kept rendering
+  without errors. A live guest and ADB run is still pending.
 
 ### 2026-11-16
 
@@ -36,13 +50,14 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
   foreground monitor; rootd keeps `waydroid.active_apps=Waydroid` for headless. A host
   smoke test started the compositor on the surfaceless platform, created a GLES 3.2
   renderer and bound the offscreen texture; a live guest and ADB run is still pending.
-- Closing the instance window now stops the instance (ADR-0031). `bdroidd` watches every
-  shell child it spawns; an exit it did not request stops the container and the per-instance
-  ADB server, removes the pid/socket/foreground files and records `Stopped`. An intentional
-  `stop_shell` removes the child from the registry first, so `bdroid stop`, `delete` and a
-  shell restart do not trigger the exit path. A failed stop clears the cached state instead
-  of claiming `Stopped`. Unit tests cover a self-exiting fake shell and an intentional stop;
-  a live window close is still pending because the installed binaries predate this commit.
+- Closing the instance window stopped the instance (ADR-0031; the close behavior was
+  superseded by the 2026-11-17 detach entry, the supervision below still applies to real
+  exits). `bdroidd` watches every shell child it spawns; an exit it did not request stops the
+  container and the per-instance ADB server, removes the pid/socket/foreground files and
+  records `Stopped`. An intentional `stop_shell` removes the child from the registry first, so
+  `bdroid stop`, `delete` and a shell restart do not trigger the exit path. A failed stop
+  clears the cached state instead of claiming `Stopped`. Unit tests cover a self-exiting fake
+  shell and an intentional stop.
 - Relative FPS look is an opt-in product path through Waydroid's native pointer FIFO
   (ADR-0026), not UHID. UHID devices were rejected: before boot they block `init` on
   `/dev/input/wl_pointer_events`, and after hotplug the new device gets its own pointer

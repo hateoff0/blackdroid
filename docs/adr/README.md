@@ -23,8 +23,9 @@
 | 0028 | Per-app keymap profiles selected by the foreground package | accepted | a live instance switching profiles when a game enters the foreground |
 | 0029 | Mouse as one absolute touch | accepted | a live touch-only app where a click and drag act as a finger and no pointer appears |
 | 0030 | Cast spells with the mouse and a pad | accepted | a live directional ability whose aim follows the mouse or a stick and whose cancel interrupts it |
-| 0031 | Closing the instance window stops the instance | accepted | headless instances or a background/detach mode become a product surface |
+| 0031 | Closing the instance window stops the instance | accepted, amended 2026-11-17 (close detaches; see 0033) | headless instances or a background/detach mode become a product surface |
 | 0032 | Headless instances render to an offscreen EGL target | accepted | a live headless instance answers ADB and has no host window |
+| 0033 | Closing the window detaches the instance | accepted | a live instance survives a window close and answers ADB until `bdroid stop` |
 
 Planned as phases land: 0008 JSON-RPC transport (D10) · 0009 files-as-database (D11) · 0010 data layout (D12) ·
 0011 install method (D13) · 0012 v1.0 boundary (D14/D15) · 0013 Conventional Commits +

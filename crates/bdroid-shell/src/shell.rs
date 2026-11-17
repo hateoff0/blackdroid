@@ -38,9 +38,7 @@ use smithay::{
     input::{Seat, SeatState, keyboard::XkbConfig, pointer::CursorImageStatus},
     output::{Mode, Output, PhysicalProperties, Scale as OutputScale, Subpixel},
     reexports::{
-        calloop::{
-            EventLoop, Interest, LoopSignal, Mode as CalloopMode, PostAction, generic::Generic,
-        },
+        calloop::{EventLoop, Interest, Mode as CalloopMode, PostAction, generic::Generic},
         wayland_server::{Display, DisplayHandle, backend::ClientData},
         winit::{
             dpi::LogicalSize,
@@ -84,8 +82,6 @@ impl ClientData for ClientState {}
 pub struct Shell {
     display: Rc<RefCell<Display<Shell>>>,
     display_handle: DisplayHandle,
-    loop_signal: LoopSignal,
-    running: bool,
     start_time: Instant,
 
     graphics: Graphics,
@@ -296,7 +292,6 @@ impl Shell {
             )
             .map_err(|err| anyhow!("cannot watch the Wayland display: {err:?}"))?;
 
-        let loop_signal = event_loop.get_signal();
         let viewport = Viewport::new(scale_mode, host_size, guest_size);
         let mut space = Space::default();
         space.map_output(&guest_output, (0, 0));
@@ -304,8 +299,6 @@ impl Shell {
         Ok(Self {
             display,
             display_handle,
-            loop_signal,
-            running: true,
             start_time: Instant::now(),
             graphics,
             guest_output,
@@ -366,13 +359,10 @@ impl Shell {
         match event {
             WinitEvent::Resized { size, .. } => self.resize(size),
             WinitEvent::Input(event) => self.handle_input(event),
-            WinitEvent::CloseRequested => {
-                self.running = false;
-                self.loop_signal.stop();
-            }
+            WinitEvent::CloseRequested => self.detach_window(),
             WinitEvent::Focus(focused) => {
-                self.focused = focused;
-                if !focused {
+                self.focused = focused && !self.graphics.is_detached();
+                if !self.focused {
                     self.release_keymap();
                 }
             }
@@ -387,7 +377,32 @@ impl Shell {
         }
     }
 
+    /// Closing the window keeps the instance alive (ADR-0033). The compositor
+    /// renders into an offscreen target so the guest keeps its display, and the
+    /// daemon only stops the instance on a real shell exit.
+    fn detach_window(&mut self) {
+        if let Err(err) = self.graphics.detach() {
+            warn!(%err, "cannot detach the window; keeping it open");
+            return;
+        }
+        self.focused = false;
+        self.release_keymap();
+        self.host_output.change_current_state(
+            None,
+            Some(self.graphics.host_transform()),
+            None,
+            None,
+        );
+        self.damage_tracker = OutputDamageTracker::from_output(&self.host_output);
+        info!("window closed; the instance keeps running in the background");
+    }
+
     fn resize(&mut self, size: Size<i32, Physical>) {
+        // The window is hidden; the offscreen target and the damage tracker keep
+        // the size they had when it was closed.
+        if self.graphics.is_detached() {
+            return;
+        }
         let size = Size::from((size.w.max(1), size.h.max(1)));
         let mode = Mode {
             size,
@@ -441,7 +456,7 @@ pub fn run(args: Args) -> anyhow::Result<()> {
             ));
         let (backend, source) = winit::init_from_attributes::<GlesRenderer>(attributes)
             .map_err(|err| anyhow!("cannot create the host window: {err:?}"))?;
-        (Graphics::Window(Box::new(backend)), Some(source))
+        (Graphics::from_backend(backend), Some(source))
     };
 
     let mut shell = Shell::new(&mut event_loop, display, args, graphics)?;
@@ -453,7 +468,7 @@ pub fn run(args: Args) -> anyhow::Result<()> {
     }
     let frame_budget = Duration::from_secs_f64(1.0 / f64::from(shell.refresh.max(1)));
 
-    while shell.running {
+    loop {
         if let Err(err) = event_loop.dispatch(Some(frame_budget), &mut shell) {
             warn!(%err, "shell event loop failed");
             break;

@@ -57,6 +57,9 @@ impl Shell {
     }
 
     pub(super) fn handle_input(&mut self, event: InputEvent<WinitInput>) {
+        if self.graphics.is_detached() {
+            return;
+        }
         match event {
             InputEvent::Keyboard { event } => self.handle_keyboard(event),
             InputEvent::PointerMotionAbsolute { event } => self.handle_pointer_motion(event),

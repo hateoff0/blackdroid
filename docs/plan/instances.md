@@ -60,10 +60,12 @@ Stop:
 3. state `Stopped`; idempotent.
 
 The daemon supervises the shell child and treats an exit it did not request as a stop request
-(ADR-0031). A shell crash is handled the same way. `display.mode=headless` runs the same
-compositor without a host window, renders offscreen and exposes no host input; control is
-ADB-only (ADR-0032). `display.mode=direct` starts no shell and uses the inherited host
-display.
+(ADR-0031). A shell crash is handled the same way. Closing the window does not exit: the
+shell detaches it, keeps the compositor and the Wayland socket alive and renders into an
+offscreen target until `bdroid stop` (ADR-0033). Reopening a detached window is not available
+yet. `display.mode=headless` runs the same compositor without a host window, renders offscreen
+and exposes no host input; control is ADB-only (ADR-0032). `display.mode=direct` starts no
+shell and uses the inherited host display.
 
 Delete (planned):
 
