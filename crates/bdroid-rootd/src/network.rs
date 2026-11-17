@@ -3,10 +3,63 @@
 
 use bdroid_core::InstanceName;
 use bdroid_proto::InstanceNetwork;
-use std::fs;
-use std::process::Command;
+use std::{fs, net::Ipv4Addr, path::Path, process::Command, time::Duration};
 
 use crate::server::RootdServer;
+
+/// How long the guest's own DHCP client gets to configure `eth0` before the
+/// static fallback runs. netd drops addresses it did not add and then skips the
+/// interface routes, so the fallback must wait until netd is done (ADR-0034).
+const DHCP_GRACE: Duration = Duration::from_secs(15);
+const DHCP_POLL: Duration = Duration::from_millis(200);
+
+fn parse_ipv4(text: &str) -> Option<Ipv4Addr> {
+    text.split_whitespace()
+        .skip_while(|word| *word != "inet")
+        .nth(1)
+        .and_then(|word| word.split('/').next())
+        .and_then(|word| word.parse().ok())
+}
+
+fn guest_ipv4(pid: u32) -> Option<Ipv4Addr> {
+    let output = Command::new("timeout")
+        .args([
+            "2",
+            "nsenter",
+            "-t",
+            &pid.to_string(),
+            "-n",
+            "--",
+            "ip",
+            "-4",
+            "-o",
+            "addr",
+            "show",
+            "dev",
+            "eth0",
+        ])
+        .output()
+        .ok()?;
+    parse_ipv4(&String::from_utf8_lossy(&output.stdout))
+}
+
+fn guest_route(lxc: &Path, container: &str, args: &[&str]) -> bool {
+    Command::new("timeout")
+        .args([
+            "5",
+            "lxc-attach",
+            "-P",
+            &lxc.display().to_string(),
+            "-n",
+            container,
+            "--clear-env",
+            "--",
+            "/system/bin/ip",
+        ])
+        .args(args)
+        .status()
+        .is_ok_and(|status| status.success())
+}
 
 impl RootdServer {
     fn configure_guest_ip(&self, name: &str) -> Result<(), bdroid_core::CoreError> {
@@ -61,6 +114,18 @@ impl RootdServer {
                 continue;
             };
             self.log("network.init", &format!("name={name} pid={pid}"));
+            // Android's DHCP client owns `eth0`: netd deletes addresses it did
+            // not add and then cannot install the default route in the
+            // interface table. Give DHCP the first say (ADR-0034).
+            let deadline = std::time::Instant::now() + DHCP_GRACE;
+            while std::time::Instant::now() < deadline {
+                if let Some(ip) = guest_ipv4(pid) {
+                    self.log("network.dhcp", &format!("name={name} guest={ip}"));
+                    return Ok(());
+                }
+                std::thread::sleep(DHCP_POLL);
+            }
+            let subnet = std::net::Ipv4Addr::new(octets[0], octets[1], octets[2], 0);
             let add = Command::new("timeout")
                 .args([
                     "5",
@@ -71,7 +136,7 @@ impl RootdServer {
                     "--",
                     "ip",
                     "addr",
-                    "add",
+                    "replace",
                     &format!("{guest_ip}/24"),
                     "dev",
                     "eth0",
@@ -93,10 +158,41 @@ impl RootdServer {
                     &gateway.to_string(),
                 ])
                 .output()?;
+            // Android policy routing ignores `main`, so the guest also needs
+            // the connected and default routes in its interface table.
+            let connected = guest_route(
+                &lxc,
+                &container,
+                &[
+                    "route",
+                    "replace",
+                    &format!("{subnet}/24"),
+                    "dev",
+                    "eth0",
+                    "table",
+                    "eth0",
+                ],
+            );
+            let default = guest_route(
+                &lxc,
+                &container,
+                &[
+                    "route",
+                    "replace",
+                    "default",
+                    "via",
+                    &gateway.to_string(),
+                    "dev",
+                    "eth0",
+                    "table",
+                    "eth0",
+                ],
+            );
             self.log(
                 "network.static",
                 &format!(
-                    "guest={guest_ip} gateway={gateway} add={:?} route={:?}",
+                    "guest={guest_ip} gateway={gateway} add={:?} route={:?} \
+                     connected={connected} default={default}",
                     add.status.code(),
                     route.status.code()
                 ),
@@ -162,5 +258,19 @@ impl RootdServer {
             id: name.as_str().to_owned(),
             ip,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_ipv4;
+    use std::net::Ipv4Addr;
+
+    #[test]
+    fn parses_the_inet_line_of_ip_output() {
+        let output = "2: eth0    inet 192.168.242.105/24 brd 192.168.242.255 scope global eth0\n";
+        assert_eq!(parse_ipv4(output), Some(Ipv4Addr::new(192, 168, 242, 105)));
+        assert_eq!(parse_ipv4("2: eth0    inet6 fe80::1/64 scope link\n"), None);
+        assert_eq!(parse_ipv4(""), None);
     }
 }

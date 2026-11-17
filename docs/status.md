@@ -10,12 +10,12 @@
 |---|---|---|
 | CLI | `doctor`, `daemon status`, `config`, `create`, `start`, `session`, `stop`, `ls`, `adb …`, `translator …`, `runtime …`, `image list/download/install/remove/use`, `keymap path/show/validate/init`, `setup`, `uninstall` | `crates/bdroid-cli` |
 | Daemon | JSON-RPC/NDJSON over UDS, hello-first, instance list, live state, runtime/image listing and selection, per-instance runtime resolution, ADB serial selection, translator | `crates/bdroidd` |
-| Root service | uid allowlist (`SO_PEERCRED`), instance prepare, container start/stop/status, guest network (DHCP lease, static fallback, per-bridge DHCP/DNS/forward firewall rules with UFW/direct backend selection), runtime/image binding and use, install preflight (tree version + required feature IDs or legacy markers, duplicate-id policy), DBus policy, translator apply/remove, ADB key staging, relative-pointer helper lifecycle, stale-process cleanup | `crates/bdroid-rootd` + `bdroid-pointer` |
+| Root service | uid allowlist (`SO_PEERCRED`), instance prepare, container start/stop/status, guest network (DHCP first, a waited static fallback that also fills the guest interface table, per-bridge DHCP/DNS/forward firewall rules with UFW/direct backend selection), runtime/image binding and use, install preflight (tree version + required feature IDs or legacy markers, duplicate-id policy), DBus policy, translator apply/remove, ADB key staging, relative-pointer helper lifecycle, stale-process cleanup | `crates/bdroid-rootd` + `bdroid-pointer` |
 | Protocol | JSON-RPC envelope, stable error kinds, instance/runtime/image/translator/ADB DTOs | `crates/bdroid-proto` |
 | Core | paths, instance names, `instance.toml` schema 2, registry, runtime/image manifests, scrcpy-mask keymap profiles and bindings | `crates/bdroid-core` |
 | Client | sync NDJSON client with socket-startup retry | `crates/bdroid-client` |
 | Setup | privileged allowlist/dirs/systemd units, udmabuf udev rule, rootd activation with a non-zero exit when inactive, first-run `next:` commands, journaled `setup` with `--dry-run` and rollback, `uninstall [--purge]`, expanded `doctor` (binderfs registration, Wayland socket, GPU render node); host setup only | rootd admin + CLI |
-| ADB | per-instance server on a port allocated while the instance runs (5555–5599) and released on stop, `--no-adb`, static guest IP via rootd, automatic key staging, `-s <ip>:5555`, install/uninstall/shell | rootd + daemon + CLI |
+| ADB | per-instance server on a port allocated while the instance runs (5555–5599) and released on stop, `--no-adb`, DHCP guest IP via rootd with a waited static fallback, automatic key staging, `-s <ip>:5555`, install/uninstall/shell | rootd + daemon + CLI |
 | Translators | default `none`; on-demand libndk/libhoudini or local source; props in `waydroid.cfg` **and** `waydroid_base.prop`; verify ABI; remove | rootd + daemon + CLI |
 | Runtime registry | admin install/remove with hashes/atomic staging, list, per-instance `use`/`rollback` | rootd + daemon + CLI |
 | Images | official OTA catalog/list/download, `--base-url` mirror or `file://` offline tree, local/URL bundle install, remove, per-instance view/`images_path`, runtime-requirement checks | rootd + daemon + CLI |
@@ -40,6 +40,17 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
   to stop a detached instance. A nested virtual-session smoke test closed the window through
   the compositor's scripting API: the shell stayed alive, logged the detach and kept rendering
   without errors. A live guest and ADB run is still pending.
+- Guest networking no longer races Android's `netd` (ADR-0034). The static fallback used to
+  add `<gateway + 1>/24` as soon as the container had a pid; on a live instance that address
+  landed before the DHCP ACK, `netd` removed it as unknown, and the guest's interface table
+  `eth0` (1002) stayed empty, so every reply died at the policy-routing `unreachable` rule.
+  `rootd` now waits up to 15 s for a DHCP address and leaves `eth0` to `netd`; only a guest
+  without an address gets the static fallback, which also installs the connected and default
+  routes in table `eth0`. A unit test covers the address parser. Live: with the lease removed,
+  `instance.network` was called while the container was stopped; it waited 5 s, logged
+  `network.dhcp` at `192.168.242.105`, and never ran the fallback. The guest's table `eth0`
+  held both routes, host ping was 0 % loss, ADB connected, and `logcat -s netd` had no route
+  errors.
 
 ### 2026-11-16
 

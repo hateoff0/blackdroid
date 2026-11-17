@@ -26,6 +26,7 @@
 | 0031 | Closing the instance window stops the instance | accepted, amended 2026-11-17 (close detaches; see 0033) | headless instances or a background/detach mode become a product surface |
 | 0032 | Headless instances render to an offscreen EGL target | accepted | a live headless instance answers ADB and has no host window |
 | 0033 | Closing the window detaches the instance | accepted | a live instance survives a window close and answers ADB until `bdroid stop` |
+| 0034 | Guest network: DHCP owns `eth0`, the static fallback waits for it | accepted | a fresh instance reaches ADB without manual routes and `netd` logs no route error |
 
 Planned as phases land: 0008 JSON-RPC transport (D10) · 0009 files-as-database (D11) · 0010 data layout (D12) ·
 0011 install method (D13) · 0012 v1.0 boundary (D14/D15) · 0013 Conventional Commits +
