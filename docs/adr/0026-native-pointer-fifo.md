@@ -4,7 +4,7 @@
 - **Date:** 2026-11-16
 - **Decisions:** D6 (input path), ADR-0006, ADR-0025
 - **Gate:** a real game that requests pointer capture and reads `AXIS_RELATIVE_X/Y`; the
-  native test app already proved app-level delivery
+  native test app and the `Fps` keymap path already proved app-level delivery
 
 ## Context
 
@@ -56,6 +56,9 @@ UHID device, udev ignore rule, LXC mount hook or guest `mknod`.
 - The same square through the helper socket produced identical values.
 - A physical host mouse produced relative motion and a left click through the shell's
   `PointerClient`; the shell log did not take the normal pointer-button fallback.
+- Live on 2026-11-18: an `Fps` mapping with `pointer: "mouse"` toggled the pointer lock,
+  forwarded relative deltas (`source=0x20004`, `total -87.0 -35.0`) and three left clicks
+  to the native test app, and released the pointer on the second toggle.
 - Stopping and restarting the instance removed and recreated the helper pid/socket; the
   square still arrived after boot.
 

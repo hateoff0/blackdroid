@@ -1,6 +1,6 @@
 # Implementation status
 
-> Snapshot: 2026-11-16 · `main`. This page is the only implementation-status claim. Target
+> Snapshot: 2026-11-18 · `main`. This page is the only implementation-status claim. Target
 > contract: [`architecture.md`](architecture.md); plan: [`roadmap.md`](roadmap.md); budgets:
 > [`development.md`](development.md). Decisions: [`adr/`](adr/).
 
@@ -26,6 +26,16 @@
 
 Host: 2026-11-04, NVIDIA example-gpu, LXC 7, WDN 0.2.0-1 (`nvidia-prolapse` vendor image
 v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
+
+### 2026-11-18
+
+- FPS look through the native relative pointer passed live on `shell1` with a per-app
+  profile that bound `KeyL` to an `Fps` mapping with `pointer: "mouse"`. The extended
+  `dev.bdroid.pointertest` app received `source=0x20004` (`SOURCE_MOUSE_RELATIVE`) deltas
+  (`total -87.0 -35.0`) and three left clicks, each as `action=0 buttons=0x1` →
+  `action=11` → `action=12` → `action=1 buttons=0x0`. The shell locked the pointer at
+  06:13:44 and released it at 06:13:53. The real-game pointer-capture gate in ADR-0026
+  stays open.
 
 ### 2026-11-17
 
