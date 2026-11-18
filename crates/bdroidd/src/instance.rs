@@ -6,8 +6,9 @@ use bdroid_core::{
     runtimes_dir,
 };
 use bdroid_proto::{
-    DisplayMode, ErrorKind, InstanceList, InstanceOpResult, InstanceState, InstanceStatus,
-    PrepareInstanceParams, PrepareInstanceResult, RpcError, RuntimeList, RuntimeSection,
+    DisplayMode, EnsureResult, ErrorKind, InstanceList, InstanceLiveStatus, InstanceOpResult,
+    InstanceState, InstanceStatus, PrepareInstanceParams, PrepareInstanceResult, RpcError,
+    RuntimeList, RuntimeSection,
 };
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
@@ -105,7 +106,9 @@ impl Server {
             Ok(mut client) => client
                 .list_instances()
                 .map_err(|e| RpcError::new(ErrorKind::RootdUnavailable, e.to_string())),
-            Err(_) => list_instances(&self.home)
+            // Instance files live under rootd's home (`/var/lib/bdroid`), never the
+            // user's home; this fallback keeps readers working when rootd is down.
+            Err(_) => list_instances(self.root_home())
                 .map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string())),
         }
     }
@@ -631,6 +634,80 @@ impl Server {
             .map_err(|e| RpcError::new(ErrorKind::RootdUnavailable, e.to_string()))
     }
 
+    /// Live state for one instance: rootd's container state plus the runtime ADB port.
+    pub(crate) fn instance_status(&self, name: &str) -> Result<InstanceLiveStatus, RpcError> {
+        let status = self.container_status(name)?;
+        Ok(InstanceLiveStatus {
+            id: status.id,
+            state: status.state,
+            boot_completed: status.boot_completed,
+            adb_port: self.read_adb_port(name).unwrap_or(0),
+        })
+    }
+
+    /// Bring an instance to "booted, ADB connected" without restarting a live guest.
+    ///
+    /// `session.start` restarts a running guest (ADR-0035), so retries must not call it
+    /// blindly. A stopped guest is started; a booting one is waited for; a booted one is
+    /// left alone. ADB is then started and connected, which is also safe to repeat.
+    pub(crate) fn ensure_instance(&self, name: &str) -> Result<EnsureResult, RpcError> {
+        let status = self.container_status(name)?;
+        let action = match status.state {
+            InstanceState::Running if status.boot_completed => "already-running",
+            InstanceState::Running | InstanceState::Starting => {
+                self.wait_until_booted(name, Duration::from_secs(600))?;
+                "waited"
+            }
+            _ => {
+                self.start_session(name)?;
+                "started"
+            }
+        };
+        let (adb_port, adb) = if self.adb_enabled(name) {
+            let port = self.start_adb(name)?;
+            let result = self.adb_connect(name)?;
+            (port, result.state)
+        } else {
+            (0, "disabled".to_owned())
+        };
+        let live = self.instance_status(name)?;
+        Ok(EnsureResult {
+            id: live.id,
+            state: live.state,
+            boot_completed: live.boot_completed,
+            adb_port,
+            action: action.to_owned(),
+            adb,
+        })
+    }
+
+    fn wait_until_booted(&self, name: &str, max: Duration) -> Result<(), RpcError> {
+        let deadline = Instant::now() + max;
+        loop {
+            let status = self.container_status(name)?;
+            if status.state == InstanceState::Running && status.boot_completed {
+                self.set_state(name, InstanceState::Running);
+                return Ok(());
+            }
+            if matches!(
+                status.state,
+                InstanceState::Stopped | InstanceState::Frozen | InstanceState::Broken
+            ) {
+                return Err(RpcError::new(
+                    ErrorKind::StartFailed,
+                    format!("{name} became {:?} while waiting for boot", status.state),
+                ));
+            }
+            if Instant::now() >= deadline {
+                return Err(RpcError::new(
+                    ErrorKind::StartFailed,
+                    format!("{name} did not boot within {}s", max.as_secs()),
+                ));
+            }
+            std::thread::sleep(Duration::from_secs(1));
+        }
+    }
+
     /// The in-memory states are a cache, not the source of truth. After a daemon
     /// restart the cache is empty; ask rootd once per instance instead of
     /// reporting every running guest as stopped. In-flight transitions win, and a
@@ -640,6 +717,9 @@ impl Server {
             if instance.broken.is_some() {
                 continue;
             }
+            // The live port lives in the daemon's state file (ADR-0007); the instance
+            // file keeps `port = 0` and must not be reported as the current binding.
+            instance.adb_port = self.read_adb_port(&instance.id).unwrap_or(0);
             if let Some(state) = self.state(&instance.id) {
                 instance.state = state;
                 continue;
@@ -832,7 +912,7 @@ mod tests {
     fn instance_registry_is_read_from_disk() {
         let (server, _dir) = server();
         let id = "gaming";
-        let dir = bdroid_core::instance_dir(server.home(), id);
+        let dir = bdroid_core::instance_dir(server.root_home(), id);
         std::fs::create_dir_all(&dir).unwrap();
         let cfg = bdroid_core::default_config(&bdroid_core::InstanceName::new(id).unwrap());
         std::fs::write(dir.join("instance.toml"), toml::to_string(&cfg).unwrap()).unwrap();

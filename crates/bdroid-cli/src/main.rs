@@ -28,13 +28,13 @@ mod runtime;
 mod translator;
 
 use bdroid_proto::{
-    ArmTranslator, DisplayMode, GpuMode, TranslatorChoice, WaydroidOptions, WindowScale,
+    ArmTranslator, DisplayMode, ErrorKind, GpuMode, TranslatorChoice, WaydroidOptions, WindowScale,
 };
 use clap::{Parser, Subcommand, ValueEnum};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use crate::adb::{adb_connect, adb_op, adb_package, adb_shell};
+use crate::adb::{adb_connect, adb_op, adb_package, adb_pull, adb_screenshot, adb_shell};
 use crate::admin::{admin_args, admin_operation};
 use crate::cache::{clean_cache, list_cache};
 use crate::config::{ConfigCommand, run as run_config};
@@ -46,7 +46,7 @@ use crate::images::{
 };
 use crate::instance::{
     Bindings, CreateOptions, PrepareOptions, container_op, create_instance, delete_instance,
-    instance_info, list_instances, prepare_instance, session,
+    ensure_instance, instance_info, list_instances, prepare_instance, session,
 };
 use crate::keymap::{KeymapCommand, run as run_keymap};
 use crate::library::library;
@@ -58,6 +58,20 @@ use crate::runtime::{
 use crate::translator::{
     translator_download, translator_list, translator_remove, translator_use, translator_verify,
 };
+
+/// Print `value` as JSON or hand the human rendering to `text`.
+pub(crate) fn emit<T: serde::Serialize>(
+    json: bool,
+    value: &T,
+    text: impl FnOnce(),
+) -> Result<(), serde_json::Error> {
+    if json {
+        println!("{}", serde_json::to_string_pretty(value)?);
+    } else {
+        text();
+    }
+    Ok(())
+}
 
 #[derive(Debug, Parser)]
 #[command(name = "bdroid", version, about = "blackdroid control CLI")]
@@ -251,6 +265,9 @@ enum CliCommand {
     },
     /// Start the root container supervisor for an instance.
     Start { name: String },
+    /// Boot if needed and connect ADB; safe to repeat on a running instance.
+    #[command(alias = "ensure")]
+    Up { name: String },
     /// Stop the instance container.
     Stop { name: String },
     /// Start the desktop-user Waydroid session.
@@ -388,8 +405,27 @@ enum AdbCommand {
         name: String,
         package: String,
     },
+    /// Copy a guest file to an absolute host path.
+    Pull {
+        name: String,
+        remote: String,
+        local: PathBuf,
+    },
+    /// Capture the guest framebuffer to a host PNG.
+    Screenshot {
+        name: String,
+        /// Host path; defaults to ./screenshot-<name>.png.
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
     Shell {
         name: String,
+        /// Exit with the guest command's status instead of 0 on a successful call.
+        #[arg(long)]
+        exit_code: bool,
+        /// Host-side bound in seconds (1–3600).
+        #[arg(long, default_value_t = 60)]
+        timeout: u64,
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
     },
@@ -595,13 +631,100 @@ enum DaemonCommand {
     Status,
 }
 
+struct Failure {
+    message: String,
+    hint: Option<String>,
+    kind: Option<ErrorKind>,
+}
+
+impl Failure {
+    fn from_error(error: &(dyn std::error::Error + 'static)) -> Self {
+        if let Some(bdroid_client::ClientError::Rpc(rpc)) =
+            error.downcast_ref::<bdroid_client::ClientError>()
+        {
+            return Self {
+                message: rpc.message.clone(),
+                hint: rpc.hint.clone(),
+                kind: Some(rpc.data.kind),
+            };
+        }
+        Self {
+            message: error.to_string(),
+            hint: None,
+            kind: None,
+        }
+    }
+
+    /// Exit codes from plan/ux.md: 0 ok, 1 operational, 2 usage, 3 refused, 130 interrupt.
+    fn exit_code(&self) -> u8 {
+        match self.kind {
+            Some(ErrorKind::InvalidParams) => 2,
+            Some(
+                ErrorKind::Precondition
+                | ErrorKind::State
+                | ErrorKind::Exists
+                | ErrorKind::AuthDenied,
+            ) => 3,
+            Some(ErrorKind::Cancelled) => 130,
+            _ => 1,
+        }
+    }
+}
+
+fn failure_json(failure: &Failure, code: u8) -> serde_json::Value {
+    serde_json::json!({
+        "message": &failure.message,
+        "hint": &failure.hint,
+        "kind": failure.kind.map(ErrorKind::as_str),
+        "exit_code": code,
+    })
+}
+
+fn print_json_failure(failure: &Failure, code: u8) {
+    match serde_json::to_string(&failure_json(failure, code)) {
+        Ok(text) => println!("{text}"),
+        Err(_) => eprintln!("bdroid: {}", failure.message),
+    }
+}
+
 fn main() -> ExitCode {
-    let cli = Cli::parse();
+    // `--json` is global, but a usage error may stop clap before it is parsed.
+    let args: Vec<String> = std::env::args().collect();
+    let json = args.iter().any(|arg| arg == "--json");
+    let cli = match Cli::try_parse_from(&args) {
+        Ok(cli) => cli,
+        Err(error) => {
+            if !error.use_stderr() {
+                let _ = error.print();
+                return ExitCode::SUCCESS;
+            }
+            let failure = Failure {
+                message: error.to_string(),
+                hint: None,
+                kind: Some(ErrorKind::InvalidParams),
+            };
+            if json {
+                print_json_failure(&failure, 2);
+            } else {
+                let _ = error.print();
+            }
+            return ExitCode::from(2);
+        }
+    };
     match run(cli) {
         Ok(code) => code,
-        Err(e) => {
-            eprintln!("bdroid: {e}");
-            ExitCode::FAILURE
+        Err(error) => {
+            let failure = Failure::from_error(error.as_ref());
+            let code = failure.exit_code();
+            if json {
+                print_json_failure(&failure, code);
+            } else {
+                eprintln!("bdroid: {}", failure.message);
+                if let Some(hint) = failure.hint {
+                    eprintln!("hint: {hint}");
+                }
+            }
+            ExitCode::from(code)
         }
     }
 }
@@ -769,6 +892,7 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
         CliCommand::Config { command } => run_config(command, cli.json),
         CliCommand::Delete { name, force } => delete_instance(&socket, &name, force, cli.json),
         CliCommand::Start { name } => container_op(&socket, &name, true, cli.json),
+        CliCommand::Up { name } => ensure_instance(&socket, &name, cli.json),
         CliCommand::Stop { name } => container_op(&socket, &name, false, cli.json),
         CliCommand::Session { name } => session(&socket, &name, cli.json),
         CliCommand::Adb {
@@ -787,8 +911,25 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
             command: AdbCommand::Uninstall { name, package },
         } => adb_package(&socket, &name, &package, false, cli.json),
         CliCommand::Adb {
-            command: AdbCommand::Shell { name, args },
-        } => adb_shell(&socket, &name, args),
+            command:
+                AdbCommand::Pull {
+                    name,
+                    remote,
+                    local,
+                },
+        } => adb_pull(&socket, &name, &remote, &local, cli.json),
+        CliCommand::Adb {
+            command: AdbCommand::Screenshot { name, out },
+        } => adb_screenshot(&socket, &name, out.as_deref(), cli.json),
+        CliCommand::Adb {
+            command:
+                AdbCommand::Shell {
+                    name,
+                    exit_code,
+                    timeout,
+                    args,
+                },
+        } => adb_shell(&socket, &name, args, timeout, cli.json, exit_code),
         CliCommand::Translator {
             command: TranslatorCommand::List,
         } => translator_list(&socket, cli.json),
@@ -1226,6 +1367,67 @@ mod tests {
                     }
                 }
             ));
+        }
+    }
+
+    #[test]
+    fn failures_map_to_documented_exit_codes() {
+        let failure = |kind| Failure {
+            message: "refused".to_owned(),
+            hint: None,
+            kind: Some(kind),
+        };
+        assert_eq!(failure(ErrorKind::Precondition).exit_code(), 3);
+        assert_eq!(failure(ErrorKind::AuthDenied).exit_code(), 3);
+        assert_eq!(failure(ErrorKind::State).exit_code(), 3);
+        assert_eq!(failure(ErrorKind::Exists).exit_code(), 3);
+        assert_eq!(failure(ErrorKind::InvalidParams).exit_code(), 2);
+        assert_eq!(failure(ErrorKind::Cancelled).exit_code(), 130);
+        assert_eq!(failure(ErrorKind::Internal).exit_code(), 1);
+    }
+
+    #[test]
+    fn a_json_failure_carries_message_hint_kind_and_exit_code() {
+        let failure = Failure {
+            message: "no such instance".to_owned(),
+            hint: Some("run `bdroid ls`".to_owned()),
+            kind: Some(ErrorKind::NotFound),
+        };
+        let value = failure_json(&failure, 1);
+        assert_eq!(value["message"], "no such instance");
+        assert_eq!(value["hint"], "run `bdroid ls`");
+        assert_eq!(value["kind"], "E_NOT_FOUND");
+        assert_eq!(value["exit_code"], 1);
+    }
+
+    #[test]
+    fn parser_accepts_up_and_its_ensure_alias() {
+        for command in ["up", "ensure"] {
+            assert!(matches!(
+                Cli::try_parse_from(["bdroid", command, "gaming"])
+                    .unwrap()
+                    .command,
+                CliCommand::Up { .. }
+            ));
+        }
+    }
+
+    #[test]
+    fn adb_shell_accepts_an_exit_code_flag() {
+        match Cli::try_parse_from(["bdroid", "adb", "shell", "gaming", "--exit-code", "id"])
+            .unwrap()
+            .command
+        {
+            CliCommand::Adb {
+                command:
+                    AdbCommand::Shell {
+                        exit_code, args, ..
+                    },
+            } => {
+                assert!(exit_code);
+                assert_eq!(args, ["id"]);
+            }
+            _ => panic!("expected adb shell"),
         }
     }
 }

@@ -12,6 +12,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use crate::admin::admin_operation;
+use crate::emit;
 use crate::images::{ImageDownloadOptions, cache_image};
 
 pub(crate) fn container_op(
@@ -26,11 +27,7 @@ pub(crate) fn container_op(
     } else {
         client.stop_container(name)?
     };
-    if json {
-        println!("{}", serde_json::to_string_pretty(&result)?);
-    } else {
-        println!("{} {}", result.id, result.state);
-    }
+    emit(json, &result, || println!("{} {}", result.id, result.state))?;
     Ok(ExitCode::SUCCESS)
 }
 
@@ -41,11 +38,27 @@ pub(crate) fn session(
 ) -> Result<ExitCode, Box<dyn std::error::Error>> {
     let mut client = Client::connect(socket)?;
     let result = client.start_session(name)?;
-    if json {
-        println!("{}", serde_json::to_string_pretty(&result)?);
-    } else {
-        println!("{} {}", result.id, result.state);
-    }
+    emit(json, &result, || println!("{} {}", result.id, result.state))?;
+    Ok(ExitCode::SUCCESS)
+}
+
+pub(crate) fn ensure_instance(
+    socket: &Path,
+    name: &str,
+    json: bool,
+) -> Result<ExitCode, Box<dyn std::error::Error>> {
+    let mut client = Client::connect(socket)?;
+    let result = client.ensure_instance(name)?;
+    emit(json, &result, || {
+        println!(
+            "{} {} adb {} ({}, {})",
+            result.id,
+            state_name(result.state),
+            adb_port_text(result.adb_port),
+            result.action,
+            result.adb
+        )
+    })?;
     Ok(ExitCode::SUCCESS)
 }
 
@@ -292,11 +305,7 @@ pub(crate) fn create_instance(
         },
         options.waydroid,
     ))?;
-    if json {
-        println!("{}", serde_json::to_string_pretty(&result)?);
-    } else {
-        println!("created {}", result.id);
-    }
+    emit(json, &result, || println!("created {}", result.id))?;
     Ok(ExitCode::SUCCESS)
 }
 
@@ -313,11 +322,7 @@ pub(crate) fn prepare_instance(
         options.bindings,
         options.waydroid,
     ))?;
-    if json {
-        println!("{}", serde_json::to_string_pretty(&result)?);
-    } else {
-        println!("prepared {}", result.id);
-    }
+    emit(json, &result, || println!("prepared {}", result.id))?;
     Ok(ExitCode::SUCCESS)
 }
 
@@ -329,11 +334,7 @@ pub(crate) fn delete_instance(
 ) -> Result<ExitCode, Box<dyn std::error::Error>> {
     let mut client = Client::connect(socket)?;
     let result = client.delete_instance(name, force)?;
-    if json {
-        println!("{}", serde_json::to_string_pretty(&result)?);
-    } else {
-        println!("deleted {}", result.id);
-    }
+    emit(json, &result, || println!("deleted {}", result.id))?;
     Ok(ExitCode::SUCCESS)
 }
 
@@ -366,12 +367,16 @@ fn gpu_text(instance: &InstanceSummary) -> String {
     }
 }
 
-fn adb_text(instance: &InstanceSummary) -> String {
-    if instance.adb_port == 0 {
+fn adb_port_text(port: u16) -> String {
+    if port == 0 {
         "off".to_owned()
     } else {
-        instance.adb_port.to_string()
+        port.to_string()
     }
+}
+
+fn adb_text(instance: &InstanceSummary) -> String {
+    adb_port_text(instance.adb_port)
 }
 
 pub(crate) fn list_instances(
@@ -429,11 +434,27 @@ pub(crate) fn instance_info(
     else {
         return Err(format!("instance {name} not found; run `bdroid ls`").into());
     };
+    // `instance.list` reconciles state and the live ADB port; this adds rootd's
+    // boot flag. A rootd hiccup must not hide the instance file details.
+    let live = client.instance_status(&instance.id).ok();
     if json {
-        println!("{}", serde_json::to_string_pretty(instance)?);
+        let mut value = serde_json::to_value(instance)?;
+        if let (Some(live), Some(object)) = (&live, value.as_object_mut()) {
+            object.insert("state".to_owned(), serde_json::to_value(live.state)?);
+            object.insert("adb_port".to_owned(), serde_json::json!(live.adb_port));
+            object.insert(
+                "boot_completed".to_owned(),
+                serde_json::json!(live.boot_completed),
+            );
+        }
+        println!("{}", serde_json::to_string_pretty(&value)?);
     } else {
+        let state = live.as_ref().map_or(instance.state, |live| live.state);
+        let adb_port = live
+            .as_ref()
+            .map_or(instance.adb_port, |live| live.adb_port);
         println!("id:         {}", instance.id);
-        println!("state:      {}", state_name(instance.state));
+        println!("state:      {}", state_name(state));
         println!(
             "runtime:    {}",
             instance.runtime_id.as_deref().unwrap_or("-")
@@ -441,7 +462,13 @@ pub(crate) fn instance_info(
         println!("image:      {}", image_text(instance));
         println!("translator: {}", instance.translator.as_str());
         println!("gpu:        {}", gpu_text(instance));
-        println!("adb:        {}", adb_text(instance));
+        println!("adb:        {}", adb_port_text(adb_port));
+        if let Some(live) = &live {
+            println!(
+                "boot:       {}",
+                if live.boot_completed { "yes" } else { "no" }
+            );
+        }
         if let Some(broken) = &instance.broken {
             println!("broken:     {broken}");
         }

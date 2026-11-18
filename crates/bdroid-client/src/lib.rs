@@ -21,13 +21,14 @@ use std::path::{Path, PathBuf};
 use serde::de::DeserializeOwned;
 
 use bdroid_proto::{
-    AdbInstallParams, AdbOpParams, AdbOutput, AdbPackageParams, AdbResult, AdbShellParams,
-    ArmTranslator, CacheCleanParams, CacheCleanResult, CacheList, DaemonStatus, ErrorKind,
+    AdbInstallParams, AdbOpParams, AdbOutput, AdbPackageParams, AdbPullParams, AdbPullResult,
+    AdbResult, AdbScreenshotParams, AdbScreenshotResult, AdbShellParams, ArmTranslator,
+    CacheCleanParams, CacheCleanResult, CacheList, DaemonStatus, EnsureResult, ErrorKind,
     HelloParams, HelloResult, ImageBindingResult, ImageCatalog, ImageCatalogParams,
     ImageDownloadOfficialParams, ImageDownloadParams, ImageDownloadResult, ImageList,
-    ImageUseParams, InstanceList, InstanceNetwork, InstanceOpParams, InstanceOpResult,
-    InstancePlan, InstancePlanParams, InstanceStatus, MAX_MESSAGE_BYTES, PROTOCOL_VERSION,
-    PrepareInstanceParams, PrepareInstanceResult, Request, Response, RpcError,
+    ImageUseParams, InstanceList, InstanceLiveStatus, InstanceNetwork, InstanceOpParams,
+    InstanceOpResult, InstancePlan, InstancePlanParams, InstanceStatus, MAX_MESSAGE_BYTES,
+    PROTOCOL_VERSION, PrepareInstanceParams, PrepareInstanceResult, Request, Response, RpcError,
     RuntimeBindingResult, RuntimeCatalog, RuntimeCatalogParams, RuntimeDefaultParams,
     RuntimeDefaultResult, RuntimeDownloadParams, RuntimeDownloadResult, RuntimeList,
     RuntimeRollbackParams, RuntimeUseParams, TranslatorCacheResult, TranslatorDownloadParams,
@@ -101,6 +102,9 @@ impl Client {
                 std::io::Error::new(std::io::ErrorKind::NotFound, "socket is not reachable")
             }))
         })?;
+        // A daemon that accepts the socket and then stalls must not hang the caller
+        // forever. `instance.up` and `session.start` may legitimately wait 600 s.
+        stream.set_read_timeout(Some(std::time::Duration::from_secs(900)))?;
         let reader = BufReader::new(stream.try_clone()?);
         let mut client = Self {
             reader,
@@ -128,6 +132,27 @@ impl Client {
 
     pub fn list_instances(&mut self) -> Result<InstanceList, ClientError> {
         let response = self.call("instance.list", None)?;
+        response.into_result().map_err(ClientError::Rpc)
+    }
+
+    pub fn instance_status(&mut self, name: &str) -> Result<InstanceLiveStatus, ClientError> {
+        let params = InstanceOpParams {
+            name: name.to_owned(),
+            pointer: false,
+        };
+        let value = serde_json::to_value(params).map_err(ClientError::Json)?;
+        let response = self.call("instance.status", Some(value))?;
+        response.into_result().map_err(ClientError::Rpc)
+    }
+
+    /// Idempotent start: boot if needed, then start and connect ADB.
+    pub fn ensure_instance(&mut self, name: &str) -> Result<EnsureResult, ClientError> {
+        let params = InstanceOpParams {
+            name: name.to_owned(),
+            pointer: false,
+        };
+        let value = serde_json::to_value(params).map_err(ClientError::Json)?;
+        let response = self.call("instance.up", Some(value))?;
         response.into_result().map_err(ClientError::Rpc)
     }
 
@@ -397,13 +422,53 @@ impl Client {
     }
 
     pub fn adb_shell(&mut self, name: &str, args: Vec<String>) -> Result<AdbOutput, ClientError> {
+        self.adb_shell_with_timeout(name, args, 60)
+    }
+
+    pub fn adb_shell_with_timeout(
+        &mut self,
+        name: &str,
+        args: Vec<String>,
+        timeout_secs: u64,
+    ) -> Result<AdbOutput, ClientError> {
         let params = AdbShellParams {
             name: name.to_owned(),
             args,
+            timeout_secs,
         };
         let value = serde_json::to_value(params).map_err(ClientError::Json)?;
         let response = self.call("adb.shell", Some(value))?;
         response.into_result().map_err(ClientError::Rpc)
+    }
+
+    pub fn adb_pull(
+        &mut self,
+        name: &str,
+        remote: &str,
+        local: &str,
+    ) -> Result<AdbPullResult, ClientError> {
+        self.adb_call(
+            "adb.pull",
+            AdbPullParams {
+                name: name.to_owned(),
+                remote: remote.to_owned(),
+                local: local.to_owned(),
+            },
+        )
+    }
+
+    pub fn adb_screenshot(
+        &mut self,
+        name: &str,
+        out: &str,
+    ) -> Result<AdbScreenshotResult, ClientError> {
+        self.adb_call(
+            "adb.screenshot",
+            AdbScreenshotParams {
+                name: name.to_owned(),
+                out: out.to_owned(),
+            },
+        )
     }
 
     fn adb_call<T: serde::Serialize, R: DeserializeOwned>(
@@ -453,6 +518,15 @@ impl Client {
             .unwrap_or_default()
     }
 
+    /// Bound each response read; `None` restores the platform default (no timeout).
+    pub fn set_read_timeout(
+        &mut self,
+        timeout: Option<std::time::Duration>,
+    ) -> Result<(), ClientError> {
+        self.writer.set_read_timeout(timeout)?;
+        Ok(())
+    }
+
     fn call(
         &mut self,
         method: &str,
@@ -472,7 +546,17 @@ impl Client {
         self.writer.flush()?;
 
         let mut response_line = Vec::new();
-        let read = self.reader.read_until(b'\n', &mut response_line)?;
+        let read = self
+            .reader
+            .read_until(b'\n', &mut response_line)
+            .map_err(|e| match e.kind() {
+                std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut => {
+                    ClientError::Protocol(
+                        "daemon did not answer before the read timeout".to_owned(),
+                    )
+                }
+                _ => ClientError::Io(e),
+            })?;
         if read == 0 {
             return Err(ClientError::Protocol("daemon closed the socket".to_owned()));
         }

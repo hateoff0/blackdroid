@@ -18,9 +18,12 @@ client of `bdroidd`; the desktop later is another client.
 
 All messages are one NDJSON line, max 1 MiB, first command `hello`.
 
-`bdroidd`: `hello`, `daemon.status`, `instance.list/create`, `container.start/stop`,
-`session.start`, `adb.start/stop/connect/install/uninstall/shell`, `translator.apply/remove`,
+`bdroidd`: `hello`, `daemon.status`, `instance.list/create/status/up`,
+`container.start/stop`, `session.start`,
+`adb.start/stop/connect/install/uninstall/pull/screenshot/shell`, `translator.apply/remove`,
 `runtime.list/default.set/use/rollback`, `image.list/catalog/download/download_official/use`.
+`instance.up` is the idempotent agent entry point: it starts a stopped guest, waits for a
+booting one and never restarts a booted one (ADR-0035), then starts and connects ADB.
 
 `rootd`: `hello`, `daemon.status`, `instance.list/prepare/network`,
 `container.start/stop/status`, `runtime.use/rollback`, `image.use`,

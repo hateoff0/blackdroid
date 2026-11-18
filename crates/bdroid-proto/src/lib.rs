@@ -351,6 +351,33 @@ pub struct InstanceStatus {
     pub boot_completed: bool,
 }
 
+/// Live state of one instance, including the ADB port it currently holds.
+///
+/// The port is runtime state (`$BDROID_HOME/adb/<name>.port`), not a field of
+/// `instance.toml`: a stopped instance reports 0.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InstanceLiveStatus {
+    pub id: String,
+    pub state: InstanceState,
+    pub boot_completed: bool,
+    #[serde(default)]
+    pub adb_port: u16,
+}
+
+/// Result of the idempotent `instance.up`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EnsureResult {
+    pub id: String,
+    pub state: InstanceState,
+    pub boot_completed: bool,
+    #[serde(default)]
+    pub adb_port: u16,
+    /// `started`, `waited` or `already-running`.
+    pub action: String,
+    /// `connected <ip>:5555` or `disabled`.
+    pub adb: String,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DisplayMode {
@@ -597,6 +624,43 @@ pub struct AdbPackageParams {
 pub struct AdbShellParams {
     pub name: String,
     pub args: Vec<String>,
+    /// Host-side bound for the call; a stuck guest must not hang the daemon forever.
+    #[serde(default = "default_shell_timeout")]
+    pub timeout_secs: u64,
+}
+
+fn default_shell_timeout() -> u64 {
+    60
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AdbPullParams {
+    pub name: String,
+    /// Guest path.
+    pub remote: String,
+    /// Host path; written by the daemon, not streamed through JSON.
+    pub local: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AdbPullResult {
+    pub id: String,
+    pub remote: String,
+    pub local: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AdbScreenshotParams {
+    pub name: String,
+    /// Host PNG path; the daemon writes it and returns only its size.
+    pub out: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AdbScreenshotResult {
+    pub id: String,
+    pub out: String,
+    pub bytes: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -606,10 +670,28 @@ pub struct InstanceNetwork {
     pub ip: Option<String>,
 }
 
+/// Result of one `adb shell` call.
+///
+/// A non-zero guest exit is a normal result, not a transport error: stdout and stderr
+/// are still returned and `exit_code` carries the guest status. `timed_out` marks a
+/// call killed by the host timeout; `truncated` marks stdout cut at the protocol cap.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AdbOutput {
     pub id: String,
+    /// Guest stdout, verbatim.
     pub output: String,
+    /// Guest exit status; 128 + signal when the command was killed by a signal.
+    #[serde(default)]
+    pub exit_code: i32,
+    /// Guest stderr, verbatim.
+    #[serde(default)]
+    pub stderr: String,
+    /// The host timeout killed the call before ADB returned.
+    #[serde(default)]
+    pub timed_out: bool,
+    /// stdout exceeded the transport cap and was cut at a UTF-8 boundary.
+    #[serde(default)]
+    pub truncated: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

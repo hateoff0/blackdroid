@@ -11,6 +11,8 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
 pub const FEATURES: &[&str] = &[
+    "adb.pull",
+    "adb.screenshot",
     "cache.clean",
     "cache.list",
     "daemon.status",
@@ -24,6 +26,8 @@ pub const FEATURES: &[&str] = &[
     "image.use",
     "instance.list",
     "instance.plan",
+    "instance.status",
+    "instance.up",
     "runtime.catalog",
     "runtime.download",
     "runtime.list",

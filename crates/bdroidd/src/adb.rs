@@ -2,19 +2,46 @@
 //! Per-instance ADB port, guest IP and adb command execution.
 
 use bdroid_core::load_instance;
-use bdroid_proto::{AdbOutput, AdbResult, ErrorKind, RpcError};
+use bdroid_proto::{
+    AdbOutput, AdbPullParams, AdbPullResult, AdbResult, AdbScreenshotParams, AdbScreenshotResult,
+    ErrorKind, RpcError,
+};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::server::Server;
+
+/// One completed host-side `adb` invocation.
+pub(crate) struct AdbRun {
+    pub stdout: String,
+    pub stderr: String,
+    pub exit_code: i32,
+    pub timed_out: bool,
+    pub truncated: bool,
+}
+
+/// Keep a single response under the 1 MiB protocol cap even after JSON escaping.
+const ADB_OUTPUT_MAX_BYTES: usize = 256 * 1024;
+
+fn truncate_utf8(mut text: String, max: usize) -> (String, bool) {
+    if text.len() <= max {
+        return (text, false);
+    }
+    let mut end = max;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    text.truncate(end);
+    (text, true)
+}
 
 impl Server {
     fn adb_state_path(&self, name: &str) -> PathBuf {
         self.home.join("adb").join(format!("{name}.port"))
     }
 
-    fn read_adb_port(&self, name: &str) -> Option<u16> {
+    pub(crate) fn read_adb_port(&self, name: &str) -> Option<u16> {
         let text = fs::read_to_string(self.adb_state_path(name)).ok()?;
         text.trim().parse().ok().filter(|port| *port != 0)
     }
@@ -131,13 +158,17 @@ impl Server {
             })
     }
 
-    pub(crate) fn adb_output(
+    /// Run one `adb` command and keep stdout, stderr and the real exit status.
+    ///
+    /// `timeout` returns 124 when it kills the call; a guest command that exits 124 is
+    /// indistinguishable here, so `timed_out` also means "the host timeout fired".
+    fn adb_process(
         &self,
         port: u16,
         args: &[&str],
         serial: Option<&str>,
         timeout_secs: u64,
-    ) -> Result<String, RpcError> {
+    ) -> Result<(std::process::Output, bool), RpcError> {
         // `adb shell` can block forever on an offline device; bound every call.
         let mut command = Command::new("timeout");
         command
@@ -152,18 +183,91 @@ impl Server {
         let output = command
             .output()
             .map_err(|e| RpcError::new(ErrorKind::StartFailed, e.to_string()))?;
+        let timed_out = output.status.code() == Some(124);
+        Ok((output, timed_out))
+    }
+
+    pub(crate) fn adb_run(
+        &self,
+        port: u16,
+        args: &[&str],
+        serial: Option<&str>,
+        timeout_secs: u64,
+    ) -> Result<AdbRun, RpcError> {
+        let (output, timed_out) = self.adb_process(port, args, serial, timeout_secs)?;
+        let exit_code = match output.status.code() {
+            Some(code) => code,
+            None => {
+                use std::os::unix::process::ExitStatusExt;
+                128 + output.status.signal().unwrap_or(0)
+            }
+        };
+        let (stdout, stdout_cut) = truncate_utf8(
+            String::from_utf8_lossy(&output.stdout).into_owned(),
+            ADB_OUTPUT_MAX_BYTES,
+        );
+        let (stderr, stderr_cut) = truncate_utf8(
+            String::from_utf8_lossy(&output.stderr).into_owned(),
+            ADB_OUTPUT_MAX_BYTES,
+        );
+        Ok(AdbRun {
+            stdout,
+            stderr,
+            exit_code,
+            timed_out,
+            truncated: stdout_cut || stderr_cut,
+        })
+    }
+
+    /// Run a command whose stdout is binary (a screenshot) and keep raw bytes.
+    fn adb_bytes(
+        &self,
+        port: u16,
+        args: &[&str],
+        serial: Option<&str>,
+        timeout_secs: u64,
+    ) -> Result<Vec<u8>, RpcError> {
+        let (output, timed_out) = self.adb_process(port, args, serial, timeout_secs)?;
+        if timed_out {
+            return Err(RpcError::new(
+                ErrorKind::StartFailed,
+                format!("adb {} timed out after {timeout_secs}s", args.join(" ")),
+            ));
+        }
         if !output.status.success() {
-            let detail = if output.status.code() == Some(124) {
+            return Err(RpcError::new(
+                ErrorKind::StartFailed,
+                format!(
+                    "adb {} failed: {}",
+                    args.join(" "),
+                    String::from_utf8_lossy(&output.stderr).trim()
+                ),
+            ));
+        }
+        Ok(output.stdout)
+    }
+
+    /// Run a control command where a non-zero status is a daemon-level failure.
+    pub(crate) fn adb_output(
+        &self,
+        port: u16,
+        args: &[&str],
+        serial: Option<&str>,
+        timeout_secs: u64,
+    ) -> Result<String, RpcError> {
+        let run = self.adb_run(port, args, serial, timeout_secs)?;
+        if run.exit_code != 0 {
+            let detail = if run.timed_out {
                 format!("timed out after {timeout_secs}s")
             } else {
-                String::from_utf8_lossy(&output.stderr).trim().to_owned()
+                run.stderr.trim().to_owned()
             };
             return Err(RpcError::new(
                 ErrorKind::StartFailed,
                 format!("adb {} failed: {detail}", args.join(" ")),
             ));
         }
-        Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+        Ok(run.stdout.trim().to_owned())
     }
 
     pub(crate) fn lease_ip(&self, name: &str) -> Option<String> {
@@ -277,17 +381,81 @@ impl Server {
         })
     }
 
-    pub(crate) fn adb_shell(&self, name: &str, args: &[String]) -> Result<AdbOutput, RpcError> {
+    pub(crate) fn adb_shell(
+        &self,
+        name: &str,
+        args: &[String],
+        timeout_secs: u64,
+    ) -> Result<AdbOutput, RpcError> {
         let port = self.adb_port(name)?;
         let ip = self.guest_ip(name)?;
         let mut full = vec!["shell".to_owned()];
         full.extend(args.iter().cloned());
         let refs: Vec<&str> = full.iter().map(String::as_str).collect();
         let serial = format!("{ip}:5555");
-        let output = self.adb_output(port, &refs, Some(&serial), 60)?;
+        let run = self.adb_run(port, &refs, Some(&serial), timeout_secs.clamp(1, 3600))?;
         Ok(AdbOutput {
             id: name.to_owned(),
-            output,
+            output: run.stdout,
+            exit_code: run.exit_code,
+            stderr: run.stderr,
+            timed_out: run.timed_out,
+            truncated: run.truncated,
+        })
+    }
+
+    pub(crate) fn adb_pull(&self, params: AdbPullParams) -> Result<AdbPullResult, RpcError> {
+        if !Path::new(&params.local).is_absolute() {
+            return Err(RpcError::new(
+                ErrorKind::InvalidParams,
+                "adb pull needs an absolute host path",
+            )
+            .with_hint("the daemon's working directory is not the caller's"));
+        }
+        let port = self.adb_port(&params.name)?;
+        let ip = self.guest_ip(&params.name)?;
+        let serial = format!("{ip}:5555");
+        self.adb_output(
+            port,
+            &["pull", &params.remote, &params.local],
+            Some(&serial),
+            600,
+        )?;
+        Ok(AdbPullResult {
+            id: params.name,
+            remote: params.remote,
+            local: params.local,
+        })
+    }
+
+    /// Capture the framebuffer as PNG on the host; binary never goes through JSON.
+    pub(crate) fn adb_screenshot(
+        &self,
+        params: AdbScreenshotParams,
+    ) -> Result<AdbScreenshotResult, RpcError> {
+        if !Path::new(&params.out).is_absolute() {
+            return Err(RpcError::new(
+                ErrorKind::InvalidParams,
+                "screenshot needs an absolute host path",
+            )
+            .with_hint("the daemon's working directory is not the caller's"));
+        }
+        let port = self.adb_port(&params.name)?;
+        let ip = self.guest_ip(&params.name)?;
+        let serial = format!("{ip}:5555");
+        let bytes = self.adb_bytes(port, &["exec-out", "screencap", "-p"], Some(&serial), 120)?;
+        if !bytes.starts_with(&[0x89, b'P', b'N', b'G']) {
+            return Err(
+                RpcError::new(ErrorKind::StartFailed, "screencap did not return a PNG")
+                    .with_hint("run `bdroid adb shell <name> screencap -p` to see the guest error"),
+            );
+        }
+        fs::write(&params.out, &bytes)
+            .map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string()))?;
+        Ok(AdbScreenshotResult {
+            id: params.name,
+            out: params.out,
+            bytes: bytes.len() as u64,
         })
     }
 }
@@ -296,7 +464,7 @@ impl Server {
 mod tests {
     use crate::Server;
     use crate::test_support::*;
-    use bdroid_proto::{AdbOutput, AdbResult, Request};
+    use bdroid_proto::{AdbOutput, AdbPullResult, AdbResult, AdbScreenshotResult, Request};
 
     #[test]
     fn adb_connect_install_uninstall_and_shell_use_the_instance_port() {
@@ -326,7 +494,7 @@ mod tests {
         std::fs::write(
             &adb,
             format!(
-                "#!/bin/sh\nprintf '%s\\n' \"$*\" >> {}\ncase \"$*\" in *shell*) echo shell-ok;; esac\n",
+                "#!/bin/sh\nprintf '%s\\n' \"$*\" >> {}\ncase \"$*\" in *shell*) echo shell-ok;; *\"exec-out screencap\"*) printf '\\211PNG\\r\\n\\032\\nrest';; esac\n",
                 log.display()
             ),
         )
@@ -381,12 +549,107 @@ mod tests {
             &mut seen,
         );
         let shell: AdbOutput = shell.into_result().unwrap();
-        assert_eq!(shell.output, "shell-ok");
+        assert_eq!(shell.output, "shell-ok\n");
+        assert_eq!(shell.exit_code, 0);
+        assert!(shell.stderr.is_empty());
+        assert!(!shell.timed_out);
+        assert!(!shell.truncated);
+
+        let shot_path = dir.path().join("shot.png");
+        let shot = server.handle(
+            &Request::new(
+                6,
+                "adb.screenshot",
+                Some(serde_json::json!({
+                    "name": "gaming",
+                    "out": shot_path.to_str().unwrap(),
+                })),
+            ),
+            &mut seen,
+        );
+        let shot: AdbScreenshotResult = shot.into_result().unwrap();
+        assert_eq!(shot.bytes, 12);
+        assert_eq!(std::fs::read(&shot_path).unwrap(), b"\x89PNG\r\n\x1a\nrest");
+
+        let pulled = dir.path().join("pulled.bin");
+        let pull = server.handle(
+            &Request::new(
+                7,
+                "adb.pull",
+                Some(serde_json::json!({
+                    "name": "gaming",
+                    "remote": "/sdcard/out.bin",
+                    "local": pulled.to_str().unwrap(),
+                })),
+            ),
+            &mut seen,
+        );
+        let pull: AdbPullResult = pull.into_result().unwrap();
+        assert_eq!(pull.local, pulled.to_str().unwrap());
+
         let text = std::fs::read_to_string(log).unwrap();
         assert!(text.contains("-P 5555 connect 192.168.245.50:5555"));
         assert!(text.contains("-P 5555 install -r /tmp/app.apk"));
         assert!(text.contains("-P 5555 uninstall com.example"));
         assert!(text.contains("-P 5555 shell getprop sys.boot_completed"));
+        assert!(text.contains("-P 5555 exec-out screencap -p"));
+        assert!(text.contains("-P 5555 pull /sdcard/out.bin"));
+    }
+
+    #[test]
+    fn a_failing_guest_command_keeps_stdout_and_returns_its_exit_code() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let user_home = dir.path().join("user");
+        let root_home = dir.path().join("root");
+        let instances = root_home.join("instances/gaming");
+        std::fs::create_dir_all(&instances).unwrap();
+        let cfg = bdroid_core::default_config(&bdroid_core::InstanceName::new("gaming").unwrap());
+        std::fs::write(
+            instances.join("instance.toml"),
+            toml::to_string(&cfg).unwrap(),
+        )
+        .unwrap();
+        std::fs::create_dir_all(user_home.join("adb")).unwrap();
+        std::fs::write(user_home.join("adb/gaming.port"), "5555").unwrap();
+        let leases = dir.path().join("leases");
+        std::fs::create_dir_all(&leases).unwrap();
+        std::fs::write(
+            leases.join("dnsmasq.waydroid-gaming.leases"),
+            "0 02:00:00:00:00:01 192.168.245.50 gaming *\n",
+        )
+        .unwrap();
+        let adb = dir.path().join("adb");
+        std::fs::write(
+            &adb,
+            "#!/bin/sh\ncase \"$*\" in *shell*) echo stdout-bit; echo stderr-bit >&2; exit 7;; esac\nexit 0\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&adb, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let server = Server::with_root_home(
+            user_home,
+            root_home,
+            dir.path().join("run/bd.sock"),
+            dir.path().join("run/rootd.sock"),
+        )
+        .with_lease_dir(leases)
+        .with_adb_bin(adb);
+        let mut seen = false;
+        hello(&server, &mut seen);
+        let shell = server.handle(
+            &Request::new(
+                2,
+                "adb.shell",
+                Some(serde_json::json!({"name": "gaming", "args": ["false"]})),
+            ),
+            &mut seen,
+        );
+        let shell: AdbOutput = shell.into_result().unwrap();
+        assert_eq!(shell.output, "stdout-bit\n");
+        assert_eq!(shell.stderr, "stderr-bit\n");
+        assert_eq!(shell.exit_code, 7);
+        assert!(!shell.timed_out);
+        assert!(!shell.truncated);
     }
 
     fn fake_server(dir: &std::path::Path, enabled: bool) -> Server {

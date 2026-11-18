@@ -43,7 +43,7 @@ pub const CRATES: &[Crate] = &[
     Crate {
         name: "bdroid-cli",
         path: "crates/bdroid-cli",
-        loc_budget: 3000,
+        loc_budget: 3200,
         dep_budget: Some(100),
     },
     Crate {

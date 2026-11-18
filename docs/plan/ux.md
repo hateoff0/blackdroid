@@ -11,10 +11,15 @@ bdroid create NAME [--runtime auto|ID] [--mode shell|direct|headless] [--scale s
   [--dry-run] [--yes] [--offline] [--base-url URL]
 bdroid gpu                                  # host renderers, assets and the default
 bdroid start|stop|session NAME
+bdroid up|ensure NAME                       # boot if needed, start/connect ADB (idempotent)
 bdroid ls [--wide] [--json]                 # platform default: id, state, mode, ADB
-bdroid info NAME                            # every binding of one instance
+bdroid info NAME                            # every binding plus live state/boot/ADB port
 bdroid delete NAME [--force]                # implemented
-bdroid adb start|stop|connect|install|uninstall|shell NAME …  # live connect/shell tested
+bdroid adb start|stop|connect|install|uninstall|shell NAME …
+bdroid adb pull NAME REMOTE LOCAL           # guest file to an absolute host path
+bdroid adb screenshot NAME [--out FILE]     # guest framebuffer to a host PNG
+# adb shell: --json, --timeout SECS, --exit-code; stdout/stderr stay separate
+# live connect/shell/pull/screenshot tested
 bdroid translator list                         # catalog, cache state, instance bindings
 bdroid translator download libndk|libhoudini   # cache only; no instance change
 bdroid translator use NAME [--translator libndk|libhoudini] [--source DIR]

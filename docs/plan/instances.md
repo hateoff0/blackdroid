@@ -13,7 +13,8 @@ image_vendor = "nvidia-a13"
 display.mode = "shell"       # shell | headless | direct
 display.scale = "stretch"    # stretch | fit | native
 
-adb.port = 5555
+adb.enabled = true
+adb.port = 0                 # runtime state only; ADR-0007
 translator = "none"          # none | libndk | libhoudini
 
 [waydroid]
@@ -84,8 +85,10 @@ Delete (planned):
 
 ## ADB
 
-- One `adb -P <port>` server per instance; port allocated 5555–5599 by rootd at prepare,
-  persisted in `instance.toml`.
+- One `adb -P <port>` server per running instance; the daemon allocates 5555–5599 on start
+  and records it in `$BDROID_HOME/adb/<name>.port`. `instance.toml` keeps `port = 0`; a
+  stopped instance holds no port (ADR-0007). `ls`, `info` and `instance.status` read the
+  live record.
 - Guest IP is allocated by rootd as bridge gateway + 1 (currently one guest per bridge) and
   published via `InstanceNetwork`/session; the daemon connects `<ip>:5555`. Live evidence:
   192.168.241/242/243.2:5555.

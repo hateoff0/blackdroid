@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Translator install/verify/remove commands and printing.
 
+use crate::emit;
 use bdroid_client::Client;
 use bdroid_proto::{ArmTranslator, TranslatorChoice, TranslatorInstallParams, TranslatorResult};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-pub(crate) fn print_translator(result: TranslatorResult) {
+pub(crate) fn print_translator(result: &TranslatorResult) {
     println!(
         "{} translator {} {}",
         result.id,
@@ -66,11 +67,9 @@ pub(crate) fn translator_download(
 ) -> Result<ExitCode, Box<dyn std::error::Error>> {
     let mut client = Client::connect(socket)?;
     let result = client.download_translator(translator)?;
-    if json {
-        println!("{}", serde_json::to_string_pretty(&result)?);
-    } else {
-        println!("{} cached at {}", result.translator.as_str(), result.path);
-    }
+    emit(json, &result, || {
+        println!("{} cached at {}", result.translator.as_str(), result.path)
+    })?;
     Ok(ExitCode::SUCCESS)
 }
 
@@ -98,11 +97,7 @@ pub(crate) fn translator_use(
         source_home: String::new(),
     };
     let result = client.translator_apply(params)?;
-    if json {
-        println!("{}", serde_json::to_string_pretty(&result)?);
-    } else {
-        print_translator(result);
-    }
+    emit(json, &result, || print_translator(&result))?;
     Ok(ExitCode::SUCCESS)
 }
 
@@ -133,10 +128,6 @@ pub(crate) fn translator_remove(
 ) -> Result<ExitCode, Box<dyn std::error::Error>> {
     let mut client = Client::connect(socket)?;
     let result = client.translator_remove(name)?;
-    if json {
-        println!("{}", serde_json::to_string_pretty(&result)?);
-    } else {
-        print_translator(result);
-    }
+    emit(json, &result, || print_translator(&result))?;
     Ok(ExitCode::SUCCESS)
 }

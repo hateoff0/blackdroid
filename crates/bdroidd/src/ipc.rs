@@ -3,13 +3,13 @@
 
 use bdroid_core::ensure_private_dir;
 use bdroid_proto::{
-    AdbInstallParams, AdbOpParams, AdbPackageParams, AdbShellParams, CacheCleanParams,
-    DaemonStatus, ErrorKind, HelloParams, HelloResult, ImageCatalogParams,
-    ImageDownloadOfficialParams, ImageDownloadParams, ImageUseParams, InstanceOpParams,
-    InstancePlanParams, InstanceState, JSONRPC_VERSION, MAX_MESSAGE_BYTES, PROTOCOL_VERSION,
-    PrepareInstanceParams, Request, Response, RpcError, RuntimeCatalogParams, RuntimeDefaultParams,
-    RuntimeDownloadParams, RuntimeRollbackParams, RuntimeUseParams, TranslatorDownloadParams,
-    TranslatorInstallParams, TranslatorRemoveParams,
+    AdbInstallParams, AdbOpParams, AdbPackageParams, AdbPullParams, AdbScreenshotParams,
+    AdbShellParams, CacheCleanParams, DaemonStatus, ErrorKind, HelloParams, HelloResult,
+    ImageCatalogParams, ImageDownloadOfficialParams, ImageDownloadParams, ImageUseParams,
+    InstanceOpParams, InstancePlanParams, InstanceState, JSONRPC_VERSION, MAX_MESSAGE_BYTES,
+    PROTOCOL_VERSION, PrepareInstanceParams, Request, Response, RpcError, RuntimeCatalogParams,
+    RuntimeDefaultParams, RuntimeDownloadParams, RuntimeRollbackParams, RuntimeUseParams,
+    TranslatorDownloadParams, TranslatorInstallParams, TranslatorRemoveParams,
 };
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
@@ -167,6 +167,26 @@ impl Server {
                 }
                 Err(e) => Response::error(id, e),
             },
+            "instance.status" => {
+                let params: InstanceOpParams = match request.params() {
+                    Ok(params) => params,
+                    Err(e) => return Response::error(id, e),
+                };
+                match self.instance_status(&params.name) {
+                    Ok(result) => ok(id, result),
+                    Err(e) => Response::error(id, e),
+                }
+            }
+            "instance.up" => {
+                let params: InstanceOpParams = match request.params() {
+                    Ok(params) => params,
+                    Err(e) => return Response::error(id, e),
+                };
+                match self.ensure_instance(&params.name) {
+                    Ok(result) => ok(id, result),
+                    Err(e) => Response::error(id, e),
+                }
+            }
             "image.catalog" => {
                 let params: ImageCatalogParams = match request.params() {
                     Ok(params) => params,
@@ -353,7 +373,27 @@ impl Server {
                     Ok(params) => params,
                     Err(e) => return Response::error(id, e),
                 };
-                match self.adb_shell(&params.name, &params.args) {
+                match self.adb_shell(&params.name, &params.args, params.timeout_secs) {
+                    Ok(result) => ok(id, result),
+                    Err(e) => Response::error(id, e),
+                }
+            }
+            "adb.pull" => {
+                let params: AdbPullParams = match request.params() {
+                    Ok(params) => params,
+                    Err(e) => return Response::error(id, e),
+                };
+                match self.adb_pull(params) {
+                    Ok(result) => ok(id, result),
+                    Err(e) => Response::error(id, e),
+                }
+            }
+            "adb.screenshot" => {
+                let params: AdbScreenshotParams = match request.params() {
+                    Ok(params) => params,
+                    Err(e) => return Response::error(id, e),
+                };
+                match self.adb_screenshot(params) {
                     Ok(result) => ok(id, result),
                     Err(e) => Response::error(id, e),
                 }
@@ -443,8 +483,12 @@ impl Server {
 
 #[cfg(test)]
 mod tests {
+    use crate::Server;
     use crate::test_support::*;
-    use bdroid_proto::{ErrorKind, HelloResult, PROTOCOL_VERSION, Request};
+    use bdroid_proto::{
+        EnsureResult, ErrorKind, HelloResult, InstanceList, InstanceLiveStatus, InstanceState,
+        PROTOCOL_VERSION, Request,
+    };
 
     #[test]
     fn hello_is_required_and_negotiates() {
@@ -457,5 +501,116 @@ mod tests {
         let result: HelloResult = response.into_result().unwrap();
         assert_eq!(result.protocol, PROTOCOL_VERSION);
         assert!(result.features.contains(&"instance.list".to_owned()));
+        assert!(result.features.contains(&"instance.status".to_owned()));
+    }
+
+    #[test]
+    fn instance_list_reports_the_live_adb_port_not_the_instance_file() {
+        let (server, dir) = server();
+        let instances = dir.path().join("root/instances/gaming");
+        std::fs::create_dir_all(&instances).unwrap();
+        let cfg = bdroid_core::default_config(&bdroid_core::InstanceName::new("gaming").unwrap());
+        std::fs::write(
+            instances.join("instance.toml"),
+            toml::to_string(&cfg).unwrap(),
+        )
+        .unwrap();
+        std::fs::create_dir_all(dir.path().join("home/adb")).unwrap();
+        std::fs::write(dir.path().join("home/adb/gaming.port"), "5556\n").unwrap();
+
+        let mut seen = false;
+        hello(&server, &mut seen);
+        let list = server.handle(&Request::new(2, "instance.list", None), &mut seen);
+        let list: InstanceList = list.into_result().unwrap();
+        let gaming = list
+            .instances
+            .iter()
+            .find(|instance| instance.id == "gaming")
+            .unwrap();
+        assert_eq!(gaming.adb_port, 5556);
+    }
+
+    #[test]
+    fn instance_status_merges_rootd_boot_state_with_the_live_adb_port() {
+        let (server, dir) = server();
+        std::fs::create_dir_all(dir.path().join("home/adb")).unwrap();
+        std::fs::write(dir.path().join("home/adb/gaming.port"), "5557\n").unwrap();
+        std::fs::create_dir_all(dir.path().join("run")).unwrap();
+        let (stop, handle) =
+            fake_rootd(&dir.path().join("run/rootd.sock"), &dir.path().join("root"));
+
+        let mut seen = false;
+        hello(&server, &mut seen);
+        let status = server.handle(
+            &Request::new(
+                2,
+                "instance.status",
+                Some(serde_json::json!({"name": "gaming"})),
+            ),
+            &mut seen,
+        );
+        let status: InstanceLiveStatus = status.into_result().unwrap();
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        handle.join().unwrap();
+        assert_eq!(status.id, "gaming");
+        assert_eq!(status.state, InstanceState::Running);
+        assert!(status.boot_completed);
+        assert_eq!(status.adb_port, 5557);
+    }
+
+    #[test]
+    fn up_on_a_booted_guest_only_ensures_adb() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let user_home = dir.path().join("home");
+        let root_home = dir.path().join("root");
+        let instances = root_home.join("instances/gaming");
+        std::fs::create_dir_all(&instances).unwrap();
+        let cfg = bdroid_core::default_config(&bdroid_core::InstanceName::new("gaming").unwrap());
+        std::fs::write(
+            instances.join("instance.toml"),
+            toml::to_string(&cfg).unwrap(),
+        )
+        .unwrap();
+        let leases = dir.path().join("leases");
+        std::fs::create_dir_all(&leases).unwrap();
+        std::fs::write(
+            leases.join("dnsmasq.waydroid-gaming.leases"),
+            "0 02:00:00:00:00:01 192.168.245.50 gaming *\n",
+        )
+        .unwrap();
+        let adb = dir.path().join("adb");
+        std::fs::write(&adb, "#!/bin/sh\nexit 0\n").unwrap();
+        std::fs::set_permissions(&adb, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::create_dir_all(dir.path().join("run")).unwrap();
+        let (stop, handle) = fake_rootd(&dir.path().join("run/rootd.sock"), &root_home);
+        let server = Server::with_root_home(
+            user_home,
+            root_home,
+            dir.path().join("run/bd.sock"),
+            dir.path().join("run/rootd.sock"),
+        )
+        .with_lease_dir(leases)
+        .with_adb_bin(adb);
+
+        let mut seen = false;
+        hello(&server, &mut seen);
+        let result = server.handle(
+            &Request::new(
+                2,
+                "instance.up",
+                Some(serde_json::json!({"name": "gaming"})),
+            ),
+            &mut seen,
+        );
+        let result: EnsureResult = result.into_result().unwrap();
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        handle.join().unwrap();
+        assert_eq!(result.id, "gaming");
+        assert_eq!(result.state, InstanceState::Running);
+        assert!(result.boot_completed);
+        assert_eq!(result.action, "already-running");
+        assert_eq!(result.adb, "connected 192.168.245.50:5555");
+        assert!((5555..=5599).contains(&result.adb_port), "{result:?}");
     }
 }

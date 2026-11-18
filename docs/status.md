@@ -8,15 +8,15 @@
 
 | Area | What works | Where |
 |---|---|---|
-| CLI | `doctor`, `gpu`, `library`, `daemon status`, `config`, `create [--dry-run|--yes|--offline]`, `start`, `session`, `stop`, `ls [--wide]`, `info`, `adb …`, `translator list/download/use/remove/verify`, `runtime list/download/install/remove/use/default/rollback`, `image list/download/install/remove/use`, `cache list/clean`, `keymap path/show/validate/init`, `setup`, `uninstall` | `crates/bdroid-cli` |
-| Daemon | JSON-RPC/NDJSON over UDS, hello-first, instance list/plan/create, live state, runtime catalog/download and image/translator listing and selection, unprivileged artifact cache, per-instance runtime resolution, ADB serial selection | `crates/bdroidd` |
+| CLI | `doctor`, `gpu`, `library`, `daemon status`, `config`, `create [--dry-run|--yes|--offline]`, `start`, `up`/`ensure`, `session`, `stop`, `ls [--wide]`, `info`, `adb …` (including `pull`/`screenshot`), `translator list/download/use/remove/verify`, `runtime list/download/install/remove/use/default/rollback`, `image list/download/install/remove/use`, `cache list/clean`, `keymap path/show/validate/init`, `setup`, `uninstall`; `--json` failures carry `message`/`hint`/`kind`/`exit_code`, and exit codes follow plan/ux.md (0/1/2/3/130) | `crates/bdroid-cli` |
+| Daemon | JSON-RPC/NDJSON over UDS, hello-first, instance list/plan/create/status/up, live state and live ADB port, runtime catalog/download and image/translator listing and selection, unprivileged artifact cache, per-instance runtime resolution, ADB serial selection, structured ADB shell results | `crates/bdroidd` |
 | Root service | uid allowlist (`SO_PEERCRED`), instance prepare, container start/stop/status, guest network (DHCP first, a waited static fallback that also fills the guest interface table, per-bridge DHCP/DNS/forward firewall rules with UFW/direct backend selection), runtime/image binding and use, install preflight (tree version + required feature IDs or legacy markers, duplicate-id policy), DBus policy, translator apply/remove, ADB key staging, relative-pointer helper lifecycle, stale-process cleanup | `crates/bdroid-rootd` + `bdroid-pointer` |
-| Protocol | JSON-RPC envelope, stable error kinds, instance/runtime/image/translator/ADB/cache DTOs, create-time plan | `crates/bdroid-proto` |
+| Protocol | JSON-RPC envelope, stable error kinds, instance/runtime/image/translator/ADB/cache DTOs, create-time plan, `AdbOutput` with `exit_code`/`stderr`/`timed_out`/`truncated` | `crates/bdroid-proto` |
 | Core | paths, instance names, `instance.toml` schema 3, registry, runtime/image manifests, scrcpy-mask keymap profiles and bindings | `crates/bdroid-core` |
 | GPU | product renderer names (`mesa`, `nvidia-prolapse`, `glibc-shim`, `venus`) with `native_gl` split out, `--gpu-mode auto`, legacy letter-name migration, host asset report | proto + core + rootd + CLI |
-| Client | sync NDJSON client with socket-startup retry | `crates/bdroid-client` |
+| Client | sync NDJSON client with socket-startup retry and a 900 s read timeout (overridable per call) | `crates/bdroid-client` |
 | Setup | privileged allowlist/dirs/systemd units, udmabuf udev rule, rootd activation with a non-zero exit when inactive, first-run `next:` commands, journaled `setup` with `--dry-run` and rollback, `uninstall [--purge]`, expanded `doctor` (binderfs registration, Wayland socket, GPU render node); host setup only | rootd admin + CLI |
-| ADB | per-instance server on a port allocated while the instance runs (5555–5599) and released on stop, `--no-adb`, DHCP guest IP via rootd with a waited static fallback, automatic key staging, `-s <ip>:5555`, install/uninstall/shell | rootd + daemon + CLI |
+| ADB | per-instance server on a port allocated while the instance runs (5555–5599) and released on stop, `--no-adb`, DHCP guest IP via rootd with a waited static fallback, automatic key staging, `-s <ip>:5555`, install/uninstall/shell/pull/screenshot; a guest non-zero exit is a result with stdout+stderr+`exit_code`, not an RPC error; binary artifacts go to host files | rootd + daemon + CLI |
 | Translators | create-time default `auto` (Intel x86_64 → libhoudini, other x86_64 → libndk, ARM → none) stored as a concrete value; `list` shows the compiled pin table, SHA-256/size, cache state, instance bindings and the host `auto` reason; `download` caches libndk/libhoudini without touching an instance; `use auto|none|…` applies a cached payload or a local source; props in `waydroid.cfg` **and** `waydroid_base.prop`; verify ABI; remove | rootd + daemon + CLI |
 | Runtime registry | static `runtimes.toml` catalog (`--base-url` mirror or `file://`, `BDROID_CATALOG_DIR`), cached index, `runtime download` into the user cache, admin install/remove with hashes/atomic staging, local-first list with installed/cached/available states, per-instance `use`/`rollback` | rootd + daemon + CLI |
 | Images | official OTA catalog/list/download split from install, local-first `image list` with cached/installed/used-by states, `--base-url` mirror or `file://` offline tree, local/URL bundle install, remove, per-instance view/`images_path`, runtime-requirement checks | rootd + daemon + CLI |
@@ -30,6 +30,18 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
 
 ### 2026-11-18
 
+- Agent-facing control surface tightened without touching rootd. `AdbOutput` now carries
+  `exit_code`, `stderr`, `timed_out` and `truncated`; a guest non-zero exit is returned with
+  its stdout instead of becoming an RPC error. `bdroid adb shell` gained `--json`,
+  `--timeout` and opt-in `--exit-code`; `bdroid adb pull` and `bdroid adb screenshot --out`
+  write host files directly. `bdroid up`/`ensure` boots if needed, waits for a booting
+  guest, never restarts a booted one, then starts and connects ADB. `instance.status` and
+  `info --json` report the live ADB port from `$BDROID_HOME/adb/<name>.port` instead of the
+  stale `port = 0` in `instance.toml`; `instance.list` now falls back to rootd's home when
+  rootd is unreachable. CLI failures gained a JSON shape
+  (`message`/`hint`/`kind`/`exit_code`) and the documented 0/1/2/3/130 codes. Fixture
+  evidence: fake-ADB tests cover stdout preservation, structured exit codes, pull,
+  screenshot bytes, the `up` path, live port reconciliation and JSON failure rendering.
 - `bdroid gpu` ran on the live host and reported `renderD128 (nvidia)`,
   `nvidia-prolapse` ready, `glibc-shim` ready with its native GL front, `mesa` ready for a
   stock runtime, `venus` missing its socket, and a default of `nvidia-prolapse`. The

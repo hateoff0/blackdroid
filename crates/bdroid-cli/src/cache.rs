@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The unprivileged artifact cache: what is downloaded, and safe removal.
 
+use crate::emit;
 use bdroid_client::Client;
 use bdroid_proto::{CacheCleanParams, CacheList};
 use std::path::Path;
@@ -46,15 +47,13 @@ pub(crate) fn clean_cache(
         id,
         all,
     })?;
-    if json {
-        println!("{}", serde_json::to_string_pretty(&result)?);
-    } else {
+    emit(json, &result, || {
         println!(
             "removed {} entries ({})",
             result.removed,
             human_size(result.bytes)
-        );
-    }
+        )
+    })?;
     Ok(ExitCode::SUCCESS)
 }
 

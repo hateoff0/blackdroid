@@ -11,9 +11,10 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use crate::admin::admin_operation;
+use crate::emit;
 
-pub(crate) fn print_binding(result: bdroid_proto::RuntimeBindingResult) {
-    match result.previous_runtime_id {
+pub(crate) fn print_binding(result: &bdroid_proto::RuntimeBindingResult) {
+    match &result.previous_runtime_id {
         Some(previous) => println!(
             "{} runtime {} (previous {previous})",
             result.id, result.runtime_id
@@ -30,11 +31,7 @@ pub(crate) fn use_runtime(
 ) -> Result<ExitCode, Box<dyn std::error::Error>> {
     let mut client = Client::connect(socket)?;
     let result = client.use_runtime(name, runtime)?;
-    if json {
-        println!("{}", serde_json::to_string_pretty(&result)?);
-    } else {
-        print_binding(result);
-    }
+    emit(json, &result, || print_binding(&result))?;
     Ok(ExitCode::SUCCESS)
 }
 
@@ -45,11 +42,7 @@ pub(crate) fn rollback_runtime(
 ) -> Result<ExitCode, Box<dyn std::error::Error>> {
     let mut client = Client::connect(socket)?;
     let result = client.rollback_runtime(name)?;
-    if json {
-        println!("{}", serde_json::to_string_pretty(&result)?);
-    } else {
-        print_binding(result);
-    }
+    emit(json, &result, || print_binding(&result))?;
     Ok(ExitCode::SUCCESS)
 }
 
@@ -69,11 +62,9 @@ pub(crate) fn set_runtime_default(
 ) -> Result<ExitCode, Box<dyn std::error::Error>> {
     let mut client = Client::connect(socket)?;
     let result = client.set_runtime_default(runtime)?;
-    if json {
-        println!("{}", serde_json::to_string_pretty(&result)?);
-    } else {
-        println!("default runtime {}", result.runtime_id);
-    }
+    emit(json, &result, || {
+        println!("default runtime {}", result.runtime_id)
+    })?;
     Ok(ExitCode::SUCCESS)
 }
 
@@ -295,12 +286,10 @@ pub(crate) fn download_runtime(
 ) -> Result<ExitCode, Box<dyn std::error::Error>> {
     let mut client = Client::connect(socket)?;
     let result = client.download_runtime(id, base_url)?;
-    if json {
-        println!("{}", serde_json::to_string_pretty(&result)?);
-    } else {
+    emit(json, &result, || {
         println!("{} cached at {}", result.id, result.bundle);
         println!("next: bdroid runtime install {}", result.id);
-    }
+    })?;
     Ok(ExitCode::SUCCESS)
 }
 

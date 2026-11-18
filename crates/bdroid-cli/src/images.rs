@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use crate::admin::admin_operation;
+use crate::emit;
 
 pub(crate) struct ImageDownloadOptions {
     pub(crate) id: Option<String>,
@@ -78,12 +79,10 @@ pub(crate) fn download_image(
     json: bool,
 ) -> Result<ExitCode, Box<dyn std::error::Error>> {
     let result = cache_image(socket, options)?;
-    if json {
-        println!("{}", serde_json::to_string_pretty(&result)?);
-    } else {
+    emit(json, &result, || {
         println!("downloaded {} to {}", result.id, result.bundle);
         println!("next: bdroid image install {}", result.id);
-    }
+    })?;
     Ok(ExitCode::SUCCESS)
 }
 
@@ -356,14 +355,12 @@ pub(crate) fn use_image(
         system: system.to_owned(),
         vendor,
     })?;
-    if json {
-        println!("{}", serde_json::to_string_pretty(&result)?);
-    } else {
+    emit(json, &result, || {
         println!(
             "{} images {} / {}",
             result.name, result.image_system, result.image_vendor
-        );
-    }
+        )
+    })?;
     Ok(ExitCode::SUCCESS)
 }
 
