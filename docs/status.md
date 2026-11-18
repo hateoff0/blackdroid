@@ -43,6 +43,12 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
   produced `UP` at (612.5,308.6) with no touch events afterwards, and Alt+Tab produced
   `UP` at (621.5,427.4) at 08:51:24.591 with no events after the return. ADR-0029's live
   gate is closed.
+- Cast spells passed the app-level live check on `shell1`. `MouseCastSpell` on `KeyQ`
+  (`OnRelease`) opened a touch at (639.5,499.3), followed the cursor with the offset
+  clamped at `drag_radius` 250 px, and lifted on key-up; `OnSecondPress` on `KeyE` ended
+  on the second press. `CancelCast` on `KeyX` swiped to its (100,650) position with the
+  ten 5 px nudges and lifted at (149.9,649.1). Each run locked and released the pointer.
+  ADR-0030's real-game gate stays open.
 
 ### 2026-11-17
 

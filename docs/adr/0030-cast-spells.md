@@ -60,8 +60,10 @@ Implement the three types with scrcpy-mask's field names and semantics.
   `OnSecondPress`, `cast_no_direction`, cancel timing and nudge, pad axes, pad blocking and
   restart, replacement of an active cast, Escape/abort and `release_all`. Shell tests: 70.
 - `cargo clippy -p bdroid-core -p bdroid-shell --all-targets -- -D warnings` is clean.
-- The live gate is open: a real game with a visible aimed ability is required. Unit tests
-  prove the touch commands, not the guest's reaction.
+- The app-level live check passed on 2026-11-18: a `MouseCastSpell` touch visibly followed
+  the cursor and clamped at `drag_radius`, `OnRelease` and `OnSecondPress` lifted on the
+  expected edge, and `CancelCast` visibly swiped to its position and lifted. The real-game
+  gate stays open: unit tests and this app prove the touch commands, not a game's reaction.
 
 ## Consequences
 
