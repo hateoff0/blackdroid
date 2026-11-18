@@ -36,6 +36,13 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
   `action=11` → `action=12` → `action=1 buttons=0x0`. The shell locked the pointer at
   06:13:44 and released it at 06:13:53. The real-game pointer-capture gate in ADR-0026
   stays open.
+- Mouse-as-touch passed live on `shell1` with the same app and a per-app profile with
+  `"mouse_as_touch": true`. A physical mouse produced one absolute finger (`id 0`), no
+  pointer events (`events: 0`), and four gestures that each ended in `UP`. Controlled
+  Escape and focus-loss runs lifted the finger while the left button stayed held: Escape
+  produced `UP` at (612.5,308.6) with no touch events afterwards, and Alt+Tab produced
+  `UP` at (621.5,427.4) at 08:51:24.591 with no events after the return. ADR-0029's live
+  gate is closed.
 
 ### 2026-11-17
 

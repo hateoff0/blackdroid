@@ -3,8 +3,9 @@
 - **Status:** accepted
 - **Date:** 2026-11-16
 - **Decisions:** D6 (input path), ADR-0006, ADR-0017, ADR-0028
-- **Gate:** a live touch-only app where a mouse click and drag act as a finger and no
-  Android pointer appears
+- **Gate:** passed live on 2026-11-18: in `dev.bdroid.pointertest`, a mouse click and drag
+  acted as one absolute finger, no pointer events reached the app, and Escape and focus
+  loss lifted the finger
 
 ## Context
 
@@ -54,8 +55,9 @@ preserved on `keymap show` and a rewrite. scrcpy-mask ignores unknown top-level 
   the reserved slot avoids a mapping's slot, and `release_all` lifts and resets the touch.
 - The shell wiring is small: motion, button and axis handlers check the mode, and the
   existing focus-loss/reload path already calls `release_all`.
-- The live gate is a touch-only app where a click and drag work and no pointer appears;
-  `docs/status.md` keeps that claim open.
+- The live gate passed on 2026-11-18: `dev.bdroid.pointertest` received one absolute
+  finger (`id 0`), `events: 0`, and every gesture ended in `UP`; Escape and focus loss
+  lifted a held drag without a following touch event.
 
 ## Consequences
 
