@@ -139,6 +139,24 @@ impl Server {
         let log = log_dir.join(format!("{}-session.log", name.as_str()));
         rotate_log(&log);
 
+        // `session` boots Android, so it cannot run twice on one guest: the
+        // running Waydroid session stays on the current shell's Wayland socket,
+        // and replacing the shell leaves it on a dead socket (a black window).
+        // Winit 0.30 refuses a second event loop in the same process, so the
+        // shell cannot reattach; restart the guest like `stop` + `session`
+        // (ADR-0035).
+        if let InstanceStatus {
+            state: InstanceState::Running | InstanceState::Starting | InstanceState::Frozen,
+            ..
+        } = self.container_status(name.as_str())?
+        {
+            eprintln!(
+                "bdroidd: {} is already running; restarting the guest for the new session",
+                name.as_str()
+            );
+            self.container_op(name.as_str(), false)?;
+        }
+
         // The session is the operation that actually boots Android, so it must
         // also bring up the supervisor, the per-instance bridge rules and the
         // optional pointer helper. Without this, `bdroid session` alone boots a

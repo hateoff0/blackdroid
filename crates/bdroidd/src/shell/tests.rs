@@ -492,3 +492,48 @@ fn session_start_creates_the_socket_before_the_guest_session() {
     stop.store(true, Ordering::Relaxed);
     handle.join().unwrap();
 }
+
+#[test]
+fn session_on_a_running_guest_restarts_it_before_booting() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = with_shell(dir.path());
+    let capture = dir.path().join("capture");
+    let python = fake_python(dir.path(), &capture);
+
+    let instance = bdroid_core::instance_dir(server.root_home(), "gaming");
+    fs::create_dir_all(&instance).unwrap();
+    let mut cfg = config();
+    cfg.runtime_id = None;
+    cfg.runtime = Some(RuntimeSection {
+        python: python.display().to_string(),
+        waydroid: "/waydroid.py".to_owned(),
+    });
+    fs::write(
+        instance.join(bdroid_core::INSTANCE_FILE),
+        toml::to_string(&cfg).unwrap(),
+    )
+    .unwrap();
+
+    fs::create_dir_all(server.rootd_socket().parent().unwrap()).unwrap();
+    let calls = std::sync::Arc::new(Mutex::new(Vec::new()));
+    let (stop, handle) = fake_rootd_calls(
+        server.rootd_socket(),
+        server.root_home(),
+        std::sync::Arc::clone(&calls),
+    );
+
+    // The fake rootd reports the container as running, so the session must stop
+    // it before it starts a new shell and a new guest session.
+    server.start_session("gaming").unwrap();
+
+    let calls = calls.lock().unwrap();
+    let stop_at = calls.iter().position(|method| method == "container.stop");
+    let start_at = calls.iter().position(|method| method == "container.start");
+    assert!(stop_at.is_some(), "{calls:?}");
+    assert!(start_at.is_some(), "{calls:?}");
+    assert!(stop_at < start_at, "{calls:?}");
+    drop(calls);
+    server.stop_shell("gaming");
+    stop.store(true, Ordering::Relaxed);
+    handle.join().unwrap();
+}
