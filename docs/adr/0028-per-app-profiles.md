@@ -3,8 +3,9 @@
 - **Status:** accepted
 - **Date:** 2026-11-16
 - **Decisions:** D6 (input path), ADR-0006, ADR-0017, ADR-0027
-- **Gate:** a live instance switching profiles when a game enters the foreground;
-  unit tests cover selection, fallback and reload, but not a real Android package change
+- **Gate:** passed live on 2026-11-18: switching between `com.android.settings` and
+  `dev.bdroid.pointertest` swapped the fallback and the per-app profile, and the bound
+  keys changed behaviour; unit tests cover selection, fallback and reload
 
 ## Context
 
@@ -66,8 +67,9 @@ app. A per-app profile only overrides it while that package is in the foreground
 - `bdroid-shell` tests foreground selection, fallback for a package without a profile and for
   an invalid/missing marker, a new profile file picked up without a foreground change, unload
   when no fallback exists, mtime/size reload, and the 500 ms throttle.
-- The live gate is a running instance where switching Android apps changes the injected
-  layout. `docs/status.md` keeps that claim open until it passes.
+- The live gate passed on 2026-11-18: switching between `com.android.settings` and
+  `dev.bdroid.pointertest` reloaded `mappings=1` (fallback) and `mappings=3` (per-app),
+  and the bound keys changed behaviour without a shell or guest restart.
 
 ## Consequences
 

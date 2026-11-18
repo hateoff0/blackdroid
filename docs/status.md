@@ -49,6 +49,11 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
   on the second press. `CancelCast` on `KeyX` swiped to its (100,650) position with the
   ten 5 px nudges and lifted at (149.9,649.1). Each run locked and released the pointer.
   ADR-0030's real-game gate stays open.
+- Per-app profile switching passed live on `shell1`. With `com.android.settings` in the
+  foreground the daemon published the package and the shell reloaded the fallback
+  (`mappings=1`, `shell1.json`); `KeyL` toggled the fallback FPS pointer lock and `KeyQ`
+  did nothing. Returning to `dev.bdroid.pointertest` reloaded the per-app profile
+  (`mappings=3`) and `KeyQ` started and released a cast. ADR-0028's live gate is closed.
 
 ### 2026-11-17
 
