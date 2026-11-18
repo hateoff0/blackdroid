@@ -257,21 +257,26 @@ Dual-touch recentering landed and is unit-tested. Per-mapping touch `acceleratio
 a one-recenter frame cap landed and are unit-tested; the live feel in a touch-only game is
 still untuned. Relative FPS look is an opt-in path through Waydroid's native pointer FIFO
 (ADR-0026); app-level delivery is proven, but a real pointer-capture game is still the
-acceptance check. Touch remains the default. Open: the real-game feel check, then Tauri
-launcher/sidebar/overlay, Mesa and `angle`/`native` cells. Input depth comes before the
-desktop UI.
+acceptance check. Touch remains the default. Open: the real-game feel check, then the Tauri
+launcher and egui in-shell sidebar/overlay, Mesa and `angle`/`native` cells. Input depth
+comes before the desktop UI.
 
 - `bdroid-shell`: Smithay, fixed Android resolution, `stretch|fit|native`, F11, scrcpy-mask
-  controllers injected as `wl_touch` (ADR-0004, ADR-0006);
+  controllers injected as `wl_touch`, in-process egui sidebar/overlay (ADR-0004, ADR-0005,
+  ADR-0006);
 - `bdroid-core`: shared scrcpy-mask JSON parser and binding names (ADR-0017);
-- Tauri launcher/sidebar/overlay: runtime manager cards, wizard, instance details, error
-  remedies (ADR-0005);
+- Tauri launcher: runtime manager cards, wizard, instance details, error remedies; applies
+  `webkit2gtk-nvidia-quirk` before WebKit init (ADR-0005);
+- egui in-shell sidebar/overlay: quick instance actions, keymap/FPS/notifications in the
+  shell frame, not separate webview windows (ADR-0005);
 - shell/desktop consume the API; they do not own state.
 
 Acceptance: the guest presents real frames in the host window; pointer and keyboard input
 reach Android; F11 and resize work in all three scale modes; a bound key produces a visible
 touch in a real app (S5); FPS mouse-look rotates the camera with the pointer locked, recenters
 at the screen edge and releases on Escape/focus loss; focus loss leaves no stuck touch;
+the launcher runs as a separate Tauri process; the sidebar/overlay render over the guest,
+consume their own clicks, and do not regress frame pacing; S4a/S4b are measured live;
 `direct` remains a fallback.
 
 ## 4. Release milestones

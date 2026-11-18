@@ -2,8 +2,8 @@
 
 Target contract: changes here require an ADR. Decisions referenced as D-nn; ADRs in `docs/adr/`.
 What is actually implemented — and with which fixtures — is tracked in
-[`status.md`](status.md). The shell/desktop and C–G/mixed GPU modes below are target
-architecture, not shipped code.
+[`status.md`](status.md). The desktop UI and C–G/mixed GPU modes below are target
+architecture, not shipped code; the shell v0 is live.
 
 ## 1. Shape
 
@@ -11,9 +11,9 @@ architecture, not shipped code.
  ┌────────────────────────── user session ───────────────────────────────────────┐
  │  bdroid (CLI) ──┐                                                              │
  │  bdroid-desktop ┼──► bdroidd ── spawn ──► bdroid-shell (per instance) ◄─ Wayland
- │  (launcher,     │    (user)        ▲ commands/events  │                        │
- │   sidebar,      │       │          └──── JSON-RPC ────┘                        │
- │   overlay)  ────┘       │ spawn: session, adb                                   │
+ │  (Tauri)        │    (user)        ▲ commands/events  │  window + egui panels  │
+ │                 │       │          └──── JSON-RPC ────┘                        │
+ │                 └───────┼ spawn: session, adb                                  │
  └─────────────────────────┼──────────────────────────────────────────────────────┘
                            │ JSON-RPC over UDS, SO_PEERCRED
  ┌─────────────────────────▼──────────────────── system (root) ──────────────────┐
@@ -24,8 +24,9 @@ architecture, not shipped code.
  └────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-Hub-and-spoke: every client (CLI, launcher, sidebar, overlay, shell) is a client of `bdroidd`;
-`bdroidd` is the only client of `rootd`. Topology is a deliberate single API surface (D10).
+Hub-and-spoke: every client (CLI, launcher, shell with its in-process sidebar/overlay panels)
+is a client of `bdroidd`; `bdroidd` is the only client of `rootd`. Topology is a deliberate
+single API surface (D10).
 
 ## 2. Design principles
 
@@ -38,8 +39,9 @@ Hub-and-spoke: every client (CLI, launcher, sidebar, overlay, shell) is a client
 6. **Least privilege**: `rootd` executes a closed set of operations on validated specs; new
    external bytes enter only through admin authorization (D2, D19, D20; ADR-0002).
 7. **Network is hostile**: HTTPS, pinned hashes, size limits, timeouts, `User-Agent: bdroid/<version>`.
-8. **Experiments before commitments**: S1 (multi-instance), S2 (NVIDIA), S3 (shell), S4 (Tauri-in-shell),
-   S5 (`wl_touch`) each have success criteria + a fallback; each ends in an ADR.
+8. **Experiments before commitments**: S1 (multi-instance), S2 (NVIDIA), S3 (shell),
+   S4a (Tauri launcher on NVIDIA/Wayland), S4b (egui in-shell panels), S5 (`wl_touch`) each
+   have success criteria + a fallback; each ends in an ADR.
 9. **Honest UX**: the user is told what changes and when ("applies next start"); no silent magic.
 
 ## 3. Processes
@@ -49,8 +51,8 @@ Hub-and-spoke: every client (CLI, launcher, sidebar, overlay, shell) is a client
 | `bdroidd` | user (systemd user unit, socket activation) | while session lives | API, instance state, downloads, supervision of shell/session, ADB, logs |
 | `bdroid-rootd` | root (system unit) | always | narrow privileged operations (§7) |
 | `bdroid-rootd admin …` | root, one-shot via `pkexec` | per command | image/runtime install, setup/uninstall |
-| `bdroid-shell` | user, child of bdroidd | while instance session lives | Wayland server for Waydroid, window, scale, input, keymapper (ADR-0004) |
-| `bdroid-desktop` | user | planned (G) | launcher; sidebar/overlay are extra webview clients of shell (ADR-0005) |
+| `bdroid-shell` | user, child of bdroidd | while instance session lives | Wayland server for Waydroid, window, scale, input, keymapper, in-process egui sidebar/overlay (ADR-0004, ADR-0005) |
+| `bdroid-desktop` | user | planned (G) | Tauri 2 + Vue 3 launcher; two commands over `bdroid-client` (ADR-0005) |
 | container manager (patched Waydroid, python) | root, child of rootd | while instance lives | LXC, mounts, network, binder per instance (ADR-0001) |
 | session (patched Waydroid, python) | user, child of bdroidd | while instance lives | Waydroid session + binder services to Android |
 | `adb server` | user | per instance | dedicated `-P` port per instance |
@@ -64,14 +66,14 @@ is deliberately v1.1+, not v1.0.
 bdroid-proto ─ types, error kinds, instance schema (serde, ts-rs); no I/O      ≤1.2k LOC
 bdroid-core  ─ pure logic: Draft/resolver, validation, migrations, catalogs,
                 compat, keymap schema, paths                                    ≤3k
-bdroid-client─ async JSON-RPC over UDS (CLI + Tauri)                           ≤0.6k
+bdroid-client─ async JSON-RPC over UDS (CLI + launcher)                        ≤0.6k
 bdroidd      ─ daemon                                                           ≤6k
 bdroid-rootd ─ root service + admin                                             ≤5k
 bdroid-pointer ─ root-side native pointer-FIFO broker (opt-in)                    ≤1.2k
 bdroid-cli   ─ clap, wizard, formatting                                         ≤3k
-bdroid-shell ─ smithay compositor + keymap engine                               ≤4k
+bdroid-shell ─ smithay compositor + keymap engine + egui panels                 ≤5.5k
 xtask        ─ dev tasks (zero deps)                                           ≤1k
-apps/desktop ─ Vue (three entries) + src-tauri (2 commands: rpc, subscribe)    ≤0.3k Rust
+apps/desktop ─ Vue launcher + src-tauri (2 commands: rpc, subscribe)          ≤0.3k Rust
 ```
 
 Arrows point down only: `proto ← core ← everything else`. `core` does no network and spawns no

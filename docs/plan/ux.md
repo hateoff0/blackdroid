@@ -76,7 +76,9 @@ No silent mode substitution.
 
 ## Desktop (planned, G)
 
-Hub: sidebar (Instances, Runtime, Images, Settings) + main panel.
+Hub: launcher navigation sidebar (Instances, Runtime, Images, Settings) + main panel. This
+sidebar is part of the launcher; the in-window sidebar over the guest is a separate surface
+(below).
 
 ### First run
 
@@ -105,6 +107,19 @@ Hub: sidebar (Instances, Runtime, Images, Settings) + main panel.
   the instance: it keeps running without a window and must be stopped explicitly. Reopening
   the window is not available yet.
 - Broken binding banner with remedy and copyable details.
+
+### In-window sidebar and overlay
+
+`bdroid-shell` renders a sidebar and a HUD overlay with egui over the guest frame (ADR-0005).
+They are not separate windows and not Vue pages.
+
+- Sidebar: instance status, start/stop, keymap profile, ADB state, FPS/notifications and
+  quick actions. Complex flows stay in the launcher.
+- Overlay: minimal, input-transparent except for its own controls; no blocking dialogs over
+  gameplay.
+- Both use the launcher's design tokens (colours, spacing, font) but not its Vue components.
+- They live with the shell. Closing the window detaches the instance (ADR-0033); the panels
+  are not a way to reopen a detached window.
 
 ### Errors and honesty
 

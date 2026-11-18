@@ -39,8 +39,11 @@ Waydroid does). Consequences, stated honestly:
   `curl`/`unzip`; OTA images download via `curl`, zip assembly and SHA256 checks. Runtime
   bundles install from a local admin path with `SHA256SUMS`; no socket path is accepted.
   A supply-chain break of a pinned source is in scope; report the pin + source.
-- **Webview** (launcher/sidebar/overlay): no remote content, strict CSP, exactly two Tauri
-  commands, no fs/shell plugins. Any XSS → host access path is in scope.
+- **Webview** (launcher only): no remote content, strict CSP, exactly two Tauri commands,
+  no fs/shell plugins. Any XSS → host access path is in scope.
+- **In-shell panels** (egui): no web engine and no remote content; they run in
+  `bdroid-shell` and consume host input. A panel bug that leaks input to the guest or
+  crashes the shell is in scope.
 - **Daemon socket** (`$XDG_RUNTIME_DIR/bdroid/bdroidd.sock`, 0600, same user): cross-user
   access is in scope; "same-user process can control my instances" is not (the user already
   owns the instances).

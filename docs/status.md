@@ -197,8 +197,8 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
 - Live: pointer clicks and swipes reached Android, F11 toggled fullscreen, and window resize
   rescaled the fixed guest output (`fit` letterboxes when the window aspect differs). Two
   instances ran concurrently at 1280×720, each with its own compositor socket and
-  window, and both presented frames. The remaining shell work is Tauri panels and the
-  Mesa/`angle`/`native` cells.
+  window, and both presented frames. The remaining shell work is the egui in-shell
+  sidebar/overlay and the Mesa/`angle`/`native` cells.
 - Keymap engine (`SingleTap`, `RepeatTap`, `MultipleTap`, `Swipe`, `DirectionPad`, `Fire`,
   `Observation`) and the `bdroid keymap` CLI are implemented and unit-tested. Profiles are
   scrcpy-mask JSON at `~/.config/bdroid/keymaps/<id>.json`; the daemon parses the file before
@@ -621,7 +621,10 @@ Fake-boundary evidence still covers runtime/image hash failures, tamper refusal,
 ## Not implemented
 
 - C/D GPU modes, mixed A/B + C–G, GPU capability resolution.
-- Shell v1: keymap overlays and Tauri launcher/sidebar/overlay; desktop UI.
+- Shell v1: keymap overlays, egui in-shell sidebar/overlay and the Tauri launcher;
+  desktop UI. The launcher is a separate `bdroid-desktop` process (Tauri 2 + Vue 3,
+  ADR-0005); the sidebar/overlay are egui panels rendered by `bdroid-shell`, not separate
+  webview windows.
 - `show-full-ui`, GPU status.
 - Remaining clean-host matrix cells: no Waydroid, no NVIDIA, iptables-legacy first install.
 - Events/subscriptions, `bugreport`, generated protocol docs.

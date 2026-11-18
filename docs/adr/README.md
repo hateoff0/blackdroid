@@ -6,7 +6,7 @@
 | 0002 | Privilege model: user daemon + narrow root daemon + pkexec | accepted | — |
 | 0003 | Image catalog: official A13 channels only in v1 | accepted | — |
 | 0004 | Instance window drawn by bdroid-shell (Smithay) | accepted (conditional) | S3 |
-| 0005 | UI stack: Tauri 2 + Vue 3 | accepted (conditional) | S4 |
+| 0005 | UI stack: Tauri launcher, egui in-shell panels | accepted (conditional), amended 2026-11-18 | S4a · S4b |
 | 0006 | Input path: host seat to guest `wl_touch` | accepted | S5 |
 | 0007 | ADB: one host server per running instance | accepted | shared-server decision or port ceiling |
 | 0017 | Keymap profile format: scrcpy-mask JSON | accepted | scrcpy-mask schema change |

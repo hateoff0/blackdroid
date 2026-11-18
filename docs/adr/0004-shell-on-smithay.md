@@ -17,8 +17,8 @@ relative-pointer, `wl_touch`). The NVIDIA dmabuf import path is known to be shar
 
 `bdroid-shell` is our Smithay-based compositor, one per instance: it is the
 Wayland server for the Waydroid client session, draws the scaled window, handles
-input (F11 fullscreen, hotkeys, keymapper → `wl_touch`), and hosts sidebar/overlay
-webview windows (ADR-0005). Built in stages (v0 basic window, v1 features).
+input (F11 fullscreen, hotkeys, keymapper → `wl_touch`), and renders the sidebar/overlay
+panels in-process (ADR-0005). Built in stages (v0 basic window, v1 features).
 `display.mode = direct` (client talks to the host compositor) remains as a mode and
 as the fallback.
 
@@ -82,7 +82,7 @@ glibc-shim cell proved.
 `bdroidd` spawned the per-instance shell, the guest joined its socket, and the window showed
 live Android frames at 1280×720; pointer input, F11 and resize worked. The guest buffer was
 `AB24` with an NVIDIA block-linear modifier, imported by the GLES renderer. Keymap overlays
-and Tauri panels remain v1 work.
+and in-shell panels remain v1 work.
 
 ## Consequences
 

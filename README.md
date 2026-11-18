@@ -7,7 +7,7 @@
 A Waydroid superset: multi-instance, runtime bundles, image catalog, ARM translators, ADB,
 and a BlueStacks-style window — no bloatware, no VM, real kernel speed.
 
-<sub>Rust · Tauri · Smithay · Wayland · Waydroid</sub>
+<sub>Rust · Tauri · egui · Smithay · Wayland · Waydroid</sub>
 
 ![release](https://img.shields.io/badge/release-0.1.0--dev-informational)
 ![license](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)
@@ -24,8 +24,8 @@ and a BlueStacks-style window — no bloatware, no VM, real kernel speed.
 > **Status: P1 core runs live.** `bdroidd`, `bdroid-rootd` and `bdroid` cover doctor,
 > lifecycle, per-instance ADB (authorized, static IP), ARM translators, runtime
 > install/use/rollback, official image catalog/download, per-instance images, setup and
-> uninstall. Ten instances ran concurrently on hardware. Shell, desktop, C/D GPU modes and
-> mixed A/B + C–G are still planned. The exact map is [`docs/status.md`](docs/status.md);
+> uninstall. Ten instances ran concurrently on hardware. The shell is live; the desktop UI,
+> C/D GPU modes and mixed A/B + C–G are still planned. The exact map is [`docs/status.md`](docs/status.md);
 > the plan is [`docs/roadmap.md`](docs/roadmap.md); code budgets are in
 > [`docs/development.md`](docs/development.md).
 
@@ -36,8 +36,8 @@ and a BlueStacks-style window — no bloatware, no VM, real kernel speed.
 | Core | `bdroidd` + `bdroid-rootd` (Rust, JSON-RPC over a Unix socket) | one API for CLI, launcher, shell; a narrow root service that only runs validated operations |
 | Runtime | pinned Waydroid **bundles** in an isolated prefix + our patch-set | several instances in parallel, version management, no system `waydroid` |
 | GPU | Mesa (native GL/Vulkan) on AMD/Intel; NVIDIA stack through a wrapped upstream setup | 3D acceleration on AMD/Intel and NVIDIA, per-driver compat matrix |
-| Window | `bdroid-shell` (Smithay compositor) | fixed Android resolution + selectable `stretch`/`fit`/`native` scaling, F11, hotkeys, built-in keymapper |
-| UI | Tauri 2 + Vue 3 (launcher, sidebar, overlay) | BlueStacks-style control panel in en/ru |
+| Window | `bdroid-shell` (Smithay compositor) | fixed Android resolution + selectable `stretch`/`fit`/`native` scaling, F11, hotkeys, built-in keymapper, egui sidebar/overlay |
+| UI | Tauri 2 + Vue 3 launcher; egui in-shell sidebar/overlay | BlueStacks-style control panel in en/ru |
 | Apps | ADB first-class, ARM translators (Houdini/NDK) | `bdroid adb install app.apk`, ARM-only apps on x86_64 |
 
 ## 📌 Project Facts
@@ -167,14 +167,14 @@ images = "/var/lib/bdroid/images"
 - **Image catalog** (D3): official A13 system/vendor channels, resumable downloads, sha256 verification. **Implemented; older-build selection is open.**
 - **ARM translators** (D7/WS pins): per-instance Houdini/NDK, default off, downloaded on request or local bundle, applied by rootd, `abilist` verified through ADB. **libndk live; libhoudini pending.**
 - **GPU modes** (D18): Mesa on AMD/Intel; NVIDIA via a wrapped upstream setup — A/B and E/F/G are live; C/D need host assets and per-instance images. **Product image/mode matrix is C4/D.**
-- **Window & keymaps** (D4/D6): compositor-drawn window, `stretch`/`fit`/`native` scaling, F11, keymap profiles — **not implemented; shell/desktop are after C–F.**
+- **Window & keymaps** (D4/D6): compositor-drawn window, `stretch`/`fit`/`native` scaling, F11, keymap profiles — **shell v0 and keymaps live; Tauri launcher and egui in-shell panels planned (ADR-0005).**
 
 ### Delivery order
 
 1. Runtime + patch manager and container lifecycle. **Done; runtime install/use/rollback live.**
 2. Per-instance ADB. **Done; live hardware passed.**
 3. ARM translators. **libndk live; libhoudini pending.**
-4. Image catalog, setup, C/D; then `bdroid-shell` and the desktop UI. **Images/setup live; clean-host bootstrap and C/D open.**
+4. Image catalog, setup, C/D; then the desktop UI. **Images/setup live; the shell is live; the desktop UI is next; clean-host bootstrap and C/D open.**
 
 The shell and desktop do not block ADB or translator work. Mixed A/B + C–G on one farm is
 gated on per-instance vendor image sets, not on the multi-instance patch (ADR-0020).
