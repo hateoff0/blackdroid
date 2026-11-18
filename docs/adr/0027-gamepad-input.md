@@ -59,9 +59,11 @@ Use `evdev`'s raw stream in `bdroid-shell`:
 - `cargo test -p bdroid-shell virtual_gamepad_edges_reach_the_source -- --ignored` creates
   a uinput gamepad and proves that the monitor finds it, the reader thread receives button
   and axis events, and the shell channel delivers normalized `South`, `LeftStickX` and
-  `DPadUp` edges. It needs `/dev/uinput` and an input ACL, so it is ignored by default.
+  `DPadUp` edges. It needs `/dev/uinput` and an input ACL, so it is ignored by default. It
+  passed on 2026-11-18 with the virtual node `/dev/input/event257`.
 - The remaining live gate is a real controller in a touch game with visible movement;
-  `docs/status.md` keeps that claim open.
+  `docs/status.md` keeps that claim open. No controller was connected on 2026-11-18
+  (`/dev/input/js*` absent), so the gate could not run.
 
 ## Consequences
 

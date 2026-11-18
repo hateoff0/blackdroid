@@ -64,6 +64,11 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
   (pid 3147175), booted the guest (`sys.boot_completed=1`), focused the launcher and
   returned the launcher in a `screencap`; the window showed Android, not black. ADB had to
   be started and connected again, as documented.
+- Gamepad input was not live-tested on 2026-11-18: the host had no controller (`/dev/input/js*`
+  is absent). The ignored uinput test
+  (`cargo test -p bdroid-shell virtual_gamepad_edges_reach_the_source -- --ignored`) passed
+  and delivered normalized button, stick and hat edges from a virtual device, but that
+  proves the plumbing, not a physical pad in a touch game. ADR-0027's live gate stays open.
 
 ### 2026-11-17
 
