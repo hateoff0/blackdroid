@@ -71,9 +71,18 @@ fn cache_root(home: &Path) -> PathBuf {
     runtime_cache_dir(home)
 }
 
-/// Requested base wins; otherwise `BDROID_CATALOG_DIR` names a local catalog tree. Without
-/// either there is no catalog, and the caller gets a remedy instead of a silent empty list.
-fn catalog_base(requested: Option<String>) -> Result<String, RpcError> {
+/// The base from the last successful catalog fetch, so a later `runtime list` or
+/// `runtime download` works offline without repeating `--base-url`.
+fn cached_base(cache: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(catalog_index_path(cache)).ok()?;
+    let index: CatalogIndex = serde_json::from_str(&text).ok()?;
+    (index.schema_version == CATALOG_INDEX_VERSION).then_some(index.base)
+}
+
+/// Requested base wins; otherwise `BDROID_CATALOG_DIR` names a local catalog tree, and
+/// otherwise the last fetched base is reused. Without any of those the caller gets a remedy
+/// instead of a silent empty list.
+fn catalog_base(requested: Option<String>, cache: &Path) -> Result<String, RpcError> {
     let base = match requested {
         Some(base) => base,
         None => match std::env::var("BDROID_CATALOG_DIR") {
@@ -88,15 +97,11 @@ fn catalog_base(requested: Option<String>) -> Result<String, RpcError> {
                 };
                 format!("file://{}", path.display())
             }
-            Err(_) => {
-                return Err(RpcError::new(
-                    ErrorKind::NotFound,
-                    "no runtime catalog is configured",
-                )
-                .with_hint(
+            Err(_) => cached_base(cache).ok_or_else(|| {
+                RpcError::new(ErrorKind::NotFound, "no runtime catalog is configured").with_hint(
                     "pass --base-url with a mirror, or set BDROID_CATALOG_DIR to a directory containing runtimes.toml",
-                ));
-            }
+                )
+            })?,
         },
     };
     let base = base.trim_end_matches('/');
@@ -261,8 +266,8 @@ impl Server {
         &self,
         params: RuntimeCatalogParams,
     ) -> Result<RuntimeCatalog, RpcError> {
-        let base = catalog_base(params.base)?;
         let cache = cache_root(&self.home);
+        let base = catalog_base(params.base, &cache)?;
         ensure_private_dir(&cache)
             .map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string()))?;
         if !params.refresh
@@ -401,7 +406,9 @@ impl Server {
 
 #[cfg(test)]
 mod tests {
-    use super::{CatalogFile, RuntimeCatalogParams, parse_catalog, parse_sums};
+    use super::{
+        CatalogFile, RuntimeCatalogParams, cached_base, parse_catalog, parse_sums, write_index,
+    };
     use std::path::Path;
 
     fn sha256(bytes: &[u8]) -> String {
@@ -439,6 +446,16 @@ sha256 = "abc"
         )
         .unwrap();
         bundle
+    }
+
+    #[test]
+    fn a_cached_index_remembers_the_catalog_base() {
+        let dir = tempfile::tempdir().unwrap();
+        write_index(dir.path(), "https://example.invalid/base", "release", &[]);
+        assert_eq!(
+            cached_base(dir.path()).as_deref(),
+            Some("https://example.invalid/base")
+        );
     }
 
     #[test]

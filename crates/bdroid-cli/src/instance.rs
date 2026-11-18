@@ -142,6 +142,9 @@ fn print_plan(plan: &InstancePlan, dry_run: bool) {
     if plan.native_gl {
         println!("            native-gl");
     }
+    for error in &plan.errors {
+        println!("error:      {error}");
+    }
     if plan.downloads.is_empty() {
         println!("downloads:  none");
     } else {
@@ -196,38 +199,37 @@ pub(crate) fn create_instance(
     })?;
     if json && options.dry_run {
         println!("{}", serde_json::to_string_pretty(&plan)?);
-        return Ok(ExitCode::SUCCESS);
-    }
-    if !json {
+    } else if !json {
         print_plan(&plan, options.dry_run);
-    }
-    if options.dry_run {
-        return Ok(ExitCode::SUCCESS);
     }
     if let Some(error) = plan.errors.first() {
         return Err(error.clone().into());
     }
+    if options.dry_run {
+        return Ok(ExitCode::SUCCESS);
+    }
+    let needs_download = !plan.downloads.is_empty();
     let needs_root = !plan.installs.is_empty();
-    if !plan.downloads.is_empty() || needs_root {
-        if options.offline {
-            return Err(format!(
-                "offline: {} artifact(s) are missing; run the matching `bdroid … download` command while online",
-                plan.downloads.len()
-            )
-            .into());
+    if needs_download && options.offline {
+        return Err(format!(
+            "offline: {} artifact(s) are missing; run the matching `bdroid … download` command while online",
+            plan.downloads.len()
+        )
+        .into());
+    }
+    if (needs_download || needs_root) && !options.yes {
+        if json {
+            return Err("missing artifacts need --yes in --json mode".into());
         }
-        if !options.yes {
-            if json {
-                return Err("missing artifacts need --yes in --json mode".into());
-            }
-            let what = if needs_root {
-                "download the missing artifacts and run the privileged install"
-            } else {
-                "download the missing artifacts"
-            };
-            if !confirm(&format!("{what} for {}?", options.name))? {
-                return Err("cancelled before any change".into());
-            }
+        let what = if needs_download && needs_root {
+            "download the missing artifacts and run the privileged install"
+        } else if needs_download {
+            "download the missing artifacts"
+        } else {
+            "run the privileged install for cached artifacts"
+        };
+        if !confirm(&format!("{what} for {}?", options.name))? {
+            return Err("cancelled before any change".into());
         }
     }
     for item in &plan.downloads {

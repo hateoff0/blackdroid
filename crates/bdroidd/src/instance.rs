@@ -203,7 +203,8 @@ impl Server {
         let requirements = runtime_id
             .as_deref()
             .and_then(|id| self.runtime_manifest(id))
-            .map(|manifest| manifest.images);
+            .map(|manifest| manifest.images)
+            .filter(|images| !images.is_empty());
         let explicit = params
             .image_system
             .as_deref()
@@ -724,6 +725,48 @@ mod tests {
             assert!(calls.iter().any(|call| call == "instance.prepare"));
             assert!(calls.iter().any(|call| call == "image.use"));
             assert!(calls.iter().any(|call| call == "translator.apply"));
+        }
+        stop.store(true, Ordering::Relaxed);
+        handle.join().unwrap();
+    }
+
+    #[test]
+    fn create_rolls_back_when_a_binding_fails() {
+        use std::sync::{Arc, Mutex};
+        let (server, _dir) = server();
+        write_image(server.root_home(), "official-a13");
+        std::fs::create_dir_all(server.rootd_socket().parent().unwrap()).unwrap();
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let (stop, handle) = fake_rootd_failing(
+            server.rootd_socket(),
+            server.root_home(),
+            calls.clone(),
+            "image.use",
+        );
+        let mut seen = false;
+        hello(&server, &mut seen);
+        let response = server.handle(
+            &Request::new(
+                2,
+                "instance.create",
+                Some(serde_json::json!({
+                    "name": "gaming",
+                    "mode": "shell",
+                    "scale": "stretch",
+                    "image_system": "official-a13",
+                    "waydroid": {},
+                })),
+            ),
+            &mut seen,
+        );
+        let error = response.error.unwrap();
+        assert_eq!(error.data.kind, bdroid_proto::ErrorKind::Precondition);
+        assert!(error.message.contains("refused by the test rootd"));
+        {
+            let calls = calls.lock().unwrap();
+            assert!(calls.iter().any(|call| call == "instance.prepare"));
+            assert!(calls.iter().any(|call| call == "image.use"));
+            assert!(calls.iter().any(|call| call == "instance.delete"));
         }
         stop.store(true, Ordering::Relaxed);
         handle.join().unwrap();

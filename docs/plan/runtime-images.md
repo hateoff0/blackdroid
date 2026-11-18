@@ -65,7 +65,9 @@ check and ownership check.
 ### Catalog and download (implemented)
 
 `runtimes.toml` schema 1 on a release base (`https://` mirror or a `file://` tree) lists the
-bundles; `BDROID_CATALOG_DIR` names a local tree when no `--base-url` is given:
+bundles; `BDROID_CATALOG_DIR` names a local tree when no `--base-url` is given, and otherwise
+the base from the last catalog fetch is reused, so a later `runtime list` or `runtime download`
+works without repeating the flag:
 
 ```toml
 schema_version = 1

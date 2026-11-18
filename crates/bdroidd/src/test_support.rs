@@ -42,6 +42,26 @@ pub(crate) fn fake_rootd_calls(
     home: &Path,
     calls: Arc<Mutex<Vec<String>>>,
 ) -> (Arc<AtomicBool>, std::thread::JoinHandle<()>) {
+    fake_rootd_with(socket, home, calls, None)
+}
+
+/// Like `fake_rootd_calls`, but one method answers with a precondition error so the daemon's
+/// rollback paths can be exercised.
+pub(crate) fn fake_rootd_failing(
+    socket: &Path,
+    home: &Path,
+    calls: Arc<Mutex<Vec<String>>>,
+    fail: &'static str,
+) -> (Arc<AtomicBool>, std::thread::JoinHandle<()>) {
+    fake_rootd_with(socket, home, calls, Some(fail))
+}
+
+fn fake_rootd_with(
+    socket: &Path,
+    home: &Path,
+    calls: Arc<Mutex<Vec<String>>>,
+    fail: Option<&'static str>,
+) -> (Arc<AtomicBool>, std::thread::JoinHandle<()>) {
     let listener = UnixListener::bind(socket).unwrap();
     listener.set_nonblocking(true).unwrap();
     let stop = Arc::new(AtomicBool::new(false));
@@ -55,7 +75,7 @@ pub(crate) fn fake_rootd_calls(
                     // may keep one open while issuing another call (prepare then bind).
                     let home = home.clone();
                     let calls = calls.clone();
-                    std::thread::spawn(move || serve_rootd(stream, &home, &calls));
+                    std::thread::spawn(move || serve_rootd(stream, &home, &calls, fail));
                 }
                 Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                     std::thread::sleep(std::time::Duration::from_millis(10));
@@ -75,7 +95,7 @@ fn param_str<'a>(request: &'a Request, key: &str) -> Option<&'a str> {
         .and_then(|value| value.as_str())
 }
 
-fn serve_rootd(stream: UnixStream, home: &Path, calls: &Mutex<Vec<String>>) {
+fn serve_rootd(stream: UnixStream, home: &Path, calls: &Mutex<Vec<String>>, fail: Option<&str>) {
     let mut reader = BufReader::new(stream.try_clone().unwrap());
     let mut writer = stream;
     loop {
@@ -89,6 +109,19 @@ fn serve_rootd(stream: UnixStream, home: &Path, calls: &Mutex<Vec<String>>) {
         };
         if let Ok(mut calls) = calls.lock() {
             calls.push(request.method.clone());
+        }
+        if fail == Some(request.method.as_str()) {
+            let error = bdroid_proto::RpcError::new(
+                bdroid_proto::ErrorKind::Precondition,
+                format!("{} refused by the test rootd", request.method),
+            );
+            let response = Response::error(request.id, error);
+            let mut text = serde_json::to_string(&response).unwrap();
+            text.push('\n');
+            if writer.write_all(text.as_bytes()).is_err() {
+                return;
+            }
+            continue;
         }
         let result = match request.method.as_str() {
             "hello" => serde_json::json!({

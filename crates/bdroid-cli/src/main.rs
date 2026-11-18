@@ -414,12 +414,10 @@ enum TranslatorCommand {
         #[arg(long)]
         source: Option<PathBuf>,
     },
-    Remove {
-        name: String,
-    },
-    Verify {
-        name: String,
-    },
+    /// Remove the translator binding from an instance; the cache is untouched.
+    Remove { name: String },
+    /// Check that a running instance reports the ARM ABIs for its translator.
+    Verify { name: String },
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -1057,6 +1055,48 @@ mod tests {
             CliCommand::Cache {
                 command: CacheCommand::Clean { all: true, .. }
             }
+        ));
+    }
+
+    #[test]
+    fn parser_names_runtime_library_and_cache_commands() {
+        assert!(matches!(
+            Cli::try_parse_from([
+                "bdroid",
+                "runtime",
+                "download",
+                "runtime-a",
+                "--base-url",
+                "file:///tmp/catalog",
+            ])
+            .unwrap()
+            .command,
+            CliCommand::Runtime {
+                command: RuntimeCommand::Download { id, base_url }
+            } if id == "runtime-a" && base_url.as_deref() == Some("file:///tmp/catalog")
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["bdroid", "runtime", "install", "runtime-a"])
+                .unwrap()
+                .command,
+            CliCommand::Runtime {
+                command: RuntimeCommand::Install { target }
+            } if target == "runtime-a"
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["bdroid", "library"]).unwrap().command,
+            CliCommand::Library
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["bdroid", "cache", "clean", "--kind", "runtime"])
+                .unwrap()
+                .command,
+            CliCommand::Cache {
+                command: CacheCommand::Clean {
+                    kind: Some(kind),
+                    ..
+                }
+            } if kind == "runtime"
         ));
     }
 
