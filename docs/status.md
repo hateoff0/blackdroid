@@ -54,6 +54,16 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
   (`mappings=1`, `shell1.json`); `KeyL` toggled the fallback FPS pointer lock and `KeyQ`
   did nothing. Returning to `dev.bdroid.pointertest` reloaded the per-app profile
   (`mappings=3`) and `KeyQ` started and released a cast. ADR-0028's live gate is closed.
+- `bdroid session` on a running instance now restarts the guest instead of replacing the
+  shell under a live Waydroid session (ADR-0035). Winit 0.30 can create only one event loop
+  per process, so the shell cannot reattach a window; `start_session` reads the container
+  state from rootd and, for a running, starting or frozen guest, stops it first (container,
+  shell, ADB, foreground monitor) and then runs the normal start. Live on 2026-11-18:
+  `bdroid session shell1` on a running guest logged `shell1 is already running; restarting
+  the guest for the new session`, replaced the old shell (pid 2943724) with a new one
+  (pid 3147175), booted the guest (`sys.boot_completed=1`), focused the launcher and
+  returned the launcher in a `screencap`; the window showed Android, not black. ADB had to
+  be started and connected again, as documented.
 
 ### 2026-11-17
 
