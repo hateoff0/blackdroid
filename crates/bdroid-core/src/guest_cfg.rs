@@ -43,6 +43,29 @@ pub fn set_cfg_value(path: &Path, section: &str, key: &str, value: &str) -> Resu
     Ok(())
 }
 
+/// Remove a key from one section without creating the section when it is absent.
+pub fn remove_cfg_value(path: &Path, section: &str, key: &str) -> Result<(), CoreError> {
+    let text = fs::read_to_string(path)?;
+    let mut lines = Vec::new();
+    let mut in_section = false;
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('[') {
+            in_section = trimmed == format!("[{section}]");
+            lines.push(line.to_owned());
+            continue;
+        }
+        let is_key =
+            trimmed.starts_with(&format!("{key} =")) || trimmed.starts_with(&format!("{key}="));
+        if in_section && is_key {
+            continue;
+        }
+        lines.push(line.to_owned());
+    }
+    fs::write(path, format!("{}\n", lines.join("\n")))?;
+    Ok(())
+}
+
 pub fn update_prop_file(
     path: &Path,
     add: &[(&str, String)],
@@ -154,5 +177,24 @@ mod tests {
         let text = fs::read_to_string(&path).unwrap();
         assert_eq!(text.matches("waydroid.active_apps").count(), 1, "{text}");
         assert!(text.contains("waydroid.active_apps = None"), "{text}");
+    }
+
+    #[test]
+    fn cfg_values_are_removed_from_their_section_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("waydroid.cfg");
+        fs::write(
+            &path,
+            "[waydroid]\nnvidia_driver_mode = nvidia-prolapse\nimages_path = /images\n\n[properties]\nnvidia_driver_mode = keep\n",
+        )
+        .unwrap();
+        remove_cfg_value(&path, "waydroid", "nvidia_driver_mode").unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(!text.contains("[waydroid]\nnvidia_driver_mode"), "{text}");
+        assert!(text.contains("images_path = /images"), "{text}");
+        assert!(
+            text.contains("[properties]\nnvidia_driver_mode = keep"),
+            "{text}"
+        );
     }
 }

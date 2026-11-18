@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Runtime listing, per-instance binding and rollback.
 
-use bdroid_core::{list_runtime_manifests, load_instance};
+use bdroid_core::{
+    instances_dir, list_runtime_manifests, load_instance, runtime_cache_dir, runtimes_dir,
+};
 use bdroid_proto::{
     ErrorKind, RpcError, RuntimeBindingResult, RuntimeDefaultResult, RuntimeFamily, RuntimeInfo,
     RuntimeList,
@@ -31,10 +33,11 @@ impl Server {
 
     pub(crate) fn runtimes(&self) -> Result<RuntimeList, RpcError> {
         let mut list = installed_runtimes(
-            &self.root_home().join("runtimes"),
-            &self.root_home().join("instances"),
+            &runtimes_dir(self.root_home()),
+            &instances_dir(self.root_home()),
         )
         .map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string()))?;
+        cached_runtimes(&runtime_cache_dir(&self.home), &mut list);
         let default = self.user_config()?.runtime_default;
         mark_default(&mut list, default.as_deref());
         Ok(list)
@@ -55,6 +58,14 @@ impl Server {
                     format!("runtime {runtime_id} is not installed"),
                 )
             })?;
+        if !runtime.installed {
+            return Err(RpcError::new(
+                ErrorKind::Precondition,
+                format!(
+                    "runtime {runtime_id} is only downloaded; run `bdroid runtime install {runtime_id}` first"
+                ),
+            ));
+        }
         if let Some(broken) = &runtime.broken {
             return Err(RpcError::new(
                 ErrorKind::Precondition,
@@ -74,6 +85,24 @@ impl Server {
         bdroid_core::load_user_config(&self.config)
             .map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string()))
     }
+}
+
+/// Product names for the runtime manifest's mode ids. Installed bundles still carry the
+/// harness letters; C/D (source NVK) is harness-only and is not shown by the product.
+pub(crate) fn mode_names(modes: &[String]) -> Vec<String> {
+    modes
+        .iter()
+        .filter_map(|value| match value.as_str() {
+            "A" => Some("nvidia-prolapse".to_owned()),
+            "B" => Some("nvidia-prolapse+native-gl".to_owned()),
+            "C" | "D" => None,
+            "E" => Some("glibc-shim".to_owned()),
+            "F" => Some("glibc-shim+native-gl".to_owned()),
+            "G" => Some("venus".to_owned()),
+            "M" => Some("mesa".to_owned()),
+            other => Some(other.to_owned()),
+        })
+        .collect()
 }
 
 /// Read-only view of the installed bundles and how many instances use each.
@@ -108,19 +137,25 @@ fn installed_runtimes(
     let mut runtimes = Vec::new();
     for (id, result) in manifests {
         match result {
-            Ok(manifest) => runtimes.push(RuntimeInfo {
-                instances: usage.get(&manifest.id).copied().unwrap_or(0),
-                id: manifest.id,
-                family: manifest.family,
-                waydroid_version: manifest.waydroid_version,
-                patches: manifest.patch_set.patches,
-                tree: manifest.patch_set.tree,
-                wdn: manifest.wdn.map(|wdn| wdn.version),
-                modes: manifest.modes,
-                capabilities: manifest.capabilities,
-                default: false,
-                broken: None,
-            }),
+            Ok(manifest) => {
+                let bytes = crate::cache::size_of(&runtimes_dir.join(&manifest.id));
+                runtimes.push(RuntimeInfo {
+                    instances: usage.get(&manifest.id).copied().unwrap_or(0),
+                    id: manifest.id,
+                    family: manifest.family,
+                    waydroid_version: manifest.waydroid_version,
+                    patches: manifest.patch_set.patches,
+                    tree: manifest.patch_set.tree,
+                    wdn: manifest.wdn.map(|wdn| wdn.version),
+                    modes: mode_names(&manifest.modes),
+                    capabilities: manifest.capabilities,
+                    default: false,
+                    installed: true,
+                    cached: false,
+                    size: bytes,
+                    broken: None,
+                })
+            }
             Err(e) => runtimes.push(RuntimeInfo {
                 id,
                 family: RuntimeFamily::Stock,
@@ -132,11 +167,67 @@ fn installed_runtimes(
                 capabilities: Vec::new(),
                 default: false,
                 instances: 0,
+                installed: true,
+                cached: false,
+                size: 0,
                 broken: Some(e),
             }),
         }
     }
     Ok(RuntimeList { runtimes })
+}
+
+/// Bundles downloaded into the user cache but not installed by rootd. They are local rows:
+/// no network, and `runtime install <id>` promotes them.
+fn cached_runtimes(cache: &Path, list: &mut RuntimeList) {
+    let Ok(entries) = std::fs::read_dir(cache) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let Some(id) = entry.file_name().to_str().map(str::to_owned) else {
+            continue;
+        };
+        if id.starts_with('.') || list.runtimes.iter().any(|runtime| runtime.id == id) {
+            continue;
+        }
+        if !entry.path().join("runtime.toml").is_file() {
+            continue;
+        }
+        match bdroid_core::load_runtime_manifest(cache, &id) {
+            Ok(manifest) => list.runtimes.push(RuntimeInfo {
+                instances: 0,
+                id: manifest.id,
+                family: manifest.family,
+                waydroid_version: manifest.waydroid_version,
+                patches: manifest.patch_set.patches,
+                tree: manifest.patch_set.tree,
+                wdn: manifest.wdn.map(|wdn| wdn.version),
+                modes: mode_names(&manifest.modes),
+                capabilities: manifest.capabilities,
+                default: false,
+                installed: false,
+                cached: true,
+                size: crate::cache::size_of(&entry.path()),
+                broken: None,
+            }),
+            Err(broken) => list.runtimes.push(RuntimeInfo {
+                id,
+                family: RuntimeFamily::Stock,
+                waydroid_version: String::new(),
+                patches: 0,
+                tree: String::new(),
+                wdn: None,
+                modes: Vec::new(),
+                capabilities: Vec::new(),
+                default: false,
+                instances: 0,
+                installed: false,
+                cached: true,
+                size: 0,
+                broken: Some(broken.to_string()),
+            }),
+        }
+    }
 }
 
 fn mark_default(list: &mut RuntimeList, default: Option<&str>) {
@@ -147,7 +238,7 @@ fn mark_default(list: &mut RuntimeList, default: Option<&str>) {
 
 #[cfg(test)]
 mod tests {
-    use super::mark_default;
+    use super::{mark_default, mode_names};
     use bdroid_proto::{RuntimeFamily, RuntimeInfo, RuntimeList};
 
     fn runtime(id: &str) -> RuntimeInfo {
@@ -162,6 +253,9 @@ mod tests {
             capabilities: vec![],
             default: false,
             instances: 0,
+            installed: true,
+            cached: false,
+            size: 0,
             broken: None,
         }
     }
@@ -193,6 +287,18 @@ mod tests {
         assert_eq!(list.runtimes[0].id, "runtime-a");
         assert_eq!(list.runtimes[0].instances, 1);
         assert!(!list.runtimes[0].default);
+    }
+
+    #[test]
+    fn runtime_modes_are_listed_with_product_names() {
+        assert_eq!(
+            mode_names(&["A".to_owned(), "F".to_owned(), "C".to_owned()]),
+            vec!["nvidia-prolapse", "glibc-shim+native-gl"]
+        );
+        assert_eq!(
+            mode_names(&["mesa".to_owned(), "venus".to_owned()]),
+            vec!["mesa", "venus"]
+        );
     }
 
     #[test]

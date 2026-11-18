@@ -162,7 +162,7 @@ pub(crate) fn curl_text(url: &str) -> Result<String, RpcError> {
         return Err(RpcError::new(
             ErrorKind::Precondition,
             format!(
-                "image manifest download failed: {}",
+                "cannot fetch {url}: {}",
                 String::from_utf8_lossy(&output.stderr).trim()
             ),
         )
@@ -170,12 +170,8 @@ pub(crate) fn curl_text(url: &str) -> Result<String, RpcError> {
             "check the network and the URL; use --base-url with a mirror or install a local bundle offline",
         ));
     }
-    String::from_utf8(output.stdout).map_err(|e| {
-        RpcError::new(
-            ErrorKind::Precondition,
-            format!("image manifest is not UTF-8: {e}"),
-        )
-    })
+    String::from_utf8(output.stdout)
+        .map_err(|e| RpcError::new(ErrorKind::Precondition, format!("{url} is not UTF-8: {e}")))
 }
 
 pub(crate) fn hash_file(path: &Path) -> Result<String, RpcError> {

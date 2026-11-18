@@ -152,8 +152,10 @@ fn wayland_check() -> Check {
 }
 
 fn gpu_check() -> Check {
-    let (ok, detail) =
-        crate::doctor::render_nodes(Path::new("/dev/dri"), Path::new("/sys/class/drm"));
+    let (ok, detail) = bdroid_core::gpu::render_nodes(
+        Path::new(bdroid_core::HOST_DRI),
+        Path::new(bdroid_core::HOST_DRM),
+    );
     Check {
         name: "gpu",
         required: true,

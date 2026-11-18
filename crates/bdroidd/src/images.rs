@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Image downloads, the official catalog and per-instance image views.
 
-use bdroid_core::ensure_private_dir;
+use bdroid_core::{ensure_private_dir, image_cache_dir, images_dir, instances_dir, partial_dir};
 use bdroid_proto::{
     ErrorKind, ImageBindingResult, ImageCatalog, ImageCatalogEntry, ImageCatalogParams,
     ImageDownloadOfficialParams, ImageDownloadParams, ImageDownloadResult, ImageInfo, ImageList,
     ImageUseParams, RpcError,
 };
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::download::{curl_text, download_base, download_to, hash_file};
@@ -42,6 +42,33 @@ fn official_id(
         short(&system.id),
         short(&vendor.id)
     )
+}
+
+fn host_arch() -> String {
+    match std::env::consts::ARCH {
+        "x86_64" => "x86_64".to_owned(),
+        "aarch64" => "arm64".to_owned(),
+        "arm" => "arm".to_owned(),
+        other => other.to_owned(),
+    }
+}
+
+fn valid_token(value: &str) -> bool {
+    !value.is_empty() && value.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+/// `official-<arch>-<system>-<vendor>-<hash>-<hash>` → arch and the two type names.
+fn official_parts(id: &str) -> Option<(&str, &str, &str)> {
+    let rest = id.strip_prefix("official-")?;
+    let mut parts = rest.splitn(4, '-');
+    let arch = parts.next()?;
+    let system = parts.next()?;
+    let vendor = parts.next()?;
+    let hashes = parts.next()?;
+    if !valid_token(arch) || !valid_token(system) || !valid_token(vendor) || !hashes.contains('-') {
+        return None;
+    }
+    Some((arch, system, vendor))
 }
 
 fn android_major(lineage: &str) -> Option<&'static str> {
@@ -82,6 +109,69 @@ fn latest_ota(url: &str, android_version: Option<&str>) -> Result<OtaEntry, RpcE
     Ok(entry)
 }
 
+const CATALOG_INDEX_VERSION: u32 = 1;
+
+/// OTA metadata cached from the last catalog fetch. The local `cached` bit is recomputed on
+/// read, so a download after the fetch still shows up.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct CatalogIndex {
+    schema_version: u32,
+    base: String,
+    arch: String,
+    android_version: Option<String>,
+    source: String,
+    images: Vec<ImageCatalogEntry>,
+}
+
+/// One path segment, no traversal, no hidden entry. The id names a cache directory.
+fn valid_image_id(id: &str) -> bool {
+    !id.is_empty()
+        && id != "."
+        && id != ".."
+        && !id.starts_with('.')
+        && !id.contains('/')
+        && !id.contains('\\')
+}
+
+fn catalog_index_path(cache: &Path) -> PathBuf {
+    cache.join(".catalog.json")
+}
+
+fn read_catalog_index(
+    cache: &Path,
+    base: &str,
+    arch: &str,
+    android_version: Option<&str>,
+) -> Option<ImageCatalog> {
+    let text = std::fs::read_to_string(catalog_index_path(cache)).ok()?;
+    let mut index: CatalogIndex = serde_json::from_str(&text).ok()?;
+    if index.schema_version != CATALOG_INDEX_VERSION
+        || index.base != base
+        || index.arch != arch
+        || index.android_version.as_deref() != android_version
+    {
+        return None;
+    }
+    index.images.retain(|entry| valid_image_id(&entry.id));
+    for entry in &mut index.images {
+        entry.cached = cache.join(&entry.id).is_dir();
+    }
+    Some(ImageCatalog {
+        source: index.source,
+        from_cache: true,
+        images: index.images,
+    })
+}
+
+fn write_catalog_index(cache: &Path, index: &CatalogIndex) -> Result<(), RpcError> {
+    let text =
+        serde_json::to_vec(index).map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string()))?;
+    let path = catalog_index_path(cache);
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, text).map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string()))?;
+    std::fs::rename(&tmp, &path).map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string()))
+}
+
 /// Move a verified partial image set into the cache. The old set is removed only after the
 /// download and its hashes passed, so a failed run never destroys a good cached image.
 fn promote(partial: &Path, target: &Path) -> Result<(), RpcError> {
@@ -104,7 +194,7 @@ impl Server {
                 "image URL must be https:// or file://",
             ));
         }
-        let cache = self.home.join("cache/images");
+        let cache = image_cache_dir(&self.home);
         ensure_private_dir(&cache)
             .map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string()))?;
         let text = curl_text(&format!("{base}/image.toml"))?;
@@ -116,13 +206,7 @@ impl Server {
                 "unsupported image schema",
             ));
         }
-        if manifest.id.is_empty()
-            || manifest.id == "."
-            || manifest.id == ".."
-            || manifest.id.starts_with('.')
-            || manifest.id.contains('/')
-            || manifest.id.contains('\\')
-        {
+        if !valid_image_id(&manifest.id) {
             return Err(RpcError::new(ErrorKind::Precondition, "invalid image id"));
         }
         bdroid_core::ensure_disk_space(
@@ -132,7 +216,7 @@ impl Server {
         )
         .map_err(|e| RpcError::new(ErrorKind::Precondition, e.to_string()))?;
         // A stable partial directory survives an interrupted transfer; a re-run resumes it.
-        let partial = cache.join(".partial").join(&manifest.id);
+        let partial = partial_dir(&cache).join(&manifest.id);
         std::fs::create_dir_all(&partial)
             .map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string()))?;
         std::fs::write(partial.join("image.toml"), &text)
@@ -169,13 +253,17 @@ impl Server {
         &self,
         params: ImageCatalogParams,
     ) -> Result<ImageCatalog, RpcError> {
-        let arch = params.arch.unwrap_or_else(|| match std::env::consts::ARCH {
-            "x86_64" => "x86_64".to_owned(),
-            "aarch64" => "arm64".to_owned(),
-            "arm" => "arm".to_owned(),
-            other => other.to_owned(),
-        });
+        let arch = params.arch.unwrap_or_else(host_arch);
+        let android = params.android_version.clone();
         let base = download_base(params.base)?;
+        let cache = image_cache_dir(&self.home);
+        ensure_private_dir(&cache)
+            .map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string()))?;
+        if !params.refresh
+            && let Some(catalog) = read_catalog_index(&cache, &base, &arch, android.as_deref())
+        {
+            return Ok(catalog);
+        }
         let vendor_entry = latest_ota(
             &format!("{base}/vendor/waydroid_{arch}/MAINLINE.json"),
             None,
@@ -184,7 +272,7 @@ impl Server {
         for system_type in ["VANILLA", "GAPPS"] {
             let system_entry = latest_ota(
                 &format!("{base}/system/lineage/waydroid_{arch}/{system_type}.json"),
-                params.android_version.as_deref(),
+                android.as_deref(),
             )?;
             let id = official_id(&arch, system_type, "MAINLINE", &system_entry, &vendor_entry);
             images.push(ImageCatalogEntry {
@@ -195,11 +283,23 @@ impl Server {
                 variant: system_entry.romtype.clone(),
                 channel: "official".to_owned(),
                 size: system_entry.size + vendor_entry.size,
-                cached: self.home.join("cache/images").join(id).is_dir(),
+                cached: cache.join(&id).is_dir(),
             });
         }
+        let source = format!("{base} ({arch})");
+        let index = CatalogIndex {
+            schema_version: CATALOG_INDEX_VERSION,
+            base,
+            arch,
+            android_version: android,
+            source: source.clone(),
+            images: images.clone(),
+        };
+        // The index is an optimization: a read-only home still gets a catalog answer.
+        let _ = write_catalog_index(&cache, &index);
         Ok(ImageCatalog {
-            source: format!("{base} ({arch})"),
+            source,
+            from_cache: false,
             images,
         })
     }
@@ -208,14 +308,32 @@ impl Server {
         &self,
         params: ImageDownloadOfficialParams,
     ) -> Result<ImageDownloadResult, RpcError> {
-        let arch = params.arch.unwrap_or_else(|| match std::env::consts::ARCH {
-            "x86_64" => "x86_64".to_owned(),
-            "aarch64" => "arm64".to_owned(),
-            "arm" => "arm".to_owned(),
-            other => other.to_owned(),
-        });
-        let system_type = params.system_type.unwrap_or_else(|| "VANILLA".to_owned());
-        let vendor_type = params.vendor_type.unwrap_or_else(|| "MAINLINE".to_owned());
+        let (arch, system_type, vendor_type) = match params.id.as_deref() {
+            Some(id) => {
+                let (arch, system, vendor) = official_parts(id).ok_or_else(|| {
+                    RpcError::new(
+                        ErrorKind::InvalidParams,
+                        format!("image id {id} is not an official image id"),
+                    )
+                    .with_hint("run `bdroid image list --refresh` and copy an id from it")
+                })?;
+                if params.arch.as_deref().is_some_and(|wanted| wanted != arch) {
+                    return Err(RpcError::new(
+                        ErrorKind::InvalidParams,
+                        format!(
+                            "image {id} is for {arch}, not {}",
+                            params.arch.unwrap_or_default()
+                        ),
+                    ));
+                }
+                (arch.to_owned(), system.to_owned(), vendor.to_owned())
+            }
+            None => (
+                params.arch.unwrap_or_else(host_arch),
+                params.system_type.unwrap_or_else(|| "VANILLA".to_owned()),
+                params.vendor_type.unwrap_or_else(|| "MAINLINE".to_owned()),
+            ),
+        };
         let base = download_base(params.base)?;
         let system_entry = latest_ota(
             &format!("{base}/system/lineage/waydroid_{arch}/{system_type}.json"),
@@ -232,7 +350,16 @@ impl Server {
             &system_entry,
             &vendor_entry,
         );
-        let cache = self.home.join("cache/images");
+        if let Some(requested) = params.id.as_deref()
+            && requested != id
+        {
+            return Err(RpcError::new(
+                ErrorKind::NotFound,
+                format!("image {requested} is no longer in the current catalog"),
+            )
+            .with_hint("run `bdroid image list --refresh`; the upstream build changed"));
+        }
+        let cache = image_cache_dir(&self.home);
         ensure_private_dir(&cache)
             .map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string()))?;
         bdroid_core::ensure_disk_space(
@@ -243,7 +370,7 @@ impl Server {
         .map_err(|e| RpcError::new(ErrorKind::Precondition, e.to_string()))?;
         // A stable partial directory survives an interrupted transfer; completed images are
         // kept so a re-run only fetches what is still missing.
-        let partial = cache.join(".partial").join(&id);
+        let partial = partial_dir(&cache).join(&id);
         std::fs::create_dir_all(&partial)
             .map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string()))?;
         for (entry, name) in [(&system_entry, "system"), (&vendor_entry, "vendor")] {
@@ -340,37 +467,79 @@ impl Server {
     }
 
     pub(crate) fn images(&self) -> Result<ImageList, RpcError> {
-        let manifests = bdroid_core::list_image_manifests(&self.root_home().join("images"))
-            .map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string()))?;
-        let images = manifests
-            .into_iter()
-            .map(|(id, result)| match result {
-                Ok(manifest) => ImageInfo {
-                    id: manifest.id,
-                    android: manifest.android,
-                    variant: manifest.variant,
-                    channel: manifest.channel,
-                    system_sha256: manifest.system_sha256,
-                    vendor_sha256: manifest.vendor_sha256,
-                    system_size: manifest.system_size,
-                    vendor_size: manifest.vendor_size,
-                    broken: None,
-                },
-                Err(e) => ImageInfo {
-                    id,
-                    android: String::new(),
-                    variant: String::new(),
-                    channel: String::new(),
-                    system_sha256: String::new(),
-                    vendor_sha256: String::new(),
-                    system_size: 0,
-                    vendor_size: 0,
-                    broken: Some(e),
-                },
-            })
-            .collect();
-        Ok(ImageList { images })
+        let usage = image_usage(&instances_dir(self.root_home()));
+        image_list(&images_dir(self.root_home()), &usage)
     }
+
+    pub(crate) fn cached_images(&self) -> Result<ImageList, RpcError> {
+        let usage = image_usage(&instances_dir(self.root_home()));
+        image_list(&image_cache_dir(&self.home), &usage)
+    }
+}
+
+/// Image id → number of instances bound to it (system and vendor counted once each).
+fn image_usage(instances: &Path) -> std::collections::BTreeMap<String, usize> {
+    let mut usage = std::collections::BTreeMap::new();
+    let Ok(entries) = std::fs::read_dir(instances) else {
+        return usage;
+    };
+    let home = instances.parent().unwrap_or(instances);
+    for entry in entries.flatten() {
+        let Some(id) = entry.file_name().to_str().map(str::to_owned) else {
+            continue;
+        };
+        let Ok(record) = bdroid_core::load_instance(home, &id) else {
+            continue;
+        };
+        let mut bound: Vec<String> = [record.config.image_system, record.config.image_vendor]
+            .into_iter()
+            .flatten()
+            .collect();
+        bound.sort();
+        bound.dedup();
+        for id in bound {
+            *usage.entry(id).or_default() += 1;
+        }
+    }
+    usage
+}
+
+fn image_list(
+    dir: &Path,
+    usage: &std::collections::BTreeMap<String, usize>,
+) -> Result<ImageList, RpcError> {
+    let manifests = bdroid_core::list_image_manifests(dir)
+        .map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string()))?;
+    let images = manifests
+        .into_iter()
+        .map(|(id, result)| match result {
+            Ok(manifest) => ImageInfo {
+                instances: usage.get(&manifest.id).copied().unwrap_or_default(),
+                id: manifest.id,
+                android: manifest.android,
+                variant: manifest.variant,
+                channel: manifest.channel,
+                system_sha256: manifest.system_sha256,
+                vendor_sha256: manifest.vendor_sha256,
+                system_size: manifest.system_size,
+                vendor_size: manifest.vendor_size,
+                broken: None,
+            },
+            Err(e) => ImageInfo {
+                id,
+                android: String::new(),
+                variant: String::new(),
+                channel: String::new(),
+                system_sha256: String::new(),
+                vendor_sha256: String::new(),
+                system_size: 0,
+                vendor_size: 0,
+                instances: 0,
+                broken: Some(e),
+            },
+        })
+        .collect();
+    Ok(ImageList { images })
 }
 
 #[cfg(test)]

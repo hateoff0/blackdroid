@@ -18,6 +18,7 @@ mod config;
 mod deployment;
 mod error;
 mod firewall;
+pub mod gpu;
 mod guest_cfg;
 mod image;
 mod instance;
@@ -33,7 +34,7 @@ pub use config::{
 };
 pub use deployment::{
     DeploymentChange, STOCK_ROOT, ensure_base_deployment, ensure_base_deployment_from,
-    plan_base_deployment_from,
+    plan_base_deployment_from, vendor_image,
 };
 pub use error::CoreError;
 pub use firewall::{
@@ -41,7 +42,9 @@ pub use firewall::{
     INPUT_CHAIN, Plan, PlanError, firewall_plan, forward_rules, input_rules, load_firewall_status,
     mangle_rule, save_firewall_status,
 };
-pub use guest_cfg::{dbus_policy, set_cfg_value, update_cfg_properties, update_prop_file};
+pub use guest_cfg::{
+    dbus_policy, remove_cfg_value, set_cfg_value, update_cfg_properties, update_prop_file,
+};
 pub use image::{
     IMAGE_SCHEMA_VERSION, ImageManifest, ImageManifestResult, list_image_manifests,
     load_image_manifest,
@@ -51,9 +54,11 @@ pub use instance::{
     instance_bridge, list_instances, load_instance,
 };
 pub use paths::{
-    NVIDIA_GLIBC_SHIM, NVIDIA_GUEST, VENUS_SOCKET, ensure_disk_space, ensure_private_dir,
-    firewall_status_path, free_space, home, instance_dir, instance_file, instances_dir,
-    pointer_socket_path, runtime_dir, runtime_instance_dir, socket_path,
+    HOST_DRI, HOST_DRM, NATIVE_GL_FRONT, NVIDIA_GLIBC_SHIM, NVIDIA_GUEST, NVIDIA_VERSION,
+    ROOT_HOME, VENUS_SOCKET, cache_dir, ensure_disk_space, ensure_private_dir,
+    firewall_status_path, free_space, home, image_cache_dir, images_dir, instance_dir,
+    instance_file, instances_dir, partial_dir, pointer_socket_path, runtime_cache_dir, runtime_dir,
+    runtime_instance_dir, runtimes_dir, socket_path, translator_cache_dir,
 };
 pub use runtime::{
     RUNTIME_SCHEMA_VERSION, RuntimeManifest, RuntimeManifestResult, RuntimePatchSet, RuntimeWdn,

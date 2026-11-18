@@ -12,13 +12,19 @@ pub(crate) fn rows(config: &InstanceConfig) -> Vec<(&'static str, String)> {
     let gpu = config
         .waydroid
         .gpu_mode
-        .map(|mode| {
-            serde_json::to_value(mode)
-                .ok()
-                .and_then(|v| v.as_str().map(str::to_owned))
-                .unwrap_or_else(|| format!("{mode:?}").to_lowercase())
-        })
+        .map(|mode| mode.as_str().to_owned())
         .unwrap_or_else(|| "-".to_owned());
+    let native_gl = match config.waydroid.gpu_mode {
+        Some(mode) if mode.supports_native_gl() => {
+            if config.waydroid.native_gl == Some(true) {
+                "on"
+            } else {
+                "off"
+            }
+        }
+        Some(_) => "not available",
+        None => "-",
+    };
     let size = match (config.waydroid.width, config.waydroid.height) {
         (Some(w), Some(h)) => format!("{w}x{h}"),
         (Some(w), None) => format!("{w}x auto"),
@@ -42,6 +48,7 @@ pub(crate) fn rows(config: &InstanceConfig) -> Vec<(&'static str, String)> {
             ),
         ),
         ("gpu_mode", gpu),
+        ("native_gl", native_gl.to_owned()),
         (
             "adb",
             if config.adb.enabled {
@@ -138,6 +145,7 @@ mod tests {
             "runtime",
             "display",
             "gpu_mode",
+            "native_gl",
             "adb",
             "io_limit",
             "lcd_density",
@@ -150,5 +158,22 @@ mod tests {
         assert_eq!(adb.1, "enabled");
         let refresh = values.iter().find(|(key, _)| *key == "refresh").unwrap();
         assert_eq!(refresh.1, "auto");
+    }
+
+    #[test]
+    fn gpu_rows_name_the_renderer_and_its_gl_front() {
+        let mut config = bdroid_core::default_config(&InstanceName::new("gaming").unwrap());
+        config.waydroid.gpu_mode = Some(bdroid_proto::GpuMode::NvidiaProlapse);
+        config.waydroid.native_gl = Some(true);
+        let values = rows(&config);
+        let gpu = values.iter().find(|(key, _)| *key == "gpu_mode").unwrap();
+        assert_eq!(gpu.1, "nvidia-prolapse");
+        let native = values.iter().find(|(key, _)| *key == "native_gl").unwrap();
+        assert_eq!(native.1, "on");
+
+        config.waydroid.gpu_mode = Some(bdroid_proto::GpuMode::Venus);
+        let values = rows(&config);
+        let native = values.iter().find(|(key, _)| *key == "native_gl").unwrap();
+        assert_eq!(native.1, "not available");
     }
 }

@@ -14,7 +14,7 @@ use crate::paths::{instance_file, instances_dir};
 
 pub const INSTANCE_FILE: &str = "instance.toml";
 
-pub const SCHEMA_VERSION: u32 = 2;
+pub const SCHEMA_VERSION: u32 = bdroid_proto::INSTANCE_SCHEMA_VERSION;
 
 pub const MAX_NAME_LEN: usize = 32;
 
@@ -68,13 +68,31 @@ fn validate(config: &InstanceConfig, id: &str) -> Result<(), CoreError> {
 
 pub fn load_instance(home: &Path, id: &str) -> Result<InstanceRecord, CoreError> {
     let text = fs::read_to_string(instance_file(home, id))?;
-    let config: InstanceConfig =
+    let mut config: InstanceConfig =
         toml::from_str(&text).map_err(|e| CoreError::Toml(e.to_string()))?;
+    migrate_legacy_gpu(&text, &mut config);
     validate(&config, id)?;
     Ok(InstanceRecord {
         id: id.to_owned(),
         config,
     })
+}
+
+/// Schema 2 stored the renderer and its GL choice in one enum value. The current schema
+/// splits them, so `native` and `glibc_shim_native` must also turn `native_gl` on. The
+/// enum aliases already map the variant; this reads the raw value for the second bit.
+fn migrate_legacy_gpu(text: &str, config: &mut InstanceConfig) {
+    let Ok(value) = text.parse::<toml::Value>() else {
+        return;
+    };
+    let legacy = value
+        .get("waydroid")
+        .and_then(|waydroid| waydroid.get("gpu_mode"))
+        .and_then(toml::Value::as_str);
+    if matches!(legacy, Some("native" | "glibc_shim_native")) && config.waydroid.native_gl.is_none()
+    {
+        config.waydroid.native_gl = Some(true);
+    }
 }
 
 /// The LXC bridge an instance is configured to use.
@@ -121,6 +139,11 @@ pub fn list_instances(home: &Path) -> Result<InstanceList, CoreError> {
                 display_mode: record.config.display.mode,
                 adb_port: record.config.adb.port,
                 runtime_id: record.config.runtime_id,
+                image_system: record.config.image_system,
+                image_vendor: record.config.image_vendor,
+                translator: record.config.translator,
+                gpu_mode: record.config.waydroid.gpu_mode,
+                native_gl: record.config.waydroid.native_gl,
                 broken: None,
             }),
             Err(e) => instances.push(InstanceSummary {
@@ -130,6 +153,11 @@ pub fn list_instances(home: &Path) -> Result<InstanceList, CoreError> {
                 display_mode: DisplayMode::Shell,
                 adb_port: 0,
                 runtime_id: None,
+                image_system: None,
+                image_vendor: None,
+                translator: bdroid_proto::ArmTranslator::None,
+                gpu_mode: None,
+                native_gl: None,
                 broken: Some(e.to_string()),
             }),
         }
@@ -219,5 +247,50 @@ mod tests {
         let cfg = default_config(&InstanceName::new("gaming").unwrap());
         assert_eq!(cfg.display.scale, WindowScale::Stretch);
         assert_eq!(cfg.display.mode, DisplayMode::Shell);
+        assert_eq!(cfg.schema_version, SCHEMA_VERSION);
+        assert_eq!(cfg.waydroid.gpu_mode, None);
+        assert_eq!(cfg.waydroid.native_gl, None);
+    }
+
+    fn legacy_gpu_toml(gpu_mode: &str) -> String {
+        format!(
+            "schema_version = 2\n\
+             [instance]\nname = \"gaming\"\n\
+             [display]\nmode = \"shell\"\nscale = \"stretch\"\n\
+             [waydroid]\ngpu_mode = \"{gpu_mode}\"\n"
+        )
+    }
+
+    #[test]
+    fn legacy_gpu_names_migrate_on_load() {
+        let tmp = tempfile::tempdir().unwrap();
+        for (legacy, mode, native_gl) in [
+            ("angle", bdroid_proto::GpuMode::NvidiaProlapse, None),
+            ("native", bdroid_proto::GpuMode::NvidiaProlapse, Some(true)),
+            ("glibc_shim", bdroid_proto::GpuMode::GlibcShim, None),
+            (
+                "glibc_shim_native",
+                bdroid_proto::GpuMode::GlibcShim,
+                Some(true),
+            ),
+            ("venus", bdroid_proto::GpuMode::Venus, None),
+        ] {
+            write_instance(tmp.path(), "gaming", &legacy_gpu_toml(legacy));
+            let config = load_instance(tmp.path(), "gaming").unwrap().config;
+            assert_eq!(config.waydroid.gpu_mode, Some(mode), "{legacy}");
+            assert_eq!(config.waydroid.native_gl, native_gl, "{legacy}");
+        }
+    }
+
+    #[test]
+    fn current_gpu_names_load_without_the_legacy_bit() {
+        let tmp = tempfile::tempdir().unwrap();
+        write_instance(tmp.path(), "gaming", &legacy_gpu_toml("nvidia-prolapse"));
+        let config = load_instance(tmp.path(), "gaming").unwrap().config;
+        assert_eq!(
+            config.waydroid.gpu_mode,
+            Some(bdroid_proto::GpuMode::NvidiaProlapse)
+        );
+        assert_eq!(config.waydroid.native_gl, None);
     }
 }

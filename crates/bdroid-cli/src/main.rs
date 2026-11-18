@@ -15,36 +15,49 @@
 
 mod adb;
 mod admin;
+mod cache;
 mod config;
 mod doctor;
+mod gpu;
 mod images;
 mod instance;
 mod keymap;
+mod library;
 mod preflight;
 mod runtime;
 mod translator;
 
-use bdroid_proto::{ArmTranslator, DisplayMode, GpuMode, WaydroidOptions, WindowScale};
+use bdroid_proto::{
+    ArmTranslator, DisplayMode, GpuMode, TranslatorChoice, WaydroidOptions, WindowScale,
+};
 use clap::{Parser, Subcommand, ValueEnum};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use crate::adb::{adb_connect, adb_op, adb_package, adb_shell};
 use crate::admin::{admin_args, admin_operation};
+use crate::cache::{clean_cache, list_cache};
 use crate::config::{ConfigCommand, run as run_config};
 use crate::doctor::{daemon_status, doctor};
+use crate::gpu::run as gpu_report;
 use crate::images::{
-    ImageInstallOptions, download_official_image, install_image, list_image_catalog, use_image,
+    ImageDownloadOptions, ImageInstallOptions, ImageListOptions, download_image, install_image,
+    list_images, use_image,
 };
 use crate::instance::{
-    container_op, create_instance, delete_instance, list_instances, prepare_instance, session,
+    Bindings, CreateOptions, PrepareOptions, container_op, create_instance, delete_instance,
+    instance_info, list_instances, prepare_instance, session,
 };
 use crate::keymap::{KeymapCommand, run as run_keymap};
+use crate::library::library;
 use crate::preflight::run as preflight;
 use crate::runtime::{
-    ensure_not_default, list_runtimes, rollback_runtime, set_runtime_default, use_runtime,
+    RuntimeListOptions, download_runtime, ensure_not_default, install_runtime, list_runtimes,
+    rollback_runtime, set_runtime_default, use_runtime,
 };
-use crate::translator::{translator_install, translator_remove, translator_verify};
+use crate::translator::{
+    translator_download, translator_list, translator_remove, translator_use, translator_verify,
+};
 
 #[derive(Debug, Parser)]
 #[command(name = "bdroid", version, about = "blackdroid control CLI")]
@@ -101,6 +114,27 @@ enum CliCommand {
         /// Runtime bundle id; defaults to the user default, then rootd's bootstrap.
         #[arg(long)]
         runtime: Option<String>,
+        /// ARM translator: auto (host policy), none, libndk or libhoudini.
+        #[arg(long, value_enum, default_value_t = TranslatorChoiceArg::Auto)]
+        translator: TranslatorChoiceArg,
+        /// Image id to bind, or `auto` to follow the runtime manifest requirements.
+        #[arg(long, value_name = "ID|auto")]
+        image: Option<String>,
+        /// Vendor image id; defaults to the system image.
+        #[arg(long, value_name = "ID", requires = "image")]
+        image_vendor: Option<String>,
+        /// Print the resolved plan and stop before any change.
+        #[arg(long)]
+        dry_run: bool,
+        /// Skip the single confirmation before downloads and privileged installs.
+        #[arg(long)]
+        yes: bool,
+        /// Never touch the network; missing artifacts are an error.
+        #[arg(long)]
+        offline: bool,
+        /// OTA/catalog base for automatic acquisition: an https:// mirror or file:// tree.
+        #[arg(long, value_name = "URL")]
+        base_url: Option<String>,
         /// cgroup memory cap, MiB.
         #[arg(long)]
         memory_limit: Option<u32>,
@@ -134,10 +168,12 @@ enum CliCommand {
         /// Absolute custom userdata path.
         #[arg(long)]
         user_data: Option<String>,
-        /// Per-instance NVIDIA mode: angle (A), native (B), glibc-shim (E),
-        /// glibc-shim-native (F) or venus (G).
+        /// Renderer: auto, mesa, nvidia-prolapse, glibc-shim or venus.
         #[arg(long, value_enum)]
         gpu_mode: Option<GpuArg>,
+        /// Use the renderer's own GLES instead of ANGLE (nvidia-prolapse or glibc-shim only).
+        #[arg(long, requires = "gpu_mode")]
+        native_gl: bool,
         /// Do not start a host ADB server for this instance.
         #[arg(long)]
         no_adb: bool,
@@ -145,13 +181,24 @@ enum CliCommand {
     /// Re-run prepare for an existing instance (migration after a runtime/base update).
     Prepare {
         name: String,
-        #[arg(long, value_enum, default_value_t = ModeArg::Shell)]
-        mode: ModeArg,
-        #[arg(long, value_enum, default_value_t = ScaleArg::Stretch)]
-        scale: ScaleArg,
+        /// New display mode; omit to keep the current one.
+        #[arg(long, value_enum)]
+        mode: Option<ModeArg>,
+        /// New window scale; omit to keep the current one.
+        #[arg(long, value_enum)]
+        scale: Option<ScaleArg>,
         /// Runtime bundle id; defaults to the user default, then rootd's bootstrap.
         #[arg(long)]
         runtime: Option<String>,
+        /// Rebind the ARM translator; omit to keep the current one.
+        #[arg(long, value_enum)]
+        translator: Option<TranslatorChoiceArg>,
+        /// Rebind the system image id; omit to keep the current one.
+        #[arg(long, value_name = "ID")]
+        image: Option<String>,
+        /// Rebind the vendor image id; defaults to the system image.
+        #[arg(long, value_name = "ID", requires = "image")]
+        image_vendor: Option<String>,
         /// cgroup memory cap, MiB.
         #[arg(long)]
         memory_limit: Option<u32>,
@@ -185,10 +232,12 @@ enum CliCommand {
         /// Absolute custom userdata path.
         #[arg(long)]
         user_data: Option<String>,
-        /// Per-instance NVIDIA mode: angle (A), native (B), glibc-shim (E),
-        /// glibc-shim-native (F) or venus (G).
+        /// Renderer: auto, mesa, nvidia-prolapse, glibc-shim or venus.
         #[arg(long, value_enum)]
         gpu_mode: Option<GpuArg>,
+        /// Use the renderer's own GLES instead of ANGLE (nvidia-prolapse or glibc-shim only).
+        #[arg(long, requires = "gpu_mode")]
+        native_gl: bool,
         /// Do not start a host ADB server for this instance.
         #[arg(long)]
         no_adb: bool,
@@ -211,7 +260,7 @@ enum CliCommand {
         #[command(subcommand)]
         command: AdbCommand,
     },
-    /// ARM translator installation.
+    /// ARM translator cache, selection and verification.
     Translator {
         #[command(subcommand)]
         command: TranslatorCommand,
@@ -226,13 +275,28 @@ enum CliCommand {
         #[command(subcommand)]
         command: ImageCommand,
     },
+    /// Downloaded artifacts waiting to be installed or bound.
+    Cache {
+        #[command(subcommand)]
+        command: CacheCommand,
+    },
     /// Per-instance keyboard/mouse to touch profiles.
     Keymap {
         #[command(subcommand)]
         command: KeymapCommand,
     },
+    /// Every runtime, image and translator in one table.
+    Library,
+    /// Show the host GPU backends, their assets and the recommended renderer.
+    Gpu,
     /// List instances from the daemon registry.
-    Ls,
+    Ls {
+        /// Show runtime, image, translator, renderer and ADB bindings.
+        #[arg(long)]
+        wide: bool,
+    },
+    /// Show every binding of one instance.
+    Info { name: String },
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -247,28 +311,35 @@ enum ModeArg {
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
 enum GpuArg {
-    /// ANGLE on the NVK Vulkan HAL (mode A).
-    Angle,
-    /// The driver mode's own GLES, NVIDIA NVRM (mode B).
-    Native,
-    /// Host glibc shim, ANGLE over the host Vulkan driver (mode E).
+    /// Pick from the host renderer: NVIDIA gets nvidia-prolapse, everyone else mesa.
+    Auto,
+    /// Stock Waydroid renderer on the host render node (AMD/Intel).
+    Mesa,
+    /// NVIDIA: our vendor image, ANGLE over the Rust RM.
+    NvidiaProlapse,
+    /// NVIDIA: the host glibc shim over the installed driver.
     GlibcShim,
-    /// Host glibc shim with its native GL front (mode F).
-    GlibcShimNative,
-    /// Venus guest Mesa over the host render server (mode G).
+    /// Venus guest Mesa over the host render server.
     Venus,
 }
 
-impl From<GpuArg> for GpuMode {
-    fn from(value: GpuArg) -> Self {
-        match value {
-            GpuArg::Angle => Self::Angle,
-            GpuArg::Native => Self::Native,
-            GpuArg::GlibcShim => Self::GlibcShim,
-            GpuArg::GlibcShimNative => Self::GlibcShimNative,
-            GpuArg::Venus => Self::Venus,
+impl GpuArg {
+    /// `auto` is resolved once, here, and the concrete renderer is what gets stored.
+    fn resolve(self) -> Result<GpuMode, String> {
+        match self {
+            Self::Auto => crate::gpu::default_mode(),
+            Self::Mesa => Ok(GpuMode::Mesa),
+            Self::NvidiaProlapse => Ok(GpuMode::NvidiaProlapse),
+            Self::GlibcShim => Ok(GpuMode::GlibcShim),
+            Self::Venus => Ok(GpuMode::Venus),
         }
     }
+}
+
+fn resolve_gpu_mode(arg: Option<GpuArg>) -> Result<Option<GpuMode>, std::io::Error> {
+    arg.map(GpuArg::resolve)
+        .transpose()
+        .map_err(std::io::Error::other)
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -326,11 +397,20 @@ enum AdbCommand {
 
 #[derive(Debug, Subcommand)]
 enum TranslatorCommand {
-    Install {
-        name: String,
-        #[arg(long, value_enum, default_value_t = TranslatorArg::Libndk)]
+    /// List known translators, their cache state and the instances using them.
+    List,
+    /// Download and verify a translator into the local cache; no instance changes.
+    Download {
+        #[arg(value_enum)]
         translator: TranslatorArg,
-        /// Local extracted translator payload under ~/.local/share/bdroid/translators.
+    },
+    /// Apply a cached translator to an instance; `auto` resolves once on the host.
+    #[command(alias = "install")]
+    Use {
+        name: String,
+        #[arg(value_enum)]
+        translator: TranslatorChoiceArg,
+        /// Local extracted translator payload under ~/.local/share/bdroid/cache/translators.
         #[arg(long)]
         source: Option<PathBuf>,
     },
@@ -357,11 +437,34 @@ impl From<TranslatorArg> for ArmTranslator {
     }
 }
 
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum TranslatorChoiceArg {
+    /// Intel x86_64 uses libhoudini, other x86_64 hosts use libndk, ARM needs none.
+    Auto,
+    None,
+    Libndk,
+    Libhoudini,
+}
+
+impl From<TranslatorChoiceArg> for TranslatorChoice {
+    fn from(value: TranslatorChoiceArg) -> Self {
+        match value {
+            TranslatorChoiceArg::Auto => Self::Auto,
+            TranslatorChoiceArg::None => Self::None,
+            TranslatorChoiceArg::Libndk => Self::Libndk,
+            TranslatorChoiceArg::Libhoudini => Self::Libhoudini,
+        }
+    }
+}
+
 #[derive(Debug, Subcommand)]
 enum ImageCommand {
     List {
-        #[arg(long, help = "Show only installed images")]
+        #[arg(long, help = "Show only installed images; no network")]
         installed: bool,
+        /// Re-read the OTA metadata instead of using the cached catalog.
+        #[arg(long)]
+        refresh: bool,
         #[arg(long)]
         android_version: Option<String>,
         #[arg(long)]
@@ -372,9 +475,18 @@ enum ImageCommand {
         #[arg(long, value_name = "URL")]
         base_url: Option<String>,
     },
+    /// Download an image into the local cache; does not install it.
     Download {
-        #[arg(long, default_value = "13")]
-        android_version: String,
+        /// Catalog id from `bdroid image list`.
+        id: Option<String>,
+        /// Download a bundle from a URL into the local cache.
+        #[arg(long, value_name = "URL")]
+        url: Option<String>,
+        /// Resolve the latest official images by type instead of id.
+        #[arg(long)]
+        official: bool,
+        #[arg(long)]
+        android_version: Option<String>,
         #[arg(long, default_value = "vanilla")]
         variant: String,
         #[arg(long, default_value = "MAINLINE")]
@@ -385,17 +497,21 @@ enum ImageCommand {
         #[arg(long, value_name = "URL")]
         base_url: Option<String>,
     },
+    /// Install a cached id or a local bundle directory into /var/lib/bdroid.
     Install {
-        bundle: Option<PathBuf>,
-        #[arg(long)]
+        /// Cached image id (see `bdroid image list`) or a bundle directory.
+        target: Option<String>,
+        #[arg(long, value_name = "URL")]
         url: Option<String>,
-        /// Download the latest official Waydroid system and vendor images.
+        /// Download the latest official images, then install them.
         #[arg(long)]
         official: bool,
-        #[arg(long, default_value = "VANILLA")]
-        system_type: String,
+        #[arg(long)]
+        android_version: Option<String>,
+        #[arg(long, default_value = "vanilla")]
+        variant: String,
         #[arg(long, default_value = "MAINLINE")]
-        vendor_type: String,
+        vendor: String,
         #[arg(long)]
         arch: Option<String>,
         /// OTA base: an https:// mirror or a local file:// tree.
@@ -414,10 +530,50 @@ enum ImageCommand {
 }
 
 #[derive(Debug, Subcommand)]
-enum RuntimeCommand {
+enum CacheCommand {
+    /// List downloaded runtimes, images and translators (local only).
     List,
+    /// Remove interrupted transfers, or complete payloads with --all.
+    Clean {
+        /// Restrict to one artifact kind.
+        #[arg(long, value_parser = ["image", "runtime", "translator"])]
+        kind: Option<String>,
+        /// Remove one cached id.
+        #[arg(long)]
+        id: Option<String>,
+        /// Remove complete payloads too; without it only partial transfers go.
+        #[arg(long)]
+        all: bool,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum RuntimeCommand {
+    /// Installed and downloaded runtimes, plus the static catalog when configured.
+    List {
+        /// Ignore the cached catalog index and fetch runtimes.toml again.
+        #[arg(long)]
+        refresh: bool,
+        /// Show only catalog entries.
+        #[arg(long, conflicts_with = "installed")]
+        available: bool,
+        /// Show only runtimes present on this host (no catalog, no network).
+        #[arg(long, conflicts_with = "refresh")]
+        installed: bool,
+        /// Release base: an https:// mirror or a local file:// tree.
+        #[arg(long, value_name = "URL")]
+        base_url: Option<String>,
+    },
+    /// Fetch a catalog runtime into the user cache; does not install it.
+    Download {
+        id: String,
+        #[arg(long, value_name = "URL")]
+        base_url: Option<String>,
+    },
+    /// Install a downloaded id or a local bundle directory.
     Install {
-        bundle: PathBuf,
+        /// Cached runtime id (see `bdroid runtime list`) or a bundle directory.
+        target: String,
     },
     Remove {
         id: String,
@@ -497,6 +653,13 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
             mode,
             scale,
             runtime,
+            translator,
+            image,
+            image_vendor,
+            dry_run,
+            yes,
+            offline,
+            base_url,
             memory_limit,
             memory_high,
             cpu_limit,
@@ -509,35 +672,54 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
             data_size,
             user_data,
             gpu_mode,
+            native_gl,
             no_adb,
-        } => create_instance(
-            &socket,
-            &name,
-            mode.into(),
-            scale.into(),
-            runtime.as_deref(),
-            &WaydroidOptions {
-                memory_limit_mib: memory_limit,
-                memory_high_mib: memory_high,
-                cpu_limit,
-                pids_limit,
-                io_limit_mib: io_limit,
-                width,
-                height,
-                lcd_density: density,
-                refresh_hz: refresh,
-                data_size_mib: data_size,
-                user_data,
-                gpu_mode: gpu_mode.map(Into::into),
-                adb: no_adb.then_some(false),
-            },
-            cli.json,
-        ),
+        } => {
+            let gpu_mode = resolve_gpu_mode(gpu_mode)?;
+            create_instance(
+                &socket,
+                CreateOptions {
+                    name: &name,
+                    mode: mode.into(),
+                    scale: scale.into(),
+                    bindings: Bindings {
+                        runtime,
+                        translator: Some(translator.into()),
+                        image,
+                        image_vendor,
+                    },
+                    waydroid: &WaydroidOptions {
+                        memory_limit_mib: memory_limit,
+                        memory_high_mib: memory_high,
+                        cpu_limit,
+                        pids_limit,
+                        io_limit_mib: io_limit,
+                        width,
+                        height,
+                        lcd_density: density,
+                        refresh_hz: refresh,
+                        data_size_mib: data_size,
+                        user_data,
+                        gpu_mode,
+                        native_gl: native_gl.then_some(true),
+                        adb: no_adb.then_some(false),
+                    },
+                    dry_run,
+                    yes,
+                    offline,
+                    base_url,
+                },
+                cli.json,
+            )
+        }
         CliCommand::Prepare {
             name,
             mode,
             scale,
             runtime,
+            translator,
+            image,
+            image_vendor,
             memory_limit,
             memory_high,
             cpu_limit,
@@ -550,30 +732,42 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
             data_size,
             user_data,
             gpu_mode,
+            native_gl,
             no_adb,
-        } => prepare_instance(
-            &socket,
-            &name,
-            mode.into(),
-            scale.into(),
-            runtime.as_deref(),
-            &WaydroidOptions {
-                memory_limit_mib: memory_limit,
-                memory_high_mib: memory_high,
-                cpu_limit,
-                pids_limit,
-                io_limit_mib: io_limit,
-                width,
-                height,
-                lcd_density: density,
-                refresh_hz: refresh,
-                data_size_mib: data_size,
-                user_data,
-                gpu_mode: gpu_mode.map(Into::into),
-                adb: no_adb.then_some(false),
-            },
-            cli.json,
-        ),
+        } => {
+            let gpu_mode = resolve_gpu_mode(gpu_mode)?;
+            prepare_instance(
+                &socket,
+                PrepareOptions {
+                    name: &name,
+                    mode: mode.map(Into::into),
+                    scale: scale.map(Into::into),
+                    bindings: Bindings {
+                        runtime,
+                        translator: translator.map(Into::into),
+                        image,
+                        image_vendor,
+                    },
+                    waydroid: &WaydroidOptions {
+                        memory_limit_mib: memory_limit,
+                        memory_high_mib: memory_high,
+                        cpu_limit,
+                        pids_limit,
+                        io_limit_mib: io_limit,
+                        width,
+                        height,
+                        lcd_density: density,
+                        refresh_hz: refresh,
+                        data_size_mib: data_size,
+                        user_data,
+                        gpu_mode,
+                        native_gl: native_gl.then_some(true),
+                        adb: no_adb.then_some(false),
+                    },
+                },
+                cli.json,
+            )
+        }
         CliCommand::Config { command } => run_config(command, cli.json),
         CliCommand::Delete { name, force } => delete_instance(&socket, &name, force, cli.json),
         CliCommand::Start { name } => container_op(&socket, &name, true, cli.json),
@@ -598,13 +792,19 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
             command: AdbCommand::Shell { name, args },
         } => adb_shell(&socket, &name, args),
         CliCommand::Translator {
+            command: TranslatorCommand::List,
+        } => translator_list(&socket, cli.json),
+        CliCommand::Translator {
+            command: TranslatorCommand::Download { translator },
+        } => translator_download(&socket, translator.into(), cli.json),
+        CliCommand::Translator {
             command:
-                TranslatorCommand::Install {
+                TranslatorCommand::Use {
                     name,
                     translator,
                     source,
                 },
-        } => translator_install(&socket, &name, translator.into(), source, cli.json),
+        } => translator_use(&socket, &name, translator.into(), source, cli.json),
         CliCommand::Translator {
             command: TranslatorCommand::Remove { name },
         } => translator_remove(&socket, &name, cli.json),
@@ -612,11 +812,29 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
             command: TranslatorCommand::Verify { name },
         } => translator_verify(&socket, &name),
         CliCommand::Runtime {
-            command: RuntimeCommand::List,
-        } => list_runtimes(&socket, cli.json),
+            command:
+                RuntimeCommand::List {
+                    refresh,
+                    available,
+                    installed,
+                    base_url,
+                },
+        } => list_runtimes(
+            &socket,
+            RuntimeListOptions {
+                refresh,
+                available,
+                installed,
+                base_url,
+            },
+            cli.json,
+        ),
         CliCommand::Runtime {
-            command: RuntimeCommand::Install { bundle },
-        } => admin_operation("runtime.install", &bundle.display().to_string()),
+            command: RuntimeCommand::Download { id, base_url },
+        } => download_runtime(&socket, &id, base_url, cli.json),
+        CliCommand::Runtime {
+            command: RuntimeCommand::Install { target },
+        } => install_runtime(&target),
         CliCommand::Runtime {
             command: RuntimeCommand::Remove { id },
         } => {
@@ -637,57 +855,71 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
             command:
                 ImageCommand::List {
                     installed,
+                    refresh,
                     android_version,
                     variant,
                     arch,
                     base_url,
                 },
-        } => list_image_catalog(
+        } => list_images(
             &socket,
-            installed,
-            android_version,
-            variant,
-            arch,
-            base_url,
+            ImageListOptions {
+                installed,
+                refresh,
+                android_version,
+                variant,
+                arch,
+                base_url,
+            },
             cli.json,
         ),
         CliCommand::Image {
             command:
                 ImageCommand::Download {
+                    id,
+                    url,
+                    official,
                     android_version,
                     variant,
                     vendor,
                     arch,
                     base_url,
                 },
-        } => download_official_image(
+        } => download_image(
             &socket,
-            &android_version,
-            &variant,
-            &vendor,
-            arch,
-            base_url,
+            ImageDownloadOptions {
+                id,
+                url,
+                official,
+                android_version,
+                variant,
+                vendor,
+                arch,
+                base_url,
+            },
             cli.json,
         ),
         CliCommand::Image {
             command:
                 ImageCommand::Install {
-                    bundle,
+                    target,
                     url,
                     official,
-                    system_type,
-                    vendor_type,
+                    android_version,
+                    variant,
+                    vendor,
                     arch,
                     base_url,
                 },
         } => install_image(
             &socket,
             ImageInstallOptions {
-                bundle,
+                target,
                 url,
                 official,
-                system_type,
-                vendor_type,
+                android_version,
+                variant,
+                vendor,
                 arch,
                 base_url,
             },
@@ -704,8 +936,17 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
                     vendor,
                 },
         } => use_image(&socket, &name, &system, vendor, cli.json),
+        CliCommand::Cache {
+            command: CacheCommand::List,
+        } => list_cache(&socket, cli.json),
+        CliCommand::Cache {
+            command: CacheCommand::Clean { kind, id, all },
+        } => clean_cache(&socket, kind.as_deref(), id, all, cli.json),
         CliCommand::Keymap { command } => run_keymap(command, cli.json),
-        CliCommand::Ls => list_instances(&socket, cli.json),
+        CliCommand::Library => library(&socket, cli.json),
+        CliCommand::Gpu => gpu_report(cli.json),
+        CliCommand::Ls { wide } => list_instances(&socket, wide, cli.json),
+        CliCommand::Info { name } => instance_info(&socket, &name, cli.json),
     }
 }
 
@@ -750,11 +991,201 @@ mod tests {
     fn parser_accepts_a_global_socket() {
         let cli = Cli::try_parse_from(["bdroid", "--socket", "/tmp/x", "ls"]).unwrap();
         assert_eq!(cli.socket, Some(PathBuf::from("/tmp/x")));
-        assert!(matches!(cli.command, CliCommand::Ls));
+        assert!(matches!(cli.command, CliCommand::Ls { wide: false }));
+    }
+
+    #[test]
+    fn parser_accepts_wide_listing_and_instance_info() {
+        assert!(matches!(
+            Cli::try_parse_from(["bdroid", "ls", "--wide"])
+                .unwrap()
+                .command,
+            CliCommand::Ls { wide: true }
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["bdroid", "info", "gaming"])
+                .unwrap()
+                .command,
+            CliCommand::Info { .. }
+        ));
+    }
+
+    #[test]
+    fn parser_accepts_create_acquisition_flags() {
+        match Cli::try_parse_from([
+            "bdroid",
+            "create",
+            "gaming",
+            "--image",
+            "auto",
+            "--translator",
+            "auto",
+            "--dry-run",
+            "--offline",
+        ])
+        .unwrap()
+        .command
+        {
+            CliCommand::Create {
+                image,
+                dry_run,
+                offline,
+                ..
+            } => {
+                assert_eq!(image.as_deref(), Some("auto"));
+                assert!(dry_run);
+                assert!(offline);
+            }
+            _ => panic!("expected create"),
+        }
+    }
+
+    #[test]
+    fn parser_accepts_cache_commands() {
+        assert!(matches!(
+            Cli::try_parse_from(["bdroid", "cache", "list"])
+                .unwrap()
+                .command,
+            CliCommand::Cache {
+                command: CacheCommand::List
+            }
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["bdroid", "cache", "clean", "--kind", "image", "--all"])
+                .unwrap()
+                .command,
+            CliCommand::Cache {
+                command: CacheCommand::Clean { all: true, .. }
+            }
+        ));
     }
 
     #[test]
     fn parser_rejects_unknown_commands() {
         assert!(Cli::try_parse_from(["bdroid", "frobnicate"]).is_err());
+    }
+
+    #[test]
+    fn parser_accepts_renderer_names_and_native_gl() {
+        let cli = Cli::try_parse_from([
+            "bdroid",
+            "create",
+            "gaming",
+            "--gpu-mode",
+            "nvidia-prolapse",
+            "--native-gl",
+        ])
+        .unwrap();
+        match cli.command {
+            CliCommand::Create {
+                gpu_mode,
+                native_gl,
+                ..
+            } => {
+                assert!(matches!(gpu_mode, Some(GpuArg::NvidiaProlapse)));
+                assert!(native_gl);
+            }
+            _ => panic!("expected create"),
+        }
+        let cli =
+            Cli::try_parse_from(["bdroid", "create", "gaming", "--gpu-mode", "auto"]).unwrap();
+        match cli.command {
+            CliCommand::Create { gpu_mode, .. } => {
+                assert!(matches!(gpu_mode, Some(GpuArg::Auto)));
+            }
+            _ => panic!("expected create"),
+        }
+    }
+
+    #[test]
+    fn parser_rejects_retired_mode_letters() {
+        assert!(
+            Cli::try_parse_from(["bdroid", "create", "gaming", "--gpu-mode", "angle"]).is_err()
+        );
+        assert!(Cli::try_parse_from(["bdroid", "create", "gaming", "--native-gl"]).is_err());
+    }
+
+    #[test]
+    fn parser_accepts_gpu_report() {
+        assert!(matches!(
+            Cli::try_parse_from(["bdroid", "gpu"]).unwrap().command,
+            CliCommand::Gpu
+        ));
+    }
+
+    #[test]
+    fn parser_splits_image_download_from_install() {
+        match Cli::try_parse_from(["bdroid", "image", "download", "official-a13"])
+            .unwrap()
+            .command
+        {
+            CliCommand::Image {
+                command:
+                    ImageCommand::Download {
+                        id, url, official, ..
+                    },
+            } => {
+                assert_eq!(id.as_deref(), Some("official-a13"));
+                assert!(url.is_none());
+                assert!(!official);
+            }
+            _ => panic!("expected image download"),
+        }
+        match Cli::try_parse_from(["bdroid", "image", "install", "official-a13"])
+            .unwrap()
+            .command
+        {
+            CliCommand::Image {
+                command: ImageCommand::Install { target, url, .. },
+            } => {
+                assert_eq!(target.as_deref(), Some("official-a13"));
+                assert!(url.is_none());
+            }
+            _ => panic!("expected image install"),
+        }
+        match Cli::try_parse_from(["bdroid", "image", "list", "--refresh"])
+            .unwrap()
+            .command
+        {
+            CliCommand::Image {
+                command: ImageCommand::List { refresh, .. },
+            } => assert!(refresh),
+            _ => panic!("expected image list"),
+        }
+    }
+
+    #[test]
+    fn parser_names_translator_cache_and_instance_commands() {
+        assert!(matches!(
+            Cli::try_parse_from(["bdroid", "translator", "list"])
+                .unwrap()
+                .command,
+            CliCommand::Translator {
+                command: TranslatorCommand::List
+            }
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["bdroid", "translator", "download", "libndk"])
+                .unwrap()
+                .command,
+            CliCommand::Translator {
+                command: TranslatorCommand::Download {
+                    translator: TranslatorArg::Libndk
+                }
+            }
+        ));
+        for command in ["use", "install"] {
+            assert!(matches!(
+                Cli::try_parse_from(["bdroid", "translator", command, "gaming", "auto"])
+                    .unwrap()
+                    .command,
+                CliCommand::Translator {
+                    command: TranslatorCommand::Use {
+                        translator: TranslatorChoiceArg::Auto,
+                        ..
+                    }
+                }
+            ));
+        }
     }
 }

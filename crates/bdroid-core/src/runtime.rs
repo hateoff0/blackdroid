@@ -97,9 +97,13 @@ pub fn validate_runtime_manifest(
                     "stock runtime must not carry WDN".to_owned(),
                 ));
             }
-            if !manifest.modes.iter().all(|mode| mode == "M") {
+            if !manifest
+                .modes
+                .iter()
+                .all(|mode| matches!(mode.as_str(), "M" | "mesa"))
+            {
                 return Err(CoreError::Config(
-                    "stock runtime only supports Mesa mode M".to_owned(),
+                    "stock runtime only supports Mesa".to_owned(),
                 ));
             }
         }

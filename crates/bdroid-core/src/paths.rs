@@ -44,6 +44,37 @@ pub fn instances_dir(home: &Path) -> PathBuf {
     home.join("instances")
 }
 
+/// Root-owned stores holding installed bundles.
+pub fn runtimes_dir(home: &Path) -> PathBuf {
+    home.join("runtimes")
+}
+
+pub fn images_dir(home: &Path) -> PathBuf {
+    home.join("images")
+}
+
+/// Unprivileged artifacts downloaded by the daemon, one directory per kind.
+pub fn cache_dir(home: &Path) -> PathBuf {
+    home.join("cache")
+}
+
+pub fn image_cache_dir(home: &Path) -> PathBuf {
+    cache_dir(home).join("images")
+}
+
+pub fn runtime_cache_dir(home: &Path) -> PathBuf {
+    cache_dir(home).join("runtimes")
+}
+
+pub fn translator_cache_dir(home: &Path) -> PathBuf {
+    cache_dir(home).join("translators")
+}
+
+/// Interrupted transfers live under each cache root and are safe to resume or delete.
+pub fn partial_dir(cache: &Path) -> PathBuf {
+    cache.join(".partial")
+}
+
 /// Root-owned runtime state for a named instance (`$WAYDROID_ROOT/<name>`: cfg, lxc,
 /// rootfs, logs). Product metadata (`instance.toml`) stays under `instances_dir`.
 pub fn runtime_instance_dir(home: &Path, id: &str) -> PathBuf {
@@ -58,6 +89,14 @@ pub fn instance_file(home: &Path, id: &str) -> PathBuf {
     instance_dir(home, id).join(INSTANCE_FILE)
 }
 
+/// Root-owned product store: installed runtimes/images and the per-instance roots.
+pub const ROOT_HOME: &str = "/var/lib/bdroid";
+
+/// Host GPU inventory read by `doctor`, `preflight` and `gpu` without root.
+pub const HOST_DRI: &str = "/dev/dri";
+pub const HOST_DRM: &str = "/sys/class/drm";
+pub const NVIDIA_VERSION: &str = "/proc/driver/nvidia/version";
+
 /// Rootd publishes the installed per-bridge rules next to its socket so unprivileged
 /// `doctor` can read them without netfilter access.
 pub fn firewall_status_path(run_dir: &Path) -> PathBuf {
@@ -68,6 +107,13 @@ pub fn firewall_status_path(run_dir: &Path) -> PathBuf {
 /// waydroid-nvidia guest payload (`nv/guest`).
 pub const NVIDIA_GLIBC_SHIM: &str = "nvidia-glibc-shim";
 pub const NVIDIA_GUEST: &str = "nv";
+/// Relative native-GL front files under the glibc-shim root, for both ABIs.
+pub const NATIVE_GL_FRONT: [&str; 4] = [
+    "vendor/lib/egl/libEGL_nvnative.so",
+    "vendor/lib/egl/libGLESv2_nvnative.so",
+    "vendor/lib64/egl/libEGL_nvnative.so",
+    "vendor/lib64/egl/libGLESv2_nvnative.so",
+];
 /// The host Venus render server socket (fixed by waydroid-nvidia).
 pub const VENUS_SOCKET: &str = "/run/waydroid-venus/venus.sock";
 

@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Instance registry queries, prepare/start and container operations.
 
-use bdroid_core::{InstanceName, ensure_private_dir, list_instances, load_instance};
+use bdroid_core::{
+    InstanceName, ensure_private_dir, list_instances, load_instance, runtime_cache_dir,
+    runtimes_dir,
+};
 use bdroid_proto::{
     DisplayMode, ErrorKind, InstanceList, InstanceOpResult, InstanceState, InstanceStatus,
     PrepareInstanceParams, PrepareInstanceResult, RpcError, RuntimeList, RuntimeSection,
@@ -29,12 +32,61 @@ fn profile_uses_mouse(path: &Path) -> bool {
     bdroid_core::keymap::KeymapProfile::load(path).is_ok_and(|profile| profile.uses_mouse_fps())
 }
 
+fn pick_image(
+    alternatives: &str,
+    installed: &bdroid_proto::ImageList,
+    cached: &bdroid_proto::ImageList,
+) -> Option<String> {
+    let ids: Vec<&str> = alternatives
+        .split('|')
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .collect();
+    ids.iter()
+        .find(|id| image_ready(installed, id))
+        .or_else(|| ids.iter().find(|id| image_ready(cached, id)))
+        .or_else(|| ids.first())
+        .map(|id| (*id).to_owned())
+}
+
+fn image_ready(list: &bdroid_proto::ImageList, id: &str) -> bool {
+    list.images
+        .iter()
+        .any(|image| image.id == id && image.broken.is_none())
+}
+
+fn image_bytes(list: &bdroid_proto::ImageList, id: &str) -> u64 {
+    list.images
+        .iter()
+        .find(|image| image.id == id)
+        .map(|image| image.system_size.saturating_add(image.vendor_size))
+        .unwrap_or(0)
+}
+
+fn resolve_translator(
+    choice: Option<bdroid_proto::TranslatorChoice>,
+) -> Option<bdroid_proto::ArmTranslator> {
+    use bdroid_proto::{ArmTranslator, TranslatorChoice};
+    match choice? {
+        TranslatorChoice::Auto => Some(crate::translator::auto_translator().0),
+        TranslatorChoice::None => Some(ArmTranslator::None),
+        TranslatorChoice::Libndk => Some(ArmTranslator::Libndk),
+        TranslatorChoice::Libhoudini => Some(ArmTranslator::Libhoudini),
+    }
+}
+
 fn default_from_list(list: &RuntimeList, id: &str) -> Result<Option<String>, RpcError> {
     match list.runtimes.iter().find(|runtime| runtime.id == id) {
         None => Err(RpcError::new(
             ErrorKind::Precondition,
             format!(
                 "default runtime {id} is not installed; set another with `bdroid runtime default <id>`"
+            ),
+        )),
+        Some(runtime) if !runtime.installed => Err(RpcError::new(
+            ErrorKind::Precondition,
+            format!(
+                "default runtime {id} is only downloaded; run `bdroid runtime install {id}` first"
             ),
         )),
         Some(runtime) => match &runtime.broken {
@@ -61,18 +113,259 @@ impl Server {
     pub(crate) fn prepare_instance(
         &self,
         params: PrepareInstanceParams,
+        create: bool,
     ) -> Result<PrepareInstanceResult, RpcError> {
-        let runtime_id = self.resolve_runtime_id(params.runtime_id)?;
+        let runtime_id = self.resolve_runtime_id(params.runtime_id.clone())?;
+        let translator = resolve_translator(params.translator);
+        // A missing payload fails before any root work; `create` is then a no-op.
+        if let Some(translator) = translator
+            && translator != bdroid_proto::ArmTranslator::None
+        {
+            self.ensure_translator(translator)?;
+        }
+        self.check_image_installed(
+            params.image_system.as_deref(),
+            params.image_vendor.as_deref(),
+        )?;
         let mut client = self.rootd()?;
-        client
-            .prepare_instance(
-                &params.name,
-                params.mode,
-                params.scale,
-                runtime_id.as_deref(),
-                &params.waydroid,
-            )
-            .map_err(|e| RpcError::new(ErrorKind::RootdUnavailable, e.to_string()))
+        let result = client
+            .prepare_instance(PrepareInstanceParams {
+                name: params.name.clone(),
+                mode: params.mode,
+                scale: params.scale,
+                runtime_id,
+                // Bindings are applied by the daemon after `upgrade -o`, through the
+                // dedicated `image.use` and `translator.apply` rootd calls.
+                translator: None,
+                image_system: None,
+                image_vendor: None,
+                waydroid: params.waydroid.clone(),
+            })
+            .map_err(|e| RpcError::new(ErrorKind::RootdUnavailable, e.to_string()))?;
+        let bindings = self.apply_bindings(&result.id, &params, translator);
+        if let Err(error) = bindings {
+            // A half-created instance is worse than no instance: remove it before returning.
+            if create {
+                let _ = client.delete_instance(&result.id, true);
+            }
+            return Err(error);
+        }
+        Ok(result)
+    }
+
+    /// Resolve runtime, image and translator without touching root or the network. The CLI
+    /// prints this for `--dry-run` and uses it to decide what to fetch and install first.
+    pub(crate) fn plan_instance(
+        &self,
+        params: bdroid_proto::InstancePlanParams,
+    ) -> Result<bdroid_proto::InstancePlan, RpcError> {
+        use bdroid_proto::{ArmTranslator, InstancePlan, PlanItem, TranslatorChoice};
+        let runtime_id = self.resolve_runtime_id(params.runtime_id.clone())?;
+        let runtimes = self.runtimes()?;
+        let mut downloads = Vec::new();
+        let mut installs = Vec::new();
+        let mut errors = Vec::new();
+
+        let runtime_note = match runtime_id.as_deref() {
+            Some(id) => match runtimes.runtimes.iter().find(|runtime| runtime.id == id) {
+                Some(runtime) if runtime.broken.is_some() => {
+                    let broken = runtime.broken.clone().unwrap_or_default();
+                    errors.push(format!("runtime {id} is broken: {broken}"));
+                    format!("{id} (broken)")
+                }
+                Some(runtime) if runtime.installed => format!("{id} (installed)"),
+                Some(runtime) if runtime.cached => {
+                    installs.push(PlanItem {
+                        kind: "runtime".to_owned(),
+                        id: id.to_owned(),
+                        bytes: runtime.size,
+                    });
+                    format!("{id} (cached) -> install")
+                }
+                Some(_) => {
+                    errors.push(format!(
+                        "runtime {id} is neither installed nor cached; run `bdroid runtime download {id}`"
+                    ));
+                    format!("{id} (missing)")
+                }
+                None => {
+                    errors.push(format!(
+                        "runtime {id} is not available; run `bdroid runtime list`"
+                    ));
+                    format!("{id} (missing)")
+                }
+            },
+            None => "rootd bootstrap runtime".to_owned(),
+        };
+
+        let installed = self.images()?;
+        let cached = self.cached_images()?;
+        let requirements = runtime_id
+            .as_deref()
+            .and_then(|id| self.runtime_manifest(id))
+            .map(|manifest| manifest.images);
+        let explicit = params
+            .image_system
+            .as_deref()
+            .filter(|value| *value != "auto")
+            .map(str::to_owned);
+        let explicit_set = explicit.is_some();
+        let (system, vendor) = match explicit {
+            Some(system) => {
+                let vendor = params
+                    .image_vendor
+                    .clone()
+                    .unwrap_or_else(|| system.clone());
+                (Some(system), Some(vendor))
+            }
+            None => match &requirements {
+                Some(images) => (
+                    images
+                        .get("system")
+                        .and_then(|value| pick_image(value, &installed, &cached)),
+                    images
+                        .get("vendor")
+                        .and_then(|value| pick_image(value, &installed, &cached)),
+                ),
+                None => (None, None),
+            },
+        };
+        let image_note = if explicit_set {
+            "explicit".to_owned()
+        } else if requirements.is_some() {
+            "runtime manifest requirements".to_owned()
+        } else {
+            "no runtime requirement; base images".to_owned()
+        };
+        let mut seen = std::collections::BTreeSet::new();
+        for id in [system.as_deref(), vendor.as_deref()].into_iter().flatten() {
+            if !seen.insert(id.to_owned()) {
+                continue;
+            }
+            if image_ready(&installed, id) {
+                continue;
+            }
+            let bytes = image_bytes(&installed, id).max(image_bytes(&cached, id));
+            if image_ready(&cached, id) {
+                installs.push(PlanItem {
+                    kind: "image".to_owned(),
+                    id: id.to_owned(),
+                    bytes,
+                });
+            } else {
+                downloads.push(PlanItem {
+                    kind: "image".to_owned(),
+                    id: id.to_owned(),
+                    bytes,
+                });
+                installs.push(PlanItem {
+                    kind: "image".to_owned(),
+                    id: id.to_owned(),
+                    bytes,
+                });
+            }
+        }
+
+        let translator = resolve_translator(params.translator);
+        let translator_reason = match params.translator {
+            Some(TranslatorChoice::Auto) => crate::translator::auto_translator().1,
+            Some(TranslatorChoice::None) => "disabled".to_owned(),
+            Some(TranslatorChoice::Libndk) => "explicit".to_owned(),
+            Some(TranslatorChoice::Libhoudini) => "explicit".to_owned(),
+            None => "keep the current binding".to_owned(),
+        };
+        if let Some(translator) = translator
+            && translator != ArmTranslator::None
+            && !self.translator_cached(translator)
+        {
+            downloads.push(PlanItem {
+                kind: "translator".to_owned(),
+                id: translator.as_str().to_owned(),
+                bytes: self.translator_bytes(translator),
+            });
+        }
+
+        Ok(InstancePlan {
+            name: params.name,
+            runtime_id,
+            runtime_note,
+            image_system: system,
+            image_vendor: vendor,
+            image_note,
+            translator,
+            translator_reason,
+            gpu_mode: params.gpu_mode,
+            native_gl: params.native_gl,
+            downloads,
+            installs,
+            errors,
+        })
+    }
+
+    fn runtime_manifest(&self, id: &str) -> Option<bdroid_core::RuntimeManifest> {
+        for dir in [
+            runtimes_dir(self.root_home()),
+            runtime_cache_dir(&self.home),
+        ] {
+            if let Ok(manifest) = bdroid_core::load_runtime_manifest(&dir, id) {
+                return Some(manifest);
+            }
+        }
+        None
+    }
+
+    /// Bind the requested image and translator after `prepare` ran `upgrade -o`.
+    fn apply_bindings(
+        &self,
+        name: &str,
+        params: &PrepareInstanceParams,
+        translator: Option<bdroid_proto::ArmTranslator>,
+    ) -> Result<(), RpcError> {
+        if let Some(system) = params.image_system.as_deref() {
+            let vendor = params.image_vendor.as_deref().unwrap_or(system);
+            self.use_image(bdroid_proto::ImageUseParams {
+                name: name.to_owned(),
+                system: system.to_owned(),
+                vendor: Some(vendor.to_owned()),
+            })?;
+        }
+        if let Some(translator) = translator {
+            self.translator_apply(bdroid_proto::TranslatorInstallParams {
+                name: name.to_owned(),
+                translator,
+                source: None,
+                source_home: self.home.display().to_string(),
+            })?;
+        }
+        Ok(())
+    }
+
+    fn check_image_installed(
+        &self,
+        system: Option<&str>,
+        vendor: Option<&str>,
+    ) -> Result<(), RpcError> {
+        let Some(system) = system else {
+            return Ok(());
+        };
+        let installed = self.images()?;
+        for id in [Some(system), vendor.or(Some(system))]
+            .into_iter()
+            .flatten()
+        {
+            if !installed
+                .images
+                .iter()
+                .any(|image| image.id == id && image.broken.is_none())
+            {
+                return Err(RpcError::new(
+                    ErrorKind::NotFound,
+                    format!("image {id} is not installed"),
+                )
+                .with_hint(format!("run `bdroid image install {id}` first")));
+            }
+        }
+        Ok(())
     }
 
     /// Requested runtime wins; otherwise the user default, if it is still healthy.
@@ -90,7 +383,7 @@ impl Server {
     fn bindings(&self, name: &str) -> Result<bdroid_proto::RuntimeSection, RpcError> {
         let record = load_instance(self.root_home(), name)
             .map_err(|e| RpcError::new(ErrorKind::Precondition, e.to_string()))?;
-        let runtimes = self.root_home().join("runtimes");
+        let runtimes = runtimes_dir(self.root_home());
         if let Some(id) = &record.config.runtime_id {
             let manifest = bdroid_core::load_runtime_manifest(&runtimes, id)
                 .map_err(|e| RpcError::new(ErrorKind::Precondition, e.to_string()))?;
@@ -381,6 +674,118 @@ mod tests {
     }
 
     #[test]
+    fn translator_auto_resolves_once_and_none_is_explicit() {
+        use bdroid_proto::{ArmTranslator, TranslatorChoice};
+        let (auto, _) = crate::translator::auto_translator();
+        assert_eq!(
+            super::resolve_translator(Some(TranslatorChoice::Auto)),
+            Some(auto)
+        );
+        assert_eq!(super::resolve_translator(None), None);
+        assert_eq!(
+            super::resolve_translator(Some(TranslatorChoice::None)),
+            Some(ArmTranslator::None)
+        );
+    }
+
+    #[test]
+    fn create_binds_the_requested_image_and_translator() {
+        use std::sync::{Arc, Mutex};
+        let (server, _dir) = server();
+        write_image(server.root_home(), "official-a13");
+        let cache = server.home.join("cache/translators/libndk");
+        std::fs::create_dir_all(cache.join("lib")).unwrap();
+        std::fs::write(cache.join("lib/libndk_translation.so"), b"").unwrap();
+        std::fs::create_dir_all(server.rootd_socket().parent().unwrap()).unwrap();
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let (stop, handle) =
+            fake_rootd_calls(server.rootd_socket(), server.root_home(), calls.clone());
+        let mut seen = false;
+        hello(&server, &mut seen);
+        let response = server.handle(
+            &Request::new(
+                2,
+                "instance.create",
+                Some(serde_json::json!({
+                    "name": "gaming",
+                    "mode": "shell",
+                    "scale": "stretch",
+                    "translator": "libndk",
+                    "image_system": "official-a13",
+                    "waydroid": {},
+                })),
+            ),
+            &mut seen,
+        );
+        let result: bdroid_proto::PrepareInstanceResult = response.into_result().unwrap();
+        assert_eq!(result.id, "gaming");
+        {
+            let calls = calls.lock().unwrap();
+            assert!(calls.iter().any(|call| call == "instance.prepare"));
+            assert!(calls.iter().any(|call| call == "image.use"));
+            assert!(calls.iter().any(|call| call == "translator.apply"));
+        }
+        stop.store(true, Ordering::Relaxed);
+        handle.join().unwrap();
+    }
+
+    #[test]
+    fn plan_reports_missing_images_and_cached_translators() {
+        use bdroid_proto::{ArmTranslator, InstancePlanParams, TranslatorChoice};
+        let (server, _dir) = server();
+        write_runtime(server.root_home(), "runtime-a");
+        let mut seen = false;
+        hello(&server, &mut seen);
+        let response = server.handle(
+            &Request::new(
+                2,
+                "instance.plan",
+                Some(serde_json::json!({
+                    "name": "gaming",
+                    "runtime_id": "runtime-a",
+                    "translator": "none",
+                    "image_system": "official-a13",
+                    "image_vendor": "official-a13",
+                })),
+            ),
+            &mut seen,
+        );
+        let plan: bdroid_proto::InstancePlan = response.into_result().unwrap();
+        assert_eq!(plan.runtime_id.as_deref(), Some("runtime-a"));
+        assert_eq!(plan.translator, Some(ArmTranslator::None));
+        assert_eq!(plan.downloads.len(), 1);
+        assert_eq!(plan.downloads[0].kind, "image");
+        assert!(plan.installs.iter().any(|item| item.id == "official-a13"));
+        assert!(plan.errors.is_empty());
+        let _ = InstancePlanParams::default();
+        let _ = TranslatorChoice::None;
+    }
+
+    #[test]
+    fn create_refuses_an_uninstalled_image_before_root_work() {
+        let (server, _dir) = server();
+        let mut seen = false;
+        hello(&server, &mut seen);
+        let response = server.handle(
+            &Request::new(
+                2,
+                "instance.create",
+                Some(serde_json::json!({
+                    "name": "gaming",
+                    "mode": "shell",
+                    "scale": "stretch",
+                    "image_system": "official-a13",
+                    "waydroid": {},
+                })),
+            ),
+            &mut seen,
+        );
+        let error = response.error.unwrap();
+        assert_eq!(error.data.kind, bdroid_proto::ErrorKind::NotFound);
+        assert!(error.hint.unwrap_or_default().contains("image install"));
+    }
+
+    #[test]
     fn instance_registry_is_read_from_disk() {
         let (server, _dir) = server();
         let id = "gaming";
@@ -453,6 +858,9 @@ mod tests {
             capabilities: vec![],
             default: false,
             instances: 0,
+            installed: true,
+            cached: false,
+            size: 0,
             broken: broken.map(str::to_owned),
         }
     }

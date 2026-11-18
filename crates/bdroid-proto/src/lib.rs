@@ -217,6 +217,16 @@ pub struct InstanceSummary {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub runtime_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image_system: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image_vendor: Option<String>,
+    #[serde(default)]
+    pub translator: ArmTranslator,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gpu_mode: Option<GpuMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub native_gl: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub broken: Option<String>,
 }
 
@@ -228,12 +238,25 @@ pub struct InstanceList {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PrepareInstanceParams {
     pub name: String,
-    pub mode: DisplayMode,
-    pub scale: WindowScale,
+    /// Absent keeps the current display mode; `create` supplies it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<DisplayMode>,
+    /// Absent keeps the current scale; `create` supplies it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale: Option<WindowScale>,
     /// Explicit runtime for this instance. Absent: the daemon applies the user default,
     /// rootd applies its bootstrap runtime.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub runtime_id: Option<String>,
+    /// Translator to bind. Absent preserves the existing binding and is the normal
+    /// `prepare`; create passes `auto` (or an explicit choice).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub translator: Option<TranslatorChoice>,
+    /// Installed image ids. `image_vendor` defaults to `image_system`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image_system: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image_vendor: Option<String>,
     #[serde(default)]
     pub waydroid: WaydroidOptions,
 }
@@ -242,6 +265,61 @@ pub struct PrepareInstanceParams {
 pub struct PrepareInstanceResult {
     pub id: String,
     pub name: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InstancePlanParams {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runtime_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub translator: Option<TranslatorChoice>,
+    /// `auto` (or absent) lets the daemon follow the runtime manifest's image requirements.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image_system: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image_vendor: Option<String>,
+    /// Concrete renderer, already resolved by the client (`auto` never reaches the daemon).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gpu_mode: Option<GpuMode>,
+    #[serde(default)]
+    pub native_gl: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlanItem {
+    /// `image`, `runtime` or `translator`.
+    pub kind: String,
+    pub id: String,
+    #[serde(default)]
+    pub bytes: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InstancePlan {
+    pub name: String,
+    /// Concrete runtime; absent means rootd's bootstrap runtime.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runtime_id: Option<String>,
+    pub runtime_note: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image_system: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image_vendor: Option<String>,
+    pub image_note: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub translator: Option<ArmTranslator>,
+    pub translator_reason: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gpu_mode: Option<GpuMode>,
+    #[serde(default)]
+    pub native_gl: bool,
+    /// Missing payloads the daemon can fetch without root.
+    pub downloads: Vec<PlanItem>,
+    /// Verified cache entries that need the pkexec installer.
+    pub installs: Vec<PlanItem>,
+    /// Preconditions that block the create.
+    pub errors: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -299,20 +377,52 @@ pub enum ArmTranslator {
     Libhoudini,
 }
 
+impl ArmTranslator {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Libndk => "libndk",
+            Self::Libhoudini => "libhoudini",
+        }
+    }
+}
+
+/// How the guest renders. This is a renderer, not a runtime family: `mesa` belongs to the
+/// stock runtime, while the NVIDIA modes need an `nvidia` runtime and its host assets.
+///
+/// `native_gl` is a separate flag (`WaydroidOptions::native_gl`), not a mode: it selects the
+/// mode's own GLES instead of ANGLE. Only `nvidia-prolapse` and `glibc-shim` have one; `venus`
+/// and `mesa` refuse it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[serde(rename_all = "kebab-case")]
 pub enum GpuMode {
-    /// ANGLE on the NVK Vulkan HAL (the stock deployment's default).
+    /// Stock Waydroid renderer on the host render node (mode M).
     #[default]
-    Angle,
-    /// The driver mode's own GLES (NVIDIA NVRM for nvidia-prolapse).
-    Native,
-    /// The host glibc shim, ANGLE over the host NVIDIA Vulkan driver (mode E).
+    Mesa,
+    /// NVIDIA: our vendor image, ANGLE over the Rust RM (modes A/B).
+    #[serde(alias = "nvidia_prolapse", alias = "angle", alias = "native")]
+    NvidiaProlapse,
+    /// NVIDIA: the host glibc shim over the installed driver (modes E/F).
+    #[serde(alias = "glibc_shim", alias = "glibc_shim_native")]
     GlibcShim,
-    /// The host glibc shim with its native GL front (mode F).
-    GlibcShimNative,
     /// Venus guest Mesa over the host render server (mode G).
     Venus,
+}
+
+impl GpuMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Mesa => "mesa",
+            Self::NvidiaProlapse => "nvidia-prolapse",
+            Self::GlibcShim => "glibc-shim",
+            Self::Venus => "venus",
+        }
+    }
+
+    /// Whether `--native-gl` is meaningful for this renderer.
+    pub fn supports_native_gl(self) -> bool {
+        matches!(self, Self::NvidiaProlapse | Self::GlibcShim)
+    }
 }
 
 /// Per-instance values written into the guest `[waydroid]` config that the patched runtime
@@ -348,15 +458,23 @@ pub struct WaydroidOptions {
     /// Absolute custom userdata path.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub user_data: Option<String>,
-    /// Per-instance NVIDIA mode: angle (A) leaves `nvidia_native_gl=off`, native (B) sets
-    /// `nvidia_native_gl=on`; both keep `nvidia-prolapse` with the gated vendor image.
+    /// Per-instance renderer. Absent leaves the runtime's own default (the NVIDIA runtime
+    /// writes `nvidia-prolapse`; a stock runtime stays on Mesa).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gpu_mode: Option<GpuMode>,
+    /// Use the renderer's own GLES instead of ANGLE. Only valid with `nvidia-prolapse`
+    /// (`nvrm`) and `glibc-shim` (`nvnative`); absent means off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub native_gl: Option<bool>,
     /// Per-instance ADB server. Absent keeps it enabled; `Some(false)` starts the guest
     /// without a host ADB server or a reserved port.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub adb: Option<bool>,
 }
+
+/// Current on-disk `instance.toml` schema. Schema 3 names the GPU renderer and carries
+/// `native_gl` separately; older files are read through the legacy aliases.
+pub const INSTANCE_SCHEMA_VERSION: u32 = 3;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InstanceConfig {
@@ -514,6 +632,54 @@ pub struct TranslatorResult {
     pub state: String,
 }
 
+/// One known translator, whether its payload is cached, and which instances use it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TranslatorInfo {
+    pub translator: ArmTranslator,
+    /// Cache directory and CLI name (`libndk`, `libhoudini`).
+    pub name: String,
+    /// Upstream revision the payload is pinned to.
+    pub pin: String,
+    pub source: String,
+    /// The extracted payload is present and ready to apply.
+    pub cached: bool,
+    /// Pinned archive size, the download the user would pay for.
+    pub bytes: u64,
+    /// On-disk size of the extracted payload; 0 while absent.
+    pub cached_bytes: u64,
+    pub instances: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TranslatorList {
+    pub translators: Vec<TranslatorInfo>,
+    /// What `auto` resolves to on this host, and why.
+    pub auto: ArmTranslator,
+    pub auto_reason: String,
+}
+
+/// Create-time translator input. `auto` is a policy resolved once against the host; the
+/// instance file always stores the concrete `ArmTranslator`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TranslatorChoice {
+    Auto,
+    None,
+    Libndk,
+    Libhoudini,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TranslatorDownloadParams {
+    pub translator: ArmTranslator,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TranslatorCacheResult {
+    pub translator: ArmTranslator,
+    pub path: String,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RuntimeFamily {
@@ -534,6 +700,15 @@ pub struct RuntimeInfo {
     pub capabilities: Vec<String>,
     pub default: bool,
     pub instances: usize,
+    /// Present in `/var/lib/bdroid/runtimes`; false for a catalog/cache-only row.
+    #[serde(default)]
+    pub installed: bool,
+    /// A verified bundle is waiting in `~/.local/share/bdroid/cache/runtimes`.
+    #[serde(default)]
+    pub cached: bool,
+    /// Bundle size when known (catalog or installed tree); 0 otherwise.
+    #[serde(default)]
+    pub size: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub broken: Option<String>,
 }
@@ -541,6 +716,56 @@ pub struct RuntimeInfo {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RuntimeList {
     pub runtimes: Vec<RuntimeInfo>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuntimeCatalogParams {
+    /// Release base: `https://` mirror or a local `file://` tree with `runtimes.toml`.
+    /// Falls back to `BDROID_CATALOG_DIR`, then to no catalog.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<String>,
+    /// Ignore the cached index and fetch `runtimes.toml` again.
+    #[serde(default)]
+    pub refresh: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuntimeCatalogEntry {
+    pub id: String,
+    pub family: RuntimeFamily,
+    pub waydroid_version: String,
+    pub patches: u32,
+    pub tree: String,
+    pub modes: Vec<String>,
+    /// Size of the bundle payload in the cache.
+    pub size: u64,
+    /// SHA-256 of the bundle's `SHA256SUMS`, the same value `runtime.toml` carries.
+    pub bundle_sha256: String,
+    /// Directory base containing `runtime.toml` and the files listed in `SHA256SUMS`.
+    pub url: String,
+    #[serde(default)]
+    pub cached: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuntimeCatalog {
+    pub source: String,
+    #[serde(default)]
+    pub from_cache: bool,
+    pub runtimes: Vec<RuntimeCatalogEntry>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuntimeDownloadParams {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuntimeDownloadResult {
+    pub id: String,
+    pub bundle: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -555,6 +780,9 @@ pub struct ImageInfo {
     pub system_size: u64,
     #[serde(default)]
     pub vendor_size: u64,
+    /// Instances whose system or vendor image is this id.
+    #[serde(default)]
+    pub instances: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub broken: Option<String>,
 }
@@ -562,6 +790,40 @@ pub struct ImageInfo {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ImageList {
     pub images: Vec<ImageInfo>,
+}
+
+/// One artifact payload in the unprivileged cache (`~/.local/share/bdroid/cache`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CacheEntry {
+    /// `image` or `translator`.
+    pub kind: String,
+    pub id: String,
+    pub bytes: u64,
+    /// An incomplete or in-flight transfer, not a usable payload.
+    pub partial: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CacheList {
+    pub entries: Vec<CacheEntry>,
+    pub total_bytes: u64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CacheCleanParams {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    /// Remove complete payloads too; without it only `.partial` transfers are removed.
+    #[serde(default)]
+    pub all: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CacheCleanResult {
+    pub removed: usize,
+    pub bytes: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -586,6 +848,9 @@ pub struct ImageCatalogParams {
     /// OTA base: `https://` mirror or a local `file://` tree. Defaults to the public OTA.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base: Option<String>,
+    /// Ignore the cached catalog index and fetch the OTA metadata again.
+    #[serde(default)]
+    pub refresh: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -601,11 +866,19 @@ pub struct ImageCatalogEntry {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ImageCatalog {
     pub source: String,
+    /// False when this response refreshed the OTA metadata, true when it came from the
+    /// local index. `--refresh` always produces false.
+    #[serde(default)]
+    pub from_cache: bool,
     pub images: Vec<ImageCatalogEntry>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ImageDownloadOfficialParams {
+    /// Exact catalog id. When set, it selects the system/vendor types and must still match
+    /// the current OTA entries.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub android_version: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -635,7 +908,7 @@ pub struct ImageBindingResult {
 impl InstanceConfig {
     pub fn new(name: impl Into<String>) -> Self {
         Self {
-            schema_version: 1,
+            schema_version: INSTANCE_SCHEMA_VERSION,
             instance: InstanceSection { name: name.into() },
             display: DisplaySection {
                 mode: DisplayMode::Shell,
@@ -686,7 +959,7 @@ mod tests {
         assert_eq!(cfg.display.mode, DisplayMode::Shell);
         assert_eq!(cfg.display.scale, WindowScale::Stretch);
         let text = toml_like(&cfg);
-        assert!(text.contains("schema_version = 1"));
+        assert!(text.contains("schema_version = 3"));
         assert!(text.contains("scale = \"stretch\""));
     }
 
@@ -701,18 +974,37 @@ mod tests {
     }
 
     #[test]
-    fn gpu_modes_round_trip_through_json() {
+    fn gpu_modes_round_trip_through_json_with_their_product_names() {
         for (mode, name) in [
-            (GpuMode::Angle, "angle"),
-            (GpuMode::Native, "native"),
-            (GpuMode::GlibcShim, "glibc_shim"),
-            (GpuMode::GlibcShimNative, "glibc_shim_native"),
+            (GpuMode::Mesa, "mesa"),
+            (GpuMode::NvidiaProlapse, "nvidia-prolapse"),
+            (GpuMode::GlibcShim, "glibc-shim"),
             (GpuMode::Venus, "venus"),
         ] {
             let value = serde_json::to_value(mode).unwrap();
             assert_eq!(value, serde_json::json!(name));
             assert_eq!(serde_json::from_value::<GpuMode>(value).unwrap(), mode);
         }
+    }
+
+    #[test]
+    fn legacy_gpu_names_are_still_read() {
+        for name in ["angle", "native", "nvidia_prolapse"] {
+            let mode: GpuMode = serde_json::from_value(serde_json::json!(name)).unwrap();
+            assert_eq!(mode, GpuMode::NvidiaProlapse, "{name}");
+        }
+        for name in ["glibc_shim", "glibc_shim_native"] {
+            let mode: GpuMode = serde_json::from_value(serde_json::json!(name)).unwrap();
+            assert_eq!(mode, GpuMode::GlibcShim, "{name}");
+        }
+    }
+
+    #[test]
+    fn native_gl_is_limited_to_the_modes_that_have_their_own_gles() {
+        assert!(GpuMode::NvidiaProlapse.supports_native_gl());
+        assert!(GpuMode::GlibcShim.supports_native_gl());
+        assert!(!GpuMode::Mesa.supports_native_gl());
+        assert!(!GpuMode::Venus.supports_native_gl());
     }
 
     fn toml_like(cfg: &InstanceConfig) -> String {

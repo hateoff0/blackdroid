@@ -20,17 +20,18 @@ use std::path::{Path, PathBuf};
 
 use serde::de::DeserializeOwned;
 
-use bdroid_proto::WaydroidOptions;
 use bdroid_proto::{
     AdbInstallParams, AdbOpParams, AdbOutput, AdbPackageParams, AdbResult, AdbShellParams,
-    DaemonStatus, DisplayMode, ErrorKind, HelloParams, HelloResult, ImageBindingResult,
-    ImageCatalog, ImageCatalogParams, ImageDownloadOfficialParams, ImageDownloadParams,
-    ImageDownloadResult, ImageList, ImageUseParams, InstanceList, InstanceNetwork,
-    InstanceOpParams, InstanceOpResult, InstanceStatus, MAX_MESSAGE_BYTES, PROTOCOL_VERSION,
+    ArmTranslator, CacheCleanParams, CacheCleanResult, CacheList, DaemonStatus, ErrorKind,
+    HelloParams, HelloResult, ImageBindingResult, ImageCatalog, ImageCatalogParams,
+    ImageDownloadOfficialParams, ImageDownloadParams, ImageDownloadResult, ImageList,
+    ImageUseParams, InstanceList, InstanceNetwork, InstanceOpParams, InstanceOpResult,
+    InstancePlan, InstancePlanParams, InstanceStatus, MAX_MESSAGE_BYTES, PROTOCOL_VERSION,
     PrepareInstanceParams, PrepareInstanceResult, Request, Response, RpcError,
-    RuntimeBindingResult, RuntimeDefaultParams, RuntimeDefaultResult, RuntimeList,
-    RuntimeRollbackParams, RuntimeUseParams, TranslatorInstallParams, TranslatorRemoveParams,
-    TranslatorResult, WindowScale,
+    RuntimeBindingResult, RuntimeCatalog, RuntimeCatalogParams, RuntimeDefaultParams,
+    RuntimeDefaultResult, RuntimeDownloadParams, RuntimeDownloadResult, RuntimeList,
+    RuntimeRollbackParams, RuntimeUseParams, TranslatorCacheResult, TranslatorDownloadParams,
+    TranslatorInstallParams, TranslatorList, TranslatorRemoveParams, TranslatorResult,
 };
 
 #[derive(Debug)]
@@ -132,24 +133,25 @@ impl Client {
 
     pub fn prepare_instance(
         &mut self,
-        name: &str,
-        mode: DisplayMode,
-        scale: WindowScale,
-        runtime: Option<&str>,
-        waydroid: &WaydroidOptions,
+        params: PrepareInstanceParams,
     ) -> Result<PrepareInstanceResult, ClientError> {
-        self.instance_call("instance.prepare", name, mode, scale, runtime, waydroid)
+        self.instance_call("instance.prepare", params)
     }
 
     pub fn create_instance(
         &mut self,
-        name: &str,
-        mode: DisplayMode,
-        scale: WindowScale,
-        runtime: Option<&str>,
-        waydroid: &WaydroidOptions,
+        params: PrepareInstanceParams,
     ) -> Result<PrepareInstanceResult, ClientError> {
-        self.instance_call("instance.create", name, mode, scale, runtime, waydroid)
+        self.instance_call("instance.create", params)
+    }
+
+    pub fn plan_instance(
+        &mut self,
+        params: InstancePlanParams,
+    ) -> Result<InstancePlan, ClientError> {
+        let value = serde_json::to_value(params).map_err(ClientError::Json)?;
+        let response = self.call("instance.plan", Some(value))?;
+        response.into_result().map_err(ClientError::Rpc)
     }
 
     pub fn delete_instance(
@@ -227,8 +229,50 @@ impl Client {
         response.into_result().map_err(ClientError::Rpc)
     }
 
+    pub fn list_cached_images(&mut self) -> Result<ImageList, ClientError> {
+        let response = self.call("image.cached.list", None)?;
+        response.into_result().map_err(ClientError::Rpc)
+    }
+
+    pub fn list_cache(&mut self) -> Result<CacheList, ClientError> {
+        let response = self.call("cache.list", None)?;
+        response.into_result().map_err(ClientError::Rpc)
+    }
+
+    pub fn clean_cache(
+        &mut self,
+        params: CacheCleanParams,
+    ) -> Result<CacheCleanResult, ClientError> {
+        let value = serde_json::to_value(params).map_err(ClientError::Json)?;
+        let response = self.call("cache.clean", Some(value))?;
+        response.into_result().map_err(ClientError::Rpc)
+    }
+
     pub fn list_runtimes(&mut self) -> Result<RuntimeList, ClientError> {
         let response = self.call("runtime.list", None)?;
+        response.into_result().map_err(ClientError::Rpc)
+    }
+
+    pub fn list_runtime_catalog(
+        &mut self,
+        params: RuntimeCatalogParams,
+    ) -> Result<RuntimeCatalog, ClientError> {
+        let value = serde_json::to_value(params).map_err(ClientError::Json)?;
+        let response = self.call("runtime.catalog", Some(value))?;
+        response.into_result().map_err(ClientError::Rpc)
+    }
+
+    pub fn download_runtime(
+        &mut self,
+        id: &str,
+        base: Option<String>,
+    ) -> Result<RuntimeDownloadResult, ClientError> {
+        let params = RuntimeDownloadParams {
+            id: id.to_owned(),
+            base,
+        };
+        let value = serde_json::to_value(params).map_err(ClientError::Json)?;
+        let response = self.call("runtime.download", Some(value))?;
         response.into_result().map_err(ClientError::Rpc)
     }
 
@@ -319,6 +363,21 @@ impl Client {
         self.adb_call("adb.uninstall", params)
     }
 
+    pub fn list_translators(&mut self) -> Result<TranslatorList, ClientError> {
+        let response = self.call("translator.list", None)?;
+        response.into_result().map_err(ClientError::Rpc)
+    }
+
+    pub fn download_translator(
+        &mut self,
+        translator: ArmTranslator,
+    ) -> Result<TranslatorCacheResult, ClientError> {
+        let params = TranslatorDownloadParams { translator };
+        let value = serde_json::to_value(params).map_err(ClientError::Json)?;
+        let response = self.call("translator.download", Some(value))?;
+        response.into_result().map_err(ClientError::Rpc)
+    }
+
     pub fn translator_apply(
         &mut self,
         params: TranslatorInstallParams,
@@ -379,19 +438,8 @@ impl Client {
     fn instance_call(
         &mut self,
         method: &str,
-        name: &str,
-        mode: DisplayMode,
-        scale: WindowScale,
-        runtime: Option<&str>,
-        waydroid: &WaydroidOptions,
+        params: PrepareInstanceParams,
     ) -> Result<PrepareInstanceResult, ClientError> {
-        let params = PrepareInstanceParams {
-            name: name.to_owned(),
-            mode,
-            scale,
-            runtime_id: runtime.map(str::to_owned),
-            waydroid: waydroid.clone(),
-        };
         let value = serde_json::to_value(params).map_err(ClientError::Json)?;
         let response = self.call(method, Some(value))?;
         response.into_result().map_err(ClientError::Rpc)

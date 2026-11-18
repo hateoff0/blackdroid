@@ -14,6 +14,11 @@ use crate::error::CoreError;
 
 pub const STOCK_ROOT: &str = "/var/lib/waydroid";
 
+/// The host-gated NVIDIA vendor image inside a root.
+pub fn vendor_image(root: &Path) -> PathBuf {
+    root.join("images/vendor.img")
+}
+
 /// A write that setup still has to make. Planning is read-only so `setup --dry-run` can list
 /// the same changes without touching the host.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -2,6 +2,7 @@
 //! `doctor`, daemon status and the binder preflight check.
 
 use bdroid_client::Client;
+use bdroid_core::gpu::render_nodes;
 use bdroid_proto::{DaemonStatus, InstanceState};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -66,7 +67,10 @@ pub(crate) fn doctor(socket: &Path, json: bool) -> Result<ExitCode, Box<dyn std:
         },
         remedy: "run bdroid from a Wayland session".to_owned(),
     });
-    let (gpu_ok, gpu_detail) = render_nodes(Path::new("/dev/dri"), Path::new("/sys/class/drm"));
+    let (gpu_ok, gpu_detail) = render_nodes(
+        Path::new(bdroid_core::HOST_DRI),
+        Path::new(bdroid_core::HOST_DRM),
+    );
     checks.push(Check {
         name: "gpu",
         ok: gpu_ok,
@@ -441,37 +445,6 @@ fn sha256_file(path: &Path) -> Option<String> {
         hasher.update(&buffer[..read]);
     }
     Some(format!("{:x}", hasher.finalize()))
-}
-
-pub(crate) fn render_nodes(dri: &Path, drm: &Path) -> (bool, String) {
-    let mut nodes = Vec::new();
-    if let Ok(entries) = std::fs::read_dir(dri) {
-        for entry in entries.flatten() {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if !name.starts_with("renderD") {
-                continue;
-            }
-            let driver = std::fs::read_to_string(drm.join(&name).join("device/uevent"))
-                .ok()
-                .and_then(|text| {
-                    text.lines().find_map(|line| {
-                        line.strip_prefix("DRIVER=")
-                            .map(str::trim)
-                            .map(str::to_owned)
-                    })
-                })
-                .filter(|driver| !driver.is_empty());
-            nodes.push(match driver {
-                Some(driver) => format!("{name} ({driver})"),
-                None => name,
-            });
-        }
-    }
-    if nodes.is_empty() {
-        (false, "no renderD node under /dev/dri".to_owned())
-    } else {
-        (true, nodes.join(", "))
-    }
 }
 
 /// `binderfs` registers as a `nodev` entry, so compare the last field, not the line.

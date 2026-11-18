@@ -5,7 +5,7 @@ use serde::Deserialize;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-pub const DEFAULT_HOME: &str = "/var/lib/bdroid";
+pub const DEFAULT_HOME: &str = bdroid_core::ROOT_HOME;
 
 pub const DEFAULT_RUNTIMES: &str = "/var/lib/bdroid/runtimes";
 

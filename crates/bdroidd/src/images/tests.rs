@@ -50,7 +50,47 @@ fn lists_installed_images_from_disk() {
     assert_eq!(list.images.len(), 1);
     assert_eq!(list.images[0].id, "official-a13");
     assert!(list.images[0].broken.is_none());
+    assert_eq!(list.images[0].instances, 0);
     assert!(dir.path().exists());
+}
+
+#[test]
+fn image_list_counts_instances_bound_to_the_id() {
+    let (server, _dir) = server();
+    crate::test_support::write_image(server.root_home(), "official-a13");
+    for name in ["gaming", "work"] {
+        let dir = bdroid_core::instance_dir(server.root_home(), name);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut config =
+            bdroid_core::default_config(&bdroid_core::InstanceName::new(name).unwrap());
+        config.image_system = Some("official-a13".to_owned());
+        config.image_vendor = Some("official-a13".to_owned());
+        std::fs::write(
+            dir.join(bdroid_core::INSTANCE_FILE),
+            toml::to_string(&config).unwrap(),
+        )
+        .unwrap();
+    }
+    let list = server.images().unwrap();
+    assert_eq!(list.images[0].instances, 2, "system and vendor count once");
+}
+
+#[test]
+fn official_ids_carry_their_own_arch_and_reject_path_like_parts() {
+    assert_eq!(
+        super::official_parts("official-arm64-GAPPS-MAINLINE-0123456789ab-cdef01234567"),
+        Some(("arm64", "GAPPS", "MAINLINE"))
+    );
+    assert_eq!(
+        super::official_parts("official-x86_64-VANILLA-MAINLINE-0123456789ab"),
+        None,
+        "two hash segments are required"
+    );
+    assert_eq!(
+        super::official_parts("official-../VANILLA-MAINLINE-a-b"),
+        None,
+        "the arch becomes a URL path segment"
+    );
 }
 
 #[test]
@@ -166,6 +206,7 @@ fn lists_the_catalog_from_a_file_mirror() {
             android_version: Some("13".to_owned()),
             arch: Some("x86_64".to_owned()),
             base: Some(format!("file://{}", mirror.display())),
+            refresh: true,
         })
         .unwrap();
     assert!(catalog.source.starts_with("file://"));
@@ -178,4 +219,47 @@ fn lists_the_catalog_from_a_file_mirror() {
             .any(|image| image.variant == "VANILLA")
     );
     assert!(catalog.images.iter().any(|image| image.variant == "GAPPS"));
+}
+
+#[test]
+fn the_catalog_is_served_from_its_cached_index_without_the_network() {
+    let (server, dir) = server();
+    let mirror = dir.path().join("mirror");
+    write_ota(
+        &mirror,
+        "system/lineage/waydroid_x86_64/VANILLA.json",
+        "system.zip",
+        "aaaaaaaaaaaaaaaa",
+        "VANILLA",
+    );
+    write_ota(
+        &mirror,
+        "system/lineage/waydroid_x86_64/GAPPS.json",
+        "system-gapps.zip",
+        "bbbbbbbbbbbbbbbb",
+        "GAPPS",
+    );
+    write_ota(
+        &mirror,
+        "vendor/waydroid_x86_64/MAINLINE.json",
+        "vendor.zip",
+        "cccccccccccccccc",
+        "VANILLA",
+    );
+    let params = |refresh| ImageCatalogParams {
+        android_version: Some("13".to_owned()),
+        arch: Some("x86_64".to_owned()),
+        base: Some(format!("file://{}", mirror.display())),
+        refresh,
+    };
+    let first = server.official_catalog(params(false)).unwrap();
+    assert!(!first.from_cache);
+    std::fs::remove_dir_all(&mirror).unwrap();
+    let second = server.official_catalog(params(false)).unwrap();
+    assert!(second.from_cache);
+    assert_eq!(second.images, first.images);
+    assert!(
+        server.official_catalog(params(true)).is_err(),
+        "an explicit refresh must reach the source"
+    );
 }

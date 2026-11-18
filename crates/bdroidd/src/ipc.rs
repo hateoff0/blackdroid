@@ -3,11 +3,13 @@
 
 use bdroid_core::ensure_private_dir;
 use bdroid_proto::{
-    AdbInstallParams, AdbOpParams, AdbPackageParams, AdbShellParams, DaemonStatus, ErrorKind,
-    HelloParams, HelloResult, ImageCatalogParams, ImageDownloadOfficialParams, ImageDownloadParams,
-    ImageUseParams, InstanceOpParams, InstanceState, JSONRPC_VERSION, MAX_MESSAGE_BYTES,
-    PROTOCOL_VERSION, PrepareInstanceParams, Request, Response, RpcError, RuntimeDefaultParams,
-    RuntimeRollbackParams, RuntimeUseParams, TranslatorInstallParams, TranslatorRemoveParams,
+    AdbInstallParams, AdbOpParams, AdbPackageParams, AdbShellParams, CacheCleanParams,
+    DaemonStatus, ErrorKind, HelloParams, HelloResult, ImageCatalogParams,
+    ImageDownloadOfficialParams, ImageDownloadParams, ImageUseParams, InstanceOpParams,
+    InstancePlanParams, InstanceState, JSONRPC_VERSION, MAX_MESSAGE_BYTES, PROTOCOL_VERSION,
+    PrepareInstanceParams, Request, Response, RpcError, RuntimeCatalogParams, RuntimeDefaultParams,
+    RuntimeDownloadParams, RuntimeRollbackParams, RuntimeUseParams, TranslatorDownloadParams,
+    TranslatorInstallParams, TranslatorRemoveParams,
 };
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
@@ -209,6 +211,24 @@ impl Server {
                 Ok(list) => ok(id, list),
                 Err(e) => Response::error(id, e),
             },
+            "image.cached.list" => match self.cached_images() {
+                Ok(list) => ok(id, list),
+                Err(e) => Response::error(id, e),
+            },
+            "cache.list" => match self.cache_list() {
+                Ok(list) => ok(id, list),
+                Err(e) => Response::error(id, e),
+            },
+            "cache.clean" => {
+                let params: CacheCleanParams = match request.params() {
+                    Ok(params) => params,
+                    Err(e) => return Response::error(id, e),
+                };
+                match self.cache_clean(params) {
+                    Ok(result) => ok(id, result),
+                    Err(e) => Response::error(id, e),
+                }
+            }
             "runtime.use" => {
                 let params: RuntimeUseParams = match request.params() {
                     Ok(params) => params,
@@ -233,12 +253,46 @@ impl Server {
                 Ok(list) => ok(id, list),
                 Err(e) => Response::error(id, e),
             },
+            "runtime.catalog" => {
+                let params: RuntimeCatalogParams = match request.params() {
+                    Ok(params) => params,
+                    Err(e) => return Response::error(id, e),
+                };
+                match self.runtime_catalog(params) {
+                    Ok(catalog) => ok(id, catalog),
+                    Err(e) => Response::error(id, e),
+                }
+            }
+            "runtime.download" => {
+                let params: RuntimeDownloadParams = match request.params() {
+                    Ok(params) => params,
+                    Err(e) => return Response::error(id, e),
+                };
+                match self.download_runtime(params) {
+                    Ok(result) => ok(id, result),
+                    Err(e) => Response::error(id, e),
+                }
+            }
             "runtime.default.set" => {
                 let params: RuntimeDefaultParams = match request.params() {
                     Ok(params) => params,
                     Err(e) => return Response::error(id, e),
                 };
                 match self.set_runtime_default(&params.runtime_id) {
+                    Ok(result) => ok(id, result),
+                    Err(e) => Response::error(id, e),
+                }
+            }
+            "translator.list" => match self.translators() {
+                Ok(list) => ok(id, list),
+                Err(e) => Response::error(id, e),
+            },
+            "translator.download" => {
+                let params: TranslatorDownloadParams = match request.params() {
+                    Ok(params) => params,
+                    Err(e) => return Response::error(id, e),
+                };
+                match self.download_translator(params.translator) {
                     Ok(result) => ok(id, result),
                     Err(e) => Response::error(id, e),
                 }
@@ -336,12 +390,22 @@ impl Server {
                     Err(e) => Response::error(id, e),
                 }
             }
+            "instance.plan" => {
+                let params: InstancePlanParams = match request.params() {
+                    Ok(params) => params,
+                    Err(e) => return Response::error(id, e),
+                };
+                match self.plan_instance(params) {
+                    Ok(plan) => ok(id, plan),
+                    Err(e) => Response::error(id, e),
+                }
+            }
             "instance.prepare" => {
                 let params: PrepareInstanceParams = match request.params() {
                     Ok(params) => params,
                     Err(e) => return Response::error(id, e),
                 };
-                match self.prepare_instance(params) {
+                match self.prepare_instance(params, false) {
                     Ok(result) => ok(id, result),
                     Err(e) => Response::error(id, e),
                 }
@@ -361,7 +425,7 @@ impl Server {
                     Ok(params) => params,
                     Err(e) => return Response::error(id, e),
                 };
-                match self.prepare_instance(params) {
+                match self.prepare_instance(params, true) {
                     Ok(result) => {
                         self.set_state(&result.id, InstanceState::Stopped);
                         ok(id, result)

@@ -23,14 +23,6 @@ fn write_dbus_policy(dir: &Path, name: &str) -> Result<(), bdroid_core::CoreErro
     Ok(())
 }
 
-/// A glibc-shim root's native GL front for both ABIs (`nvidia_native_gl = on`).
-const NATIVE_GL_FRONT: [&str; 4] = [
-    "vendor/lib/egl/libEGL_nvnative.so",
-    "vendor/lib/egl/libGLESv2_nvnative.so",
-    "vendor/lib64/egl/libEGL_nvnative.so",
-    "vendor/lib64/egl/libGLESv2_nvnative.so",
-];
-
 impl RootdServer {
     pub(crate) fn prepare(
         &self,
@@ -39,9 +31,6 @@ impl RootdServer {
         let name = InstanceName::new(&params.name)?;
         self.log("instance.prepare.start", name.as_str());
         self.ensure_base_cfg();
-        if let Some(mode) = params.waydroid.gpu_mode {
-            self.check_gpu_assets(mode)?;
-        }
         let runtime_id = match params.runtime_id.as_deref() {
             Some(id) => {
                 bdroid_core::load_runtime_manifest(&self.runtimes_dir, id).map_err(|e| {
@@ -51,6 +40,19 @@ impl RootdServer {
             }
             None => self.runtime.as_ref().and_then(|runtime| runtime.id.clone()),
         };
+        let family = runtime_id
+            .as_deref()
+            .and_then(|id| bdroid_core::load_runtime_manifest(&self.runtimes_dir, id).ok())
+            .map(|manifest| manifest.family);
+        if let Some(mode) = params.waydroid.gpu_mode {
+            self.check_gpu_assets(mode, params.waydroid.native_gl.unwrap_or(false), family)?;
+        }
+        if params.waydroid.native_gl == Some(true) && params.waydroid.gpu_mode.is_none() {
+            return Err(bdroid_core::CoreError::Config(
+                "native_gl needs an explicit gpu_mode; pass --gpu-mode nvidia-prolapse or glibc-shim"
+                    .to_owned(),
+            ));
+        }
         let dir = instance_dir(&self.home, name.as_str());
         if let Ok(meta) = fs::symlink_metadata(&dir)
             && meta.file_type().is_symlink()
@@ -61,14 +63,43 @@ impl RootdServer {
             )));
         }
         fs::create_dir_all(&dir)?;
-        let mut config = default_config(&name);
-        config.display.mode = params.mode;
-        config.display.scale = params.scale;
-        config.waydroid = params.waydroid.clone();
+        // Re-prepare keeps the bindings it was not asked to change: image, translator,
+        // previous runtime and the GPU mode/GL choice when the caller omitted them.
+        let existing = bdroid_core::load_instance(&self.home, name.as_str())
+            .ok()
+            .map(|record| record.config);
+        let mut config = existing.clone().unwrap_or_else(|| default_config(&name));
+        config.schema_version = bdroid_core::SCHEMA_VERSION;
+        if let Some(mode) = params.mode {
+            config.display.mode = mode;
+        }
+        if let Some(scale) = params.scale {
+            config.display.scale = scale;
+        }
+        let mut waydroid = params.waydroid.clone();
+        if waydroid.gpu_mode.is_none() {
+            waydroid.gpu_mode = existing
+                .as_ref()
+                .and_then(|existing| existing.waydroid.gpu_mode);
+        }
+        if waydroid.native_gl.is_none() {
+            waydroid.native_gl = existing
+                .as_ref()
+                .and_then(|existing| existing.waydroid.native_gl);
+        }
+        if waydroid.gpu_mode.is_some() && waydroid.native_gl.is_none() {
+            waydroid.native_gl = Some(false);
+        }
         // A port belongs to a running guest, not to the instance file: create reserves
         // nothing, and the daemon allocates one when the container starts.
         config.adb.port = 0;
-        config.adb.enabled = params.waydroid.adb.unwrap_or(true);
+        config.adb.enabled = params.waydroid.adb.unwrap_or_else(|| {
+            existing
+                .as_ref()
+                .map(|existing| existing.adb.enabled)
+                .unwrap_or(true)
+        });
+        config.waydroid = waydroid;
         config.runtime_id = runtime_id;
         config.runtime = if config.runtime_id.is_none() {
             self.runtime
@@ -140,26 +171,56 @@ impl RootdServer {
         }
     }
 
-    /// Refuse a GPU mode whose host assets are absent before touching the instance tree.
-    fn check_gpu_assets(&self, mode: bdroid_proto::GpuMode) -> Result<(), bdroid_core::CoreError> {
-        use bdroid_proto::GpuMode;
+    /// Refuse a renderer whose runtime family or host assets are absent before touching the
+    /// instance tree. `family` is `None` for a legacy bootstrap runtime that has no manifest.
+    fn check_gpu_assets(
+        &self,
+        mode: bdroid_proto::GpuMode,
+        native_gl: bool,
+        family: Option<bdroid_proto::RuntimeFamily>,
+    ) -> Result<(), bdroid_core::CoreError> {
+        use bdroid_proto::{GpuMode, RuntimeFamily};
+        match (mode, family) {
+            (GpuMode::Mesa, Some(RuntimeFamily::Nvidia)) => {
+                return Err(bdroid_core::CoreError::Config(
+                    "mesa needs a stock runtime, but the bound runtime is an nvidia one; choose --gpu-mode nvidia-prolapse, glibc-shim or venus, or bind a stock runtime"
+                        .to_owned(),
+                ));
+            }
+            (
+                GpuMode::NvidiaProlapse | GpuMode::GlibcShim | GpuMode::Venus,
+                Some(RuntimeFamily::Stock),
+            ) => {
+                return Err(bdroid_core::CoreError::Config(format!(
+                    "{} needs an nvidia runtime, but the bound runtime is stock; choose --gpu-mode mesa or bind an nvidia runtime",
+                    mode.as_str()
+                )));
+            }
+            _ => {}
+        }
+        if native_gl && !mode.supports_native_gl() {
+            return Err(bdroid_core::CoreError::Config(format!(
+                "native GL is not available in {} mode; it needs nvidia-prolapse or glibc-shim",
+                mode.as_str()
+            )));
+        }
         match mode {
-            GpuMode::Angle | GpuMode::Native => Ok(()),
-            GpuMode::GlibcShim | GpuMode::GlibcShimNative => {
+            GpuMode::Mesa | GpuMode::NvidiaProlapse => Ok(()),
+            GpuMode::GlibcShim => {
                 self.require_guest("glibc-shim")?;
                 let root = self.home.join(bdroid_core::NVIDIA_GLIBC_SHIM);
                 if !root.is_dir() {
                     return Err(bdroid_core::CoreError::Config(format!(
-                        "glibc-shim GPU mode needs the host root {}; run `sudo waydroid-nvidia-setup --mode glibc-shim` and then `bdroid setup` to link it",
+                        "glibc-shim needs the host root {}; run `sudo waydroid-nvidia-setup --mode glibc-shim` and then `bdroid setup` to link it, then check `bdroid gpu`",
                         root.display()
                     )));
                 }
-                if mode == GpuMode::GlibcShimNative {
-                    for relative in NATIVE_GL_FRONT {
+                if native_gl {
+                    for relative in bdroid_core::NATIVE_GL_FRONT {
                         let path = root.join(relative);
                         if !path.is_file() {
                             return Err(bdroid_core::CoreError::Config(format!(
-                                "glibc-shim native GL needs {}; re-run `sudo waydroid-nvidia-setup --mode glibc-shim`",
+                                "glibc-shim native GL needs {}; re-run `sudo waydroid-nvidia-setup --mode glibc-shim`, then check `bdroid gpu`",
                                 path.display()
                             )));
                         }
@@ -176,7 +237,7 @@ impl RootdServer {
                     .unwrap_or(false);
                 if !present {
                     return Err(bdroid_core::CoreError::Config(format!(
-                        "venus GPU mode needs the render socket {}; run `sudo waydroid-nvidia-setup --mode venus`",
+                        "venus needs the render socket {}; run `sudo waydroid-nvidia-setup --mode venus`, then check `bdroid gpu`",
                         socket.display()
                     )));
                 }
@@ -249,20 +310,42 @@ impl RootdServer {
         )?;
         if let Some(mode) = options.gpu_mode {
             use bdroid_proto::GpuMode;
-            let (driver, gl, install, layout) = match mode {
-                GpuMode::Angle => ("nvidia-prolapse", "off", "vendor-image", ""),
-                GpuMode::Native => ("nvidia-prolapse", "on", "vendor-image", ""),
-                GpuMode::GlibcShim => ("glibc-shim", "off", "", "2"),
-                GpuMode::GlibcShimNative => ("glibc-shim", "on", "", "2"),
-                GpuMode::Venus => ("venus", "off", "", "2"),
-            };
-            for (key, value) in [
-                ("nvidia_driver_mode", driver),
-                ("nvidia_native_gl", gl),
-                ("nvidia_prolapse_install", install),
-                ("nvidia_guest_layout", layout),
-            ] {
-                bdroid_core::set_cfg_value(cfg, "waydroid", key, value)?;
+            let native_gl = options.native_gl.unwrap_or(false);
+            if native_gl && !mode.supports_native_gl() {
+                return Err(bdroid_core::CoreError::Config(format!(
+                    "native GL is not available in {} mode",
+                    mode.as_str()
+                )));
+            }
+            match mode {
+                GpuMode::Mesa => {
+                    // No NVIDIA key at all is the stock runtime's signal for Mesa.
+                    for key in [
+                        "nvidia_driver_mode",
+                        "nvidia_native_gl",
+                        "nvidia_prolapse_install",
+                        "nvidia_guest_layout",
+                    ] {
+                        bdroid_core::remove_cfg_value(cfg, "waydroid", key)?;
+                    }
+                }
+                GpuMode::NvidiaProlapse | GpuMode::GlibcShim | GpuMode::Venus => {
+                    let (driver, install, layout) = if mode == GpuMode::NvidiaProlapse {
+                        ("nvidia-prolapse", "vendor-image", "")
+                    } else if mode == GpuMode::GlibcShim {
+                        ("glibc-shim", "", "2")
+                    } else {
+                        ("venus", "", "2")
+                    };
+                    for (key, value) in [
+                        ("nvidia_driver_mode", driver),
+                        ("nvidia_native_gl", if native_gl { "on" } else { "off" }),
+                        ("nvidia_prolapse_install", install),
+                        ("nvidia_guest_layout", layout),
+                    ] {
+                        bdroid_core::set_cfg_value(cfg, "waydroid", key, value)?;
+                    }
+                }
             }
         }
         // The shell compositor shows the whole Android display in one window, and the
@@ -526,6 +609,40 @@ mod tests {
     }
 
     #[test]
+    fn prepare_without_display_fields_keeps_them() {
+        let (server, _dir) = server();
+        let mut seen = false;
+        hello(&server, &mut seen);
+        let first = server.handle(
+            &Request::new(
+                2,
+                "instance.prepare",
+                Some(serde_json::json!({
+                    "name": "gaming",
+                    "mode": "headless",
+                    "scale": "fit"
+                })),
+            ),
+            1000,
+            &mut seen,
+        );
+        assert!(first.error.is_none());
+        let second = server.handle(
+            &Request::new(
+                2,
+                "instance.prepare",
+                Some(serde_json::json!({"name": "gaming"})),
+            ),
+            1000,
+            &mut seen,
+        );
+        assert!(second.error.is_none());
+        let record = bdroid_core::load_instance(server.home(), "gaming").unwrap();
+        assert_eq!(record.config.display.mode, DisplayMode::Headless);
+        assert_eq!(record.config.display.scale, WindowScale::Fit);
+    }
+
+    #[test]
     fn prepare_binds_the_requested_runtime() {
         let dir = tempfile::tempdir().unwrap();
         let runtimes = dir.path().join("runtimes");
@@ -663,7 +780,8 @@ mod tests {
                     refresh_hz: Some(120),
                     data_size_mib: Some(2048),
                     user_data: None,
-                    gpu_mode: Some(bdroid_proto::GpuMode::Native),
+                    gpu_mode: Some(bdroid_proto::GpuMode::NvidiaProlapse),
+                    native_gl: Some(true),
                     adb: None,
                 },
                 DisplayMode::Shell,
@@ -730,17 +848,29 @@ mod tests {
         let home = dir.path().join("home");
         std::fs::create_dir_all(&home).unwrap();
         let server = crate::RootdServer::new(home, dir.path().join("run/sock"), vec![1000]);
-        for (mode, driver, gl) in [
-            (bdroid_proto::GpuMode::GlibcShim, "glibc-shim", "off"),
-            (bdroid_proto::GpuMode::GlibcShimNative, "glibc-shim", "on"),
-            (bdroid_proto::GpuMode::Venus, "venus", "off"),
-            (bdroid_proto::GpuMode::Angle, "nvidia-prolapse", "off"),
+        for (mode, native_gl, driver, gl) in [
+            (bdroid_proto::GpuMode::GlibcShim, false, "glibc-shim", "off"),
+            (bdroid_proto::GpuMode::GlibcShim, true, "glibc-shim", "on"),
+            (bdroid_proto::GpuMode::Venus, false, "venus", "off"),
+            (
+                bdroid_proto::GpuMode::NvidiaProlapse,
+                false,
+                "nvidia-prolapse",
+                "off",
+            ),
+            (
+                bdroid_proto::GpuMode::NvidiaProlapse,
+                true,
+                "nvidia-prolapse",
+                "on",
+            ),
         ] {
             server
                 .apply_waydroid_options(
                     &cfg,
                     &bdroid_proto::WaydroidOptions {
                         gpu_mode: Some(mode),
+                        native_gl: Some(native_gl),
                         ..Default::default()
                     },
                     DisplayMode::Shell,
@@ -752,7 +882,7 @@ mod tests {
                 "{text}"
             );
             assert!(text.contains(&format!("nvidia_native_gl = {gl}")), "{text}");
-            if mode == bdroid_proto::GpuMode::Angle {
+            if mode == bdroid_proto::GpuMode::NvidiaProlapse {
                 assert!(
                     text.contains("nvidia_prolapse_install = vendor-image"),
                     "{text}"
@@ -766,6 +896,71 @@ mod tests {
                 assert!(text.contains("nvidia_guest_layout = 2"), "{text}");
             }
         }
+        // Mesa is the absence of every NVIDIA key, including one left by a previous mode.
+        server
+            .apply_waydroid_options(
+                &cfg,
+                &bdroid_proto::WaydroidOptions {
+                    gpu_mode: Some(bdroid_proto::GpuMode::Mesa),
+                    ..Default::default()
+                },
+                DisplayMode::Shell,
+            )
+            .unwrap();
+        let text = std::fs::read_to_string(&cfg).unwrap();
+        for key in [
+            "nvidia_driver_mode",
+            "nvidia_native_gl",
+            "nvidia_prolapse_install",
+            "nvidia_guest_layout",
+        ] {
+            assert!(!text.contains(key), "{key}: {text}");
+        }
+        for mode in [bdroid_proto::GpuMode::Mesa, bdroid_proto::GpuMode::Venus] {
+            let error = server
+                .apply_waydroid_options(
+                    &cfg,
+                    &bdroid_proto::WaydroidOptions {
+                        gpu_mode: Some(mode),
+                        native_gl: Some(true),
+                        ..Default::default()
+                    },
+                    DisplayMode::Shell,
+                )
+                .unwrap_err();
+            assert!(error.to_string().contains("native GL"), "{error}");
+        }
+    }
+
+    #[test]
+    fn gpu_mode_must_match_the_runtime_family() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        let server = crate::RootdServer::new(home, dir.path().join("run/sock"), vec![1000]);
+        let error = server
+            .check_gpu_assets(
+                bdroid_proto::GpuMode::Mesa,
+                false,
+                Some(bdroid_proto::RuntimeFamily::Nvidia),
+            )
+            .unwrap_err();
+        assert!(error.to_string().contains("stock runtime"), "{error}");
+        let error = server
+            .check_gpu_assets(
+                bdroid_proto::GpuMode::NvidiaProlapse,
+                false,
+                Some(bdroid_proto::RuntimeFamily::Stock),
+            )
+            .unwrap_err();
+        assert!(error.to_string().contains("nvidia runtime"), "{error}");
+        server
+            .check_gpu_assets(
+                bdroid_proto::GpuMode::Mesa,
+                false,
+                Some(bdroid_proto::RuntimeFamily::Stock),
+            )
+            .unwrap();
     }
 
     #[test]
@@ -776,33 +971,33 @@ mod tests {
         let server = crate::RootdServer::new(home.clone(), dir.path().join("run/sock"), vec![1000]);
 
         let error = server
-            .check_gpu_assets(bdroid_proto::GpuMode::GlibcShim)
+            .check_gpu_assets(bdroid_proto::GpuMode::GlibcShim, false, None)
             .unwrap_err();
         assert!(error.to_string().contains("guest payload"), "{error}");
         std::fs::create_dir_all(home.join("nv/guest")).unwrap();
         let error = server
-            .check_gpu_assets(bdroid_proto::GpuMode::GlibcShim)
+            .check_gpu_assets(bdroid_proto::GpuMode::GlibcShim, false, None)
             .unwrap_err();
         assert!(error.to_string().contains("nvidia-glibc-shim"), "{error}");
         std::fs::create_dir_all(home.join("nvidia-glibc-shim")).unwrap();
         server
-            .check_gpu_assets(bdroid_proto::GpuMode::GlibcShim)
+            .check_gpu_assets(bdroid_proto::GpuMode::GlibcShim, false, None)
             .unwrap();
         let error = server
-            .check_gpu_assets(bdroid_proto::GpuMode::GlibcShimNative)
+            .check_gpu_assets(bdroid_proto::GpuMode::GlibcShim, true, None)
             .unwrap_err();
         assert!(error.to_string().contains("libEGL_nvnative.so"), "{error}");
-        for relative in NATIVE_GL_FRONT {
+        for relative in bdroid_core::NATIVE_GL_FRONT {
             let path = home.join("nvidia-glibc-shim").join(relative);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, b"").unwrap();
         }
         server
-            .check_gpu_assets(bdroid_proto::GpuMode::GlibcShimNative)
+            .check_gpu_assets(bdroid_proto::GpuMode::GlibcShim, true, None)
             .unwrap();
         std::fs::remove_dir_all(home.join("nv/guest")).unwrap();
         let error = server
-            .check_gpu_assets(bdroid_proto::GpuMode::Venus)
+            .check_gpu_assets(bdroid_proto::GpuMode::Venus, false, None)
             .unwrap_err();
         assert!(error.to_string().contains("guest payload"), "{error}");
     }
@@ -850,6 +1045,58 @@ mod tests {
         let record = bdroid_core::load_instance(server.home(), "gaming").unwrap();
         assert!(!record.config.adb.enabled);
         assert_eq!(record.config.adb.port, 0);
+    }
+
+    #[test]
+    fn prepare_keeps_bindings_it_was_not_asked_to_change() {
+        let (server, _dir) = server();
+        let mut config =
+            bdroid_core::default_config(&bdroid_core::InstanceName::new("gaming").unwrap());
+        config.waydroid.gpu_mode = Some(bdroid_proto::GpuMode::GlibcShim);
+        config.waydroid.native_gl = Some(true);
+        config.adb.enabled = false;
+        config.translator = bdroid_proto::ArmTranslator::Libndk;
+        config.image_system = Some("official-a13".to_owned());
+        config.image_vendor = Some("nvidia-a13".to_owned());
+        config.previous_runtime_id = Some("stock-multi-old".to_owned());
+        let dir = bdroid_core::instance_dir(server.home(), "gaming");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join(bdroid_core::INSTANCE_FILE),
+            toml::to_string(&config).unwrap(),
+        )
+        .unwrap();
+
+        let mut seen = false;
+        hello(&server, &mut seen);
+        let response = server.handle(
+            &Request::new(
+                2,
+                "instance.prepare",
+                Some(serde_json::json!({"name": "gaming", "mode": "shell", "scale": "stretch"})),
+            ),
+            1000,
+            &mut seen,
+        );
+        assert!(response.error.is_none());
+        let record = bdroid_core::load_instance(server.home(), "gaming").unwrap();
+        assert_eq!(
+            record.config.waydroid.gpu_mode,
+            Some(bdroid_proto::GpuMode::GlibcShim)
+        );
+        assert_eq!(record.config.waydroid.native_gl, Some(true));
+        assert!(!record.config.adb.enabled);
+        assert_eq!(
+            record.config.translator,
+            bdroid_proto::ArmTranslator::Libndk
+        );
+        assert_eq!(record.config.image_system.as_deref(), Some("official-a13"));
+        assert_eq!(record.config.image_vendor.as_deref(), Some("nvidia-a13"));
+        assert_eq!(
+            record.config.previous_runtime_id.as_deref(),
+            Some("stock-multi-old")
+        );
+        assert_eq!(record.config.schema_version, bdroid_core::SCHEMA_VERSION);
     }
 
     #[test]

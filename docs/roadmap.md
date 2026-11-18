@@ -14,15 +14,16 @@ The product becomes useful in this order:
 4. a clean-machine setup;
 5. a shell/desktop over a working instance.
 
-Shell/desktop, C–G modes and mixed A/B + C–G never block the A/B daemon and CLI. A/B is the
-first end-to-end product path; stock/Mesa is the second.
+Shell/desktop, non-mesa renderers and mixed renderer roots never block the NVIDIA path in
+the daemon and CLI. `nvidia-prolapse` is the first end-to-end product path; stock/Mesa is the
+second.
 
 ```
 C1 runtime registry ─ done
 C2 runtime install/remove ─ done
 C3 instance runtime binding/use/rollback ─ live for A/B
-C4 images/binding ─ live; mixed A/B+C–G pending
-D  E/F/G live; C/D + mixed open
+C4 images/binding ─ live; mixed renderer roots pending
+D  nvidia-prolapse/glibc-shim/venus live; C/D harness-only; mixed open
 E  setup, install, uninstall ─ core live; preflight+firewall+packaging landed
 F  real CLI acceptance ─ core lifecycle/ADB/translator live; soak open
 G  shell v0 live; keymaps and FPS mouse-look live; desktop open
@@ -114,7 +115,7 @@ Static guest IP is rootd-owned. Disk preflight is implemented for local `image.i
 (actual file sizes on the images filesystem) and for daemon downloads (manifest/archive sizes
 on the cache filesystem). Downloads resume from a stable partial cache and accept an
 `https://` mirror or `file://` OTA tree with `--base-url`; a local bundle installs offline.
-Still pending: older-build selection, full capability resolution, mixed A/B + C–G.
+Still pending: older-build selection, full capability resolution, mixed renderer roots.
 
 **Goal.** Pick the right system/vendor pair per instance, so modes stop sharing one vendor
 image.
@@ -126,7 +127,8 @@ Work:
 - official and NVIDIA vendor channels; `system` may be shared, `vendor` per mode;
 - per-instance `image_system`/`image_vendor`; `runtime.toml.images` requirements checked
   before binding and before start;
-- A/B → NVIDIA vendor; C–G → official; M → official; mixed per-instance path for A/B + C–G;
+- `nvidia-prolapse` → NVIDIA vendor; `glibc-shim`/`venus` → official; `mesa` → official;
+  mixed per-instance path for renderers;
 - official OTA metadata (`https://ota.waydro.id`), system/vendor zip verification and assembly;
 - downloader in `bdroidd` (HTTPS/file, stable partial cache with resume, size limit, sha256,
   `--base-url` mirror/offline tree), admin `image.install`;
@@ -141,25 +143,28 @@ Acceptance:
 Depends on: C3. Risks: image size/download, live `images_path` integration, NVIDIA
 vendor image provenance.
 
-### D — C–G GPU modes
+### D — GPU renderers
 
-**Status:** E/F/G are live through the harness matrix and the product CLI (`--gpu-mode
-glibc-shim|glibc-shim-native|venus`); A/B keep the `nvidia-prolapse` root and coexist. C/D
-(source NVK + Rust RM) and mixed A/B + C–G across one farm remain open.
+**Status:** the product renderers are live: `mesa` on AMD/Intel, `nvidia-prolapse` with and
+without native GL, `glibc-shim` with and without native GL, and `venus`; `--gpu-mode auto`
+resolves from the host renderer. C/D (source NVK + Rust RM) are harness-only experiments and
+are not product modes. Mixed renderer roots across one farm remain open.
 
-**Goal.** Make C–G first-class where the host has the assets.
+**Goal.** Make every product renderer first-class where the host has the assets.
 
 Work:
 
-- C/D: source NVK + Rust RM root (`dev/source-native`, `wd-native activate`);
-- E/F: glibc-shim root (`dev/native-deploy`);
-- G: official vendor + `wd-venus` socket;
-- product capability checks for each root/image/service; mode in runtime manifest;
-- matrix same-mode pairs and C–G mixed; do not add mode branches to the multi-instance patch;
-- C–F are developer modes; product labels them as such; G is user-facing.
+- `mesa`: stock runtime on the host render node;
+- `nvidia-prolapse`: NVIDIA vendor image, ANGLE or the driver's native GL;
+- `glibc-shim`: glibc-shim root, ANGLE or its native GL front;
+- `venus`: official vendor + `wd-venus` socket;
+- product capability checks for each root/image/service; renderer names in the runtime manifest;
+- matrix same-renderer pairs and mixed renderers; do not add renderer branches to the
+  multi-instance patch.
 
-Acceptance: one C, D, E, F, G instance; C–G mixed on official image; A/B not mixed until C4;
-every refusal names the missing asset.
+Acceptance: one instance per renderer (both GL fronts where available); mixed renderers on
+the official image; vendor-image variants not mixed until C4; every refusal names the missing
+asset.
 
 Depends on: C4/D host assets. Risks: proprietary staging, builds, venus socket sharing.
 
@@ -283,8 +288,8 @@ consume their own clicks, and do not regress frame pacing; S4a/S4b are measured 
 
 | Milestone | Must have | Explicitly not required |
 |---|---|---|
-| 0.1 A/B | setup, runtime C2/C3, image C4, create/start/session, ADB, translators on NVIDIA A/B | C–G, mixed, shell, desktop |
-| 0.2 stock | stock-multi + Mesa on AMD/Intel; image catalog | C–G |
+| 0.1 NVIDIA | setup, runtime C2/C3, image C4, create/start/session, ADB, translators on `nvidia-prolapse` | glibc-shim/venus, mixed, shell, desktop |
+| 0.2 stock | stock-multi + Mesa on AMD/Intel; image catalog | non-mesa renderers |
 | 0.3 modes | G, then C–F where assets exist; per-instance vendor images/mixed | shell polish |
 | 0.4 shell | Smithay window, keymaps and FPS mouse-look | desktop |
 | 1.0 | desktop, install/uninstall polish, soak/doc gates | out-of-scope features |

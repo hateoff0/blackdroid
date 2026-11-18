@@ -8,17 +8,18 @@
 
 | Area | What works | Where |
 |---|---|---|
-| CLI | `doctor`, `daemon status`, `config`, `create`, `start`, `session`, `stop`, `ls`, `adb …`, `translator …`, `runtime …`, `image list/download/install/remove/use`, `keymap path/show/validate/init`, `setup`, `uninstall` | `crates/bdroid-cli` |
-| Daemon | JSON-RPC/NDJSON over UDS, hello-first, instance list, live state, runtime/image listing and selection, per-instance runtime resolution, ADB serial selection, translator | `crates/bdroidd` |
+| CLI | `doctor`, `gpu`, `library`, `daemon status`, `config`, `create [--dry-run|--yes|--offline]`, `start`, `session`, `stop`, `ls [--wide]`, `info`, `adb …`, `translator list/download/use/remove/verify`, `runtime list/download/install/remove/use/default/rollback`, `image list/download/install/remove/use`, `cache list/clean`, `keymap path/show/validate/init`, `setup`, `uninstall` | `crates/bdroid-cli` |
+| Daemon | JSON-RPC/NDJSON over UDS, hello-first, instance list/plan/create, live state, runtime catalog/download and image/translator listing and selection, unprivileged artifact cache, per-instance runtime resolution, ADB serial selection | `crates/bdroidd` |
 | Root service | uid allowlist (`SO_PEERCRED`), instance prepare, container start/stop/status, guest network (DHCP first, a waited static fallback that also fills the guest interface table, per-bridge DHCP/DNS/forward firewall rules with UFW/direct backend selection), runtime/image binding and use, install preflight (tree version + required feature IDs or legacy markers, duplicate-id policy), DBus policy, translator apply/remove, ADB key staging, relative-pointer helper lifecycle, stale-process cleanup | `crates/bdroid-rootd` + `bdroid-pointer` |
-| Protocol | JSON-RPC envelope, stable error kinds, instance/runtime/image/translator/ADB DTOs | `crates/bdroid-proto` |
-| Core | paths, instance names, `instance.toml` schema 2, registry, runtime/image manifests, scrcpy-mask keymap profiles and bindings | `crates/bdroid-core` |
+| Protocol | JSON-RPC envelope, stable error kinds, instance/runtime/image/translator/ADB/cache DTOs, create-time plan | `crates/bdroid-proto` |
+| Core | paths, instance names, `instance.toml` schema 3, registry, runtime/image manifests, scrcpy-mask keymap profiles and bindings | `crates/bdroid-core` |
+| GPU | product renderer names (`mesa`, `nvidia-prolapse`, `glibc-shim`, `venus`) with `native_gl` split out, `--gpu-mode auto`, legacy letter-name migration, host asset report | proto + core + rootd + CLI |
 | Client | sync NDJSON client with socket-startup retry | `crates/bdroid-client` |
 | Setup | privileged allowlist/dirs/systemd units, udmabuf udev rule, rootd activation with a non-zero exit when inactive, first-run `next:` commands, journaled `setup` with `--dry-run` and rollback, `uninstall [--purge]`, expanded `doctor` (binderfs registration, Wayland socket, GPU render node); host setup only | rootd admin + CLI |
 | ADB | per-instance server on a port allocated while the instance runs (5555–5599) and released on stop, `--no-adb`, DHCP guest IP via rootd with a waited static fallback, automatic key staging, `-s <ip>:5555`, install/uninstall/shell | rootd + daemon + CLI |
-| Translators | default `none`; on-demand libndk/libhoudini or local source; props in `waydroid.cfg` **and** `waydroid_base.prop`; verify ABI; remove | rootd + daemon + CLI |
-| Runtime registry | admin install/remove with hashes/atomic staging, list, per-instance `use`/`rollback` | rootd + daemon + CLI |
-| Images | official OTA catalog/list/download, `--base-url` mirror or `file://` offline tree, local/URL bundle install, remove, per-instance view/`images_path`, runtime-requirement checks | rootd + daemon + CLI |
+| Translators | create-time default `auto` (Intel x86_64 → libhoudini, other x86_64 → libndk, ARM → none) stored as a concrete value; `list` shows the compiled pin table, SHA-256/size, cache state, instance bindings and the host `auto` reason; `download` caches libndk/libhoudini without touching an instance; `use auto|none|…` applies a cached payload or a local source; props in `waydroid.cfg` **and** `waydroid_base.prop`; verify ABI; remove | rootd + daemon + CLI |
+| Runtime registry | static `runtimes.toml` catalog (`--base-url` mirror or `file://`, `BDROID_CATALOG_DIR`), cached index, `runtime download` into the user cache, admin install/remove with hashes/atomic staging, local-first list with installed/cached/available states, per-instance `use`/`rollback` | rootd + daemon + CLI |
+| Images | official OTA catalog/list/download split from install, local-first `image list` with cached/installed/used-by states, `--base-url` mirror or `file://` offline tree, local/URL bundle install, remove, per-instance view/`images_path`, runtime-requirement checks | rootd + daemon + CLI |
 | Shell | per-instance Smithay compositor (`display.mode=shell`), fixed guest output, `stretch|fit|native`, resize, F11, pointer/keyboard input, scrcpy-mask controllers injected as `wl_touch`, per-app profiles selected by the foreground package, opt-in mouse-as-touch, mouse and pad cast spells, FPS mouse-look with pointer lock (touch with per-mapping acceleration and a per-frame delta cap, or opt-in native relative pointer), gamepad input through evdev (`G-*`, `JoyStick`, hotplug, no grab), socket handoff and daemon supervision (an unrequested shell exit stops the instance), window close detaches and keeps rendering offscreen (ADR-0033); title `blackdroid (<name>)`; `display.mode=headless` runs the same compositor without a window, renders to an offscreen EGL target and exposes no host input (ADB-only, ADR-0032) | `bdroid-shell` + `bdroidd` |
 | Logging | rootd phase log, per-instance `init.log`, daemon/session log rotation at 8 MiB | rootd + daemon |
 
@@ -29,6 +30,12 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
 
 ### 2026-11-18
 
+- `bdroid gpu` ran on the live host and reported `renderD128 (nvidia)`,
+  `nvidia-prolapse` ready, `glibc-shim` ready with its native GL front, `mesa` ready for a
+  stock runtime, `venus` missing its socket, and a default of `nvidia-prolapse`. The
+  renderer names replace the harness letters in `--gpu-mode`; `instance.toml` is schema 3
+  with `gpu_mode` + `native_gl`, and `angle`/`native`/`glibc_shim_native` load as legacy
+  aliases.
 - FPS look through the native relative pointer passed live on `shell1` with a per-app
   profile that bound `KeyL` to an `Fps` mapping with `pointer: "mouse"`. The extended
   `dev.bdroid.pointertest` app received `source=0x20004` (`SOURCE_MOUSE_RELATIVE`) deltas

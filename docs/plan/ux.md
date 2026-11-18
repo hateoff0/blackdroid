@@ -5,23 +5,35 @@
 ```
 bdroid doctor [--json]
 bdroid setup [--check|--dry-run] | uninstall [--purge]  # implemented (pkexec)
-bdroid create NAME [--runtime auto|ID] [--mode M|A..G] [--scale stretch|fit|native]
+bdroid create NAME [--runtime auto|ID] [--mode shell|direct|headless] [--scale stretch|fit|native] \
+  [--image auto|ID [--image-vendor ID]] [--translator auto|none|libndk|libhoudini] \
+  [--gpu-mode auto|mesa|nvidia-prolapse|glibc-shim|venus] [--native-gl] \
+  [--dry-run] [--yes] [--offline] [--base-url URL]
+bdroid gpu                                  # host renderers, assets and the default
 bdroid start|stop|session NAME
-bdroid ls [--json]
+bdroid ls [--wide] [--json]                 # platform default: id, state, mode, ADB
+bdroid info NAME                            # every binding of one instance
 bdroid delete NAME [--force]                # implemented
 bdroid adb start|stop|connect|install|uninstall|shell NAME …  # live connect/shell tested
-bdroid translator install NAME [--translator libndk|libhoudini] [--source DIR]
+bdroid translator list                         # catalog, cache state, instance bindings
+bdroid translator download libndk|libhoudini   # cache only; no instance change
+bdroid translator use NAME [--translator libndk|libhoudini] [--source DIR]
 bdroid translator remove|verify NAME
-bdroid runtime list
-bdroid runtime status|patches ID            # planned
-bdroid runtime install BUNDLE               # pkexec admin (implemented)
-bdroid runtime remove ID                     # pkexec admin (implemented)
-bdroid runtime default ID                    # implemented (user config)
-bdroid runtime use NAME ID                   # implemented, live
-bdroid runtime rollback NAME                 # implemented, live
-bdroid image list [--installed] [--variant] # official catalog + installed
-bdroid image download --android-version 13 --variant gapps
-bdroid image install|remove                 # local/URL admin; URL downloads via daemon
+bdroid runtime list [--refresh] [--available] [--installed]
+bdroid runtime download ID                   # cache only; no root
+bdroid runtime install ID|BUNDLE             # cached id or a local directory (pkexec)
+bdroid runtime remove ID                     # pkexec admin
+bdroid runtime default ID                    # user config
+bdroid runtime use NAME ID
+bdroid runtime rollback NAME
+bdroid image list [--installed] [--refresh] [--variant] # official catalog + installed
+bdroid image download ID|--url URL|--official        # cache only; no install
+bdroid image install ID|PATH|--url URL|--official    # local/URL admin
+bdroid image remove ID
+bdroid cache list                                    # downloaded runtimes, images and translators
+bdroid cache clean [--kind runtime|image|translator] [--id ID] [--all]
+bdroid library                                      # one table across every artifact kind
+bdroid info NAME
 bdroid show-full-ui NAME                    # planned
 ```
 
@@ -33,15 +45,23 @@ Rules:
 - errors are `message` + `hint` + stable kind; no traceback in normal output;
 - destructive commands require explicit name and `--force` only where documented;
 - `--runtime auto` is the default; explicit IDs are shown in errors;
+- `--translator auto` resolves once at create from the CPU (`libhoudini` on Intel x86_64,
+  `libndk` otherwise, `none` on ARM) and the instance file stores the concrete value;
+- `--image auto` (the default when omitted) follows the runtime manifest's image requirements,
+  preferring installed ids, then cached, then catalog ids;
+- `create` shows one plan; downloads and privileged installs require one confirmation,
+  `--yes` skips it, `--offline` refuses network access, `--dry-run` prints the plan and stops;
+- `ls --wide` and `info NAME` show runtime, image, translator, GPU and ADB bindings;
+- `cache list` is local-only; `download` never installs and `install` never downloads by id;
 - admin actions print the exact `pkexec` command and never prompt for a password inside a
   daemon.
 
 ### Runtime list
 
 ```
-ID                              FAMILY   VERSION  PATCHES  MODES  STATUS
-nvidia-multi-1.6.3-mi27         nvidia   1.6.3    27       A–G    installed, default
-stock-multi-1.6.3-mi27          stock    1.6.3    27       M      in use by 2, update available
+ID                              FAMILY   VERSION  PATCHES  MODES                        STATUS
+nvidia-multi-1.6.3-mi27         nvidia   1.6.3    27       nvidia-prolapse, glibc-shim… installed, default
+stock-multi-1.6.3-mi27          stock    1.6.3    27       mesa                         in use by 2, update available
 ```
 
 Current `runtime list` shows family/version/modes, installed state, per-instance usage and
@@ -144,4 +164,4 @@ They are not separate windows and not Vue pages.
 - Editing manifest fields or patches.
 - Auto-updating a running instance; auto-downloading proprietary images/translators without
   consent.
-- Hiding C–G developer modes behind normal mode selection.
+- Showing the C/D source-NVK experiments in the product; they stay harness-only.

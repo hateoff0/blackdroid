@@ -1,9 +1,9 @@
 # Instance plan
 
-## Schema 2 (target)
+## Schema 3 (current)
 
 ```toml
-schema_version = 2
+schema_version = 3
 instance.name = "gaming"
 
 runtime_id = "nvidia-multi-1.6.3-mi27"
@@ -15,13 +15,20 @@ display.scale = "stretch"    # stretch | fit | native
 
 adb.port = 5555
 translator = "none"          # none | libndk | libhoudini
+
+[waydroid]
+gpu_mode = "nvidia-prolapse" # mesa | nvidia-prolapse | glibc-shim | venus
+native_gl = false            # only nvidia-prolapse and glibc-shim have their own GLES
 ```
 
-Current schema is 2 (`runtime_id`, `image_system`, `image_vendor`). Schema 1 absolute
-`[runtime]` data is development bootstrap, not released user data. A developer can
-delete/recreate an instance, or convert it with `runtime use`; no migration of every legacy
-instance is promised in the pre-release line. Schema versions and migrations matter once a
-released version exists.
+Schema 3 names the renderer and splits `native_gl` from it. `--gpu-mode auto` resolves once
+at create from the host renderer (NVIDIA → `nvidia-prolapse`, other render node → `mesa`) and
+stores the concrete name. Schema 2 stored both in one value (`angle`, `native`, `glibc_shim`,
+`glibc_shim_native`, `venus`); those names are read on load and migrate to `gpu_mode` +
+`native_gl`. Schema 1 absolute `[runtime]` data is
+development bootstrap, not released user data. A developer can delete/recreate an instance,
+or convert it with `runtime use`; no migration of every legacy instance is promised in the
+pre-release line. Schema versions and migrations matter once a released version exists.
 
 ## Lifecycle
 
@@ -35,7 +42,8 @@ any → Broken(reason)   computed from files; never a crash
 Create:
 
 1. validate name (1..32 lowercase `[a-z0-9-]`, no leading/trailing dash; network alias may be
-   shorter), runtime/image binding, available ADB port, enough disk;
+   shorter), runtime/image binding, renderer against the runtime family and host assets
+   (`bdroid gpu`), available ADB port, enough disk;
 2. rootd creates root-owned dirs/config, D-Bus policy, LXC skeleton, binderfs name, bridge
    octet, static guest IP; no image fetch;
 3. write `instance.toml` atomically; no partial instance on failure;

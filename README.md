@@ -24,8 +24,8 @@ and a BlueStacks-style window — no bloatware, no VM, real kernel speed.
 > **Status: P1 core runs live.** `bdroidd`, `bdroid-rootd` and `bdroid` cover doctor,
 > lifecycle, per-instance ADB (authorized, static IP), ARM translators, runtime
 > install/use/rollback, official image catalog/download, per-instance images, setup and
-> uninstall. Ten instances ran concurrently on hardware. The shell is live; the desktop UI,
-> C/D GPU modes and mixed A/B + C–G are still planned. The exact map is [`docs/status.md`](docs/status.md);
+> uninstall. Ten instances ran concurrently on hardware. The shell is live; the desktop UI and
+> mixed renderer roots are still planned; C/D (source NVK) stay harness-only. The exact map is [`docs/status.md`](docs/status.md);
 > the plan is [`docs/roadmap.md`](docs/roadmap.md); code budgets are in
 > [`docs/development.md`](docs/development.md).
 
@@ -82,7 +82,7 @@ bdroid stop gaming
 ```
 
 Planned: `bdroid delete`, `bdroid create --quick` presets, `bdroid show-full-ui`,
-`bdroid gpu`, C/D/mixed GPU modes, desktop and shell.
+mixed renderer roots, desktop and shell.
 
 ## 🚀 Quick Start
 
@@ -162,11 +162,11 @@ images = "/var/lib/bdroid/images"
 
 ## 🧩 Capabilities
 
-- **Multi-instance** (S1): a parameterized Waydroid patch-set runs several containers side by side — separate `/data`, network, binder nodes. A/B is live; the product lifecycle, runtime install and per-instance bindings exist. C/D and mixed A/B + C–G remain open.
+- **Multi-instance** (S1): a parameterized Waydroid patch-set runs several containers side by side — separate `/data`, network, binder nodes. NVIDIA vendor rendering is live; the product lifecycle, runtime install and per-instance bindings exist. Mixed renderer roots remain open.
 - **Runtime bundles** (D1): the exact Waydroid tag + patches, hash-verified, installed under a private prefix; switch and roll back versions. **Implemented; live-tested with the carried bundle.**
 - **Image catalog** (D3): official A13 system/vendor channels, resumable downloads, sha256 verification. **Implemented; older-build selection is open.**
 - **ARM translators** (D7/WS pins): per-instance Houdini/NDK, default off, downloaded on request or local bundle, applied by rootd, `abilist` verified through ADB. **libndk live; libhoudini pending.**
-- **GPU modes** (D18): Mesa on AMD/Intel; NVIDIA via a wrapped upstream setup — A/B and E/F/G are live; C/D need host assets and per-instance images. **Product image/mode matrix is C4/D.**
+- **GPU modes** (D18): `mesa` on AMD/Intel; NVIDIA via a wrapped upstream setup — `nvidia-prolapse`, `glibc-shim` and `venus` are live, each with its own GLES where it has one (`--native-gl`); `--gpu-mode auto` resolves from the host renderer. C/D (source NVK) stay harness-only. **`bdroid gpu` reports the assets each renderer needs.**
 - **Window & keymaps** (D4/D6): compositor-drawn window, `stretch`/`fit`/`native` scaling, F11, keymap profiles — **shell v0 and keymaps live; Tauri launcher and egui in-shell panels planned (ADR-0005).**
 
 ### Delivery order
@@ -174,10 +174,10 @@ images = "/var/lib/bdroid/images"
 1. Runtime + patch manager and container lifecycle. **Done; runtime install/use/rollback live.**
 2. Per-instance ADB. **Done; live hardware passed.**
 3. ARM translators. **libndk live; libhoudini pending.**
-4. Image catalog, setup, C/D; then the desktop UI. **Images/setup live; the shell is live; the desktop UI is next; clean-host bootstrap and C/D open.**
+4. Image catalog and setup; then the desktop UI. **Images/setup live; the shell is live; the desktop UI is next; clean-host bootstrap open.**
 
-The shell and desktop do not block ADB or translator work. Mixed A/B + C–G on one farm is
-gated on per-instance vendor image sets, not on the multi-instance patch (ADR-0020).
+The shell and desktop do not block ADB or translator work. Mixed renderer roots on one farm
+are gated on per-instance vendor image sets, not on the multi-instance patch (ADR-0020).
 
 ## 🖥️ Host Requirements
 
@@ -199,11 +199,11 @@ gated on per-instance vendor image sets, not on the multi-instance patch (ADR-00
 - No Windows/macOS, no QEMU/VM path, no root-for-apps (Magisk), no IMEI/phone number, no anti-cheat/Play Integrity bypass — these are out of scope by design, not "later, maybe".
 - Needs Wayland; X11 sessions and ARM hosts are not targets.
 - Multi-instance and NVIDIA behaviour depend on the pre-integration experiment outcomes S1/S2/S3 — fallbacks are recorded in the ADRs.
-- Ten live NVIDIA guests (q1..q10, mi41) run through the product; q1/q10 render `ANGLE (NVIDIA … NVK)` and ADB shell works. Per-instance `create`/`prepare` take `--memory-limit`, `--memory-high`, `--cpu-limit`, `--pids-limit`, `--io-limit`, `--width`, `--height`, `--density`, `--refresh`, `--gpu-mode angle|native|glibc-shim|glibc-shim-native|venus`. Many instances can share one mode (all q1..q10 are angle); angle and native can coexist on the same `nvidia-prolapse` root; `glibc-shim`/`glibc-shim-native` use the glibc-shim root and `venus` the official vendor plus the Venus socket, so they need those host assets staged by the upstream setup. Live: E/F/G instances booted and rendered through each path. Mixed A/B + C–G remains open (#6). rootd writes the cfg then runs `waydroid upgrade -o` (offline, container stopped) so the base prop and LXC config are regenerated; the first boot already has the caps, display and GPU mode. Live: 2 GiB / 2 / 4096 showed `memory.max=2147483648`, `cpu.max=200000 100000`, `pids.max=4096`.
+- Ten live NVIDIA guests (q1..q10, mi41) run through the product; q1/q10 render `ANGLE (NVIDIA … NVK)` and ADB shell works. Per-instance `create`/`prepare` take `--memory-limit`, `--memory-high`, `--cpu-limit`, `--pids-limit`, `--io-limit`, `--width`, `--height`, `--density`, `--refresh`, `--gpu-mode auto|mesa|nvidia-prolapse|glibc-shim|venus` and `--native-gl`. Many instances can share one mode (all q1..q10 are nvidia-prolapse); nvidia-prolapse with and without native GL can coexist on the same root; `glibc-shim` uses the glibc-shim root and `venus` the official vendor plus the Venus socket, so they need those host assets staged by the upstream setup. Live: `glibc-shim` (ANGLE and native GL) and `venus` instances booted and rendered through each path. Mixed renderer roots remain open (#6). rootd writes the cfg then runs `waydroid upgrade -o` (offline, container stopped) so the base prop and LXC config are regenerated; the first boot already has the caps, display and GPU mode. `bdroid gpu` reports the renderers each host asset enables. Live: 2 GiB / 2 / 4096 showed `memory.max=2147483648`, `cpu.max=200000 100000`, `pids.max=4096`.
 - `data_size` works end-to-end: rootd creates and mounts the ext4 image, stages the ADB key inside (the runtime refuses a fresh image over a non-empty data dir), and the guest boots. Raising `--data-size` grows the file and filesystem in place; lowering it only warns, and a mount left by a crash is cleared on the next start. Live: boot=1, `/data` is the 1.9 GiB loop image, ANGLE NVIDIA/NVK, ADB key inside; 64→128 MiB grew `/data` from 54 to 117 MiB with the data intact. The guest starts on `bdroid session`; `bdroid start` alone only starts the container service (a missing session was what made earlier data-image tests look dead). The prepare runs `upgrade -o` after the keys and image, so the first boot has the caps/display/GPU mode.
 - Restarting `bdroid-rootd` keeps running guests: the unit uses `KillMode=process`, so supervisors and containers survive; only the rootd process restarts and re-adopts state. Live: all 10 q's stayed running across a restart.
 - Rootd currently uses a 0666 socket plus a uid allowlist; the target is a group-owned 0660 socket, `openat2`-confined file operations and a setup flow. This needs security review before install.
-- Runtime install/use/rollback and image install exist. `bdroid setup` seeds the private base cfg from the stock deployment, links the host-gated `vendor.img`/`system.img`, repairs the `local-a13` vendor to the stock inode, and installs the runtime's required `official-a13` system set; `bdroid doctor` checks `image-base`, `image-set` and `image-official`. Live: `image use` on img1 and on img2/img3 concurrently boots with ANGLE/NVK. Per-instance GPU mode is `--gpu-mode angle|native|glibc-shim|glibc-shim-native|venus`; mixed GPU roots remain open in #6.
+- Runtime install/use/rollback and image install exist. `bdroid setup` seeds the private base cfg from the stock deployment, links the host-gated `vendor.img`/`system.img`, repairs the `local-a13` vendor to the stock inode, and installs the runtime's required `official-a13` system set; `bdroid doctor` checks `image-base`, `image-set` and `image-official`. Live: `image use` on img1 and on img2/img3 concurrently boots with ANGLE/NVK. Per-instance GPU mode is `--gpu-mode auto|mesa|nvidia-prolapse|glibc-shim|venus` with `--native-gl` where the renderer has its own GLES; `bdroid gpu` lists each mode's host assets. Mixed renderer roots remain open in #6.
 
 ## 📚 Documentation
 

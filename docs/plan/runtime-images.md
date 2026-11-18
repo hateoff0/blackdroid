@@ -23,7 +23,7 @@ entry = "waydroid/waydroid.py"
 python = "/usr/bin/python3"
 bundle_sha256 = "…"               # sha256 of SHA256SUMS
 capabilities = ["multi-instance", "nvidia-prolapse"]
-modes = ["A", "B", …]
+modes = ["nvidia-prolapse", "nvidia-prolapse+native-gl", "glibc-shim", "venus"]
 images = { system = "official-a13", vendor = "nvidia-a13|official-a13" }
 
 [patch_set]
@@ -43,6 +43,11 @@ itself and `runtime.toml`. The manifest is the trusted description (release sign
 self-hashed; including `runtime.toml` in the sums would make `bundle_sha256` circular. No
 symlinks, no `..`, no absolute paths. The installer checks ownership and size limits.
 
+`modes` uses the product renderer names. Installed bundles may still carry the harness
+letters (`A`/`B` → `nvidia-prolapse`, `E`/`F` → `glibc-shim`, `G` → `venus`, `M` → `mesa`);
+the daemon translates them in `runtime list`. C/D (source NVK) is harness-only and is not
+shown by the product.
+
 ## Install (C2)
 
 1. admin one-shot `bdroid-rootd admin runtime.install <bundle>` (no socket path);
@@ -56,6 +61,34 @@ symlinks, no `..`, no absolute paths. The installer checks ownership and size li
 Remove: refuse if any instance references the runtime; rootd refuses the last installed
 runtime, and the CLI refuses the user default before pkexec; remove only after a stopped-state
 check and ownership check.
+
+### Catalog and download (implemented)
+
+`runtimes.toml` schema 1 on a release base (`https://` mirror or a `file://` tree) lists the
+bundles; `BDROID_CATALOG_DIR` names a local tree when no `--base-url` is given:
+
+```toml
+schema_version = 1
+
+[[runtimes]]
+id = "nvidia-multi-1.6.3-mi27"
+family = "nvidia"
+waydroid_version = "1.6.3"
+patches = 27
+tree = "cec29ae"
+modes = ["nvidia-prolapse", "nvidia-prolapse+native-gl"]
+size = 12345678
+bundle_sha256 = "…"                 # sha256 of the bundle's SHA256SUMS
+url = "nvidia-multi-1.6.3-mi27"     # relative to the base, or an absolute https/file URL
+```
+
+`runtime download <id>` resolves the catalog, fetches `runtime.toml` and `SHA256SUMS`, then
+every listed file into `~/.local/share/bdroid/cache/runtimes/.partial/<id>`. It checks the
+manifest against the catalog, the `SHA256SUMS` hash against `bundle_sha256`, and every file
+against its sum before an atomic rename into `cache/runtimes/<id>`. No archive is extracted and
+rootd never downloads. `runtime list` merges installed, cached and catalog rows (`--available`,
+`--installed`, `--refresh`), and `runtime install <id>` hands the verified cache directory to the
+same admin installer as a local path.
 
 ## Binding (C3)
 
@@ -78,11 +111,10 @@ images/<id>/
   vendor.img
 ```
 
-- System image may be shared across instances; vendor image is per mode:
-  - A/B: NVIDIA vendor image;
-  - C–G: official vendor image;
-  - M: official.
-- Per-instance `image_system`/`image_vendor`; mixed A/B + C–G uses separate vendor images.
+- System image may be shared across instances; vendor image is per renderer:
+  - `nvidia-prolapse`: NVIDIA vendor image;
+  - `glibc-shim`, `venus`, `mesa`: official vendor image.
+- Per-instance `image_system`/`image_vendor`; mixed renderer roots use separate vendor images.
   Implemented: binding creates a symlink view and cfg `images_path`; runtime `[images]`
   requirements are checked on bind and start; missing view/files fail with a remedy.
 - Implemented: `image.toml` registry, `bdroid image list`, and local admin
@@ -92,37 +124,41 @@ images/<id>/
   `vendor/waydroid_<arch>/<MAINLINE|HALIUM>.json`; verify zip + assembled image hashes.
 - Disk preflight: local `image.install` checks the actual `system.img`/`vendor.img` sizes on
   the images filesystem; daemon downloads check manifest/archive sizes on the cache filesystem.
-- CLI `image list` shows the official catalog and installed state; `image download
-  --android-version 13 --variant gapps` downloads and installs; `--url` installs any zip.
+- CLI `image list` merges cached and installed rows plus the official catalog;
+  `image download --android-version 13 --variant gapps` only fills
+  `cache/images/<id>`, and `image install <id>` is the separate admin step. `--url` installs
+  any zip; a cached id installs without the daemon.
 - Private downloader: `https://`/`file://`, a stable partial cache with `curl` resume, size
   limit and sha256; `--base-url` selects an `https://` mirror or a local `file://` OTA tree,
   and `image install <bundle>` is the fully offline path. Older-build selection is pending.
   Rootd never has network.
 - Remove unused image; in-use/runtime-required images are refused. The current live host has
-  one image bundle, so mixed A/B + C–G acceptance is not represented.
+  one image bundle, so mixed renderer acceptance is not represented.
 
 ## Capability resolution
 
 ```
-requested mode + family + host GPU
+requested renderer + family + host GPU
   → runtime family (stock/nvidia)
-  → modes contains mode
+  → runtime modes contain the renderer
   → image set satisfies runtime.images
-  → WDN roots / venus / dev-root / native-deploy present
+  → WDN roots / venus / glibc-shim present
   → start
 ```
 
 Every missing item is `E_PRECONDITION` with a concrete remedy. No fallback from NVIDIA to
-software, no A/B vendor image for C–G, no silent image substitution.
+software, no NVIDIA vendor image for `glibc-shim`/`venus`, no silent image substitution.
 
-## C–G (D)
+## GPU renderers (D)
 
-- C/D: source NVK + Rust RM staged root; official vendor image.
-- E/F: glibc-shim staged root; official vendor image.
-- G: official vendor + venus socket; host `wd-venus`.
-- C–F are developer modes; G is user-facing.
-- Matrix same-mode pairs first; mixed C–G only with one official image; A/B mixed after C4.
-- Multi-instance patch stays mode-agnostic.
+- `nvidia-prolapse`: NVIDIA vendor image, ANGLE or the driver's native GL.
+- `glibc-shim`: glibc-shim staged root, ANGLE or the native GL front; official vendor image.
+- `venus`: official vendor + venus socket; host `wd-venus`.
+- `mesa`: stock runtime + official image.
+- C/D (source NVK + Rust RM) are harness-only and are not product renderers.
+- Matrix same-renderer pairs first; mixed renderers only with one official image;
+  vendor-image variants after C4.
+- Multi-instance patch stays renderer-agnostic.
 
 ## Release/build plan
 

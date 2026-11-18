@@ -50,7 +50,13 @@ pub(crate) fn fake_rootd_calls(
     let handle = std::thread::spawn(move || {
         while !flag.load(Ordering::Relaxed) {
             match listener.accept() {
-                Ok((stream, _)) => serve_rootd(stream, &home, &calls),
+                Ok((stream, _)) => {
+                    // Like the real rootd, serve every connection independently: a caller
+                    // may keep one open while issuing another call (prepare then bind).
+                    let home = home.clone();
+                    let calls = calls.clone();
+                    std::thread::spawn(move || serve_rootd(stream, &home, &calls));
+                }
                 Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                     std::thread::sleep(std::time::Duration::from_millis(10));
                 }
@@ -59,6 +65,14 @@ pub(crate) fn fake_rootd_calls(
         }
     });
     (stop, handle)
+}
+
+fn param_str<'a>(request: &'a Request, key: &str) -> Option<&'a str> {
+    request
+        .params
+        .as_ref()
+        .and_then(|params| params.get(key))
+        .and_then(|value| value.as_str())
 }
 
 fn serve_rootd(stream: UnixStream, home: &Path, calls: &Mutex<Vec<String>>) {
@@ -109,6 +123,29 @@ fn serve_rootd(stream: UnixStream, home: &Path, calls: &Mutex<Vec<String>>) {
                 serde_json::json!({"id": name, "state": "running"})
             }
             "container.stop" => serde_json::json!({"id": "gaming", "state": "stopped"}),
+            "instance.prepare" | "instance.create" => {
+                let name = param_str(&request, "name").unwrap_or("gaming");
+                serde_json::json!({"id": name, "name": name})
+            }
+            "image.use" => {
+                let name = param_str(&request, "name").unwrap_or("gaming");
+                let system = param_str(&request, "system").unwrap_or("official-a13");
+                let vendor = param_str(&request, "vendor").unwrap_or(system);
+                serde_json::json!({
+                    "name": name,
+                    "image_system": system,
+                    "image_vendor": vendor,
+                })
+            }
+            "translator.apply" => {
+                let name = param_str(&request, "name").unwrap_or("gaming");
+                let translator = param_str(&request, "translator").unwrap_or("none");
+                serde_json::json!({
+                    "id": name,
+                    "translator": translator,
+                    "state": "applied",
+                })
+            }
             "instance.delete" => serde_json::json!({"id": "gaming", "state": "deleted"}),
             _ => serde_json::json!({}),
         };

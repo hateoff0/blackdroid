@@ -126,11 +126,15 @@ impl RootdServer {
         };
         let source_home = fs::canonicalize(&params.source_home)?;
         let source = fs::canonicalize(source_text)?;
-        if !source.starts_with(source_home.join("translators")) {
+        let caches = [
+            source_home.join("cache/translators"),
+            source_home.join("translators"),
+        ];
+        if !caches.iter().any(|cache| source.starts_with(cache)) {
             return Err(bdroid_core::CoreError::Config(format!(
-                "translator source {} is outside {}",
+                "translator source {} is outside the translator cache ({})",
                 source.display(),
-                source_home.join("translators").display()
+                caches[0].display()
             )));
         }
         if !source.is_dir() {

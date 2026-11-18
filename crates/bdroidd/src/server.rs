@@ -11,15 +11,21 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
 pub const FEATURES: &[&str] = &[
+    "cache.clean",
+    "cache.list",
     "daemon.status",
     "instance.create",
     "instance.delete",
+    "image.cached.list",
     "image.catalog",
     "image.download",
     "image.download_official",
     "image.list",
     "image.use",
     "instance.list",
+    "instance.plan",
+    "runtime.catalog",
+    "runtime.download",
     "runtime.list",
     "runtime.default.set",
     "runtime.rollback",
