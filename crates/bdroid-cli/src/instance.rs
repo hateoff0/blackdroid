@@ -285,7 +285,7 @@ pub(crate) fn create_instance(
             "translator" => continue,
             other => return Err(format!("unknown plan install kind {other}").into()),
         };
-        let code = admin_operation(
+        let _ = admin_operation(
             if item.kind == "image" {
                 "image.install"
             } else {
@@ -294,9 +294,6 @@ pub(crate) fn create_instance(
             &path.display().to_string(),
             AdminOutput::Silent,
         )?;
-        if code != ExitCode::SUCCESS {
-            return Ok(code);
-        }
     }
     let result = client.create_instance(prepare_params(
         options.name,

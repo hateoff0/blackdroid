@@ -712,7 +712,7 @@ pub(crate) struct Failure {
 }
 
 impl Failure {
-    fn local(kind: ErrorKind, message: impl Into<String>) -> Self {
+    pub(crate) fn local(kind: ErrorKind, message: impl Into<String>) -> Self {
         Self {
             message: message.into(),
             hint: None,

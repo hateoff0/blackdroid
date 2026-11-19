@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Privileged rootd admin passthrough.
 
+use crate::Failure;
+use bdroid_proto::ErrorKind;
 use std::os::fd::AsFd;
 use std::path::Path;
-use std::process::{Command as ProcessCommand, ExitCode, Stdio};
+use std::process::{Command as ProcessCommand, ExitCode, ExitStatus, Stdio};
 
 /// How a privileged operation reports its own progress.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,6 +26,31 @@ impl AdminOutput {
 
 fn result_object(args: &[&str], code: i32) -> serde_json::Value {
     serde_json::json!({ "command": args, "exit_code": code })
+}
+
+/// The CLI kind for a privileged child's exit status. Rootd uses 2 for usage and 3 for a
+/// refused operation, the same split as the CLI; anything else is operational.
+fn failure_kind(code: i32) -> ErrorKind {
+    match code {
+        2 => ErrorKind::InvalidParams,
+        3 => ErrorKind::Precondition,
+        130 => ErrorKind::Cancelled,
+        _ => ErrorKind::Internal,
+    }
+}
+
+fn failure(args: &[&str], status: ExitStatus) -> Box<dyn std::error::Error> {
+    let command = args.join(" ");
+    let kind = status.code().map_or(ErrorKind::Internal, failure_kind);
+    let message = match status.code() {
+        Some(code) => format!(
+            "privileged command `{command}` failed with exit {code}; its output is on stderr"
+        ),
+        None => format!(
+            "privileged command `{command}` was killed by a signal; its output is on stderr"
+        ),
+    };
+    Box::new(Failure::local(kind, message))
 }
 
 pub(crate) fn admin_operation(
@@ -76,22 +103,19 @@ pub(crate) fn admin_args(
         command.stdout(Stdio::from(std::io::stderr().as_fd().try_clone_to_owned()?));
     }
     let status = command.status()?;
-    if output == AdminOutput::Json {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&result_object(args, status.code().unwrap_or(1)))?
-        );
+    if !status.success() {
+        return Err(failure(args, status));
     }
-    Ok(if status.success() {
-        ExitCode::SUCCESS
-    } else {
-        ExitCode::FAILURE
-    })
+    if output == AdminOutput::Json {
+        println!("{}", serde_json::to_string_pretty(&result_object(args, 0))?);
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::result_object;
+    use super::{failure_kind, result_object};
+    use bdroid_proto::ErrorKind;
 
     #[test]
     fn json_result_names_the_command_and_its_exit_code() {
@@ -99,5 +123,14 @@ mod tests {
         assert_eq!(value["command"][0], "runtime.remove");
         assert_eq!(value["command"][1], "nvidia");
         assert_eq!(value["exit_code"], 3);
+    }
+
+    #[test]
+    fn privileged_exit_codes_keep_the_cli_contract() {
+        assert_eq!(failure_kind(2), ErrorKind::InvalidParams);
+        assert_eq!(failure_kind(3), ErrorKind::Precondition);
+        assert_eq!(failure_kind(130), ErrorKind::Cancelled);
+        assert_eq!(failure_kind(1), ErrorKind::Internal);
+        assert_eq!(failure_kind(127), ErrorKind::Internal);
     }
 }

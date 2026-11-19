@@ -53,8 +53,10 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
   `hello.features` now lists every method each socket dispatches, excluding `hello`, so an
   agent discovers the implemented surface at connect time; a source test pins the list to
   the dispatcher on both peers. Admin passthrough now honors `--json`: privileged output
-  streams on stderr and stdout carries one `{command, exit_code}` object, while installs
-  embedded in `create` stay silent; `translator verify --json` returns
+  streams on stderr, a successful call prints one `{command, exit_code}` object, and a
+  non-zero rootd exit becomes the usual error object with a mapped kind (2 usage,
+  3 refused, 130 cancelled, otherwise 1), so an install embedded in `create` can no
+  longer fail with an empty stdout; `translator verify --json` returns
   `{name, abilist, ok}`. `cargo xtask docs` now also generates `docs/protocol.md` from the
   daemon and rootd dispatch tables, and CI fails when either generated reference drifts.
   Fixture evidence: fake-ADB tests cover package failure stdout/stderr, artifact digests,
@@ -63,8 +65,9 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
   the reset, input and log scopes, the tail test pins line selection and the truncation
   flag, the bundle test pins log selection, manifest entries and the truncation flag, the
   feature tests pin `hello` to the daemon and rootd dispatchers, the admin test pins the
-  JSON result shape, the translator test pins the ARM ABI check, and a schema test pins
-  reset's required `--data`, nested `adb push`/`ui-dump` and create's value enum. The CLI
+  JSON result shape and the exit-kind mapping, the translator test pins the ARM ABI check,
+  and a schema test pins reset's required `--data`, nested `adb push`/`ui-dump` and create's
+  value enum. The CLI
   LOC budget was raised by ADR-0037 after the surface reached 4793 lines, by ADR-0038 to
   5400 for the log reader, and by ADR-0039 to 5700 for the bundle.
 

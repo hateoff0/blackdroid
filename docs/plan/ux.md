@@ -81,7 +81,9 @@ Rules:
 - admin actions print the exact `pkexec` command and never prompt for a password inside a
   daemon; in `--json` mode they stream privileged output to stderr and print one
   `{command, exit_code}` object on stdout, while installs embedded in `create` print
-  nothing so the command still emits exactly one object.
+  nothing so the command still emits exactly one object. A non-zero privileged exit fails
+  the command with the usual `message/hint/kind/exit_code` object (2 usage, 3 refused,
+  130 cancelled, otherwise 1).
 
 ### Runtime list
 

@@ -6,7 +6,7 @@
 
 ## Contract
 
-With `--json`, each command prints exactly one object or array on stdout; admin commands stream the privileged tool on stderr.
+With `--json`, each command prints exactly one object or array on stdout; admin commands stream the privileged tool on stderr and report a non-zero privileged exit as the usual error object.
 
 Errors carry `message`, `hint`, `kind`, `exit_code`.
 

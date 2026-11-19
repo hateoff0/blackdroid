@@ -144,7 +144,7 @@ pub(crate) fn document() -> Value {
         "name": command.get_name(),
         "version": env!("CARGO_PKG_VERSION"),
         "contract": {
-            "output": "With `--json`, each command prints exactly one object or array on stdout; admin commands stream the privileged tool on stderr.",
+            "output": "With `--json`, each command prints exactly one object or array on stdout; admin commands stream the privileged tool on stderr and report a non-zero privileged exit as the usual error object.",
             "errors": ["message", "hint", "kind", "exit_code"],
             "error_kinds": error_kinds(),
             "exit_codes": {
