@@ -3,7 +3,7 @@
 
 use bdroid_client::Client;
 use bdroid_core::cache_dir;
-use bdroid_proto::{ImageInfo, ImageList};
+use bdroid_proto::{ImageInfo, ImageViewParams};
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -14,44 +14,31 @@ struct Row {
     state: String,
 }
 
-fn image_rows(installed: &ImageList, cached: &ImageList, rows: &mut Vec<Row>) {
-    for image in &installed.images {
-        rows.push(Row {
-            kind: "image",
-            id: image.id.clone(),
-            bytes: image.system_size.saturating_add(image.vendor_size),
-            state: image_state(image, "installed"),
-        });
-    }
-    for image in &cached.images {
-        if installed.images.iter().any(|local| local.id == image.id) {
-            continue;
-        }
-        rows.push(Row {
-            kind: "image",
-            id: image.id.clone(),
-            bytes: image.system_size.saturating_add(image.vendor_size),
-            state: image_state(image, "cached"),
-        });
-    }
-}
-
-fn image_state(image: &ImageInfo, layer: &str) -> String {
+fn image_state(image: &ImageInfo) -> String {
     if let Some(broken) = &image.broken {
         return format!("broken: {broken}");
     }
-    if image.instances > 0 {
-        format!("{layer}, used by {}", image.instances)
+    let layer = if image.installed {
+        "installed"
+    } else if image.cached {
+        "cached"
     } else {
+        "available"
+    };
+    if image.used_by.is_empty() {
         layer.to_owned()
+    } else {
+        format!("{layer}, used by {}", image.used_by.len())
     }
 }
 
 pub(crate) fn library(socket: &Path, json: bool) -> Result<ExitCode, Box<dyn std::error::Error>> {
     let mut client = Client::connect(socket)?;
     let runtimes = client.list_runtimes()?;
-    let images = client.list_images()?;
-    let cached = client.list_cached_images()?;
+    let images = client.image_view(ImageViewParams {
+        local: true,
+        ..Default::default()
+    })?;
     let translators = client.list_translators()?;
 
     let mut rows = Vec::new();
@@ -80,7 +67,14 @@ pub(crate) fn library(socket: &Path, json: bool) -> Result<ExitCode, Box<dyn std
             state,
         });
     }
-    image_rows(&images, &cached, &mut rows);
+    for image in &images.images {
+        rows.push(Row {
+            kind: "image",
+            id: image.id.clone(),
+            bytes: image.system_size.saturating_add(image.vendor_size),
+            state: image_state(image),
+        });
+    }
     for translator in &translators.translators {
         let mut state = if translator.cached {
             "cached".to_owned()

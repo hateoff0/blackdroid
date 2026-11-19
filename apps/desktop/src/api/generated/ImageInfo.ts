@@ -2,6 +2,18 @@
 
 export type ImageInfo = { id: string, android: string, variant: string, channel: string, system_sha256: string, vendor_sha256: string, system_size: number, vendor_size: number, 
 /**
- * Instances whose system or vendor image is this id.
+ * Instance ids whose system or vendor image is this id.
  */
-instances: number, broken?: string | null, };
+used_by: Array<string>, 
+/**
+ * Present in `/var/lib/bdroid/images`.
+ */
+installed: boolean, 
+/**
+ * Present in the unprivileged image cache.
+ */
+cached: boolean, 
+/**
+ * Present in the official catalog.
+ */
+available: boolean, broken?: string | null, };

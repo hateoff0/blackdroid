@@ -5,7 +5,7 @@ use bdroid_core::{ensure_private_dir, image_cache_dir, images_dir, instances_dir
 use bdroid_proto::{
     ErrorKind, ImageBindingResult, ImageCatalog, ImageCatalogEntry, ImageCatalogParams,
     ImageDownloadOfficialParams, ImageDownloadParams, ImageDownloadResult, ImageInfo, ImageList,
-    ImageUseParams, RpcError,
+    ImageUseParams, ImageView, ImageViewParams, RpcError,
 };
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -468,17 +468,69 @@ impl Server {
 
     pub(crate) fn images(&self) -> Result<ImageList, RpcError> {
         let usage = image_usage(&instances_dir(self.root_home()));
-        image_list(&images_dir(self.root_home()), &usage)
+        image_list(&images_dir(self.root_home()), &usage, true)
     }
 
     pub(crate) fn cached_images(&self) -> Result<ImageList, RpcError> {
         let usage = image_usage(&instances_dir(self.root_home()));
-        image_list(&image_cache_dir(&self.home), &usage)
+        image_list(&image_cache_dir(&self.home), &usage, false)
+    }
+
+    /// Installed, cached and catalog rows merged by id; a catalog failure keeps local rows.
+    pub(crate) fn image_view(&self, params: ImageViewParams) -> Result<ImageView, RpcError> {
+        let mut rows = std::collections::BTreeMap::new();
+        for list in [self.images()?, self.cached_images()?] {
+            for image in list.images {
+                let row = rows
+                    .entry(image.id.clone())
+                    .or_insert_with(|| image.clone());
+                row.installed |= image.installed;
+                row.cached |= image.cached;
+                row.broken = row.broken.take().or(image.broken);
+            }
+        }
+        let mut source = None;
+        let mut from_cache = false;
+        let mut catalog_error = None;
+        if !params.local {
+            match self.official_catalog(ImageCatalogParams {
+                android_version: params.android_version,
+                arch: params.arch,
+                base: params.base,
+                refresh: params.refresh,
+            }) {
+                Ok(catalog) => {
+                    source = Some(catalog.source);
+                    from_cache = catalog.from_cache;
+                    for entry in catalog.images {
+                        let row = rows.entry(entry.id.clone()).or_insert_with(|| ImageInfo {
+                            id: entry.id.clone(),
+                            android: entry.android.clone(),
+                            variant: entry.variant.clone(),
+                            channel: "official".to_owned(),
+                            system_size: entry.size,
+                            cached: entry.cached,
+                            available: true,
+                            ..Default::default()
+                        });
+                        row.available = true;
+                        row.cached |= entry.cached;
+                    }
+                }
+                Err(e) => catalog_error = Some(e.message),
+            }
+        }
+        Ok(ImageView {
+            images: rows.into_values().collect(),
+            source,
+            from_cache,
+            catalog_error,
+        })
     }
 }
 
-/// Image id → number of instances bound to it (system and vendor counted once each).
-fn image_usage(instances: &Path) -> std::collections::BTreeMap<String, usize> {
+/// Image id → sorted instance ids bound to it (system and vendor counted once each).
+fn image_usage(instances: &Path) -> std::collections::BTreeMap<String, Vec<String>> {
     let mut usage = std::collections::BTreeMap::new();
     let Ok(entries) = std::fs::read_dir(instances) else {
         return usage;
@@ -497,16 +549,23 @@ fn image_usage(instances: &Path) -> std::collections::BTreeMap<String, usize> {
             .collect();
         bound.sort();
         bound.dedup();
-        for id in bound {
-            *usage.entry(id).or_default() += 1;
+        for image in bound {
+            usage
+                .entry(image)
+                .or_insert_with(Vec::new)
+                .push(record.id.clone());
         }
+    }
+    for names in usage.values_mut() {
+        names.sort();
     }
     usage
 }
 
 fn image_list(
     dir: &Path,
-    usage: &std::collections::BTreeMap<String, usize>,
+    usage: &std::collections::BTreeMap<String, Vec<String>>,
+    installed: bool,
 ) -> Result<ImageList, RpcError> {
     let manifests = bdroid_core::list_image_manifests(dir)
         .map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string()))?;
@@ -514,7 +573,7 @@ fn image_list(
         .into_iter()
         .map(|(id, result)| match result {
             Ok(manifest) => ImageInfo {
-                instances: usage.get(&manifest.id).copied().unwrap_or_default(),
+                used_by: usage.get(&manifest.id).cloned().unwrap_or_default(),
                 id: manifest.id,
                 android: manifest.android,
                 variant: manifest.variant,
@@ -523,19 +582,17 @@ fn image_list(
                 vendor_sha256: manifest.vendor_sha256,
                 system_size: manifest.system_size,
                 vendor_size: manifest.vendor_size,
+                installed,
+                cached: !installed,
+                available: false,
                 broken: None,
             },
             Err(e) => ImageInfo {
                 id,
-                android: String::new(),
-                variant: String::new(),
-                channel: String::new(),
-                system_sha256: String::new(),
-                vendor_sha256: String::new(),
-                system_size: 0,
-                vendor_size: 0,
-                instances: 0,
+                installed,
+                cached: !installed,
                 broken: Some(e),
+                ..Default::default()
             },
         })
         .collect();

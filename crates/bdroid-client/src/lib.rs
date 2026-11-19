@@ -25,15 +25,15 @@ use bdroid_proto::{
     AdbPushParams, AdbPushResult, AdbResult, AdbScreenshotParams, AdbScreenshotResult,
     AdbShellParams, AdbUiDumpParams, AdbUiDumpResult, ArmTranslator, CacheCleanParams,
     CacheCleanResult, CacheList, DaemonStatus, EnsureResult, ErrorKind, HelloParams, HelloResult,
-    ImageBindingResult, ImageCatalog, ImageCatalogParams, ImageDownloadOfficialParams,
-    ImageDownloadParams, ImageDownloadResult, ImageList, ImageUseParams, InstanceList,
-    InstanceLiveStatus, InstanceNetwork, InstanceOpParams, InstanceOpResult, InstancePlan,
-    InstancePlanParams, InstanceResetResult, InstanceStatus, MAX_MESSAGE_BYTES, PROTOCOL_VERSION,
-    PrepareInstanceParams, PrepareInstanceResult, Request, Response, RpcError,
-    RuntimeBindingResult, RuntimeCatalog, RuntimeCatalogParams, RuntimeDefaultParams,
-    RuntimeDefaultResult, RuntimeDownloadParams, RuntimeDownloadResult, RuntimeList,
-    RuntimeRollbackParams, RuntimeUseParams, TranslatorCacheResult, TranslatorDownloadParams,
-    TranslatorInstallParams, TranslatorList, TranslatorRemoveParams, TranslatorResult,
+    ImageBindingResult, ImageDownloadOfficialParams, ImageDownloadParams, ImageDownloadResult,
+    ImageUseParams, ImageView, ImageViewParams, InstanceList, InstanceLiveStatus, InstanceNetwork,
+    InstanceOpParams, InstanceOpResult, InstancePlan, InstancePlanParams, InstanceResetResult,
+    InstanceStatus, MAX_MESSAGE_BYTES, PROTOCOL_VERSION, PrepareInstanceParams,
+    PrepareInstanceResult, Request, Response, RpcError, RuntimeBindingResult, RuntimeCatalog,
+    RuntimeCatalogParams, RuntimeDefaultParams, RuntimeDefaultResult, RuntimeDownloadParams,
+    RuntimeDownloadResult, RuntimeList, RuntimeRollbackParams, RuntimeUseParams,
+    TranslatorCacheResult, TranslatorDownloadParams, TranslatorInstallParams, TranslatorList,
+    TranslatorRemoveParams, TranslatorResult,
 };
 
 #[derive(Debug)]
@@ -227,12 +227,9 @@ impl Client {
         self.instance_op("container.stop", name)
     }
 
-    pub fn list_official_images(
-        &mut self,
-        params: ImageCatalogParams,
-    ) -> Result<ImageCatalog, ClientError> {
+    pub fn image_view(&mut self, params: ImageViewParams) -> Result<ImageView, ClientError> {
         let value = serde_json::to_value(params).map_err(ClientError::Json)?;
-        let response = self.call("image.catalog", Some(value))?;
+        let response = self.call("image.view", Some(value))?;
         response.into_result().map_err(ClientError::Rpc)
     }
 
@@ -257,16 +254,6 @@ impl Client {
     pub fn use_image(&mut self, params: ImageUseParams) -> Result<ImageBindingResult, ClientError> {
         let value = serde_json::to_value(params).map_err(ClientError::Json)?;
         let response = self.call("image.use", Some(value))?;
-        response.into_result().map_err(ClientError::Rpc)
-    }
-
-    pub fn list_images(&mut self) -> Result<ImageList, ClientError> {
-        let response = self.call("image.list", None)?;
-        response.into_result().map_err(ClientError::Rpc)
-    }
-
-    pub fn list_cached_images(&mut self) -> Result<ImageList, ClientError> {
-        let response = self.call("image.cached.list", None)?;
         response.into_result().map_err(ClientError::Rpc)
     }
 

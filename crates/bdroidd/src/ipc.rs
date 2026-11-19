@@ -5,8 +5,8 @@ use bdroid_core::ensure_private_dir;
 use bdroid_proto::{
     AdbInstallParams, AdbOpParams, AdbPackageParams, AdbPullParams, AdbPushParams,
     AdbScreenshotParams, AdbShellParams, AdbUiDumpParams, CacheCleanParams, DaemonStatus,
-    ErrorKind, HelloParams, HelloResult, ImageCatalogParams, ImageDownloadOfficialParams,
-    ImageDownloadParams, ImageUseParams, InstanceOpParams, InstancePlanParams, InstanceState,
+    ErrorKind, HelloParams, HelloResult, ImageDownloadOfficialParams, ImageDownloadParams,
+    ImageUseParams, ImageViewParams, InstanceOpParams, InstancePlanParams, InstanceState,
     JSONRPC_VERSION, MAX_MESSAGE_BYTES, PROTOCOL_VERSION, PrepareInstanceParams, Request, Response,
     RpcError, RuntimeCatalogParams, RuntimeDefaultParams, RuntimeDownloadParams,
     RuntimeRollbackParams, RuntimeUseParams, TranslatorDownloadParams, TranslatorInstallParams,
@@ -202,12 +202,12 @@ impl Server {
                     Err(e) => Response::error(id, e),
                 }
             }
-            "image.catalog" => {
-                let params: ImageCatalogParams = match request.params() {
+            "image.view" => {
+                let params: ImageViewParams = match request.params() {
                     Ok(params) => params,
                     Err(e) => return Response::error(id, e),
                 };
-                match self.official_catalog(params) {
+                match self.image_view(params) {
                     Ok(result) => ok(id, result),
                     Err(e) => Response::error(id, e),
                 }
@@ -242,14 +242,6 @@ impl Server {
                     Err(e) => Response::error(id, e),
                 }
             }
-            "image.list" => match self.images() {
-                Ok(list) => ok(id, list),
-                Err(e) => Response::error(id, e),
-            },
-            "image.cached.list" => match self.cached_images() {
-                Ok(list) => ok(id, list),
-                Err(e) => Response::error(id, e),
-            },
             "cache.list" => match self.cache_list() {
                 Ok(list) => ok(id, list),
                 Err(e) => Response::error(id, e),

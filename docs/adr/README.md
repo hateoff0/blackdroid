@@ -34,6 +34,7 @@
 | 0039 | Raise the `bdroid-cli` LOC budget for the bug-report bundle | accepted | — |
 | 0040 | Raise the `xtask` LOC budget for the data-format reference | accepted | a field-table renderer replaces the schema dump |
 | 0041 | Generated TypeScript bindings for the RPC contract | accepted | the desktop replaces generated DTOs with a different contract |
+| 0042 | One `image.view` inventory RPC | accepted | a second client needs a different merge, or the catalog moves out of the daemon |
 
 Planned as phases land: 0008 JSON-RPC transport (D10) · 0009 files-as-database (D11) · 0010 data layout (D12) ·
 0011 install method (D13) · 0012 v1.0 boundary (D14/D15) · 0013 Conventional Commits +

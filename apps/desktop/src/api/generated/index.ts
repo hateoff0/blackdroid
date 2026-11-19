@@ -39,6 +39,8 @@ export * from "./ImageDownloadResult";
 export * from "./ImageInfo";
 export * from "./ImageList";
 export * from "./ImageUseParams";
+export * from "./ImageView";
+export * from "./ImageViewParams";
 export * from "./InstanceConfig";
 export * from "./InstanceDeleteParams";
 export * from "./InstanceList";

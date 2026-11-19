@@ -36,12 +36,12 @@ Current (`2026-11-19`; re-run `cargo xtask loc` before refreshing this table):
 
 | Crate | LOC | Budget | Used | Status |
 |---|---:|---:|---:|---|
-| bdroid-proto | 1198 | 1400 | 85% | TypeScript derives; budget raised by ADR-0041 |
+| bdroid-proto | 1238 | 1400 | 88% | TS derives; budget raised by ADR-0041 |
 | bdroid-core | 3856 | 3000 | 128% | over budget, under the 150% gate |
-| bdroid-client | 625 | 600 | 104% | over budget, under the 150% gate |
-| bdroidd | 5952 | 6000 | 99% | ok, near the ceiling |
+| bdroid-client | 612 | 600 | 102% | over budget, under the 150% gate |
+| bdroidd | 6058 | 6200 | 97% | budget raised by ADR-0042 |
 | bdroid-rootd | 4839 | 5000 | 96% | ok |
-| bdroid-cli | 5699 | 5700 | 99% | budget raised by ADR-0039 |
+| bdroid-cli | 5576 | 5700 | 97% | budget raised by ADR-0039 |
 | bdroid-shell | 6019 | 5500 | 109% | over budget, under the 150% gate |
 | bdroid-pointer | 357 | 1200 | 29% | ok |
 | xtask | 1089 | 1100 | 99% | budget raised by ADR-0040 |

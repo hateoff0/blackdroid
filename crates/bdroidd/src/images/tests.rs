@@ -1,5 +1,5 @@
 use crate::test_support::*;
-use bdroid_proto::{ImageCatalogParams, ImageDownloadParams};
+use bdroid_proto::{ImageCatalogParams, ImageDownloadParams, ImageViewParams};
 use sha2::Digest;
 use std::path::{Path, PathBuf};
 
@@ -50,7 +50,7 @@ fn lists_installed_images_from_disk() {
     assert_eq!(list.images.len(), 1);
     assert_eq!(list.images[0].id, "official-a13");
     assert!(list.images[0].broken.is_none());
-    assert_eq!(list.images[0].instances, 0);
+    assert_eq!(list.images[0].used_by.len(), 0);
     assert!(dir.path().exists());
 }
 
@@ -72,7 +72,66 @@ fn image_list_counts_instances_bound_to_the_id() {
         .unwrap();
     }
     let list = server.images().unwrap();
-    assert_eq!(list.images[0].instances, 2, "system and vendor count once");
+    assert_eq!(
+        list.images[0].used_by,
+        ["gaming", "work"],
+        "each instance is named once"
+    );
+}
+
+#[test]
+fn image_view_merges_installed_cached_and_catalog_layers() {
+    let (server, dir) = server();
+    crate::test_support::write_image(server.root_home(), "installed-a13");
+    let cached = bdroid_core::image_cache_dir(&server.home).join("cached-a13");
+    std::fs::create_dir_all(&cached).unwrap();
+    std::fs::write(
+        cached.join("image.toml"),
+        r#"schema_version = 1
+id = "cached-a13"
+android = "13"
+variant = "GAPPS"
+channel = "official"
+system_sha256 = "aa"
+vendor_sha256 = "bb"
+"#,
+    )
+    .unwrap();
+    let mirror = dir.path().join("mirror");
+    for (relative, filename, id, variant) in [
+        (
+            "system/lineage/waydroid_x86_64/VANILLA.json",
+            "system.zip",
+            "aaaaaaaaaaaaaaaa",
+            "VANILLA",
+        ),
+        (
+            "system/lineage/waydroid_x86_64/GAPPS.json",
+            "system-gapps.zip",
+            "bbbbbbbbbbbbbbbb",
+            "GAPPS",
+        ),
+        (
+            "vendor/waydroid_x86_64/MAINLINE.json",
+            "vendor.zip",
+            "cccccccccccccccc",
+            "VANILLA",
+        ),
+    ] {
+        write_ota(&mirror, relative, filename, id, variant);
+    }
+    let view = server
+        .image_view(ImageViewParams {
+            base: Some(format!("file://{}", mirror.display())),
+            refresh: true,
+            ..Default::default()
+        })
+        .unwrap();
+    let by_id = |id: &str| view.images.iter().find(|image| image.id == id).unwrap();
+    assert!(by_id("installed-a13").installed);
+    assert!(by_id("cached-a13").cached);
+    assert!(view.images.iter().any(|image| image.available));
+    assert!(view.source.is_some());
 }
 
 #[test]

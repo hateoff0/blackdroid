@@ -19,7 +19,7 @@
 | ADB | per-instance server on a port allocated while the instance runs (5555–5599) and released on stop, `--no-adb`, DHCP guest IP via rootd with a waited static fallback, automatic key staging, `-s <ip>:5555`, install/uninstall/shell/pull/push/screenshot/ui-dump; a guest non-zero exit is a result with stdout+stderr+`exit_code`, not an RPC error; binary and XML artifacts go to host files with `bytes` + `sha256` | rootd + daemon + CLI |
 | Translators | create-time default `auto` (Intel x86_64 → libhoudini, other x86_64 → libndk, ARM → none) stored as a concrete value; `list` shows the compiled pin table, SHA-256/size, cache state, instance bindings and the host `auto` reason; `download` caches libndk/libhoudini without touching an instance; `use auto|none|…` applies a cached payload or a local source; props in `waydroid.cfg` **and** `waydroid_base.prop`; verify ABI; remove | rootd + daemon + CLI |
 | Runtime registry | static `runtimes.toml` catalog (`--base-url` mirror or `file://`, `BDROID_CATALOG_DIR`), cached index, `runtime download` into the user cache, admin install/remove with hashes/atomic staging, local-first list with installed/cached/available states, per-instance `use`/`rollback` | rootd + daemon + CLI |
-| Images | official OTA catalog/list/download split from install, local-first `image list` with cached/installed/used-by states, `--base-url` mirror or `file://` offline tree, local/URL bundle install, remove, per-instance view/`images_path`, runtime-requirement checks | rootd + daemon + CLI |
+| Images | official OTA catalog, one `image.view` inventory (installed/cached/available + `used_by`), download split from install, `--base-url` mirror or `file://` offline tree, local/URL bundle install, remove, per-instance view/`images_path`, runtime-requirement checks | rootd + daemon + CLI |
 | Shell | per-instance Smithay compositor (`display.mode=shell`), fixed guest output, `stretch|fit|native`, resize, F11, pointer/keyboard input, scrcpy-mask controllers injected as `wl_touch`, per-app profiles selected by the foreground package, opt-in mouse-as-touch, mouse and pad cast spells, FPS mouse-look with pointer lock (touch with per-mapping acceleration and a per-frame delta cap, or opt-in native relative pointer), gamepad input through evdev (`G-*`, `JoyStick`, hotplug, no grab), socket handoff and daemon supervision (an unrequested shell exit stops the instance), window close detaches and keeps rendering offscreen (ADR-0033); title `blackdroid (<name>)`; `display.mode=headless` runs the same compositor without a window, renders to an offscreen EGL target and exposes no host input (ADB-only, ADR-0032) | `bdroid-shell` + `bdroidd` |
 | Logging | rootd phase log, per-instance `init.log`, daemon/session log rotation at 8 MiB | rootd + daemon |
 
@@ -83,6 +83,13 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
   large integers stay JSON `number`, and a test scans `lib.rs` for a public DTO missing
   from the export list. The proto LOC budget was raised to 1400 by ADR-0041; the wire
   protocol is unchanged.
+- Image inventory is one daemon call. `image.view` merges installed, cached and OTA
+  catalog rows with `installed`/`cached`/`available` flags and `used_by` instance ids;
+  an unreachable catalog is returned as `catalog_error` while the local rows survive.
+  `image.catalog`, `image.list` and `image.cached.list` are gone, so the desktop imports
+  one read contract instead of repeating the CLI merge. Fixture evidence: the view test
+  merges an installed image, a cached image and a `file://` catalog; the daemon budget was
+  raised to 6200 by ADR-0042 and the CLI dropped to 5576 lines.
 
 ### 2026-11-18
 

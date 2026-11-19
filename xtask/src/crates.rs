@@ -31,7 +31,7 @@ pub const CRATES: &[Crate] = &[
     Crate {
         name: "bdroidd",
         path: "crates/bdroidd",
-        loc_budget: 6000,
+        loc_budget: 6200,
         dep_budget: Some(120),
     },
     Crate {

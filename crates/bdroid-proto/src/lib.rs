@@ -1024,7 +1024,7 @@ pub struct RuntimeDownloadResult {
     pub bundle: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ImageInfo {
     pub id: String,
@@ -1037,9 +1037,18 @@ pub struct ImageInfo {
     pub system_size: u64,
     #[serde(default)]
     pub vendor_size: u64,
-    /// Instances whose system or vendor image is this id.
+    /// Instance ids whose system or vendor image is this id.
     #[serde(default)]
-    pub instances: usize,
+    pub used_by: Vec<String>,
+    /// Present in `/var/lib/bdroid/images`.
+    #[serde(default)]
+    pub installed: bool,
+    /// Present in the unprivileged image cache.
+    #[serde(default)]
+    pub cached: bool,
+    /// Present in the official catalog.
+    #[serde(default)]
+    pub available: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub broken: Option<String>,
 }
@@ -1048,6 +1057,37 @@ pub struct ImageInfo {
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ImageList {
     pub images: Vec<ImageInfo>,
+}
+
+/// One merged inventory row: installed, cached and catalog layers for an image id.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct ImageViewParams {
+    /// Skip the catalog and return installed and cached images only.
+    #[serde(default)]
+    pub local: bool,
+    #[serde(default)]
+    pub refresh: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub android_version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arch: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct ImageView {
+    pub images: Vec<ImageInfo>,
+    /// Catalog source; absent when skipped or unreachable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    #[serde(default)]
+    pub from_cache: bool,
+    /// Catalog failure; local rows are still valid.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub catalog_error: Option<String>,
 }
 
 /// One artifact payload in the unprivileged cache (`~/.local/share/bdroid/cache`).
@@ -1287,6 +1327,8 @@ mod tests {
         RuntimeDownloadResult,
         ImageInfo,
         ImageList,
+        ImageViewParams,
+        ImageView,
         CacheEntry,
         CacheList,
         CacheCleanParams,

@@ -7,10 +7,9 @@
 use bdroid_client::Client;
 use bdroid_core::image_cache_dir;
 use bdroid_proto::{
-    ImageCatalog, ImageCatalogParams, ImageDownloadOfficialParams, ImageDownloadParams,
-    ImageDownloadResult, ImageInfo, ImageList,
+    ImageDownloadOfficialParams, ImageDownloadParams, ImageDownloadResult, ImageInfo,
+    ImageViewParams,
 };
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -173,142 +172,93 @@ pub(crate) struct ImageListOptions {
     pub(crate) base_url: Option<String>,
 }
 
-#[derive(Default)]
-struct ImageRow {
-    android: String,
-    variant: String,
-    size: u64,
-    installed: bool,
-    cached: bool,
-    available: bool,
-    instances: usize,
-    broken: Option<String>,
+fn image_state(image: &ImageInfo) -> String {
+    if let Some(broken) = &image.broken {
+        return format!("broken: {broken}");
+    }
+    let mut state = if image.installed {
+        "installed"
+    } else if image.cached {
+        "cached"
+    } else {
+        "available"
+    }
+    .to_owned();
+    if !image.used_by.is_empty() {
+        state.push_str(&format!(", used by {}", image.used_by.len()));
+    }
+    state
 }
 
-impl ImageRow {
-    fn absorb(&mut self, image: &ImageInfo) {
-        if self.android.is_empty() {
-            self.android = image.android.clone();
-        }
-        if self.variant.is_empty() {
-            self.variant = image.variant.clone();
-        }
-        if self.size == 0 {
-            self.size = image.system_size.saturating_add(image.vendor_size);
-        }
-        self.instances = self.instances.max(image.instances);
-        if let Some(broken) = &image.broken {
-            self.broken = Some(broken.clone());
-        }
-    }
-
-    fn state(&self) -> String {
-        if let Some(broken) = &self.broken {
-            return format!("broken: {broken}");
-        }
-        let mut state = if self.installed {
-            "installed".to_owned()
-        } else if self.cached {
-            "cached".to_owned()
-        } else {
-            "available".to_owned()
-        };
-        if self.instances > 0 {
-            state.push_str(&format!(", used by {}", self.instances));
-        }
-        state
-    }
-}
-
-/// Local-first: installed and cached images are always listed. The OTA catalog is merged in
-/// when its cached index exists; only `--refresh` goes back to the network.
+/// One daemon call merges installed, cached and catalog rows; only `--refresh` hits the OTA.
 pub(crate) fn list_images(
     socket: &Path,
     options: ImageListOptions,
     json: bool,
 ) -> Result<ExitCode, Box<dyn std::error::Error>> {
     let mut client = Client::connect(socket)?;
-    let installed = client.list_images()?;
-    if options.installed {
-        return print_installed_images(&installed, json);
-    }
-    let cached = client.list_cached_images()?;
-    let catalog = client.list_official_images(ImageCatalogParams {
+    let view = client.image_view(ImageViewParams {
+        local: options.installed,
+        refresh: options.refresh,
         android_version: options.android_version.clone(),
         arch: options.arch,
         base: options.base_url,
-        refresh: options.refresh,
-    });
-    let (catalog, catalog_error) = match catalog {
-        Ok(catalog) => (Some(catalog), None),
-        Err(error) => (None, Some(error.to_string())),
-    };
-
-    let mut rows: BTreeMap<String, ImageRow> = BTreeMap::new();
-    if let Some(catalog) = &catalog {
-        for entry in &catalog.images {
-            let row = rows.entry(entry.id.clone()).or_default();
-            row.android = entry.android.clone();
-            row.variant = entry.variant.clone();
-            row.size = entry.size;
-            row.available = true;
-            row.cached |= entry.cached;
-        }
-    }
-    for image in &cached.images {
-        let row = rows.entry(image.id.clone()).or_default();
-        row.absorb(image);
-        row.cached = true;
-    }
-    for image in &installed.images {
-        let row = rows.entry(image.id.clone()).or_default();
-        row.absorb(image);
-        row.installed = true;
-    }
+    })?;
     let wanted_variant = options.variant.map(|value| value.to_ascii_uppercase());
-    rows.retain(|_, row| {
+    let mut images = view.images;
+    if options.installed {
+        images.retain(|image| image.installed);
+    }
+    images.retain(|image| {
         options
             .android_version
             .as_deref()
-            .is_none_or(|wanted| row.android == wanted)
+            .is_none_or(|wanted| image.android == wanted)
             && wanted_variant
                 .as_deref()
-                .is_none_or(|wanted| row.variant == wanted)
+                .is_none_or(|wanted| image.variant == wanted)
     });
 
     if json {
-        print_list_json(&rows, catalog.as_ref(), catalog_error.as_deref())?;
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&serde_json::json!({
+                "source": view.source,
+                "from_cache": view.from_cache,
+                "catalog_error": view.catalog_error,
+                "images": images,
+            }))?
+        );
         return Ok(ExitCode::SUCCESS);
     }
-    match &catalog {
-        Some(catalog) => println!(
-            "source: {} ({})",
-            catalog.source,
-            if catalog.from_cache {
+    match (&view.source, &view.catalog_error) {
+        (Some(source), _) => println!(
+            "source: {source} ({})",
+            if view.from_cache {
                 "cached catalog"
             } else {
                 "refreshed"
             }
         ),
-        None => println!(
-            "source: catalog unavailable ({}); showing local images",
-            catalog_error.as_deref().unwrap_or("unknown error")
-        ),
+        (None, Some(error)) => {
+            println!("source: catalog unavailable ({error}); showing local images")
+        }
+        (None, None) => println!("source: local images"),
     }
     println!(
         "{:<58} {:<8} {:<8} {:>10} STATE",
         "ID", "ANDROID", "VARIANT", "SIZE"
     );
     let mut downloadable = false;
-    for (id, row) in &rows {
-        downloadable |= row.cached && !row.installed;
+    for image in &images {
+        downloadable |= image.cached && !image.installed;
         println!(
             "{:<58} {:<8} {:<8} {:>10} {}",
-            id,
-            row.android,
-            row.variant,
-            human_size(row.size),
-            row.state()
+            image.id,
+            image.android,
+            image.variant,
+            human_size(image.system_size.saturating_add(image.vendor_size)),
+            image_state(image)
         );
     }
     println!("cache: {}", image_cache_dir(&bdroid_core::home()).display());
@@ -316,39 +266,6 @@ pub(crate) fn list_images(
         println!("next: bdroid image install <id> (installs a cached image)");
     }
     Ok(ExitCode::SUCCESS)
-}
-
-fn print_list_json(
-    rows: &BTreeMap<String, ImageRow>,
-    catalog: Option<&ImageCatalog>,
-    catalog_error: Option<&str>,
-) -> Result<(), Box<dyn std::error::Error>> {
-    let images: Vec<serde_json::Value> = rows
-        .iter()
-        .map(|(id, row)| {
-            serde_json::json!({
-                "id": id,
-                "android": row.android,
-                "variant": row.variant,
-                "size": row.size,
-                "state": row.state(),
-                "installed": row.installed,
-                "cached": row.cached,
-                "available": row.available,
-                "instances": row.instances,
-            })
-        })
-        .collect();
-    println!(
-        "{}",
-        serde_json::to_string_pretty(&serde_json::json!({
-            "source": catalog.map(|catalog| catalog.source.as_str()),
-            "from_cache": catalog.map(|catalog| catalog.from_cache),
-            "catalog_error": catalog_error,
-            "images": images,
-        }))?
-    );
-    Ok(())
 }
 
 pub(crate) fn use_image(
@@ -376,38 +293,4 @@ pub(crate) fn use_image(
 pub(crate) fn human_size(bytes: u64) -> String {
     let gib = bytes as f64 / 1024.0 / 1024.0 / 1024.0;
     format!("{gib:.1} GiB")
-}
-
-pub(crate) fn print_installed_images(
-    list: &ImageList,
-    json: bool,
-) -> Result<ExitCode, Box<dyn std::error::Error>> {
-    if json {
-        println!("{}", serde_json::to_string_pretty(list)?);
-    } else {
-        println!(
-            "{:<58} {:<8} {:<8} {:>10} STATUS",
-            "ID", "ANDROID", "VARIANT", "SIZE"
-        );
-        for image in &list.images {
-            let usage = if image.instances > 0 {
-                format!(", used by {}", image.instances)
-            } else {
-                String::new()
-            };
-            let status = match &image.broken {
-                Some(broken) => format!("broken: {broken}"),
-                None => format!("installed{usage}"),
-            };
-            println!(
-                "{:<58} {:<8} {:<8} {:>10} {}",
-                image.id,
-                image.android,
-                image.variant,
-                human_size(image.system_size.saturating_add(image.vendor_size)),
-                status
-            );
-        }
-    }
-    Ok(ExitCode::SUCCESS)
 }
