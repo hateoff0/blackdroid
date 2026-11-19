@@ -29,6 +29,19 @@ pub(crate) fn ok<T: serde::Serialize>(id: u64, value: T) -> Response {
 
 pub(crate) fn write_response(stream: &mut UnixStream, response: &Response) -> std::io::Result<()> {
     let mut line = serde_json::to_vec(response).map_err(std::io::Error::other)?;
+    if line.len() > MAX_MESSAGE_BYTES {
+        // The client rejects a line over the protocol cap, which would turn a
+        // too-large result into a transport failure with no JSON-RPC error.
+        let fallback = Response::error(
+            response.id,
+            RpcError::new(
+                ErrorKind::Internal,
+                "response exceeds the 1 MiB protocol limit",
+            )
+            .with_hint("ask for less data or write large artifacts to a host file"),
+        );
+        line = serde_json::to_vec(&fallback).map_err(std::io::Error::other)?;
+    }
     line.push(b'\n');
     stream.write_all(&line)?;
     stream.flush()
@@ -487,8 +500,29 @@ mod tests {
     use crate::test_support::*;
     use bdroid_proto::{
         EnsureResult, ErrorKind, HelloResult, InstanceList, InstanceLiveStatus, InstanceState,
-        PROTOCOL_VERSION, Request,
+        MAX_MESSAGE_BYTES, PROTOCOL_VERSION, Request, Response,
     };
+
+    #[test]
+    fn an_oversized_response_becomes_a_small_error() {
+        use std::io::BufRead;
+        let (mut writer, reader) = std::os::unix::net::UnixStream::pair().unwrap();
+        let huge = Response::ok(
+            9,
+            serde_json::json!({"blob": "x".repeat(MAX_MESSAGE_BYTES)}),
+        );
+        super::write_response(&mut writer, &huge).unwrap();
+        let mut line = String::new();
+        std::io::BufReader::new(reader)
+            .read_line(&mut line)
+            .unwrap();
+        assert!(line.len() <= MAX_MESSAGE_BYTES + 1);
+        let response: Response = serde_json::from_str(&line).unwrap();
+        assert_eq!(response.id, 9);
+        let error = response.error.unwrap();
+        assert_eq!(error.data.kind, ErrorKind::Internal);
+        assert!(error.hint.is_some());
+    }
 
     #[test]
     fn hello_is_required_and_negotiates() {
