@@ -35,9 +35,10 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
   (`bytes` + `sha256` on pull/screenshot/push), `adb push`, `adb ui-dump --out`, typed
   ADB identity and `display_mode`/`foreground` in `status`/`info`, `bdroid wait
   --foreground`, `bdroid reset --data`, `bdroid input tap|swipe|text|key` (validated,
-  shell-quoted wrappers over `adb.shell`), and `bdroid schema` (the command tree, flags,
-  defaults, possible values, aliases and exit-code contract as JSON, with no daemon
-  call). Reset refuses a non-stopped instance at both the daemon and rootd layers,
+  shell-quoted wrappers over `adb.shell`), `bdroid schema` and `bdroid --help --json`
+  (the command tree, flags, defaults, possible values, aliases and exit-code contract as
+  JSON, with no daemon call). Reset refuses a non-stopped instance at both the daemon and
+  rootd layers,
   removes `data.img` and the user session data dir, and keeps the instance file,
   overlay and shared images. Fixture evidence: fake-ADB tests
   cover package failure stdout/stderr, artifact digests, push, UI dump and the response

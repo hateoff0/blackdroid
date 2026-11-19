@@ -53,7 +53,8 @@ Rules:
 - exit codes: 0 ok, 1 operational failure, 2 usage, 3 refused/precondition, 130 interrupt;
 - errors are `message` + `hint` + stable kind; no traceback in normal output;
 - `bdroid schema` prints the command tree, flags, defaults, possible values, aliases and
-  the exit-code contract as one JSON object, without contacting the daemon;
+  the exit-code contract as one JSON object, without contacting the daemon; `--help --json`
+  returns the same object instead of the human help page;
 - `bdroid input` quotes text for the guest shell, rejects control characters and shell
   syntax in key codes, and bounds swipe duration to 1–60000 ms; a failed guest input
   returns a non-zero CLI status, while `--json` still reports the full `AdbOutput`;

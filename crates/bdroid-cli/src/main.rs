@@ -744,6 +744,23 @@ fn main() -> ExitCode {
         Ok(cli) => cli,
         Err(error) => {
             if !error.use_stderr() {
+                // `--json` turns help into the machine-readable schema, so an agent that
+                // guesses `--help --json` gets the same contract as `bdroid schema`.
+                if json
+                    && matches!(
+                        error.kind(),
+                        clap::error::ErrorKind::DisplayHelp
+                            | clap::error::ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand
+                    )
+                {
+                    return match schema::print() {
+                        Ok(code) => code,
+                        Err(error) => {
+                            eprintln!("bdroid: {error}");
+                            ExitCode::FAILURE
+                        }
+                    };
+                }
                 let _ = error.print();
                 return ExitCode::SUCCESS;
             }
