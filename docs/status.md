@@ -654,7 +654,7 @@ Fake-boundary evidence still covers runtime/image hash failures, tamper refusal,
 | State | in-memory daemon map + rootd status/lxc | persistence and crash adoption |
 | Logging | phase logs + 8 MiB rotation | JSONL, `bdroid logs`, correlation IDs, argv/exit/duration |
 | Rootd security | allowlist + path checks; no private mount namespace | `openat2`, 0660 group, mount helper, sandbox restoration |
-| Rootd size | 4409 LOC vs 3000 budget (146%) | modules split; keep each file under 500 lines |
+| Rootd size | 4835 LOC vs 5000 budget (96%); files over 500 lines warn | budget raised by ADR-0026; split by area when a file crosses 500 lines |
 
 ## Not implemented
 
