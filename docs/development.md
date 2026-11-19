@@ -14,10 +14,11 @@
 
 | Command | What it does |
 |---|---|
-| `cargo xtask ci` | fmt --check · clippy `-D warnings` · tests · cargo-deny · loc · deps · docs --check |
+| `cargo xtask ci` | fmt --check · clippy `-D warnings` · tests · cargo-deny · loc · deps · docs --check · types --check |
 | `cargo xtask loc` | LOC table vs per-crate budgets; >150 % fails, files >500 lines warn |
 | `cargo xtask deps` | transitive dep counts vs budgets |
 | `cargo xtask docs` | write `docs/cli.md` from `bdroid schema`, `docs/protocol.md` from the dispatch tables and `docs/data-formats.md` from the format schemas; `--check` fails when any is stale |
+| `cargo xtask types` | write `apps/desktop/src/api/generated/` from `bdroid-proto`; `--check` fails when it is stale |
 | `cargo xtask integ` | leak gate: baseline vs current counter snapshot |
 | `cargo xtask commit-lint --title …` | Conventional Commits, closed type/scope lists |
 | `cargo xtask hooks install` | `core.hooksPath=.githooks` |
@@ -35,7 +36,7 @@ Current (`2026-11-19`; re-run `cargo xtask loc` before refreshing this table):
 
 | Crate | LOC | Budget | Used | Status |
 |---|---:|---:|---:|---|
-| bdroid-proto | 1112 | 1200 | 92% | file >500 warning |
+| bdroid-proto | 1198 | 1400 | 85% | TypeScript derives; budget raised by ADR-0041 |
 | bdroid-core | 3856 | 3000 | 128% | over budget, under the 150% gate |
 | bdroid-client | 625 | 600 | 104% | over budget, under the 150% gate |
 | bdroidd | 5952 | 6000 | 99% | ok, near the ceiling |
@@ -43,10 +44,11 @@ Current (`2026-11-19`; re-run `cargo xtask loc` before refreshing this table):
 | bdroid-cli | 5699 | 5700 | 99% | budget raised by ADR-0039 |
 | bdroid-shell | 6019 | 5500 | 109% | over budget, under the 150% gate |
 | bdroid-pointer | 357 | 1200 | 29% | ok |
-| xtask | 1028 | 1100 | 93% | budget raised by ADR-0040 |
+| xtask | 1089 | 1100 | 99% | budget raised by ADR-0040 |
 
 Dependencies are within budget: proto 11, core 25/40, client 12/30, daemon 34/120,
-rootd 34/60, cli 53/100, xtask 5. Do not raise a budget silently (ADR-0022). Pure on-disk
+rootd 34/60, cli 53/100, xtask 5. The optional `ts` feature adds `ts-rs` only to the
+binding generator, not to default builds. Do not raise a budget silently (ADR-0022). Pure on-disk
 helpers live in
 `bdroid-core` (`preflight_runtime`, `legacy_runtime_id`, `ensure_not_last_runtime`,
 `instance_bridge`, `ensure_disk_space`, `guest_cfg`, `firewall` rule specs, `dbus_policy`);

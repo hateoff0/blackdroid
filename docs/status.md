@@ -76,6 +76,13 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
   required `--data`, nested `adb push`/`ui-dump` and create's value enum. The CLI
   LOC budget was raised by ADR-0037 after the surface reached 4793 lines, by ADR-0038 to
   5400 for the log reader, and by ADR-0039 to 5700 for the bundle.
+- The RPC DTOs now publish generated TypeScript bindings. `bdroid-proto` derives
+  `ts_rs::TS` behind the optional `ts` feature; `cargo xtask types` writes 84 types plus an
+  `index.ts` barrel to `apps/desktop/src/api/generated/`, and `cargo xtask types --check`
+  (part of CI) fails on drift. Request/response `params`/`result` are typed `unknown`,
+  large integers stay JSON `number`, and a test scans `lib.rs` for a public DTO missing
+  from the export list. The proto LOC budget was raised to 1400 by ADR-0041; the wire
+  protocol is unchanged.
 
 ### 2026-11-18
 

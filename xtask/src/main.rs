@@ -23,6 +23,7 @@ mod integ;
 mod loc;
 mod package;
 mod sh;
+mod types;
 
 use std::error::Error;
 use std::process::ExitCode;
@@ -40,6 +41,7 @@ fn main() -> ExitCode {
         "hooks" => hooks::run(rest),
         "integ" => integ::run(rest),
         "package" => package::run(rest),
+        "types" => types::run(rest),
         "help" | "--help" | "-h" => {
             usage();
             Ok(())
@@ -68,6 +70,7 @@ fn usage() {
          \x20 commit-lint  --commit-msg <path> | --range <a..b> | --title <text>\n\
          \x20 integ        leak gate: --baseline <file> --current <file> [--tolerance N]\n\
          \x20 package      release build + dist/bdroid-<version>-<target>.tar.gz\n\
+         \x20 types        write the TypeScript RPC bindings; --check verifies them\n\
          \x20 hooks        install | uninstall (core.hooksPath=.githooks)\n"
     );
 }

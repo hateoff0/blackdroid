@@ -22,6 +22,7 @@ pub const MAX_MESSAGE_BYTES: usize = 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum ErrorKind {
     InvalidParams,
     NotFound,
@@ -75,6 +76,7 @@ impl ErrorKind {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct RpcError {
     pub code: i32,
     pub message: String,
@@ -84,6 +86,7 @@ pub struct RpcError {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ErrorData {
     pub kind: ErrorKind,
 }
@@ -105,11 +108,13 @@ impl RpcError {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Request {
     pub jsonrpc: String,
     pub id: u64,
     pub method: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(type = "unknown"))]
     pub params: Option<Value>,
 }
 
@@ -131,10 +136,12 @@ impl Request {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Response {
     pub jsonrpc: String,
     pub id: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(type = "unknown"))]
     pub result: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<RpcError>,
@@ -175,12 +182,14 @@ impl Response {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct HelloParams {
     pub client: String,
     pub protocol: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct HelloResult {
     pub protocol: u32,
     pub daemon_version: String,
@@ -188,6 +197,7 @@ pub struct HelloResult {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct DaemonStatus {
     pub pid: u32,
     pub version: String,
@@ -200,6 +210,7 @@ pub struct DaemonStatus {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum InstanceState {
     Stopped,
     Starting,
@@ -210,6 +221,7 @@ pub enum InstanceState {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct InstanceSummary {
     pub id: String,
     pub name: String,
@@ -234,11 +246,13 @@ pub struct InstanceSummary {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct InstanceList {
     pub instances: Vec<InstanceSummary>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct PrepareInstanceParams {
     pub name: String,
     /// Absent keeps the current display mode; `create` supplies it.
@@ -265,12 +279,14 @@ pub struct PrepareInstanceParams {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct PrepareInstanceResult {
     pub id: String,
     pub name: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct InstancePlanParams {
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -290,6 +306,7 @@ pub struct InstancePlanParams {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct PlanItem {
     /// `image`, `runtime` or `translator`.
     pub kind: String,
@@ -299,6 +316,7 @@ pub struct PlanItem {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct InstancePlan {
     pub name: String,
     /// Concrete runtime; absent means rootd's bootstrap runtime.
@@ -326,6 +344,7 @@ pub struct InstancePlan {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct InstanceOpParams {
     pub name: String,
     /// Start the per-instance relative-pointer helper; set by the daemon from
@@ -335,6 +354,7 @@ pub struct InstanceOpParams {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct InstanceDeleteParams {
     pub name: String,
     #[serde(default)]
@@ -342,24 +362,28 @@ pub struct InstanceDeleteParams {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct InstanceResetParams {
     pub name: String,
 }
 
 /// A successful reset has already erased the data; the flag names what changed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct InstanceResetResult {
     pub id: String,
     pub data: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct InstanceOpResult {
     pub id: String,
     pub state: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct InstanceStatus {
     pub id: String,
     pub state: InstanceState,
@@ -371,6 +395,7 @@ pub struct InstanceStatus {
 /// The port is runtime state (`$BDROID_HOME/adb/<name>.port`), not a field of
 /// `instance.toml`: a stopped instance reports 0.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct InstanceLiveStatus {
     pub id: String,
     pub state: InstanceState,
@@ -392,6 +417,7 @@ pub struct InstanceLiveStatus {
 
 /// Result of the idempotent `instance.up`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct EnsureResult {
     pub id: String,
     pub state: InstanceState,
@@ -411,6 +437,7 @@ pub struct EnsureResult {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum DisplayMode {
     Shell,
     Direct,
@@ -421,6 +448,7 @@ pub enum DisplayMode {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum WindowScale {
     Stretch,
     Fit,
@@ -430,6 +458,7 @@ pub enum WindowScale {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum ArmTranslator {
     #[default]
     None,
@@ -456,6 +485,7 @@ impl ArmTranslator {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum GpuMode {
     /// Stock Waydroid renderer on the host render node (mode M).
     #[default]
@@ -490,6 +520,7 @@ impl GpuMode {
 /// reads: cgroup caps, a fixed display, and userdata. Absent fields leave the runtime default.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct WaydroidOptions {
     /// cgroup memory cap, MiB.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -540,6 +571,7 @@ pub const INSTANCE_SCHEMA_VERSION: u32 = 3;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct InstanceConfig {
     pub schema_version: u32,
     pub instance: InstanceSection,
@@ -565,12 +597,14 @@ pub struct InstanceConfig {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct InstanceSection {
     pub name: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct DisplaySection {
     pub mode: DisplayMode,
     pub scale: WindowScale,
@@ -578,6 +612,7 @@ pub struct DisplaySection {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct RuntimeSection {
     pub python: String,
     pub waydroid: String,
@@ -585,6 +620,7 @@ pub struct RuntimeSection {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct AdbSection {
     /// Host ADB server port while this instance is running; 0 when stopped or disabled.
     #[serde(default)]
@@ -608,27 +644,32 @@ impl Default for AdbSection {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct RuntimeUseParams {
     pub name: String,
     pub runtime_id: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct RuntimeRollbackParams {
     pub name: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct RuntimeDefaultParams {
     pub runtime_id: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct RuntimeDefaultResult {
     pub runtime_id: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct RuntimeBindingResult {
     pub id: String,
     pub runtime_id: String,
@@ -637,11 +678,13 @@ pub struct RuntimeBindingResult {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct AdbOpParams {
     pub name: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct AdbResult {
     pub id: String,
     pub port: u16,
@@ -667,18 +710,21 @@ pub struct AdbResult {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct AdbInstallParams {
     pub name: String,
     pub apk: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct AdbPackageParams {
     pub name: String,
     pub package: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct AdbShellParams {
     pub name: String,
     pub args: Vec<String>,
@@ -692,6 +738,7 @@ fn default_shell_timeout() -> u64 {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct AdbPullParams {
     pub name: String,
     /// Guest path.
@@ -701,6 +748,7 @@ pub struct AdbPullParams {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct AdbPullResult {
     pub id: String,
     pub remote: String,
@@ -712,6 +760,7 @@ pub struct AdbPullResult {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct AdbPushParams {
     pub name: String,
     /// Host path; read by the daemon, not streamed through JSON.
@@ -721,6 +770,7 @@ pub struct AdbPushParams {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct AdbPushResult {
     pub id: String,
     pub local: String,
@@ -732,6 +782,7 @@ pub struct AdbPushResult {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct AdbScreenshotParams {
     pub name: String,
     /// Host PNG path; the daemon writes it and returns only its size.
@@ -739,6 +790,7 @@ pub struct AdbScreenshotParams {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct AdbScreenshotResult {
     pub id: String,
     pub out: String,
@@ -748,6 +800,7 @@ pub struct AdbScreenshotResult {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct AdbUiDumpParams {
     pub name: String,
     /// Absolute host XML path, written by the daemon.
@@ -755,6 +808,7 @@ pub struct AdbUiDumpParams {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct AdbUiDumpResult {
     pub id: String,
     pub out: String,
@@ -765,6 +819,7 @@ pub struct AdbUiDumpResult {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct InstanceNetwork {
     pub id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -777,6 +832,7 @@ pub struct InstanceNetwork {
 /// are still returned and `exit_code` carries the guest status. `timed_out` marks a
 /// call killed by the host timeout; `truncated` marks stdout cut at the protocol cap.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct AdbOutput {
     pub id: String,
     /// Guest stdout, verbatim.
@@ -796,6 +852,7 @@ pub struct AdbOutput {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct TranslatorInstallParams {
     pub name: String,
     pub translator: ArmTranslator,
@@ -804,11 +861,13 @@ pub struct TranslatorInstallParams {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct TranslatorRemoveParams {
     pub name: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct TranslatorResult {
     pub id: String,
     pub translator: ArmTranslator,
@@ -817,6 +876,7 @@ pub struct TranslatorResult {
 
 /// One known translator, whether its payload is cached, and which instances use it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct TranslatorInfo {
     pub translator: ArmTranslator,
     /// Cache directory and CLI name (`libndk`, `libhoudini`).
@@ -834,6 +894,7 @@ pub struct TranslatorInfo {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct TranslatorList {
     pub translators: Vec<TranslatorInfo>,
     /// What `auto` resolves to on this host, and why.
@@ -845,6 +906,7 @@ pub struct TranslatorList {
 /// instance file always stores the concrete `ArmTranslator`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum TranslatorChoice {
     Auto,
     None,
@@ -853,11 +915,13 @@ pub enum TranslatorChoice {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct TranslatorDownloadParams {
     pub translator: ArmTranslator,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct TranslatorCacheResult {
     pub translator: ArmTranslator,
     pub path: String,
@@ -866,12 +930,14 @@ pub struct TranslatorCacheResult {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum RuntimeFamily {
     Stock,
     Nvidia,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct RuntimeInfo {
     pub id: String,
     pub family: RuntimeFamily,
@@ -898,11 +964,13 @@ pub struct RuntimeInfo {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct RuntimeList {
     pub runtimes: Vec<RuntimeInfo>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct RuntimeCatalogParams {
     /// Release base: `https://` mirror or a local `file://` tree with `runtimes.toml`.
     /// Falls back to `BDROID_CATALOG_DIR`, then to no catalog.
@@ -914,6 +982,7 @@ pub struct RuntimeCatalogParams {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct RuntimeCatalogEntry {
     pub id: String,
     pub family: RuntimeFamily,
@@ -932,6 +1001,7 @@ pub struct RuntimeCatalogEntry {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct RuntimeCatalog {
     pub source: String,
     #[serde(default)]
@@ -940,6 +1010,7 @@ pub struct RuntimeCatalog {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct RuntimeDownloadParams {
     pub id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -947,12 +1018,14 @@ pub struct RuntimeDownloadParams {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct RuntimeDownloadResult {
     pub id: String,
     pub bundle: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ImageInfo {
     pub id: String,
     pub android: String,
@@ -972,12 +1045,14 @@ pub struct ImageInfo {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ImageList {
     pub images: Vec<ImageInfo>,
 }
 
 /// One artifact payload in the unprivileged cache (`~/.local/share/bdroid/cache`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct CacheEntry {
     /// `image` or `translator`.
     pub kind: String,
@@ -988,12 +1063,14 @@ pub struct CacheEntry {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct CacheList {
     pub entries: Vec<CacheEntry>,
     pub total_bytes: u64,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct CacheCleanParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
@@ -1005,12 +1082,14 @@ pub struct CacheCleanParams {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct CacheCleanResult {
     pub removed: usize,
     pub bytes: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ImageUseParams {
     pub name: String,
     pub system: String,
@@ -1019,11 +1098,13 @@ pub struct ImageUseParams {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ImageDownloadParams {
     pub url: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ImageCatalogParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub android_version: Option<String>,
@@ -1038,6 +1119,7 @@ pub struct ImageCatalogParams {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ImageCatalogEntry {
     pub id: String,
     pub android: String,
@@ -1048,6 +1130,7 @@ pub struct ImageCatalogEntry {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ImageCatalog {
     pub source: String,
     /// False when this response refreshed the OTA metadata, true when it came from the
@@ -1058,6 +1141,7 @@ pub struct ImageCatalog {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ImageDownloadOfficialParams {
     /// Exact catalog id. When set, it selects the system/vendor types and must still match
     /// the current OTA entries.
@@ -1077,12 +1161,14 @@ pub struct ImageDownloadOfficialParams {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ImageDownloadResult {
     pub id: String,
     pub bundle: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ImageBindingResult {
     pub name: String,
     pub image_system: String,
@@ -1113,6 +1199,195 @@ impl InstanceConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "ts")]
+    macro_rules! exported {
+        ($($ty:ty),* $(,)?) => {
+            const EXPORTED: &[&str] = &[$(stringify!($ty)),*];
+
+            fn export(config: &ts_rs::Config) {
+                $(
+                    <$ty as ts_rs::TS>::export(config).expect("export TypeScript binding");
+                )*
+            }
+        };
+    }
+
+    #[cfg(feature = "ts")]
+    exported![
+        ErrorKind,
+        RpcError,
+        ErrorData,
+        Request,
+        Response,
+        HelloParams,
+        HelloResult,
+        DaemonStatus,
+        InstanceState,
+        InstanceSummary,
+        InstanceList,
+        PrepareInstanceParams,
+        PrepareInstanceResult,
+        InstancePlanParams,
+        PlanItem,
+        InstancePlan,
+        InstanceOpParams,
+        InstanceDeleteParams,
+        InstanceResetParams,
+        InstanceResetResult,
+        InstanceOpResult,
+        InstanceStatus,
+        InstanceLiveStatus,
+        EnsureResult,
+        DisplayMode,
+        WindowScale,
+        ArmTranslator,
+        GpuMode,
+        WaydroidOptions,
+        InstanceConfig,
+        InstanceSection,
+        DisplaySection,
+        RuntimeSection,
+        AdbSection,
+        RuntimeUseParams,
+        RuntimeRollbackParams,
+        RuntimeDefaultParams,
+        RuntimeDefaultResult,
+        RuntimeBindingResult,
+        AdbOpParams,
+        AdbResult,
+        AdbInstallParams,
+        AdbPackageParams,
+        AdbShellParams,
+        AdbPullParams,
+        AdbPullResult,
+        AdbPushParams,
+        AdbPushResult,
+        AdbScreenshotParams,
+        AdbScreenshotResult,
+        AdbUiDumpParams,
+        AdbUiDumpResult,
+        InstanceNetwork,
+        AdbOutput,
+        TranslatorInstallParams,
+        TranslatorRemoveParams,
+        TranslatorResult,
+        TranslatorInfo,
+        TranslatorList,
+        TranslatorChoice,
+        TranslatorDownloadParams,
+        TranslatorCacheResult,
+        RuntimeFamily,
+        RuntimeInfo,
+        RuntimeList,
+        RuntimeCatalogParams,
+        RuntimeCatalogEntry,
+        RuntimeCatalog,
+        RuntimeDownloadParams,
+        RuntimeDownloadResult,
+        ImageInfo,
+        ImageList,
+        CacheEntry,
+        CacheList,
+        CacheCleanParams,
+        CacheCleanResult,
+        ImageUseParams,
+        ImageDownloadParams,
+        ImageCatalogParams,
+        ImageCatalogEntry,
+        ImageCatalog,
+        ImageDownloadOfficialParams,
+        ImageDownloadResult,
+        ImageBindingResult,
+    ];
+
+    #[cfg(feature = "ts")]
+    fn binding_files(dir: &std::path::Path) -> std::collections::BTreeMap<String, String> {
+        let mut files = std::collections::BTreeMap::new();
+        for entry in std::fs::read_dir(dir).expect("read bindings directory") {
+            let path = entry.expect("directory entry").path();
+            if path.extension().is_some_and(|extension| extension == "ts") {
+                files.insert(
+                    path.file_name()
+                        .expect("file name")
+                        .to_string_lossy()
+                        .into_owned(),
+                    std::fs::read_to_string(&path).expect("read binding"),
+                );
+            }
+        }
+        files
+    }
+
+    #[cfg(feature = "ts")]
+    #[test]
+    #[ignore = "run via `cargo xtask types`"]
+    fn export_typescript_bindings() {
+        let out = std::path::PathBuf::from(
+            std::env::var("BDROID_TS_OUT").expect("BDROID_TS_OUT is set by `cargo xtask types`"),
+        );
+        std::fs::create_dir_all(&out).expect("create bindings directory");
+        export(
+            &ts_rs::Config::new()
+                .with_out_dir(&out)
+                .with_large_int("number"),
+        );
+
+        let mut names: Vec<String> = binding_files(&out)
+            .keys()
+            .filter_map(|name| name.strip_suffix(".ts").map(str::to_owned))
+            .filter(|name| name != "index")
+            .collect();
+        names.sort();
+        let mut index = String::from("// Generated by `cargo xtask types`; do not edit.\n\n");
+        for name in &names {
+            index.push_str(&format!("export * from \"./{name}\";\n"));
+        }
+        std::fs::write(out.join("index.ts"), index).expect("write index.ts");
+        println!("types: exported {} bindings", names.len());
+
+        if let Ok(expected) = std::env::var("BDROID_TS_CHECK") {
+            let expected = binding_files(std::path::Path::new(&expected));
+            let actual = binding_files(&out);
+            assert_eq!(
+                actual.keys().collect::<Vec<_>>(),
+                expected.keys().collect::<Vec<_>>(),
+                "TypeScript binding files are stale; run `cargo xtask types`"
+            );
+            for (name, body) in &expected {
+                assert_eq!(
+                    actual.get(name),
+                    Some(body),
+                    "{name} is stale; run `cargo xtask types`"
+                );
+            }
+        }
+    }
+
+    #[cfg(feature = "ts")]
+    #[test]
+    fn every_public_dto_has_a_typescript_binding() {
+        let mut missing = Vec::new();
+        for line in include_str!("lib.rs").lines() {
+            let Some(rest) = line
+                .strip_prefix("pub struct ")
+                .or_else(|| line.strip_prefix("pub enum "))
+            else {
+                continue;
+            };
+            let name = rest
+                .split([' ', '{', '<', ';'])
+                .next()
+                .expect("declaration name");
+            if !EXPORTED.contains(&name) {
+                missing.push(name.to_owned());
+            }
+        }
+        assert!(
+            missing.is_empty(),
+            "public DTOs missing from the TypeScript export list: {missing:?}"
+        );
+    }
 
     #[test]
     fn request_round_trips_with_params() {
