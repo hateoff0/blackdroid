@@ -84,15 +84,17 @@ processes. HTTP lives only in `bdroidd`; `rootd` has no network. Budgets are mac
 
 JSON-RPC 2.0, NDJSON over `$XDG_RUNTIME_DIR/bdroid/bdroidd.sock` (dir 0700, socket 0600).
 One JSON line = one message; line limit 1 MiB (above → disconnect). No batches; parallel
-requests by `id`. First command must be `hello` (proto negotiation, feature list); mismatch →
-`E_PROTO_MISMATCH` + hint. Long operations return `{op_id}` immediately, progress arrives as
-`op.progress` / `op.done` notifications; admin ops raise `auth.required`. Subscriptions:
-`events.*`, `logs.*` with bounded queues (drop-oldest + `daemon.lagged`); responses are never dropped.
+requests by `id`. First command must be `hello` (protocol negotiation and the full method
+list); mismatch → `E_PROTO_MISMATCH` + hint. Long operations return `{op_id}` immediately,
+progress arrives as `op.progress` / `op.done` notifications; admin ops raise `auth.required`.
+Subscriptions: `events.*`, `logs.*` with bounded queues (drop-oldest + `daemon.lagged`);
+responses are never dropped.
 Method namespaces: `daemon instance image runtime translator gpu keymap ui op events logs`.
 This table is the only API description — docs are generated from `bdroid-proto`.
 Current implementation: sync client, no subscriptions/events, no long-operation progress;
 `hello`, `daemon.status`, `instance.*`, `container.*`, `session.start`, `adb.*`,
-`translator.*`, `runtime.*` and `image.*` are what the daemon and rootd serve today.
+`translator.*`, `runtime.*`, `image.*` and `cache.*` are what the daemon and rootd serve
+today, and `hello.features` is the exact method list an agent can discover at runtime.
 Runtime/image install/remove are admin one-shot (`pkexec`), not socket calls. See
 [`status.md`](status.md) and the API in [`plan/daemon.md`](plan/daemon.md).
 

@@ -534,6 +534,34 @@ mod tests {
         MAX_MESSAGE_BYTES, PROTOCOL_VERSION, Request, Response,
     };
 
+    /// `hello.features` is the method list an agent discovers at runtime, so it must
+    /// match the dispatcher exactly. Read the production half of this file.
+    #[test]
+    fn features_cover_every_dispatched_method() {
+        let source = include_str!("ipc.rs");
+        let production = source.split("#[cfg(test)]").next().unwrap_or_default();
+        let mut methods: Vec<&str> = Vec::new();
+        for line in production.lines() {
+            let Some((left, _)) = line.trim().split_once("=>") else {
+                continue;
+            };
+            let left = left.trim();
+            if !left.starts_with('"') {
+                continue;
+            }
+            methods.extend(
+                left.split('|')
+                    .map(|part| part.trim().trim_matches('"'))
+                    .filter(|name| *name != "hello"),
+            );
+        }
+        methods.sort_unstable();
+        methods.dedup();
+        let mut features = super::FEATURES.to_vec();
+        features.sort_unstable();
+        assert_eq!(features, methods);
+    }
+
     #[test]
     fn an_oversized_response_becomes_a_small_error() {
         use std::io::BufRead;

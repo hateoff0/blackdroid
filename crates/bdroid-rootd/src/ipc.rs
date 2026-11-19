@@ -20,14 +20,17 @@ use crate::server::RootdServer;
 
 pub const FEATURES: &[&str] = &[
     "container.start",
+    "container.status",
     "container.stop",
     "daemon.status",
+    "image.use",
     "instance.delete",
     "instance.list",
+    "instance.network",
     "instance.prepare",
     "instance.reset",
-    "image.use",
-    "instance.network",
+    "runtime.rollback",
+    "runtime.use",
     "translator.apply",
     "translator.remove",
 ];
@@ -360,6 +363,34 @@ impl RootdServer {
 mod tests {
     use crate::test_support::*;
     use bdroid_proto::{ErrorKind, Request};
+
+    /// `hello.features` must list every method this peer dispatches, so an agent can
+    /// discover the rootd surface without reading the source.
+    #[test]
+    fn features_cover_every_dispatched_method() {
+        let source = include_str!("ipc.rs");
+        let production = source.split("#[cfg(test)]").next().unwrap_or_default();
+        let mut methods: Vec<&str> = Vec::new();
+        for line in production.lines() {
+            let Some((left, _)) = line.trim().split_once("=>") else {
+                continue;
+            };
+            let left = left.trim();
+            if !left.starts_with('"') {
+                continue;
+            }
+            methods.extend(
+                left.split('|')
+                    .map(|part| part.trim().trim_matches('"'))
+                    .filter(|name| *name != "hello"),
+            );
+        }
+        methods.sort_unstable();
+        methods.dedup();
+        let mut features = super::FEATURES.to_vec();
+        features.sort_unstable();
+        assert_eq!(features, methods);
+    }
 
     #[test]
     fn rejects_uid_outside_allowlist() {

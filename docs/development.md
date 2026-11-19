@@ -38,12 +38,12 @@ Current (`2026-11-19`; re-run `cargo xtask loc` before refreshing this table):
 | bdroid-proto | 1098 | 1200 | 91% | file >500 warning |
 | bdroid-core | 3823 | 3000 | 127% | over budget, under the 150% gate |
 | bdroid-client | 625 | 600 | 104% | over budget, under the 150% gate |
-| bdroidd | 5938 | 6000 | 98% | ok, near the ceiling |
-| bdroid-rootd | 4835 | 5000 | 96% | ok |
+| bdroidd | 5951 | 6000 | 99% | ok, near the ceiling |
+| bdroid-rootd | 4838 | 5000 | 97% | ok |
 | bdroid-cli | 5593 | 5700 | 98% | budget raised by ADR-0039 |
 | bdroid-shell | 6019 | 5500 | 109% | over budget, under the 150% gate |
 | bdroid-pointer | 357 | 1200 | 29% | ok |
-| xtask | 934 | 1000 | 93% | ok |
+| xtask | 953 | 1000 | 95% | ok |
 
 Dependencies are within budget: proto 11, core 25/40, client 12/30, daemon 34/120,
 rootd 34/60, cli 47/100, xtask 5. Do not raise a budget silently (ADR-0022). Pure on-disk

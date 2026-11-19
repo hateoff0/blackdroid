@@ -16,21 +16,20 @@ client of `bdroidd`; the desktop later is another client.
 
 ## Current API (implemented)
 
-All messages are one NDJSON line, max 1 MiB, first command `hello`.
+All messages are one NDJSON line, max 1 MiB, first command `hello`. `hello.features` returns
+every method the peer dispatches except `hello` itself, so a client discovers the exact
+implemented surface at connect time; a test pins that list to the dispatcher.
 
-`bdroidd`: `hello`, `daemon.status`, `instance.list/create/status/up/delete/reset`,
-`container.start/stop`, `session.start`,
-`adb.start/stop/connect/install/uninstall/pull/push/ui_dump/screenshot/shell`,
-`translator.apply/remove`, `runtime.list/default.set/use/rollback`,
-`image.list/catalog/download/download_official/use`.
+`bdroidd` serves `daemon.status`, `instance.*`, `container.*`, `session.start`, `adb.*`,
+`translator.*`, `runtime.*`, `image.*` and `cache.*`.
 `instance.up` is the idempotent agent entry point: it starts a stopped guest, waits for a
 booting one and never restarts a booted one (ADR-0035), then starts and connects ADB.
 `instance.reset` erases only Android user data and refuses a non-stopped instance.
 
-`rootd`: `hello`, `daemon.status`, `instance.list/prepare/network/delete/reset`,
+`rootd` serves `hello`, `daemon.status`, `instance.list/prepare/network/delete/reset`,
 `container.start/stop/status`, `runtime.use/rollback`, `image.use`,
-`translator.apply/remove`. Runtime/image listing and the per-instance binding view are read from
-disk by `bdroidd`; rootd keeps the writes.
+`translator.apply/remove`. Runtime/image listing and the per-instance binding view are read
+from disk by `bdroidd`; rootd keeps the writes.
 
 Admin one-shot (`bdroid-rootd admin …`, no socket path): `runtime.install/remove`,
 `image.install/remove`, `setup`, `uninstall`.
