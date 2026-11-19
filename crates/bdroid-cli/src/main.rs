@@ -24,6 +24,7 @@ mod input;
 mod instance;
 mod keymap;
 mod library;
+mod logs;
 mod preflight;
 mod runtime;
 mod schema;
@@ -55,6 +56,7 @@ use crate::instance::{
 };
 use crate::keymap::{KeymapCommand, run as run_keymap};
 use crate::library::library;
+use crate::logs::{LogOptions, logs};
 use crate::preflight::run as preflight;
 use crate::runtime::{
     RuntimeListOptions, download_runtime, ensure_not_default, install_runtime, list_runtimes,
@@ -336,6 +338,20 @@ enum CliCommand {
     Library,
     /// Show the host GPU backends, their assets and the recommended renderer.
     Gpu,
+    /// Print the tail of an instance or rootd log without the daemon.
+    Logs {
+        /// Instance name; omit with --rootd.
+        name: Option<String>,
+        /// Read the privileged service log (/var/lib/bdroid/logs/rootd.log).
+        #[arg(long, conflicts_with_all = ["name", "shell"])]
+        rootd: bool,
+        /// Read the compositor log instead of the Android session log.
+        #[arg(long)]
+        shell: bool,
+        /// Number of trailing lines, newest last.
+        #[arg(long, default_value_t = 200)]
+        lines: usize,
+    },
     /// List instances from the daemon registry.
     Ls {
         /// Show runtime, image, translator, renderer and ADB bindings.
@@ -1209,6 +1225,20 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
         CliCommand::Keymap { command } => run_keymap(command, cli.json),
         CliCommand::Library => library(&socket, cli.json),
         CliCommand::Gpu => gpu_report(cli.json),
+        CliCommand::Logs {
+            name,
+            rootd,
+            shell,
+            lines,
+        } => logs(
+            LogOptions {
+                name,
+                rootd,
+                shell,
+                lines,
+            },
+            cli.json,
+        ),
         CliCommand::Ls { wide } => list_instances(&socket, wide, cli.json),
         CliCommand::Info { name } => instance_info(&socket, &name, cli.json),
     }
@@ -1272,6 +1302,28 @@ mod tests {
                 .command,
             CliCommand::Info { .. }
         ));
+    }
+
+    #[test]
+    fn parser_accepts_log_tails_and_rejects_mixed_sources() {
+        match Cli::try_parse_from(["bdroid", "logs", "gaming", "--shell", "--lines", "20"])
+            .unwrap()
+            .command
+        {
+            CliCommand::Logs {
+                name,
+                rootd,
+                shell,
+                lines,
+            } => {
+                assert_eq!(name.as_deref(), Some("gaming"));
+                assert!(!rootd);
+                assert!(shell);
+                assert_eq!(lines, 20);
+            }
+            _ => panic!("expected logs"),
+        }
+        assert!(Cli::try_parse_from(["bdroid", "logs", "--rootd", "--shell"]).is_err());
     }
 
     #[test]

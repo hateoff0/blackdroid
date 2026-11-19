@@ -8,7 +8,7 @@
 
 | Area | What works | Where |
 |---|---|---|
-| CLI | `doctor`, `gpu`, `library`, `daemon status`, `config`, `create [--dry-run|--yes|--offline]`, `start`, `up`/`ensure`, `session`, `stop`, `ls [--wide]`, `info`, `adb …` (including `pull`/`screenshot`), `translator list/download/use/remove/verify`, `runtime list/download/install/remove/use/default/rollback`, `image list/download/install/remove/use`, `cache list/clean`, `keymap path/show/validate/init`, `setup`, `uninstall`; `--json` failures carry `message`/`hint`/`kind`/`exit_code`, and exit codes follow plan/ux.md (0/1/2/3/130) | `crates/bdroid-cli` |
+| CLI | `doctor`, `gpu`, `library`, `daemon status`, `config`, `create [--dry-run|--yes|--offline]`, `start`, `up`/`ensure`, `session`, `stop`, `ls [--wide]`, `info`, `logs [--shell|--rootd]`, `adb …` (including `pull`/`screenshot`), `translator list/download/use/remove/verify`, `runtime list/download/install/remove/use/default/rollback`, `image list/download/install/remove/use`, `cache list/clean`, `keymap path/show/validate/init`, `setup`, `uninstall`; `--json` failures carry `message`/`hint`/`kind`/`exit_code`, and exit codes follow plan/ux.md (0/1/2/3/130) | `crates/bdroid-cli` |
 | Daemon | JSON-RPC/NDJSON over UDS, hello-first, instance list/plan/create/status/up, live state and live ADB port, runtime catalog/download and image/translator listing and selection, unprivileged artifact cache, per-instance runtime resolution, ADB serial selection, structured ADB shell results | `crates/bdroidd` |
 | Root service | uid allowlist (`SO_PEERCRED`), instance prepare/reset, container start/stop/status, guest network (DHCP first, a waited static fallback that also fills the guest interface table, per-bridge DHCP/DNS/forward firewall rules with UFW/direct backend selection), runtime/image binding and use, install preflight (tree version + required feature IDs or legacy markers, duplicate-id policy), DBus policy, translator apply/remove, ADB key staging, relative-pointer helper lifecycle, stale-process cleanup | `crates/bdroid-rootd` + `bdroid-pointer` |
 | Protocol | JSON-RPC envelope, stable error kinds, instance/runtime/image/translator/ADB/cache DTOs, create-time plan, `AdbOutput` with `exit_code`/`stderr`/`timed_out`/`truncated` | `crates/bdroid-proto` |
@@ -44,12 +44,16 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
   returns 3 (`E_PRECONDITION`), and a declined prompt returns 130 (`E_CANCELLED`). An
   unreachable daemon socket returns `E_DAEMON_UNAVAILABLE` with a doctor/start hint, and
   unexpected local failures return `E_INTERNAL`, so no CLI failure carries a null kind.
+  `bdroid logs NAME [--shell]` tails the per-instance session or compositor log and
+  `--rootd` the service log, locally without the daemon, from at most the last 2 MiB; a
+  missing file is a precondition failure rather than an empty success.
   Fixture evidence: fake-ADB tests cover package failure stdout/stderr, artifact digests,
   push, UI dump and the response cap; a rootd IPC test covers data-image removal; input
   tests pin quoting, key normalization and pre-connect validation; the CLI parser covers
-  the reset and input scopes, and a schema test pins reset's required `--data`, nested
-  `adb push`/`ui-dump` and create's value enum. The CLI LOC budget was raised by ADR-0037
-  after the surface reached 4793 lines.
+  the reset, input and log scopes, the tail test pins line selection and the truncation
+  flag, and a schema test pins reset's required `--data`, nested `adb push`/`ui-dump` and
+  create's value enum. The CLI LOC budget was raised by ADR-0037 after the surface reached
+  4793 lines, then by ADR-0038 to 5400 for the log reader.
 
 ### 2026-11-18
 

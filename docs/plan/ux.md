@@ -15,6 +15,8 @@ bdroid start|stop|session NAME
 bdroid up|ensure NAME                       # boot if needed, start/connect ADB (idempotent)
 bdroid ls [--wide] [--json]                 # platform default: id, state, mode, ADB
 bdroid info NAME                            # every binding plus live state/boot/ADB port
+bdroid logs NAME [--shell] [--lines N]      # local tail; no daemon, works when it is down
+bdroid logs --rootd [--lines N]             # /var/lib/bdroid/logs/rootd.log
 bdroid delete NAME [--force]                # implemented
 bdroid reset NAME --data [--yes]            # stopped instance; erases Android user data
 bdroid input tap NAME X Y | swipe NAME X1 Y1 X2 Y2 [--duration MS] |

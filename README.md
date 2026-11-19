@@ -79,6 +79,7 @@ sudo bdroid config set waydroid.io_budget 100
 bdroid config instance gaming  # effective per-instance values (read-only)
 bdroid ls
 gaming    running   shell    5555
+bdroid logs gaming --lines 20  # local tail of the session log
 bdroid stop gaming
 ```
 

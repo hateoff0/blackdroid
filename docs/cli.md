@@ -595,6 +595,17 @@ Every runtime, image and translator in one table
 
 Show the host GPU backends, their assets and the recommended renderer
 
+## `bdroid logs`
+
+Print the tail of an instance or rootd log without the daemon
+
+| Argument | Kind | Required | Values | Default | Help |
+| --- | --- | --- | --- | --- | --- |
+| `NAME` | positional | no | — | — | Instance name; omit with --rootd |
+| `--rootd` | flag | no | — | — | Read the privileged service log (/var/lib/bdroid/logs/rootd.log) |
+| `--shell` | flag | no | — | — | Read the compositor log instead of the Android session log |
+| `--lines <LINES>` | option | no | — | `200` | Number of trailing lines, newest last |
+
 ## `bdroid ls`
 
 List instances from the daemon registry
