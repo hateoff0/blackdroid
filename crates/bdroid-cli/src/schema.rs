@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Machine-readable CLI contract: commands, arguments and their constraints.
 
+use bdroid_proto::ErrorKind;
 use clap::{Arg, Command, CommandFactory};
 use serde_json::{Map, Value, json};
 use std::process::ExitCode;
@@ -93,6 +94,50 @@ fn describe_arg(arg: &Arg) -> Value {
     Value::Object(object)
 }
 
+/// Every stable `kind` a failure can carry, with the exit code the CLI maps it to.
+/// Kept next to the command tree so an agent can plan its error handling up front.
+fn error_kinds() -> Value {
+    let kinds = [
+        (
+            ErrorKind::InvalidParams,
+            "invalid command, argument or value",
+        ),
+        (ErrorKind::NotFound, "the named object does not exist"),
+        (ErrorKind::Exists, "the object already exists"),
+        (ErrorKind::State, "the instance is in the wrong state"),
+        (ErrorKind::Precondition, "a precondition blocks the change"),
+        (ErrorKind::AuthDenied, "the uid is not allowed"),
+        (ErrorKind::Cancelled, "the caller cancelled or declined"),
+        (
+            ErrorKind::RootdUnavailable,
+            "the privileged service is unreachable",
+        ),
+        (
+            ErrorKind::DaemonUnavailable,
+            "the user daemon is unreachable",
+        ),
+        (
+            ErrorKind::ProtoMismatch,
+            "the peer speaks another protocol version",
+        ),
+        (
+            ErrorKind::StartFailed,
+            "the guest or a process failed to start",
+        ),
+        (ErrorKind::Internal, "an unexpected local or daemon failure"),
+    ];
+    let entries: Map<String, Value> = kinds
+        .into_iter()
+        .map(|(kind, meaning)| {
+            (
+                kind.as_str().to_owned(),
+                json!({ "exit_code": crate::exit_code(kind), "meaning": meaning }),
+            )
+        })
+        .collect();
+    Value::Object(entries)
+}
+
 pub(crate) fn document() -> Value {
     let command = crate::Cli::command();
     json!({
@@ -101,6 +146,7 @@ pub(crate) fn document() -> Value {
         "contract": {
             "output": "With `--json`, each command prints exactly one object or array on stdout.",
             "errors": ["message", "hint", "kind", "exit_code"],
+            "error_kinds": error_kinds(),
             "exit_codes": {
                 "0": "ok",
                 "1": "operational failure",
@@ -129,6 +175,18 @@ mod tests {
             .iter()
             .find(|command| command["name"] == name)
             .unwrap_or_else(|| panic!("missing subcommand {name}"))
+    }
+
+    #[test]
+    fn schema_lists_error_kinds_with_their_exit_codes() {
+        let value = document();
+        let kinds = &value["contract"]["error_kinds"];
+        assert_eq!(kinds["E_INVALID_PARAMS"]["exit_code"], 2);
+        assert_eq!(kinds["E_PRECONDITION"]["exit_code"], 3);
+        assert_eq!(kinds["E_CANCELLED"]["exit_code"], 130);
+        assert_eq!(kinds["E_DAEMON_UNAVAILABLE"]["exit_code"], 1);
+        assert_eq!(kinds["E_INTERNAL"]["exit_code"], 1);
+        assert_eq!(kinds.as_object().unwrap().len(), 12);
     }
 
     #[test]

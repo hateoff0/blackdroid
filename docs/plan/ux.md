@@ -58,8 +58,9 @@ Rules:
 - errors are `message` + `hint` + stable kind; no traceback in normal output; an
   unreachable daemon socket is `E_DAEMON_UNAVAILABLE` with a start/doctor hint, and
   unexpected local failures are `E_INTERNAL`;
-- `bdroid schema` prints the command tree, flags, defaults, possible values, aliases and
-  the exit-code contract as one JSON object, without contacting the daemon; `--help --json`
+- `bdroid schema` prints the command tree, flags, defaults, possible values, aliases,
+  every stable error kind with its exit code, and the exit-code contract as one JSON
+  object, without contacting the daemon; `--help --json`
   returns the same object instead of the human help page;
 - `bdroid input` quotes text for the guest shell, rejects control characters and shell
   syntax in key codes, and bounds swipe duration to 1–60000 ms; a failed guest input

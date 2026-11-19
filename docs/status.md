@@ -46,7 +46,8 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
   unexpected local failures return `E_INTERNAL`, so no CLI failure carries a null kind.
   `bdroid logs NAME [--shell]` tails the per-instance session or compositor log and
   `--rootd` the service log, locally without the daemon, from at most the last 2 MiB; a
-  missing file is a precondition failure rather than an empty success.
+  missing file is a precondition failure rather than an empty success. `bdroid schema`
+  now also lists every stable error kind with the exit code it maps to.
   Fixture evidence: fake-ADB tests cover package failure stdout/stderr, artifact digests,
   push, UI dump and the response cap; a rootd IPC test covers data-image removal; input
   tests pin quoting, key normalization and pre-connect validation; the CLI parser covers
