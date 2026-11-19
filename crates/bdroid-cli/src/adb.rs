@@ -142,7 +142,10 @@ pub(crate) fn adb_pull(
     let mut client = Client::connect(socket)?;
     let result = client.adb_pull(name, remote, path_text(&local)?)?;
     emit(json, &result, || {
-        println!("{} -> {}", result.remote, result.local)
+        println!(
+            "{} -> {} ({} bytes, sha256 {})",
+            result.remote, result.local, result.bytes, result.sha256
+        )
     })?;
     Ok(ExitCode::SUCCESS)
 }
@@ -160,7 +163,10 @@ pub(crate) fn adb_screenshot(
     let mut client = Client::connect(socket)?;
     let result = client.adb_screenshot(name, path_text(&out)?)?;
     emit(json, &result, || {
-        println!("{} {} ({} bytes)", result.id, result.out, result.bytes)
+        println!(
+            "{} {} ({} bytes, sha256 {})",
+            result.id, result.out, result.bytes, result.sha256
+        )
     })?;
     Ok(ExitCode::SUCCESS)
 }

@@ -6,7 +6,9 @@ use bdroid_proto::{
     AdbOutput, AdbPullParams, AdbPullResult, AdbResult, AdbScreenshotParams, AdbScreenshotResult,
     ErrorKind, RpcError,
 };
+use sha2::{Digest, Sha256};
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -23,6 +25,28 @@ pub(crate) struct AdbRun {
 
 /// Keep a single response under the 1 MiB protocol cap even after JSON escaping.
 const ADB_OUTPUT_MAX_BYTES: usize = 256 * 1024;
+
+/// Size and digest of a host artifact after `adb pull`; streamed so a large APK
+/// does not have to fit in memory just to be hashed.
+fn file_sha256(path: &Path) -> Result<(u64, String), RpcError> {
+    let file = fs::File::open(path)
+        .map_err(|e| RpcError::new(ErrorKind::Internal, format!("{}: {e}", path.display())))?;
+    let mut reader = std::io::BufReader::new(file);
+    let mut hasher = Sha256::new();
+    let mut buffer = [0u8; 64 * 1024];
+    let mut bytes = 0u64;
+    loop {
+        let read = reader
+            .read(&mut buffer)
+            .map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string()))?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+        bytes += read as u64;
+    }
+    Ok((bytes, format!("{:x}", hasher.finalize())))
+}
 
 fn truncate_utf8(mut text: String, max: usize) -> (String, bool) {
     if text.len() <= max {
@@ -455,10 +479,13 @@ impl Server {
             Some(&serial),
             600,
         )?;
+        let (bytes, sha256) = file_sha256(Path::new(&params.local))?;
         Ok(AdbPullResult {
             id: params.name,
             remote: params.remote,
             local: params.local,
+            bytes,
+            sha256,
         })
     }
 
@@ -490,6 +517,7 @@ impl Server {
             id: params.name,
             out: params.out,
             bytes: bytes.len() as u64,
+            sha256: format!("{:x}", Sha256::digest(&bytes)),
         })
     }
 }
@@ -528,7 +556,7 @@ mod tests {
         std::fs::write(
             &adb,
             format!(
-                "#!/bin/sh\nprintf '%s\\n' \"$*\" >> {}\ncase \"$*\" in *shell*) echo shell-ok;; *\"exec-out screencap\"*) printf '\\211PNG\\r\\n\\032\\nrest';; *\"install -r /tmp/fail.apk\"*) echo 'Failure [INSTALL_FAILED_TEST]'; echo 'reason' >&2; exit 1;; *\"install -r \"*) echo Success;; *\"uninstall com.example\"*) echo Success;; esac\n",
+                "#!/bin/sh\nprintf '%s\\n' \"$*\" >> {}\ncase \"$*\" in *shell*) echo shell-ok;; *\"exec-out screencap\"*) printf '\\211PNG\\r\\n\\032\\nrest';; *\"install -r /tmp/fail.apk\"*) echo 'Failure [INSTALL_FAILED_TEST]'; echo 'reason' >&2; exit 1;; *\"install -r \"*) echo Success;; *\"uninstall com.example\"*) echo Success;; *\"pull \"*) printf pulled > \"$5\";; esac\n",
                 log.display()
             ),
         )
@@ -627,6 +655,10 @@ mod tests {
         );
         let shot: AdbScreenshotResult = shot.into_result().unwrap();
         assert_eq!(shot.bytes, 12);
+        assert_eq!(
+            shot.sha256,
+            "f02a830cf03a1cf756c0461481db682bc9254a5a399f847494d33850c3ff7156"
+        );
         assert_eq!(std::fs::read(&shot_path).unwrap(), b"\x89PNG\r\n\x1a\nrest");
 
         let pulled = dir.path().join("pulled.bin");
@@ -644,6 +676,11 @@ mod tests {
         );
         let pull: AdbPullResult = pull.into_result().unwrap();
         assert_eq!(pull.local, pulled.to_str().unwrap());
+        assert_eq!(pull.bytes, 6);
+        assert_eq!(
+            pull.sha256,
+            "5ca8a34eac37884841c6925cc3ce17323a6ed90543d759706c97f2582af8fb03"
+        );
 
         let text = std::fs::read_to_string(log).unwrap();
         assert!(text.contains("-P 5555 connect 192.168.245.50:5555"));

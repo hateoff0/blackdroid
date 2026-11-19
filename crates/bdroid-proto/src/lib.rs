@@ -665,6 +665,10 @@ pub struct AdbPullResult {
     pub id: String,
     pub remote: String,
     pub local: String,
+    #[serde(default)]
+    pub bytes: u64,
+    #[serde(default)]
+    pub sha256: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -679,6 +683,8 @@ pub struct AdbScreenshotResult {
     pub id: String,
     pub out: String,
     pub bytes: u64,
+    #[serde(default)]
+    pub sha256: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
