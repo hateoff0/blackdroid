@@ -567,8 +567,31 @@ mod tests {
     #[test]
     fn instance_status_merges_rootd_boot_state_with_the_live_adb_port() {
         let (server, dir) = server();
+        let server = server
+            .with_lease_dir(dir.path().join("leases"))
+            .with_shell_runtime(dir.path().join("run"));
+        let instances = dir.path().join("root/instances/gaming");
+        std::fs::create_dir_all(&instances).unwrap();
+        let cfg = bdroid_core::default_config(&bdroid_core::InstanceName::new("gaming").unwrap());
+        std::fs::write(
+            instances.join("instance.toml"),
+            toml::to_string(&cfg).unwrap(),
+        )
+        .unwrap();
         std::fs::create_dir_all(dir.path().join("home/adb")).unwrap();
         std::fs::write(dir.path().join("home/adb/gaming.port"), "5557\n").unwrap();
+        std::fs::create_dir_all(dir.path().join("leases")).unwrap();
+        std::fs::write(
+            dir.path().join("leases/dnsmasq.waydroid-gaming.leases"),
+            "0 02:00:00:00:00:01 192.168.245.50 gaming *\n",
+        )
+        .unwrap();
+        std::fs::create_dir_all(dir.path().join("run/bdroid-shells")).unwrap();
+        std::fs::write(
+            dir.path().join("run/bdroid-shells/gaming.foreground"),
+            "com.example.game\n",
+        )
+        .unwrap();
         std::fs::create_dir_all(dir.path().join("run")).unwrap();
         let (stop, handle) =
             fake_rootd(&dir.path().join("run/rootd.sock"), &dir.path().join("root"));
@@ -590,6 +613,10 @@ mod tests {
         assert_eq!(status.state, InstanceState::Running);
         assert!(status.boot_completed);
         assert_eq!(status.adb_port, 5557);
+        assert_eq!(status.display_mode, Some(bdroid_proto::DisplayMode::Shell));
+        assert_eq!(status.adb_ip.as_deref(), Some("192.168.245.50"));
+        assert_eq!(status.adb_serial.as_deref(), Some("192.168.245.50:5555"));
+        assert_eq!(status.foreground.as_deref(), Some("com.example.game"));
     }
 
     #[test]
@@ -645,6 +672,7 @@ mod tests {
         assert!(result.boot_completed);
         assert_eq!(result.action, "already-running");
         assert_eq!(result.adb, "connected 192.168.245.50:5555");
+        assert_eq!(result.adb_serial.as_deref(), Some("192.168.245.50:5555"));
         assert!((5555..=5599).contains(&result.adb_port), "{result:?}");
     }
 }

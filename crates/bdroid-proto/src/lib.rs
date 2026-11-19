@@ -362,6 +362,17 @@ pub struct InstanceLiveStatus {
     pub boot_completed: bool,
     #[serde(default)]
     pub adb_port: u16,
+    /// Configured display mode, when the instance file is readable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_mode: Option<DisplayMode>,
+    /// Guest address and ADB serial, when ADB is running and the IP is known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub adb_ip: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub adb_serial: Option<String>,
+    /// Foreground package from the shell monitor; `None` without a running shell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub foreground: Option<String>,
 }
 
 /// Result of the idempotent `instance.up`.
@@ -376,6 +387,10 @@ pub struct EnsureResult {
     pub action: String,
     /// `connected <ip>:5555` or `disabled`.
     pub adb: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub adb_ip: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub adb_serial: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

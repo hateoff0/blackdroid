@@ -637,11 +637,29 @@ impl Server {
     /// Live state for one instance: rootd's container state plus the runtime ADB port.
     pub(crate) fn instance_status(&self, name: &str) -> Result<InstanceLiveStatus, RpcError> {
         let status = self.container_status(name)?;
+        let adb_port = self.read_adb_port(name).unwrap_or(0);
+        let adb_ip = if adb_port == 0 {
+            None
+        } else {
+            self.guest_ip(name).ok()
+        };
+        let adb_serial = adb_ip.as_ref().map(|ip| format!("{ip}:5555"));
+        let display_mode = load_instance(self.root_home(), name)
+            .ok()
+            .map(|record| record.config.display.mode);
+        let foreground = std::fs::read_to_string(self.foreground_path(name))
+            .ok()
+            .map(|text| text.trim().to_owned())
+            .filter(|text| !text.is_empty());
         Ok(InstanceLiveStatus {
             id: status.id,
             state: status.state,
             boot_completed: status.boot_completed,
-            adb_port: self.read_adb_port(name).unwrap_or(0),
+            adb_port,
+            display_mode,
+            adb_ip,
+            adb_serial,
+            foreground,
         })
     }
 
@@ -678,6 +696,8 @@ impl Server {
             adb_port,
             action: action.to_owned(),
             adb,
+            adb_ip: live.adb_ip,
+            adb_serial: live.adb_serial,
         })
     }
 

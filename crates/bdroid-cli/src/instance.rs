@@ -338,6 +338,14 @@ pub(crate) fn delete_instance(
     Ok(ExitCode::SUCCESS)
 }
 
+fn display_mode_name(mode: DisplayMode) -> &'static str {
+    match mode {
+        DisplayMode::Shell => "shell",
+        DisplayMode::Direct => "direct",
+        DisplayMode::Headless => "headless",
+    }
+}
+
 fn state_name(state: InstanceState) -> &'static str {
     match state {
         InstanceState::Stopped => "stopped",
@@ -412,7 +420,7 @@ pub(crate) fn list_instances(
                 "{:<32} {:<9} {:<8} {}",
                 instance.id,
                 state_name(instance.state),
-                format!("{:?}", instance.display_mode).to_lowercase(),
+                display_mode_name(instance.display_mode),
                 format!("{} {}", adb_text(instance), broken).trim_end()
             );
         }
@@ -446,6 +454,18 @@ pub(crate) fn instance_info(
                 "boot_completed".to_owned(),
                 serde_json::json!(live.boot_completed),
             );
+            if let Some(mode) = live.display_mode {
+                object.insert("display_mode".to_owned(), serde_json::to_value(mode)?);
+            }
+            if let Some(ip) = &live.adb_ip {
+                object.insert("adb_ip".to_owned(), serde_json::json!(ip));
+            }
+            if let Some(serial) = &live.adb_serial {
+                object.insert("adb_serial".to_owned(), serde_json::json!(serial));
+            }
+            if let Some(package) = &live.foreground {
+                object.insert("foreground".to_owned(), serde_json::json!(package));
+            }
         }
         println!("{}", serde_json::to_string_pretty(&value)?);
     } else {
@@ -462,12 +482,19 @@ pub(crate) fn instance_info(
         println!("image:      {}", image_text(instance));
         println!("translator: {}", instance.translator.as_str());
         println!("gpu:        {}", gpu_text(instance));
+        println!("mode:       {}", display_mode_name(instance.display_mode));
         println!("adb:        {}", adb_port_text(adb_port));
         if let Some(live) = &live {
             println!(
                 "boot:       {}",
                 if live.boot_completed { "yes" } else { "no" }
             );
+            if let Some(serial) = &live.adb_serial {
+                println!("serial:     {serial}");
+            }
+            if let Some(package) = &live.foreground {
+                println!("foreground: {package}");
+            }
         }
         if let Some(broken) = &instance.broken {
             println!("broken:     {broken}");
