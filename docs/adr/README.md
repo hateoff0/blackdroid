@@ -29,6 +29,7 @@
 | 0034 | Guest network: DHCP owns `eth0`, the static fallback waits for it | accepted | a fresh instance reaches ADB without manual routes and `netd` logs no route error |
 | 0035 | `session` on a running instance restarts the guest | accepted | a winit or Smithay reattach path that creates a second window in the same shell process |
 | 0036 | Raise the `bdroid-cli` LOC budget for the command surface | accepted | moving a command family into a separately shipped binary or library |
+| 0037 | Raise the `bdroid-cli` LOC budget for the agent contract | accepted | moving a command family into a separately shipped binary or library |
 
 Planned as phases land: 0008 JSON-RPC transport (D10) · 0009 files-as-database (D11) · 0010 data layout (D12) ·
 0011 install method (D13) · 0012 v1.0 boundary (D14/D15) · 0013 Conventional Commits +
