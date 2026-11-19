@@ -28,6 +28,8 @@
 | 0033 | Closing the window detaches the instance | accepted | a live instance survives a window close and answers ADB until `bdroid stop` |
 | 0034 | Guest network: DHCP owns `eth0`, the static fallback waits for it | accepted | a fresh instance reaches ADB without manual routes and `netd` logs no route error |
 | 0035 | `session` on a running instance restarts the guest | accepted | a winit or Smithay reattach path that creates a second window in the same shell process |
+| 0036 | Raise the `bdroid-cli` LOC budget for the command surface | accepted | — |
+| 0037 | Raise the `bdroid-cli` LOC budget for the agent contract | accepted | — |
 | 0036 | Raise the `bdroid-cli` LOC budget for the command surface | accepted | moving a command family into a separately shipped binary or library |
 | 0037 | Raise the `bdroid-cli` LOC budget for the agent contract | accepted | moving a command family into a separately shipped binary or library |
 

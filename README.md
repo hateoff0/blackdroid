@@ -38,7 +38,7 @@ and a BlueStacks-style window — no bloatware, no VM, real kernel speed.
 | GPU | Mesa (native GL/Vulkan) on AMD/Intel; NVIDIA stack through a wrapped upstream setup | 3D acceleration on AMD/Intel and NVIDIA, per-driver compat matrix |
 | Window | `bdroid-shell` (Smithay compositor) | fixed Android resolution + selectable `stretch`/`fit`/`native` scaling, F11, hotkeys, built-in keymapper, egui sidebar/overlay |
 | UI | Tauri 2 + Vue 3 launcher; egui in-shell sidebar/overlay | BlueStacks-style control panel in en/ru |
-| Apps | ADB first-class, ARM translators (Houdini/NDK) | `bdroid adb install app.apk`, ARM-only apps on x86_64 |
+| Apps | ADB first-class, ARM translators (Houdini/NDK) | `bdroid adb install gaming app.apk`, ARM-only apps on x86_64 |
 
 ## 📌 Project Facts
 
@@ -58,6 +58,7 @@ Working today:
 ```text
 bdroid setup                  # pkexec: allowlist, dirs, systemd units
 bdroid doctor                 # host, rootd, daemon, allowlist, dirs, units
+bdroid schema                 # machine-readable command tree for agents
 bdroid image list
 bdroid image download --android-version 13 --variant gapps
 bdroid create gaming --scale fit
@@ -81,8 +82,8 @@ gaming    running   shell    5555
 bdroid stop gaming
 ```
 
-Planned: `bdroid delete`, `bdroid create --quick` presets, `bdroid show-full-ui`,
-mixed renderer roots, desktop and shell.
+Planned: `bdroid create --quick` presets, `bdroid show-full-ui`, mixed renderer roots,
+desktop and shell.
 
 ## 🚀 Quick Start
 
