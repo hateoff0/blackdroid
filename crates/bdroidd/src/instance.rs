@@ -7,8 +7,8 @@ use bdroid_core::{
 };
 use bdroid_proto::{
     DisplayMode, EnsureResult, ErrorKind, InstanceList, InstanceLiveStatus, InstanceOpResult,
-    InstanceState, InstanceStatus, PrepareInstanceParams, PrepareInstanceResult, RpcError,
-    RuntimeList, RuntimeSection,
+    InstanceResetResult, InstanceState, InstanceStatus, PrepareInstanceParams,
+    PrepareInstanceResult, RpcError, RuntimeList, RuntimeSection,
 };
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
@@ -407,6 +407,30 @@ impl Server {
             ErrorKind::Precondition,
             format!("instance {name} has no runtime binding"),
         ))
+    }
+
+    /// Erase the guest's Android user data, keeping the instance and its bindings.
+    ///
+    /// The daemon checks the state before touching its own ADB server, so a refused reset
+    /// leaves a running guest exactly as it was; rootd checks again before erasing.
+    pub(crate) fn reset_instance(&self, name: &str) -> Result<InstanceResetResult, RpcError> {
+        let status = self.container_status(name)?;
+        if status.state != InstanceState::Stopped {
+            return Err(RpcError::new(
+                ErrorKind::Precondition,
+                format!(
+                    "instance {name} is {:?}; stop it before erasing user data",
+                    status.state
+                ),
+            )
+            .with_hint(format!("bdroid stop {name}")));
+        }
+        self.stop_adb(name);
+        self.stop_shell(name);
+        let mut client = self.rootd()?;
+        client
+            .reset_instance(name)
+            .map_err(|e| RpcError::new(ErrorKind::Precondition, e.to_string()))
     }
 
     pub(crate) fn delete_instance(
@@ -826,6 +850,38 @@ mod tests {
             assert!(calls.iter().any(|call| call == "image.use"));
             assert!(calls.iter().any(|call| call == "translator.apply"));
         }
+        stop.store(true, Ordering::Relaxed);
+        handle.join().unwrap();
+    }
+
+    #[test]
+    fn reset_refuses_a_running_instance_without_touching_rootd() {
+        use std::sync::{Arc, Mutex};
+        let (server, dir) = server();
+        std::fs::create_dir_all(dir.path().join("run")).unwrap();
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let (stop, handle) =
+            fake_rootd_calls(server.rootd_socket(), server.root_home(), calls.clone());
+        let mut seen = false;
+        hello(&server, &mut seen);
+        let response = server.handle(
+            &Request::new(
+                2,
+                "instance.reset",
+                Some(serde_json::json!({"name": "gaming"})),
+            ),
+            &mut seen,
+        );
+        let error = response.error.unwrap();
+        assert_eq!(error.data.kind, bdroid_proto::ErrorKind::Precondition);
+        assert!(error.message.contains("stop it before erasing"));
+        assert!(
+            !calls
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|call| call == "instance.reset")
+        );
         stop.store(true, Ordering::Relaxed);
         handle.join().unwrap();
     }

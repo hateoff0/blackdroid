@@ -28,12 +28,12 @@ use bdroid_proto::{
     ImageBindingResult, ImageCatalog, ImageCatalogParams, ImageDownloadOfficialParams,
     ImageDownloadParams, ImageDownloadResult, ImageList, ImageUseParams, InstanceList,
     InstanceLiveStatus, InstanceNetwork, InstanceOpParams, InstanceOpResult, InstancePlan,
-    InstancePlanParams, InstanceStatus, MAX_MESSAGE_BYTES, PROTOCOL_VERSION, PrepareInstanceParams,
-    PrepareInstanceResult, Request, Response, RpcError, RuntimeBindingResult, RuntimeCatalog,
-    RuntimeCatalogParams, RuntimeDefaultParams, RuntimeDefaultResult, RuntimeDownloadParams,
-    RuntimeDownloadResult, RuntimeList, RuntimeRollbackParams, RuntimeUseParams,
-    TranslatorCacheResult, TranslatorDownloadParams, TranslatorInstallParams, TranslatorList,
-    TranslatorRemoveParams, TranslatorResult,
+    InstancePlanParams, InstanceResetResult, InstanceStatus, MAX_MESSAGE_BYTES, PROTOCOL_VERSION,
+    PrepareInstanceParams, PrepareInstanceResult, Request, Response, RpcError,
+    RuntimeBindingResult, RuntimeCatalog, RuntimeCatalogParams, RuntimeDefaultParams,
+    RuntimeDefaultResult, RuntimeDownloadParams, RuntimeDownloadResult, RuntimeList,
+    RuntimeRollbackParams, RuntimeUseParams, TranslatorCacheResult, TranslatorDownloadParams,
+    TranslatorInstallParams, TranslatorList, TranslatorRemoveParams, TranslatorResult,
 };
 
 #[derive(Debug)]
@@ -191,6 +191,16 @@ impl Client {
         };
         let value = serde_json::to_value(params).map_err(ClientError::Json)?;
         let response = self.call("instance.delete", Some(value))?;
+        response.into_result().map_err(ClientError::Rpc)
+    }
+
+    /// Erase Android user data; rootd refuses while the container is not stopped.
+    pub fn reset_instance(&mut self, name: &str) -> Result<InstanceResetResult, ClientError> {
+        let params = bdroid_proto::InstanceResetParams {
+            name: name.to_owned(),
+        };
+        let value = serde_json::to_value(params).map_err(ClientError::Json)?;
+        let response = self.call("instance.reset", Some(value))?;
         response.into_result().map_err(ClientError::Rpc)
     }
 

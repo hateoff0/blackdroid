@@ -10,13 +10,13 @@
 |---|---|---|
 | CLI | `doctor`, `gpu`, `library`, `daemon status`, `config`, `create [--dry-run|--yes|--offline]`, `start`, `up`/`ensure`, `session`, `stop`, `ls [--wide]`, `info`, `adb …` (including `pull`/`screenshot`), `translator list/download/use/remove/verify`, `runtime list/download/install/remove/use/default/rollback`, `image list/download/install/remove/use`, `cache list/clean`, `keymap path/show/validate/init`, `setup`, `uninstall`; `--json` failures carry `message`/`hint`/`kind`/`exit_code`, and exit codes follow plan/ux.md (0/1/2/3/130) | `crates/bdroid-cli` |
 | Daemon | JSON-RPC/NDJSON over UDS, hello-first, instance list/plan/create/status/up, live state and live ADB port, runtime catalog/download and image/translator listing and selection, unprivileged artifact cache, per-instance runtime resolution, ADB serial selection, structured ADB shell results | `crates/bdroidd` |
-| Root service | uid allowlist (`SO_PEERCRED`), instance prepare, container start/stop/status, guest network (DHCP first, a waited static fallback that also fills the guest interface table, per-bridge DHCP/DNS/forward firewall rules with UFW/direct backend selection), runtime/image binding and use, install preflight (tree version + required feature IDs or legacy markers, duplicate-id policy), DBus policy, translator apply/remove, ADB key staging, relative-pointer helper lifecycle, stale-process cleanup | `crates/bdroid-rootd` + `bdroid-pointer` |
+| Root service | uid allowlist (`SO_PEERCRED`), instance prepare/reset, container start/stop/status, guest network (DHCP first, a waited static fallback that also fills the guest interface table, per-bridge DHCP/DNS/forward firewall rules with UFW/direct backend selection), runtime/image binding and use, install preflight (tree version + required feature IDs or legacy markers, duplicate-id policy), DBus policy, translator apply/remove, ADB key staging, relative-pointer helper lifecycle, stale-process cleanup | `crates/bdroid-rootd` + `bdroid-pointer` |
 | Protocol | JSON-RPC envelope, stable error kinds, instance/runtime/image/translator/ADB/cache DTOs, create-time plan, `AdbOutput` with `exit_code`/`stderr`/`timed_out`/`truncated` | `crates/bdroid-proto` |
 | Core | paths, instance names, `instance.toml` schema 3, registry, runtime/image manifests, scrcpy-mask keymap profiles and bindings | `crates/bdroid-core` |
 | GPU | product renderer names (`mesa`, `nvidia-prolapse`, `glibc-shim`, `venus`) with `native_gl` split out, `--gpu-mode auto`, legacy letter-name migration, host asset report | proto + core + rootd + CLI |
 | Client | sync NDJSON client with socket-startup retry and a 900 s read timeout (overridable per call) | `crates/bdroid-client` |
 | Setup | privileged allowlist/dirs/systemd units, udmabuf udev rule, rootd activation with a non-zero exit when inactive, first-run `next:` commands, journaled `setup` with `--dry-run` and rollback, `uninstall [--purge]`, expanded `doctor` (binderfs registration, Wayland socket, GPU render node); host setup only | rootd admin + CLI |
-| ADB | per-instance server on a port allocated while the instance runs (5555–5599) and released on stop, `--no-adb`, DHCP guest IP via rootd with a waited static fallback, automatic key staging, `-s <ip>:5555`, install/uninstall/shell/pull/screenshot; a guest non-zero exit is a result with stdout+stderr+`exit_code`, not an RPC error; binary artifacts go to host files | rootd + daemon + CLI |
+| ADB | per-instance server on a port allocated while the instance runs (5555–5599) and released on stop, `--no-adb`, DHCP guest IP via rootd with a waited static fallback, automatic key staging, `-s <ip>:5555`, install/uninstall/shell/pull/push/screenshot/ui-dump; a guest non-zero exit is a result with stdout+stderr+`exit_code`, not an RPC error; binary and XML artifacts go to host files with `bytes` + `sha256` | rootd + daemon + CLI |
 | Translators | create-time default `auto` (Intel x86_64 → libhoudini, other x86_64 → libndk, ARM → none) stored as a concrete value; `list` shows the compiled pin table, SHA-256/size, cache state, instance bindings and the host `auto` reason; `download` caches libndk/libhoudini without touching an instance; `use auto|none|…` applies a cached payload or a local source; props in `waydroid.cfg` **and** `waydroid_base.prop`; verify ABI; remove | rootd + daemon + CLI |
 | Runtime registry | static `runtimes.toml` catalog (`--base-url` mirror or `file://`, `BDROID_CATALOG_DIR`), cached index, `runtime download` into the user cache, admin install/remove with hashes/atomic staging, local-first list with installed/cached/available states, per-instance `use`/`rollback` | rootd + daemon + CLI |
 | Images | official OTA catalog/list/download split from install, local-first `image list` with cached/installed/used-by states, `--base-url` mirror or `file://` offline tree, local/URL bundle install, remove, per-instance view/`images_path`, runtime-requirement checks | rootd + daemon + CLI |
@@ -27,6 +27,19 @@
 
 Host: 2026-11-04, NVIDIA example-gpu, LXC 7, WDN 0.2.0-1 (`nvidia-prolapse` vendor image
 v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
+
+### 2026-11-19
+
+- The agent surface gained structured `adb install`/`uninstall` results (`output`,
+  `exit_code`, `stderr`, `ip`, `serial`, `--exit-code`), user-data integrity metadata
+  (`bytes` + `sha256` on pull/screenshot/push), `adb push`, `adb ui-dump --out`, typed
+  ADB identity and `display_mode`/`foreground` in `status`/`info`, `bdroid wait
+  --foreground`, and `bdroid reset --data`. Reset refuses a non-stopped instance at both
+  the daemon and rootd layers, removes `data.img` and the user session data dir, and
+  keeps the instance file, overlay and shared images. Fixture evidence: fake-ADB tests
+  cover package failure stdout/stderr, artifact digests, push, UI dump and the response
+  cap; a rootd IPC test covers data-image removal; the CLI parser covers the reset scope.
+  The CLI LOC budget was raised by ADR-0037 after the surface reached 4793 lines.
 
 ### 2026-11-18
 
@@ -631,7 +644,7 @@ Fake-boundary evidence still covers runtime/image hash failures, tamper refusal,
 | Images | official catalog and `--base-url` mirror/offline tree, resumable downloads, per-instance binding, disk preflight for install/downloads | older-build selection, mixed A/B + C–G, live vendor matrix |
 | Translator | libndk and libhoudini live install/verify/remove; arm64-only APK installed, launched and ran ARM binaries under libhoudini, then was rejected without it | auto-verify after boot, sha256/size hardening, Termux bootstrap hit one Houdini illegal-address log while other ARM binaries continued |
 | Setup | units/allowlist/dirs, udmabuf udev rule, user-unit activation, rootd activation with a non-zero exit, first-run `next:` commands, read-only `setup --check` preflight, journaled `setup --dry-run` and rollback, firewall backend report, clean-host prerequisite/remedy guide, checksummed `install.sh` artifact under `/usr/bin`, ADB key generation before boot; live first install, repeat, failed run, plain/`--purge` uninstall and packaged reinstall on one host shape | no-Waydroid, no-NVIDIA and iptables-legacy-first-install cells |
-| Lifecycle | start/session/stop, `delete [--force]` (container, bridge/firewall, binderfs, D-Bus policy, tree, user data), stale cleanup | no product soak runner; the harness soak is the executable spec |
+| Lifecycle | start/session/stop, `delete [--force]` (container, bridge/firewall, binderfs, D-Bus policy, tree, user data), `reset --data` on a stopped instance, stale cleanup | no product soak runner; the harness soak is the executable spec |
 | State | in-memory daemon map + rootd status/lxc | persistence and crash adoption |
 | Logging | phase logs + 8 MiB rotation | JSONL, `bdroid logs`, correlation IDs, argv/exit/duration |
 | Rootd security | allowlist + path checks; no private mount namespace | `openat2`, 0660 group, mount helper, sandbox restoration |

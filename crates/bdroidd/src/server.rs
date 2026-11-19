@@ -28,6 +28,7 @@ pub const FEATURES: &[&str] = &[
     "image.use",
     "instance.list",
     "instance.plan",
+    "instance.reset",
     "instance.status",
     "instance.up",
     "runtime.catalog",

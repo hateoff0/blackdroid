@@ -2,8 +2,10 @@
 //! Per-instance data image: creation, fsck, grow and crash cleanup.
 
 use crate::RootdServer;
+use bdroid_proto::InstanceResetResult;
 use nix::unistd::{Uid, User};
 use std::fs;
+use std::path::Path;
 use std::process::Command;
 
 /// `(source, target)` pairs from `/proc/self/mounts`, with the space escape decoded.
@@ -201,6 +203,44 @@ impl RootdServer {
         Ok(())
     }
 
+    /// Erase the guest's Android user data while keeping the instance and its bindings.
+    ///
+    /// The container must be stopped, otherwise the image is in use and the next start
+    /// would still see the old filesystem. Both the fixed-size image and the session data
+    /// directory are removed; the next start recreates whichever one the configuration uses.
+    pub(crate) fn reset_data(
+        &self,
+        name: &str,
+        uid: u32,
+    ) -> Result<InstanceResetResult, bdroid_core::CoreError> {
+        let name = bdroid_core::InstanceName::new(name)?;
+        bdroid_core::load_instance(&self.home, name.as_str())?;
+        let status = self.status(name.as_str())?;
+        if status.state != bdroid_proto::InstanceState::Stopped {
+            return Err(bdroid_core::CoreError::Config(format!(
+                "instance {} is {:?}; stop it before erasing user data",
+                name.as_str(),
+                status.state
+            )));
+        }
+        self.unmount_data_image(name.as_str())?;
+        let image = bdroid_core::runtime_instance_dir(&self.home, name.as_str()).join("data.img");
+        remove_file_if_present(&image)?;
+        if let Ok(Some(user)) = User::from_uid(Uid::from_raw(uid)) {
+            remove_dir_if_present(
+                &user
+                    .dir
+                    .join(".local/share")
+                    .join(format!("waydroid-{}", name.as_str())),
+            )?;
+        }
+        self.log("instance.reset.data", name.as_str());
+        Ok(InstanceResetResult {
+            id: name.as_str().to_owned(),
+            data: true,
+        })
+    }
+
     /// Create the fixed-size data image and put the ADB key inside it before the runtime
     /// starts: the runtime mounts the image over the data dir, so a key written to the dir
     /// first would be hidden. A pre-existing non-empty data dir is not hidden silently
@@ -277,6 +317,22 @@ impl RootdServer {
     }
 }
 
+fn remove_file_if_present(path: &Path) -> Result<(), bdroid_core::CoreError> {
+    match fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e.into()),
+    }
+}
+
+fn remove_dir_if_present(path: &Path) -> Result<(), bdroid_core::CoreError> {
+    match fs::remove_dir_all(path) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e.into()),
+    }
+}
+
 /// True for an empty dir or one holding only the key file this product stages at
 /// `<data>/misc/adb/adb_keys`; anything else is user data that must not be hidden.
 fn data_dir_only_has_adb_staging(data: &std::path::Path) -> bool {
@@ -309,6 +365,46 @@ fn data_dir_only_has_adb_staging(data: &std::path::Path) -> bool {
 #[cfg(test)]
 mod tests {
     use crate::test_support::server;
+
+    #[test]
+    fn reset_removes_the_data_image_and_keeps_the_instance() {
+        use bdroid_proto::{InstanceResetResult, Request};
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().join("home");
+        let id = "gaming";
+        let dir = bdroid_core::instance_dir(&home, id);
+        std::fs::create_dir_all(&dir).unwrap();
+        let cfg = bdroid_core::default_config(&bdroid_core::InstanceName::new(id).unwrap());
+        std::fs::write(dir.join("instance.toml"), toml::to_string(&cfg).unwrap()).unwrap();
+        let runtime = bdroid_core::runtime_instance_dir(&home, id);
+        std::fs::create_dir_all(&runtime).unwrap();
+        std::fs::write(runtime.join("data.img"), b"old guest data").unwrap();
+
+        let server =
+            crate::RootdServer::new(home, temp.path().join("run/rootd.sock"), vec![4_000_000]);
+        let mut seen = false;
+        server.handle(
+            &Request::new(
+                1,
+                "hello",
+                Some(serde_json::json!({
+                    "client": "test",
+                    "protocol": bdroid_proto::PROTOCOL_VERSION,
+                })),
+            ),
+            4_000_000,
+            &mut seen,
+        );
+        let response = server.handle(
+            &Request::new(2, "instance.reset", Some(serde_json::json!({"name": id}))),
+            4_000_000,
+            &mut seen,
+        );
+        let result: InstanceResetResult = response.into_result().unwrap();
+        assert!(result.data);
+        assert!(!runtime.join("data.img").exists());
+        assert!(dir.join("instance.toml").exists());
+    }
 
     #[test]
     fn only_the_product_adb_staging_may_be_replaced() {

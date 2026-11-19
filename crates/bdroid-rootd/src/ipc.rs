@@ -4,9 +4,9 @@
 use bdroid_core::list_instances;
 use bdroid_proto::{
     DaemonStatus, ErrorKind, HelloParams, HelloResult, ImageUseParams, InstanceDeleteParams,
-    InstanceList, InstanceOpParams, JSONRPC_VERSION, MAX_MESSAGE_BYTES, PROTOCOL_VERSION,
-    PrepareInstanceParams, Request, Response, RpcError, RuntimeRollbackParams, RuntimeUseParams,
-    TranslatorInstallParams, TranslatorRemoveParams,
+    InstanceList, InstanceOpParams, InstanceResetParams, JSONRPC_VERSION, MAX_MESSAGE_BYTES,
+    PROTOCOL_VERSION, PrepareInstanceParams, Request, Response, RpcError, RuntimeRollbackParams,
+    RuntimeUseParams, TranslatorInstallParams, TranslatorRemoveParams,
 };
 use nix::sys::socket::{getsockopt, sockopt::PeerCredentials};
 use std::fs;
@@ -25,6 +25,7 @@ pub const FEATURES: &[&str] = &[
     "instance.delete",
     "instance.list",
     "instance.prepare",
+    "instance.reset",
     "image.use",
     "instance.network",
     "translator.apply",
@@ -317,6 +318,18 @@ impl RootdServer {
                     Err(e) => return Response::error(id, e),
                 };
                 match self.delete_instance(&params, uid) {
+                    Ok(result) => ok(id, result),
+                    Err(e) => {
+                        Response::error(id, RpcError::new(ErrorKind::Precondition, e.to_string()))
+                    }
+                }
+            }
+            "instance.reset" => {
+                let params: InstanceResetParams = match request.params() {
+                    Ok(params) => params,
+                    Err(e) => return Response::error(id, e),
+                };
+                match self.reset_data(&params.name, uid) {
                     Ok(result) => ok(id, result),
                     Err(e) => {
                         Response::error(id, RpcError::new(ErrorKind::Precondition, e.to_string()))

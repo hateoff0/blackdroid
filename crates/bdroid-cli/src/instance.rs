@@ -339,6 +339,27 @@ pub(crate) fn delete_instance(
     Ok(ExitCode::SUCCESS)
 }
 
+pub(crate) fn reset_instance(
+    socket: &Path,
+    name: &str,
+    yes: bool,
+    json: bool,
+) -> Result<ExitCode, Box<dyn std::error::Error>> {
+    if !yes {
+        // A destructive call must never proceed on an agent's assumption of a default.
+        if json {
+            return Err("reset --data needs --yes in --json mode".into());
+        }
+        if !confirm(&format!("erase Android user data for {name}?"))? {
+            return Err("cancelled before any change".into());
+        }
+    }
+    let mut client = Client::connect(socket)?;
+    let result = client.reset_instance(name)?;
+    emit(json, &result, || println!("{} user data erased", result.id))?;
+    Ok(ExitCode::SUCCESS)
+}
+
 fn display_mode_name(mode: DisplayMode) -> &'static str {
     match mode {
         DisplayMode::Shell => "shell",

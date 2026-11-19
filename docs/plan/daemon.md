@@ -18,14 +18,16 @@ client of `bdroidd`; the desktop later is another client.
 
 All messages are one NDJSON line, max 1 MiB, first command `hello`.
 
-`bdroidd`: `hello`, `daemon.status`, `instance.list/create/status/up`,
+`bdroidd`: `hello`, `daemon.status`, `instance.list/create/status/up/delete/reset`,
 `container.start/stop`, `session.start`,
-`adb.start/stop/connect/install/uninstall/pull/screenshot/shell`, `translator.apply/remove`,
-`runtime.list/default.set/use/rollback`, `image.list/catalog/download/download_official/use`.
+`adb.start/stop/connect/install/uninstall/pull/push/ui_dump/screenshot/shell`,
+`translator.apply/remove`, `runtime.list/default.set/use/rollback`,
+`image.list/catalog/download/download_official/use`.
 `instance.up` is the idempotent agent entry point: it starts a stopped guest, waits for a
 booting one and never restarts a booted one (ADR-0035), then starts and connects ADB.
+`instance.reset` erases only Android user data and refuses a non-stopped instance.
 
-`rootd`: `hello`, `daemon.status`, `instance.list/prepare/network`,
+`rootd`: `hello`, `daemon.status`, `instance.list/prepare/network/delete/reset`,
 `container.start/stop/status`, `runtime.use/rollback`, `image.use`,
 `translator.apply/remove`. Runtime/image listing and the per-instance binding view are read from
 disk by `bdroidd`; rootd keeps the writes.
@@ -33,7 +35,7 @@ disk by `bdroidd`; rootd keeps the writes.
 Admin one-shot (`bdroid-rootd admin …`, no socket path): `runtime.install/remove`,
 `image.install/remove`, `setup`, `uninstall`.
 
-Not implemented: events/subscriptions, operation progress, `instance.update`, `delete`,
+Not implemented: events/subscriptions, operation progress, `instance.update`,
 `gpu.*`, `translator.verify` (uses ADB directly), `runtime.status/patches/default.set`.
 Runtime/image install/remove are admin one-shot, not socket calls.
 
@@ -42,7 +44,7 @@ Runtime/image install/remove are admin one-shot, not socket calls.
 | Namespace | Methods |
 |---|---|
 | `daemon` | `status`, `shutdown` (admin), `events.subscribe`, `logs.subscribe` |
-| `instance` | `create`, `list`, `show`, `update`, `delete`, `runtime.set`, `runtime.rollback` |
+| `instance` | `create`, `list`, `show`, `update`, `runtime.set`, `runtime.rollback` |
 | `container` | `start`, `stop`, `status`, `freeze`, `unfreeze` |
 | `session` | `start`, `stop` |
 | `adb` | `start`, `stop`, `connect`, `install`, `uninstall`, `shell` |

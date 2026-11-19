@@ -15,6 +15,7 @@ bdroid up|ensure NAME                       # boot if needed, start/connect ADB 
 bdroid ls [--wide] [--json]                 # platform default: id, state, mode, ADB
 bdroid info NAME                            # every binding plus live state/boot/ADB port
 bdroid delete NAME [--force]                # implemented
+bdroid reset NAME --data [--yes]            # stopped instance; erases Android user data
 bdroid adb start|stop|connect|install|uninstall|shell NAME …
 bdroid adb pull NAME REMOTE LOCAL           # guest file to an absolute host path
 bdroid adb screenshot NAME [--out FILE]     # guest framebuffer to a host PNG
@@ -49,6 +50,8 @@ Rules:
 - exit codes: 0 ok, 1 operational failure, 2 usage, 3 refused/precondition, 130 interrupt;
 - errors are `message` + `hint` + stable kind; no traceback in normal output;
 - destructive commands require explicit name and `--force` only where documented;
+  `reset --data` additionally needs a stopped instance and `--yes` when stdin is not a
+  terminal or `--json` is set; it keeps the instance and its bindings;
 - `--runtime auto` is the default; explicit IDs are shown in errors;
 - `--translator auto` resolves once at create from the CPU (`libhoudini` on Intel x86_64,
   `libndk` otherwise, `none` on ARM) and the instance file stores the concrete value;

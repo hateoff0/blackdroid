@@ -339,6 +339,18 @@ pub struct InstanceDeleteParams {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InstanceResetParams {
+    pub name: String,
+}
+
+/// A successful reset has already erased the data; the flag names what changed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InstanceResetResult {
+    pub id: String,
+    pub data: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InstanceOpResult {
     pub id: String,
     pub state: String,

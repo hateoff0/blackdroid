@@ -125,6 +125,9 @@ Delete (planned):
 
 - Overlay is per instance; translator props live in the instance cfg.
 - `delete` owns only instance artifacts; runtime/images are shared and remain.
+- `reset --data` erases the guest's `data.img` and the user session data dir, then lets
+  the next start recreate them. It refuses a non-stopped instance, and keeps
+  `instance.toml`, the overlay and every shared artifact.
 
 ## Failure rules
 

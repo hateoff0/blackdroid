@@ -48,7 +48,8 @@ use crate::images::{
 };
 use crate::instance::{
     Bindings, CreateOptions, PrepareOptions, container_op, create_instance, delete_instance,
-    ensure_instance, instance_info, list_instances, prepare_instance, session, wait_foreground,
+    ensure_instance, instance_info, list_instances, prepare_instance, reset_instance, session,
+    wait_foreground,
 };
 use crate::keymap::{KeymapCommand, run as run_keymap};
 use crate::library::library;
@@ -264,6 +265,16 @@ enum CliCommand {
         /// Stop a running container first.
         #[arg(long)]
         force: bool,
+    },
+    /// Erase Android user data; the instance and its bindings stay.
+    Reset {
+        name: String,
+        /// Reset the guest's user data (the only scope today).
+        #[arg(long, required = true)]
+        data: bool,
+        /// Do not ask for confirmation.
+        #[arg(long)]
+        yes: bool,
     },
     /// Start the root container supervisor for an instance.
     Start { name: String },
@@ -920,6 +931,7 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
         }
         CliCommand::Config { command } => run_config(command, cli.json),
         CliCommand::Delete { name, force } => delete_instance(&socket, &name, force, cli.json),
+        CliCommand::Reset { name, data: _, yes } => reset_instance(&socket, &name, yes, cli.json),
         CliCommand::Start { name } => container_op(&socket, &name, true, cli.json),
         CliCommand::Up { name } => ensure_instance(&socket, &name, cli.json),
         CliCommand::Wait {
@@ -1465,6 +1477,22 @@ mod tests {
                 CliCommand::Up { .. }
             ));
         }
+    }
+
+    #[test]
+    fn parser_requires_a_scope_and_accepts_yes_for_reset() {
+        match Cli::try_parse_from(["bdroid", "reset", "gaming", "--data", "--yes"])
+            .unwrap()
+            .command
+        {
+            CliCommand::Reset { name, data, yes } => {
+                assert_eq!(name, "gaming");
+                assert!(data);
+                assert!(yes);
+            }
+            _ => panic!("expected reset"),
+        }
+        assert!(Cli::try_parse_from(["bdroid", "reset", "gaming"]).is_err());
     }
 
     #[test]

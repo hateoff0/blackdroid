@@ -484,6 +484,16 @@ impl Server {
                     Err(e) => Response::error(id, e),
                 }
             }
+            "instance.reset" => {
+                let params: bdroid_proto::InstanceResetParams = match request.params() {
+                    Ok(params) => params,
+                    Err(e) => return Response::error(id, e),
+                };
+                match self.reset_instance(&params.name) {
+                    Ok(result) => ok(id, result),
+                    Err(e) => Response::error(id, e),
+                }
+            }
             "instance.delete" => {
                 let params: bdroid_proto::InstanceDeleteParams = match request.params() {
                     Ok(params) => params,
