@@ -22,6 +22,7 @@ pub fn run(_args: &[String]) -> TaskResult {
     sh::run("cargo", &["deny", "check"])?;
     crate::loc::run(&[])?;
     crate::deps::run(&[])?;
+    crate::docs::run(&["--check".to_owned()])?;
     if Path::new("apps/desktop/package.json").exists() {
         let desktop = Path::new("apps/desktop");
         sh::run_in(desktop, "bun", &["run", "typecheck"])?;

@@ -14,9 +14,10 @@
 
 | Command | What it does |
 |---|---|
-| `cargo xtask ci` | fmt --check · clippy `-D warnings` · tests · cargo-deny · loc · deps |
+| `cargo xtask ci` | fmt --check · clippy `-D warnings` · tests · cargo-deny · loc · deps · docs --check |
 | `cargo xtask loc` | LOC table vs per-crate budgets; >150 % fails, files >500 lines warn |
 | `cargo xtask deps` | transitive dep counts vs budgets |
+| `cargo xtask docs` | write `docs/cli.md` from `bdroid schema`; `--check` fails when it is stale |
 | `cargo xtask integ` | leak gate: baseline vs current counter snapshot |
 | `cargo xtask commit-lint --title …` | Conventional Commits, closed type/scope lists |
 | `cargo xtask hooks install` | `core.hooksPath=.githooks` |

@@ -99,7 +99,7 @@ pub(crate) fn document() -> Value {
         "name": command.get_name(),
         "version": env!("CARGO_PKG_VERSION"),
         "contract": {
-            "output": "one object or array per command with --json",
+            "output": "With `--json`, each command prints exactly one object or array on stdout.",
             "errors": ["message", "hint", "kind", "exit_code"],
             "exit_codes": {
                 "0": "ok",

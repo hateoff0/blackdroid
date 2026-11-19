@@ -14,7 +14,7 @@ short, written when the feature works).
 | [`development.md`](development.md) | developers — env setup, xtask tasks, dev daemon run | ✅ current |
 | `protocol.md` | integrators — intro + generated method reference | P1 (generator) |
 | `data-formats.md` | users/integrators — schemas, tables from `schemars` | P1 (generator) |
-| `cli.md`, man pages, completions | users — from clap | P1 (generator) |
+| [`cli.md`](cli.md) | users/integrators — generated command reference, options and exit codes | ✅ current (generated) |
 | [`install.md`](install.md) | users — clean-host prerequisites, setup, first guest | ✅ current (setup gaps in [`plan/setup-testing.md`](plan/setup-testing.md)) |
 | `troubleshooting.md` | users — table from error/doctor catalog + notes | P1 (generator + C) |
 | `gpu.md` | users — backends, NVIDIA modes, compat matrix from `data/compat.toml` | P1 (generator + C) |
@@ -23,8 +23,9 @@ short, written when the feature works).
 | `shell.md`, `keymaps.md` | users/maintainers | P3 / P5 |
 | `release-checklist.md` | maintainers | P6 |
 
-Rules: reference docs are generated and never hand-written; the generator (`cargo xtask docs`)
-does not exist yet, so `protocol.md`, `data-formats.md` and `cli.md` stay absent rather than
-being hand-copied. Guides use "you", present tense, superlatives banned, numbers test-verified
+Rules: reference docs are generated and never hand-written. `cargo xtask docs` writes
+[`cli.md`](cli.md) from `bdroid schema`, and `cargo xtask ci` fails when the checked-in file
+is stale. `protocol.md` and `data-formats.md` stay absent until their generators exist rather
+than being hand-copied. Guides use "you", present tense, superlatives banned, numbers test-verified
 or marked "≈"; every code block is runnable or labeled `text`. `status.md` is the only place
 that claims implementation state, and it must distinguish live from fake-fixture evidence.
