@@ -29,8 +29,8 @@ stay unchanged. Bug reports remain a local, read-only CLI concern.
 
 ## Consequences
 
-- The crate measures 5593 lines after the bundle, leaving roughly 107 lines before the next
-  ADR.
+- The crate measured 5593 lines after the bundle; the later admin/verify JSON fix took it
+  to 5658 (99%), leaving roughly 42 lines before the next ADR.
 - The default output is `./bdroid-bugreport`; an existing path is refused with
   `E_EXISTS` instead of being merged into or overwritten.
 - Each log contributes at most the newest 200 lines; `manifest.json` records the path,

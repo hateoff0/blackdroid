@@ -45,7 +45,7 @@ Every complication needs a written reason. The smallest working diff wins; delet
 - Do not add download sources, pins, channels, or dependencies without explicit justification in the PR.
 - Every non-trivial piece of logic ships with one runnable check (test, snapshot, proptest).
 - Budgets per crate (LOC, transitive deps) are in `xtask/src/crates.rs`; growth past 150 % breaks CI.
-  Raising a budget requires an ADR. `bdroid-rootd` is 3359/2500 LOC (134%): root operations go
+  Raising a budget requires an ADR. `bdroid-rootd` is 4838/5000 LOC (97%): root operations go
   into the matching module (`instance`, `lifecycle`, `network`, `images`, `runtime`, `translator`,
   `install`, `admin`, `setup`); keep every file under 500 lines; do not raise its budget.
 
