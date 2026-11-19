@@ -121,7 +121,9 @@ fn prepare_params(
 
 fn confirm(prompt: &str) -> Result<bool, Box<dyn std::error::Error>> {
     if !std::io::stdin().is_terminal() {
-        return Err(format!("{prompt}: re-run with --yes to confirm non-interactively").into());
+        return Err(crate::refused(format!(
+            "{prompt}: re-run with --yes to confirm non-interactively"
+        )));
     }
     print!("{prompt} [y/N] ");
     std::io::stdout().flush()?;
@@ -217,7 +219,7 @@ pub(crate) fn create_instance(
         print_plan(&plan, options.dry_run);
     }
     if let Some(error) = plan.errors.first() {
-        return Err(error.clone().into());
+        return Err(crate::refused(error.clone()));
     }
     if options.dry_run {
         return Ok(ExitCode::SUCCESS);
@@ -225,15 +227,16 @@ pub(crate) fn create_instance(
     let needs_download = !plan.downloads.is_empty();
     let needs_root = !plan.installs.is_empty();
     if needs_download && options.offline {
-        return Err(format!(
+        return Err(crate::refused(format!(
             "offline: {} artifact(s) are missing; run the matching `bdroid … download` command while online",
             plan.downloads.len()
-        )
-        .into());
+        )));
     }
     if (needs_download || needs_root) && !options.yes {
         if json {
-            return Err("missing artifacts need --yes in --json mode".into());
+            return Err(crate::refused(
+                "missing artifacts need --yes in --json mode",
+            ));
         }
         let what = if needs_download && needs_root {
             "download the missing artifacts and run the privileged install"
@@ -243,7 +246,7 @@ pub(crate) fn create_instance(
             "run the privileged install for cached artifacts"
         };
         if !confirm(&format!("{what} for {}?", options.name))? {
-            return Err("cancelled before any change".into());
+            return Err(crate::cancelled("cancelled before any change"));
         }
     }
     for item in &plan.downloads {
@@ -348,10 +351,10 @@ pub(crate) fn reset_instance(
     if !yes {
         // A destructive call must never proceed on an agent's assumption of a default.
         if json {
-            return Err("reset --data needs --yes in --json mode".into());
+            return Err(crate::refused("reset --data needs --yes in --json mode"));
         }
         if !confirm(&format!("erase Android user data for {name}?"))? {
-            return Err("cancelled before any change".into());
+            return Err(crate::cancelled("cancelled before any change"));
         }
     }
     let mut client = Client::connect(socket)?;
@@ -477,10 +480,9 @@ pub(crate) fn wait_foreground(
             return Ok(ExitCode::SUCCESS);
         }
         if Instant::now() >= deadline {
-            return Err(format!(
+            return Err(crate::refused(format!(
                 "{name} did not foreground {package} within {timeout}s; the value comes from the shell monitor"
-            )
-            .into());
+            )));
         }
         std::thread::sleep(Duration::from_secs(1));
     }
@@ -498,7 +500,9 @@ pub(crate) fn instance_info(
         .iter()
         .find(|instance| instance.id == name || instance.name == name)
     else {
-        return Err(format!("instance {name} not found; run `bdroid ls`").into());
+        return Err(crate::refused(format!(
+            "instance {name} not found; run `bdroid ls`"
+        )));
     };
     // `instance.list` reconciles state and the live ADB port; this adds rootd's
     // boot flag. A rootd hiccup must not hide the instance file details.

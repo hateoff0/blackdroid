@@ -81,7 +81,9 @@ pub(crate) fn translator_use(
     json: bool,
 ) -> Result<ExitCode, Box<dyn std::error::Error>> {
     if translator == TranslatorChoice::Auto && source.is_some() {
-        return Err("--source needs an explicit translator: libndk or libhoudini".into());
+        return Err(crate::invalid(
+            "--source needs an explicit translator: libndk or libhoudini",
+        ));
     }
     let mut client = Client::connect(socket)?;
     let translator = match translator {

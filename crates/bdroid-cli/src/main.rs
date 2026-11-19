@@ -680,14 +680,26 @@ enum DaemonCommand {
     Status,
 }
 
-struct Failure {
+#[derive(Debug, Clone)]
+pub(crate) struct Failure {
     message: String,
     hint: Option<String>,
     kind: Option<ErrorKind>,
 }
 
 impl Failure {
+    fn local(kind: ErrorKind, message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            hint: None,
+            kind: Some(kind),
+        }
+    }
+
     fn from_error(error: &(dyn std::error::Error + 'static)) -> Self {
+        if let Some(failure) = error.downcast_ref::<Failure>() {
+            return failure.clone();
+        }
         if let Some(bdroid_client::ClientError::Rpc(rpc)) =
             error.downcast_ref::<bdroid_client::ClientError>()
         {
@@ -718,6 +730,25 @@ impl Failure {
             _ => 1,
         }
     }
+}
+
+impl std::fmt::Display for Failure {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for Failure {}
+
+/// Boxed local errors: validation is usage (2), a refused precondition 3, a declined prompt 130.
+pub(crate) fn invalid(message: impl Into<String>) -> Box<dyn std::error::Error> {
+    Box::new(Failure::local(ErrorKind::InvalidParams, message))
+}
+pub(crate) fn refused(message: impl Into<String>) -> Box<dyn std::error::Error> {
+    Box::new(Failure::local(ErrorKind::Precondition, message))
+}
+pub(crate) fn cancelled(message: impl Into<String>) -> Box<dyn std::error::Error> {
+    Box::new(Failure::local(ErrorKind::Cancelled, message))
 }
 
 fn failure_json(failure: &Failure, code: u8) -> serde_json::Value {
@@ -1584,6 +1615,20 @@ mod tests {
             }
             _ => panic!("expected wait"),
         }
+    }
+
+    #[test]
+    fn local_refusals_and_cancellations_keep_their_exit_codes() {
+        let refused: Box<dyn std::error::Error> = refused("need --yes");
+        let failure = Failure::from_error(refused.as_ref());
+        assert_eq!(failure.message, "need --yes");
+        assert_eq!(failure.kind, Some(ErrorKind::Precondition));
+        assert_eq!(failure.exit_code(), 3);
+
+        let cancelled: Box<dyn std::error::Error> = cancelled("cancelled before any change");
+        let failure = Failure::from_error(cancelled.as_ref());
+        assert_eq!(failure.kind, Some(ErrorKind::Cancelled));
+        assert_eq!(failure.exit_code(), 130);
     }
 
     #[test]

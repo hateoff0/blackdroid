@@ -66,7 +66,9 @@ fn key_code(key: &str) -> Result<String, Box<dyn std::error::Error>> {
             .chars()
             .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
     {
-        return Err(format!("invalid key {key:?}; use KEYCODE_HOME or a numeric key code").into());
+        return Err(crate::invalid(format!(
+            "invalid key {key:?}; use KEYCODE_HOME or a numeric key code"
+        )));
     }
     if key.chars().all(|ch| ch.is_ascii_digit()) {
         return Ok(key.to_owned());
@@ -81,12 +83,12 @@ fn key_code(key: &str) -> Result<String, Box<dyn std::error::Error>> {
 
 fn text_arg(text: &str) -> Result<String, Box<dyn std::error::Error>> {
     if text.is_empty() {
-        return Err("input text needs non-empty text".into());
+        return Err(crate::invalid("input text needs non-empty text"));
     }
     if text.chars().any(char::is_control) {
-        return Err(
-            "input text rejects control characters; use `bdroid input key ENTER` or `TAB`".into(),
-        );
+        return Err(crate::invalid(
+            "input text rejects control characters; use `bdroid input key ENTER` or `TAB`",
+        ));
     }
     Ok(shell_quote(text))
 }
@@ -113,7 +115,9 @@ fn argv(action: InputAction) -> Result<(String, Vec<String>), Box<dyn std::error
             duration,
         } => {
             if !(1..=60_000).contains(&duration) {
-                return Err("swipe duration must be between 1 and 60000 ms".into());
+                return Err(crate::invalid(
+                    "swipe duration must be between 1 and 60000 ms",
+                ));
             }
             Ok((
                 name,

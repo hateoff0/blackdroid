@@ -32,7 +32,9 @@ fn system_type(variant: &str) -> Result<String, Box<dyn std::error::Error>> {
     match variant.to_ascii_lowercase().as_str() {
         "vanilla" => Ok("VANILLA".to_owned()),
         "gapps" => Ok("GAPPS".to_owned()),
-        other => Err(format!("variant must be vanilla or gapps, not {other}").into()),
+        other => Err(crate::invalid(format!(
+            "variant must be vanilla or gapps, not {other}"
+        ))),
     }
 }
 
@@ -42,7 +44,9 @@ impl ImageDownloadOptions {
             + usize::from(self.url.is_some())
             + usize::from(self.official);
         if sources != 1 {
-            return Err("pass an id, --url or --official, exactly once".into());
+            return Err(crate::invalid(
+                "pass an id, --url or --official, exactly once",
+            ));
         }
         Ok(())
     }
@@ -105,15 +109,14 @@ fn resolve_target(target: &str) -> Result<PathBuf, Box<dyn std::error::Error>> {
         return Ok(path);
     }
     if target.contains('/') || target.starts_with('.') {
-        return Err(format!("bundle {target} does not exist").into());
+        return Err(crate::refused(format!("bundle {target} does not exist")));
     }
     let cache = image_cache_dir(&bdroid_core::home());
     let dir = cache.join(target);
     if !dir.is_dir() {
-        return Err(format!(
+        return Err(crate::refused(format!(
             "image {target} is not downloaded (hint: bdroid image download {target})"
-        )
-        .into());
+        )));
     }
     bdroid_core::load_image_manifest(&cache, target)
         .map_err(|e| format!("cached image {target} is broken: {e}"))?;
@@ -129,7 +132,9 @@ pub(crate) fn install_image(
         + usize::from(options.url.is_some())
         + usize::from(options.official);
     if sources != 1 {
-        return Err("pass a cached id, a bundle path, --url or --official, exactly once".into());
+        return Err(crate::invalid(
+            "pass a cached id, a bundle path, --url or --official, exactly once",
+        ));
     }
     let bundle = if let Some(target) = options.target.as_deref() {
         resolve_target(target)?

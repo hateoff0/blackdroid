@@ -199,23 +199,22 @@ fn read_value(paths: &Paths, spec: &Spec) -> Result<Value, Box<dyn std::error::E
         }),
         "waydroid.io_budget" => Ok(Value::from(read_io_budget(paths)?)),
         "host.access_uids" => Ok(json!(read_uids(paths)?)),
-        _ => Err(format!("unknown setting {}", spec.key).into()),
+        _ => Err(crate::invalid(format!("unknown setting {}", spec.key))),
     }
 }
 
 fn set_value(paths: &Paths, spec: &Spec, raw: &str) -> Result<String, Box<dyn std::error::Error>> {
     if spec.root && !is_root() {
-        return Err(format!(
+        return Err(crate::refused(format!(
             "{} is a host setting; run: sudo bdroid config set {} {}",
             spec.key, spec.key, raw
-        )
-        .into());
+        )));
     }
     match spec.key {
         "user.runtime_default" => {
             let id = raw.trim();
             if id.is_empty() {
-                return Err("runtime_default must not be empty".into());
+                return Err(crate::invalid("runtime_default must not be empty"));
             }
             load_runtime_manifest(&paths.runtimes(), id)
                 .map_err(|e| format!("runtime {id} is not installed: {e}"))?;
@@ -225,10 +224,9 @@ fn set_value(paths: &Paths, spec: &Spec, raw: &str) -> Result<String, Box<dyn st
             Ok(id.to_owned())
         }
         "waydroid.io_budget" => {
-            let value: u32 = raw
-                .trim()
-                .parse()
-                .map_err(|_| "io_budget is a non-negative integer in MiB/s; 0 disables it")?;
+            let value: u32 = raw.trim().parse().map_err(|_| {
+                crate::invalid("io_budget is a non-negative integer in MiB/s; 0 disables it")
+            })?;
             let path = paths.base_cfg();
             let text = fs::read_to_string(&path).map_err(|e| {
                 format!(
@@ -243,9 +241,11 @@ fn set_value(paths: &Paths, spec: &Spec, raw: &str) -> Result<String, Box<dyn st
             Ok(value.to_string())
         }
         "host.access_uids" => {
-            let uids = parse_uids(raw)?;
+            let uids = parse_uids(raw).map_err(|error| crate::invalid(error.to_string()))?;
             if uids.is_empty() {
-                return Err("access_uids cannot be empty; that would lock every user out".into());
+                return Err(crate::invalid(
+                    "access_uids cannot be empty; that would lock every user out",
+                ));
             }
             let text = fs::read_to_string(&paths.host).map_err(|e| {
                 format!(
@@ -264,20 +264,21 @@ fn set_value(paths: &Paths, spec: &Spec, raw: &str) -> Result<String, Box<dyn st
             )?;
             Ok(list)
         }
-        _ => Err(format!("unknown setting {}", spec.key).into()),
+        _ => Err(crate::invalid(format!("unknown setting {}", spec.key))),
     }
 }
 
 fn unset_value(paths: &Paths, spec: &Spec) -> Result<String, Box<dyn std::error::Error>> {
     if spec.key == "host.access_uids" {
-        return Err("access_uids cannot be unset; set an explicit list, for example 1000".into());
+        return Err(crate::invalid(
+            "access_uids cannot be unset; set an explicit list, for example 1000",
+        ));
     }
     if spec.root && !is_root() {
-        return Err(format!(
+        return Err(crate::refused(format!(
             "{} is a host setting; run: sudo bdroid config unset {}",
             spec.key, spec.key
-        )
-        .into());
+        )));
     }
     match spec.key {
         "user.runtime_default" => {
@@ -297,10 +298,10 @@ fn unset_value(paths: &Paths, spec: &Spec) -> Result<String, Box<dyn std::error:
             write_private(&path, &ini::unset(&text, "waydroid", "io_budget"))?;
             Ok(spec.default.to_owned())
         }
-        "host.access_uids" => {
-            Err("access_uids cannot be unset; set an explicit list, for example 1000".into())
-        }
-        _ => Err(format!("unknown setting {}", spec.key).into()),
+        "host.access_uids" => Err(crate::invalid(
+            "access_uids cannot be unset; set an explicit list, for example 1000",
+        )),
+        _ => Err(crate::invalid(format!("unknown setting {}", spec.key))),
     }
 }
 

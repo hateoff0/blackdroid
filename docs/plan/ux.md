@@ -51,6 +51,8 @@ Rules:
 - readers accept `--json`; output is stable, one object/array per command;
 - mutating commands report the exact thing changed and whether it applies next start;
 - exit codes: 0 ok, 1 operational failure, 2 usage, 3 refused/precondition, 130 interrupt;
+  the same mapping covers local failures before any daemon call (argument validation is 2,
+  a refused precondition or a missing `--yes` is 3, a declined prompt is 130);
 - errors are `message` + `hint` + stable kind; no traceback in normal output;
 - `bdroid schema` prints the command tree, flags, defaults, possible values, aliases and
   the exit-code contract as one JSON object, without contacting the daemon; `--help --json`

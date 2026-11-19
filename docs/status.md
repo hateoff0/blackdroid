@@ -38,15 +38,16 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
   shell-quoted wrappers over `adb.shell`), `bdroid schema` and `bdroid --help --json`
   (the command tree, flags, defaults, possible values, aliases and exit-code contract as
   JSON, with no daemon call). Reset refuses a non-stopped instance at both the daemon and
-  rootd layers,
-  removes `data.img` and the user session data dir, and keeps the instance file,
-  overlay and shared images. Fixture evidence: fake-ADB tests
-  cover package failure stdout/stderr, artifact digests, push, UI dump and the response
-  cap; a rootd IPC test covers data-image removal; input tests pin quoting, key
-  normalization and pre-connect validation; the CLI parser covers the reset and input
-  scopes, and a schema test pins reset's required `--data`, nested `adb push`/`ui-dump`
-  and create's value enum. The CLI LOC budget was raised by ADR-0037 after the surface
-  reached 4793 lines.
+  rootd layers, removes `data.img` and the user session data dir, and keeps the instance
+  file, overlay and shared images. Local failures now carry the same kinds: argument
+  validation returns 2 (`E_INVALID_PARAMS`), a refused precondition or a missing `--yes`
+  returns 3 (`E_PRECONDITION`), and a declined prompt returns 130 (`E_CANCELLED`).
+  Fixture evidence: fake-ADB tests cover package failure stdout/stderr, artifact digests,
+  push, UI dump and the response cap; a rootd IPC test covers data-image removal; input
+  tests pin quoting, key normalization and pre-connect validation; the CLI parser covers
+  the reset and input scopes, and a schema test pins reset's required `--data`, nested
+  `adb push`/`ui-dump` and create's value enum. The CLI LOC budget was raised by ADR-0037
+  after the surface reached 4793 lines.
 
 ### 2026-11-18
 

@@ -100,11 +100,10 @@ pub fn run(command: KeymapCommand, json: bool) -> Result<ExitCode, Box<dyn Error
         } => {
             let path = profile_path(&name, package.as_deref())?;
             if path.exists() && !force {
-                return Err(format!(
+                return Err(crate::refused(format!(
                     "{} already exists; pass --force to replace it",
                     path.display()
-                )
-                .into());
+                )));
             }
             if let Some(parent) = path.parent() {
                 ensure_private_dir(parent)?;
@@ -131,7 +130,7 @@ fn profile_path(name: &str, package: Option<&str>) -> Result<PathBuf, Box<dyn Er
         None => Ok(keymap_path(name.as_str())),
         Some(package) => match keymap_package_path(name.as_str(), package) {
             Some(path) => Ok(path),
-            None => Err(format!("invalid package name: {package}").into()),
+            None => Err(crate::invalid(format!("invalid package name: {package}"))),
         },
     }
 }

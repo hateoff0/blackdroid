@@ -46,11 +46,14 @@ pub(crate) fn rollback_runtime(
     Ok(ExitCode::SUCCESS)
 }
 
-pub(crate) fn ensure_not_default(id: &str, config: &bdroid_core::UserConfig) -> Result<(), String> {
+pub(crate) fn ensure_not_default(
+    id: &str,
+    config: &bdroid_core::UserConfig,
+) -> Result<(), Box<dyn std::error::Error>> {
     if config.runtime_default.as_deref() == Some(id) {
-        return Err(format!(
+        return Err(crate::refused(format!(
             "runtime {id} is the user default; choose another with `bdroid runtime default <id>` first"
-        ));
+        )));
     }
     Ok(())
 }
@@ -304,16 +307,15 @@ pub(crate) fn install_runtime(target: &str) -> Result<ExitCode, Box<dyn std::err
             || target.contains('/')
             || target.contains('\\')
         {
-            return Err(
-                format!("{target:?} is not a bundle directory or a cached runtime id").into(),
-            );
+            return Err(crate::invalid(format!(
+                "{target:?} is not a bundle directory or a cached runtime id"
+            )));
         }
         let cached = runtime_cache_dir(&bdroid_core::home()).join(target);
         if !cached.join("runtime.toml").is_file() {
-            return Err(format!(
+            return Err(crate::refused(format!(
                 "runtime {target} is not downloaded; run `bdroid runtime download {target}` first"
-            )
-            .into());
+            )));
         }
         cached
     };
@@ -335,7 +337,7 @@ mod tests {
     #[test]
     fn the_user_default_runtime_is_not_removed() {
         let error = ensure_not_default("a", &config(Some("a"))).unwrap_err();
-        assert!(error.contains("user default"));
+        assert!(error.to_string().contains("user default"));
         ensure_not_default("b", &config(Some("a"))).unwrap();
         ensure_not_default("a", &config(None)).unwrap();
     }
