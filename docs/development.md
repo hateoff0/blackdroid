@@ -31,20 +31,23 @@ excluded (ADR-0022). CI fails only above **150 %** of a crate budget. Raw files 
 lines** are soft warnings. `cargo xtask deps` counts transitive dependencies and also fails
 above 150 %. Raising a budget requires an ADR.
 
-Current (`2026-11-04`; re-run `cargo xtask loc` before refreshing this table):
+Current (`2026-11-19`; re-run `cargo xtask loc` before refreshing this table):
 
 | Crate | LOC | Budget | Used | Status |
 |---|---:|---:|---:|---|
-| bdroid-proto | 554 | 1200 | 46% | file >500 warning |
-| bdroid-core | 875 | 3000 | 29% | ok |
-| bdroid-client | 416 | 600 | 69% | ok |
-| bdroidd | 1882 | 6000 | 31% | ok |
-| bdroid-rootd | 2652 | 3000 | 88% | budget raised by ADR-0022 |
-| bdroid-cli | 1312 | 3000 | 43% | ok |
-| xtask | 599 | 1000 | 59% | ok |
+| bdroid-proto | 1098 | 1200 | 91% | file >500 warning |
+| bdroid-core | 3823 | 3000 | 127% | over budget, under the 150% gate |
+| bdroid-client | 625 | 600 | 104% | over budget, under the 150% gate |
+| bdroidd | 5938 | 6000 | 98% | ok, near the ceiling |
+| bdroid-rootd | 4835 | 5000 | 96% | ok |
+| bdroid-cli | 5135 | 5200 | 98% | budget raised by ADR-0037 |
+| bdroid-shell | 6019 | 5500 | 109% | over budget, under the 150% gate |
+| bdroid-pointer | 357 | 1200 | 29% | ok |
+| xtask | 934 | 1000 | 93% | ok |
 
-Dependencies are within budget: proto 11, core 25/40, client 12/30, daemon 34/120, rootd
-34/60, cli 40/100. Do not raise a budget silently (ADR-0022). Pure on-disk helpers live in
+Dependencies are within budget: proto 11, core 25/40, client 12/30, daemon 34/120,
+rootd 34/60, cli 47/100, xtask 5. Do not raise a budget silently (ADR-0022). Pure on-disk
+helpers live in
 `bdroid-core` (`preflight_runtime`, `legacy_runtime_id`, `ensure_not_last_runtime`,
 `instance_bridge`, `ensure_disk_space`, `guest_cfg`, `firewall` rule specs, `dbus_policy`);
 read-only runtime/image listing and the per-instance binding view live in `bdroidd`, so rootd
