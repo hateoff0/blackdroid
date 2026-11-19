@@ -34,8 +34,7 @@ pre-release line. Schema versions and migrations matter once a released version 
 ## Lifecycle
 
 ```
-Stopped → Starting(PreparingHost → ContainerUp → AndroidBooting → Ready)
-        → Running → Stopping → Stopped
+Stopped → Starting → Running → Stopping → Stopped
 Running → Frozen → Running
 any → Broken(reason)   computed from files; never a crash
 ```

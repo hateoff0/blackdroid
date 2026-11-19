@@ -90,6 +90,11 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
   one read contract instead of repeating the CLI merge. Fixture evidence: the view test
   merges an installed image, a cached image and a `file://` catalog; the daemon budget was
   raised to 6200 by ADR-0042 and the CLI dropped to 5576 lines.
+- The lifecycle docs now match `instance.status`: states are listed without
+  `Preparing host`/`Container`/`Android boot` substeps or per-instance disk use, which the
+  daemon does not report. `show-full-ui` is removed from the product plan because
+  `instance.prepare` already selects the guest's full UI with `waydroid.active_apps`; F11 is
+  only the host window action.
 
 ### 2026-11-18
 
@@ -707,7 +712,7 @@ Fake-boundary evidence still covers runtime/image hash failures, tamper refusal,
   desktop UI. The launcher is a separate `bdroid-desktop` process (Tauri 2 + Vue 3,
   ADR-0005); the sidebar/overlay are egui panels rendered by `bdroid-shell`, not separate
   webview windows.
-- `show-full-ui`, GPU status.
+- GPU status.
 - Remaining clean-host matrix cells: no Waydroid, no NVIDIA, iptables-legacy first install.
 - Events/subscriptions and logging P1.
 - Product soak runner (the harness soak is the executable spec) and logging P1.

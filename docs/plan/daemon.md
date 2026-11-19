@@ -67,8 +67,8 @@ operations return `E_AUTH_DENIED`/`auth.required` instead of performing work.
   a crash.
 - One supervisor per instance owns state and serializes operations. Current implementation
   serializes only at the CLI/rootd call boundary; the supervisor is C3+.
-- `Starting` substates: `PreparingHost`, `ContainerUp`, `AndroidBooting`, `Ready`. Current
-  boot wait is a single `sys.boot_completed` poll with a 600 s deadline.
+- No per-step start state: the boot wait is a single `sys.boot_completed` poll with a 600 s
+  deadline; a failed step is reported in the error, not in `instance.status`.
 - No auto-restart, no adoption in v1.0. A daemon restart marks in-flight instances
   `Broken`/`Stopped` with a reason, never “running”.
 

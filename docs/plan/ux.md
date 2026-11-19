@@ -46,7 +46,6 @@ bdroid cache list                                    # downloaded runtimes, imag
 bdroid cache clean [--kind runtime|image|translator] [--id ID] [--all]
 bdroid library                                      # one table across every artifact kind
 bdroid info NAME
-bdroid show-full-ui NAME                    # planned
 ```
 
 Rules:
@@ -152,8 +151,9 @@ sidebar is part of the launcher; the in-window sidebar over the guest is a separ
 
 ### Instance details
 
-- Status with `Starting` substep (`Preparing host`, `Container`, `Android boot`, `Ready`).
-- Runtime, image set, mode, scale, ADB port/state, translator, disk use.
+- Status: `Stopped`, `Starting`, `Running`, `Stopping`, `Frozen`, `Broken` (no start
+  substeps; `instance.status` does not report them).
+- Runtime, image set, mode, scale, ADB port/state, translator.
 - Start/Stop, Open window (when shell exists), ADB connect, Install APK, Runtime change
   (disabled while running with “stop first”), Rollback, Delete. Closing the window detaches
   the instance: it keeps running without a window and must be stopped explicitly. Reopening

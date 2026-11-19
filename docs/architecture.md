@@ -109,13 +109,13 @@ codes map per kind.
 
 States: `Stopped → Starting → Running → Stopping → Stopped`, plus `Frozen` (from Running) and
 `Broken(reason)` — computed at load (bad TOML, dangling image/runtime refs): broken instances
-list, never crash the daemon. `Starting` substates: `PreparingHost → ContainerUp → AndroidBooting → Ready`.
+list, never crash the daemon.
 
 Start target: validate `instance.toml` + installed runtime/images + doctor-lite
 (`E_PRECONDITION`) → allocate ADB port, Wayland socket `bdroid-<id>`, runtime dir → start
 shell if `display.mode=shell|headless` → `rootd: instance.prepare` + `container.start`
 (patched container manager; wait D-Bus name) → session start with shell's `WAYLAND_DISPLAY`
-→ wait `sys.boot_completed=1` (120 s default) → `show-full-ui`, ADB connect if enabled →
+→ wait `sys.boot_completed=1` (120 s default) → ADB connect if enabled →
 `Running`.
 
 Current implementation: `session.start` starts `bdroid-shell` for `display.mode=shell` and
