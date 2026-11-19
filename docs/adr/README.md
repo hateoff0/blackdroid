@@ -32,6 +32,7 @@
 | 0037 | Raise the `bdroid-cli` LOC budget for the agent contract | accepted | — |
 | 0038 | Raise the `bdroid-cli` LOC budget for log access | accepted | — |
 | 0039 | Raise the `bdroid-cli` LOC budget for the bug-report bundle | accepted | — |
+| 0040 | Raise the `xtask` LOC budget for the data-format reference | accepted | a field-table renderer replaces the schema dump |
 | 0036 | Raise the `bdroid-cli` LOC budget for the command surface | accepted | moving a command family into a separately shipped binary or library |
 | 0037 | Raise the `bdroid-cli` LOC budget for the agent contract | accepted | moving a command family into a separately shipped binary or library |
 

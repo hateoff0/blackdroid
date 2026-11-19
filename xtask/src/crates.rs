@@ -67,7 +67,7 @@ pub const CRATES: &[Crate] = &[
     Crate {
         name: "xtask",
         path: "xtask",
-        loc_budget: 1000,
+        loc_budget: 1100,
         dep_budget: None,
     },
 ];

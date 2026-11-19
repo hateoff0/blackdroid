@@ -58,7 +58,9 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
   3 refused, 130 cancelled, otherwise 1), so an install embedded in `create` can no
   longer fail with an empty stdout; `translator verify --json` returns
   `{name, abilist, ok}`. `cargo xtask docs` now also generates `docs/protocol.md` from the
-  daemon and rootd dispatch tables, and CI fails when either generated reference drifts.
+  daemon and rootd dispatch tables and `docs/data-formats.md` from JSON Schema published
+  under `bdroid schema` for `instance.toml`, `config.toml`, `runtime.toml` and `image.toml`;
+  CI fails when any generated reference drifts.
   Fixture evidence: fake-ADB tests cover package failure stdout/stderr, artifact digests,
   push, UI dump and the response cap; a rootd IPC test covers data-image removal; input
   tests pin quoting, key normalization and pre-connect validation; the CLI parser covers
@@ -66,8 +68,8 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
   flag, the bundle test pins log selection, manifest entries and the truncation flag, the
   feature tests pin `hello` to the daemon and rootd dispatchers, the admin test pins the
   JSON result shape and the exit-kind mapping, the translator test pins the ARM ABI check,
-  and a schema test pins reset's required `--data`, nested `adb push`/`ui-dump` and create's
-  value enum. The CLI
+  the core schema test pins the four on-disk formats, and a schema test pins reset's
+  required `--data`, nested `adb push`/`ui-dump` and create's value enum. The CLI
   LOC budget was raised by ADR-0037 after the surface reached 4793 lines, by ADR-0038 to
   5400 for the log reader, and by ADR-0039 to 5700 for the bundle.
 

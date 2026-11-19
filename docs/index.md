@@ -10,10 +10,10 @@ short, written when the feature works).
 | [`roadmap.md`](roadmap.md) | everyone — phases, dependencies, acceptance | ✅ current |
 | [`plan/`](plan/README.md) | developers — daemon/instances/runtime/images/keymaps/UX/setup/testing plans | ✅ current |
 | [`architecture.md`](architecture.md) | developers | target contract + current boundary; changes only via ADR |
-| [`adr/`](adr/) | developers — decision records 0001…0039, gaps unassigned (template: [adr/template.md](adr/template.md)) | ✅ current |
+| [`adr/`](adr/) | developers — decision records 0001…0040, gaps unassigned (template: [adr/template.md](adr/template.md)) | ✅ current |
 | [`development.md`](development.md) | developers — env setup, xtask tasks, dev daemon run | ✅ current |
 | [`protocol.md`](protocol.md) | integrators — generated RPC method reference | ✅ current (generated) |
-| `data-formats.md` | users/integrators — schemas, tables from `schemars` | P1 (generator) |
+| [`data-formats.md`](data-formats.md) | users/integrators — generated JSON Schema for the on-disk files | ✅ current (generated) |
 | [`cli.md`](cli.md) | users/integrators — generated command reference, options and exit codes | ✅ current (generated) |
 | [`install.md`](install.md) | users — clean-host prerequisites, setup, first guest | ✅ current (setup gaps in [`plan/setup-testing.md`](plan/setup-testing.md)) |
 | `troubleshooting.md` | users — table from error/doctor catalog + notes | P1 (generator + C) |
@@ -24,9 +24,9 @@ short, written when the feature works).
 | `release-checklist.md` | maintainers | P6 |
 
 Rules: reference docs are generated and never hand-written. `cargo xtask docs` writes
-[`cli.md`](cli.md) from `bdroid schema` and [`protocol.md`](protocol.md) from the daemon and
-rootd dispatch tables, and `cargo xtask ci` fails when either checked-in file is stale.
-`data-formats.md` stays absent until its generator exists rather than being hand-copied.
+[`cli.md`](cli.md) from `bdroid schema`, [`protocol.md`](protocol.md) from the daemon and
+rootd dispatch tables, and [`data-formats.md`](data-formats.md) from the serde types in
+`bdroid-proto` and `bdroid-core`; `cargo xtask ci` fails when any checked-in file is stale.
 Guides use "you", present tense, superlatives banned, numbers test-verified
 or marked "≈"; every code block is runnable or labeled `text`. `status.md` is the only place
 that claims implementation state, and it must distinguish live from fake-fixture evidence.
