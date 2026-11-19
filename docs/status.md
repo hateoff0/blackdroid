@@ -47,14 +47,17 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
   `bdroid logs NAME [--shell]` tails the per-instance session or compositor log and
   `--rootd` the service log, locally without the daemon, from at most the last 2 MiB; a
   missing file is a precondition failure rather than an empty success. `bdroid schema`
-  now also lists every stable error kind with the exit code it maps to.
+  now also lists every stable error kind with the exit code it maps to. `bdroid bugreport`
+  writes a local evidence directory — schema, registry, config, bounded log tails and a
+  SHA-256 manifest — without the daemon, and refuses to reuse an existing path.
   Fixture evidence: fake-ADB tests cover package failure stdout/stderr, artifact digests,
   push, UI dump and the response cap; a rootd IPC test covers data-image removal; input
   tests pin quoting, key normalization and pre-connect validation; the CLI parser covers
   the reset, input and log scopes, the tail test pins line selection and the truncation
-  flag, and a schema test pins reset's required `--data`, nested `adb push`/`ui-dump` and
-  create's value enum. The CLI LOC budget was raised by ADR-0037 after the surface reached
-  4793 lines, then by ADR-0038 to 5400 for the log reader.
+  flag, the bundle test pins log selection, manifest entries and the truncation flag, and
+  a schema test pins reset's required `--data`, nested `adb push`/`ui-dump` and create's
+  value enum. The CLI LOC budget was raised by ADR-0037 after the surface reached 4793
+  lines, by ADR-0038 to 5400 for the log reader, and by ADR-0039 to 5700 for the bundle.
 
 ### 2026-11-18
 

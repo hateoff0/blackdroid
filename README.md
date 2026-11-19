@@ -80,6 +80,7 @@ bdroid config instance gaming  # effective per-instance values (read-only)
 bdroid ls
 gaming    running   shell    5555
 bdroid logs gaming --lines 20  # local tail of the session log
+bdroid bugreport --out /tmp/bdroid-report  # local evidence; review before sharing
 bdroid stop gaming
 ```
 

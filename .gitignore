@@ -1,6 +1,7 @@
 /target
 /out
 /dist
+/bdroid-bugreport
 /apps/desktop/node_modules
 /apps/desktop/dist
 *.log

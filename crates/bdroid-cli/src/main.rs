@@ -15,6 +15,7 @@
 
 mod adb;
 mod admin;
+mod bugreport;
 mod cache;
 mod config;
 mod doctor;
@@ -41,6 +42,7 @@ use crate::adb::{
     adb_connect, adb_op, adb_package, adb_pull, adb_push, adb_screenshot, adb_shell, adb_ui_dump,
 };
 use crate::admin::{admin_args, admin_operation};
+use crate::bugreport::bugreport;
 use crate::cache::{clean_cache, list_cache};
 use crate::config::{ConfigCommand, run as run_config};
 use crate::doctor::{daemon_status, doctor};
@@ -97,6 +99,12 @@ struct Cli {
 enum CliCommand {
     /// Print commands, arguments and constraints as JSON.
     Schema,
+    /// Collect local evidence for a bug report without the daemon.
+    Bugreport {
+        /// Directory to create; it must not exist yet.
+        #[arg(long, value_name = "DIR", default_value = "bdroid-bugreport")]
+        out: PathBuf,
+    },
     /// Check the host and the daemon without changing anything.
     Doctor {
         /// Host-only preflight: check prerequisites, not the installed daemon.
@@ -762,6 +770,9 @@ pub(crate) fn invalid(message: impl Into<String>) -> Box<dyn std::error::Error> 
 pub(crate) fn refused(message: impl Into<String>) -> Box<dyn std::error::Error> {
     Box::new(Failure::local(ErrorKind::Precondition, message))
 }
+pub(crate) fn exists(message: impl Into<String>) -> Box<dyn std::error::Error> {
+    Box::new(Failure::local(ErrorKind::Exists, message))
+}
 pub(crate) fn cancelled(message: impl Into<String>) -> Box<dyn std::error::Error> {
     Box::new(Failure::local(ErrorKind::Cancelled, message))
 }
@@ -845,6 +856,7 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
     let socket = cli.socket.unwrap_or_else(bdroid_core::socket_path);
     match cli.command {
         CliCommand::Schema => schema::print(),
+        CliCommand::Bugreport { out } => bugreport(&out, cli.json),
         CliCommand::Doctor {
             preflight: host_only,
         } => {
@@ -1324,6 +1336,25 @@ mod tests {
             _ => panic!("expected logs"),
         }
         assert!(Cli::try_parse_from(["bdroid", "logs", "--rootd", "--shell"]).is_err());
+    }
+
+    #[test]
+    fn parser_defaults_the_bugreport_directory() {
+        match Cli::try_parse_from(["bdroid", "bugreport"])
+            .unwrap()
+            .command
+        {
+            CliCommand::Bugreport { out } => {
+                assert_eq!(out, std::path::Path::new("bdroid-bugreport"));
+            }
+            _ => panic!("expected bugreport"),
+        }
+        assert!(matches!(
+            Cli::try_parse_from(["bdroid", "bugreport", "--out", "/tmp/report"])
+                .unwrap()
+                .command,
+            CliCommand::Bugreport { .. }
+        ));
     }
 
     #[test]

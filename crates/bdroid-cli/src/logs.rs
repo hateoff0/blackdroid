@@ -18,10 +18,25 @@ pub(crate) struct LogOptions {
     pub lines: usize,
 }
 
+/// Path of an instance log under an explicit home, for callers that already resolved one.
+pub(crate) fn instance_log_at(home: &Path, name: &str, shell: bool) -> PathBuf {
+    let stream = if shell { "shell" } else { "session" };
+    home.join("logs").join(format!("{name}-{stream}.log"))
+}
+
+/// Path of the per-instance log; `shell` selects the compositor stream.
+pub(crate) fn instance_log(name: &str, shell: bool) -> PathBuf {
+    instance_log_at(&bdroid_core::home(), name, shell)
+}
+
+/// Path of the privileged service log.
+pub(crate) fn rootd_log() -> PathBuf {
+    Path::new(bdroid_core::ROOT_HOME).join("logs/rootd.log")
+}
+
 fn resolve(options: &LogOptions) -> Result<(PathBuf, &'static str), Box<dyn std::error::Error>> {
     if options.rootd {
-        let path = Path::new(bdroid_core::ROOT_HOME).join("logs/rootd.log");
-        return Ok((path, "rootd"));
+        return Ok((rootd_log(), "rootd"));
     }
     let name = options
         .name
@@ -29,13 +44,13 @@ fn resolve(options: &LogOptions) -> Result<(PathBuf, &'static str), Box<dyn std:
         .ok_or_else(|| crate::invalid("pass an instance name or --rootd"))?;
     let name = InstanceName::new(name).map_err(|error| crate::invalid(error.to_string()))?;
     let stream = if options.shell { "shell" } else { "session" };
-    let path = bdroid_core::home()
-        .join("logs")
-        .join(format!("{}-{stream}.log", name.as_str()));
-    Ok((path, stream))
+    Ok((instance_log(name.as_str(), options.shell), stream))
 }
 
-fn tail(path: &Path, limit: usize) -> Result<(Vec<String>, bool), Box<dyn std::error::Error>> {
+pub(crate) fn tail(
+    path: &Path,
+    limit: usize,
+) -> Result<(Vec<String>, bool), Box<dyn std::error::Error>> {
     let mut file = File::open(path)
         .map_err(|error| crate::refused(format!("cannot read {}: {error}", path.display())))?;
     let len = file.metadata()?.len();

@@ -44,6 +44,14 @@ Errors carry `message`, `hint`, `kind`, `exit_code`.
 
 Print commands, arguments and constraints as JSON
 
+## `bdroid bugreport`
+
+Collect local evidence for a bug report without the daemon
+
+| Argument | Kind | Required | Values | Default | Help |
+| --- | --- | --- | --- | --- | --- |
+| `--out <DIR>` | option | no | — | `bdroid-bugreport` | Directory to create; it must not exist yet |
+
 ## `bdroid doctor`
 
 Check the host and the daemon without changing anything
