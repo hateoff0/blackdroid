@@ -169,6 +169,27 @@ pub(crate) fn adb_push(
     Ok(ExitCode::SUCCESS)
 }
 
+pub(crate) fn adb_ui_dump(
+    socket: &Path,
+    name: &str,
+    out: Option<&Path>,
+    json: bool,
+) -> Result<ExitCode, Box<dyn std::error::Error>> {
+    let out = out
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| PathBuf::from(format!("ui-{name}.xml")));
+    let out = absolute(&out)?;
+    let mut client = Client::connect(socket)?;
+    let result = client.adb_ui_dump(name, path_text(&out)?)?;
+    emit(json, &result, || {
+        println!(
+            "{} {} ({} bytes, sha256 {})",
+            result.id, result.out, result.bytes, result.sha256
+        )
+    })?;
+    Ok(ExitCode::SUCCESS)
+}
+
 pub(crate) fn adb_screenshot(
     socket: &Path,
     name: &str,

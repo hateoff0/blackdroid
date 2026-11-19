@@ -34,7 +34,9 @@ use clap::{Parser, Subcommand, ValueEnum};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use crate::adb::{adb_connect, adb_op, adb_package, adb_pull, adb_push, adb_screenshot, adb_shell};
+use crate::adb::{
+    adb_connect, adb_op, adb_package, adb_pull, adb_push, adb_screenshot, adb_shell, adb_ui_dump,
+};
 use crate::admin::{admin_args, admin_operation};
 use crate::cache::{clean_cache, list_cache};
 use crate::config::{ConfigCommand, run as run_config};
@@ -427,6 +429,13 @@ enum AdbCommand {
     Screenshot {
         name: String,
         /// Host path; defaults to ./screenshot-<name>.png.
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
+    /// Dump the UI hierarchy to a host XML file.
+    UiDump {
+        name: String,
+        /// Host path; defaults to ./ui-<name>.xml.
         #[arg(long)]
         out: Option<PathBuf>,
     },
@@ -951,6 +960,9 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
         CliCommand::Adb {
             command: AdbCommand::Screenshot { name, out },
         } => adb_screenshot(&socket, &name, out.as_deref(), cli.json),
+        CliCommand::Adb {
+            command: AdbCommand::UiDump { name, out },
+        } => adb_ui_dump(&socket, &name, out.as_deref(), cli.json),
         CliCommand::Adb {
             command:
                 AdbCommand::Shell {

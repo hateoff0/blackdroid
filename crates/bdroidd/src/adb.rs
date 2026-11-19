@@ -4,7 +4,8 @@
 use bdroid_core::load_instance;
 use bdroid_proto::{
     AdbOutput, AdbPullParams, AdbPullResult, AdbPushParams, AdbPushResult, AdbResult,
-    AdbScreenshotParams, AdbScreenshotResult, ErrorKind, RpcError,
+    AdbScreenshotParams, AdbScreenshotResult, AdbUiDumpParams, AdbUiDumpResult, ErrorKind,
+    RpcError,
 };
 use sha2::{Digest, Sha256};
 use std::fs;
@@ -516,6 +517,60 @@ impl Server {
         })
     }
 
+    /// Dump the UI hierarchy to a host XML file through a guest temporary file.
+    pub(crate) fn adb_ui_dump(&self, params: AdbUiDumpParams) -> Result<AdbUiDumpResult, RpcError> {
+        if !Path::new(&params.out).is_absolute() {
+            return Err(RpcError::new(
+                ErrorKind::InvalidParams,
+                "ui dump needs an absolute host path",
+            )
+            .with_hint("the daemon's working directory is not the caller's"));
+        }
+        let port = self.adb_port(&params.name)?;
+        let ip = self.guest_ip(&params.name)?;
+        let serial = format!("{ip}:5555");
+        let guest = "/sdcard/bdroid-ui.xml";
+        let run = self.adb_run(
+            port,
+            &["shell", "uiautomator", "dump", guest],
+            Some(&serial),
+            60,
+        )?;
+        if run.timed_out {
+            return Err(RpcError::new(
+                ErrorKind::StartFailed,
+                "uiautomator dump timed out after 60s",
+            ));
+        }
+        if run.exit_code != 0 {
+            let detail = if run.stderr.trim().is_empty() {
+                run.stdout.trim()
+            } else {
+                run.stderr.trim()
+            };
+            return Err(RpcError::new(
+                ErrorKind::StartFailed,
+                format!("uiautomator dump failed: {detail}"),
+            )
+            .with_hint("the image may lack uiautomator; use `bdroid adb shell <name> uiautomator dump` to inspect it"));
+        }
+        self.adb_output(port, &["pull", guest, &params.out], Some(&serial), 60)?;
+        let _ = self.adb_output(port, &["shell", "rm", "-f", guest], Some(&serial), 10);
+        let (bytes, sha256) = file_sha256(Path::new(&params.out))?;
+        if bytes == 0 {
+            return Err(RpcError::new(
+                ErrorKind::StartFailed,
+                "uiautomator produced an empty UI dump",
+            ));
+        }
+        Ok(AdbUiDumpResult {
+            id: params.name,
+            out: params.out,
+            bytes,
+            sha256,
+        })
+    }
+
     /// Capture the framebuffer as PNG on the host; binary never goes through JSON.
     pub(crate) fn adb_screenshot(
         &self,
@@ -554,7 +609,8 @@ mod tests {
     use crate::Server;
     use crate::test_support::*;
     use bdroid_proto::{
-        AdbOutput, AdbPullResult, AdbPushResult, AdbResult, AdbScreenshotResult, Request,
+        AdbOutput, AdbPullResult, AdbPushResult, AdbResult, AdbScreenshotResult, AdbUiDumpResult,
+        Request,
     };
 
     #[test]
@@ -673,6 +729,25 @@ mod tests {
             "8d30526ca0296470305267ca7aa4a79ecc289668e9364ae8e11583a4b5ceb18a"
         );
 
+        let dump_path = dir.path().join("ui.xml");
+        let dump = server.handle(
+            &Request::new(
+                10,
+                "adb.ui_dump",
+                Some(serde_json::json!({
+                    "name": "gaming",
+                    "out": dump_path.to_str().unwrap(),
+                })),
+            ),
+            &mut seen,
+        );
+        let dump: AdbUiDumpResult = dump.into_result().unwrap();
+        assert_eq!(dump.bytes, 6);
+        assert_eq!(
+            dump.sha256,
+            "5ca8a34eac37884841c6925cc3ce17323a6ed90543d759706c97f2582af8fb03"
+        );
+
         let failed = server.handle(
             &Request::new(
                 8,
@@ -741,6 +816,8 @@ mod tests {
         assert!(text.contains("-P 5555 exec-out screencap -p"));
         assert!(text.contains("-P 5555 pull /sdcard/out.bin"));
         assert!(text.contains(&format!("-P 5555 push {} /sdcard/in.bin", pushed.display())));
+        assert!(text.contains("-P 5555 shell uiautomator dump /sdcard/bdroid-ui.xml"));
+        assert!(text.contains("-P 5555 shell rm -f /sdcard/bdroid-ui.xml"));
     }
 
     #[test]

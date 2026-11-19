@@ -23,16 +23,17 @@ use serde::de::DeserializeOwned;
 use bdroid_proto::{
     AdbInstallParams, AdbOpParams, AdbOutput, AdbPackageParams, AdbPullParams, AdbPullResult,
     AdbPushParams, AdbPushResult, AdbResult, AdbScreenshotParams, AdbScreenshotResult,
-    AdbShellParams, ArmTranslator, CacheCleanParams, CacheCleanResult, CacheList, DaemonStatus,
-    EnsureResult, ErrorKind, HelloParams, HelloResult, ImageBindingResult, ImageCatalog,
-    ImageCatalogParams, ImageDownloadOfficialParams, ImageDownloadParams, ImageDownloadResult,
-    ImageList, ImageUseParams, InstanceList, InstanceLiveStatus, InstanceNetwork, InstanceOpParams,
-    InstanceOpResult, InstancePlan, InstancePlanParams, InstanceStatus, MAX_MESSAGE_BYTES,
-    PROTOCOL_VERSION, PrepareInstanceParams, PrepareInstanceResult, Request, Response, RpcError,
-    RuntimeBindingResult, RuntimeCatalog, RuntimeCatalogParams, RuntimeDefaultParams,
-    RuntimeDefaultResult, RuntimeDownloadParams, RuntimeDownloadResult, RuntimeList,
-    RuntimeRollbackParams, RuntimeUseParams, TranslatorCacheResult, TranslatorDownloadParams,
-    TranslatorInstallParams, TranslatorList, TranslatorRemoveParams, TranslatorResult,
+    AdbShellParams, AdbUiDumpParams, AdbUiDumpResult, ArmTranslator, CacheCleanParams,
+    CacheCleanResult, CacheList, DaemonStatus, EnsureResult, ErrorKind, HelloParams, HelloResult,
+    ImageBindingResult, ImageCatalog, ImageCatalogParams, ImageDownloadOfficialParams,
+    ImageDownloadParams, ImageDownloadResult, ImageList, ImageUseParams, InstanceList,
+    InstanceLiveStatus, InstanceNetwork, InstanceOpParams, InstanceOpResult, InstancePlan,
+    InstancePlanParams, InstanceStatus, MAX_MESSAGE_BYTES, PROTOCOL_VERSION, PrepareInstanceParams,
+    PrepareInstanceResult, Request, Response, RpcError, RuntimeBindingResult, RuntimeCatalog,
+    RuntimeCatalogParams, RuntimeDefaultParams, RuntimeDefaultResult, RuntimeDownloadParams,
+    RuntimeDownloadResult, RuntimeList, RuntimeRollbackParams, RuntimeUseParams,
+    TranslatorCacheResult, TranslatorDownloadParams, TranslatorInstallParams, TranslatorList,
+    TranslatorRemoveParams, TranslatorResult,
 };
 
 #[derive(Debug)]
@@ -469,6 +470,16 @@ impl Client {
                 name: name.to_owned(),
                 local: local.to_owned(),
                 remote: remote.to_owned(),
+            },
+        )
+    }
+
+    pub fn adb_ui_dump(&mut self, name: &str, out: &str) -> Result<AdbUiDumpResult, ClientError> {
+        self.adb_call(
+            "adb.ui_dump",
+            AdbUiDumpParams {
+                name: name.to_owned(),
+                out: out.to_owned(),
             },
         )
     }

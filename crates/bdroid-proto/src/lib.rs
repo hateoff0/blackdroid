@@ -723,6 +723,23 @@ pub struct AdbScreenshotResult {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AdbUiDumpParams {
+    pub name: String,
+    /// Absolute host XML path, written by the daemon.
+    pub out: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AdbUiDumpResult {
+    pub id: String,
+    pub out: String,
+    #[serde(default)]
+    pub bytes: u64,
+    #[serde(default)]
+    pub sha256: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InstanceNetwork {
     pub id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]

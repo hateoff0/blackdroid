@@ -14,6 +14,7 @@ pub const FEATURES: &[&str] = &[
     "adb.pull",
     "adb.push",
     "adb.screenshot",
+    "adb.ui_dump",
     "cache.clean",
     "cache.list",
     "daemon.status",
