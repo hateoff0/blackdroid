@@ -416,6 +416,7 @@ pub(crate) fn daemon_status(
         println!("version:   {}", status.version);
         println!("protocol:  {}", status.protocol);
         println!("instances: {}", status.instances);
+        println!("features:  {}", status.features.join(", "));
     }
     Ok(ExitCode::SUCCESS)
 }

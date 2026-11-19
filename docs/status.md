@@ -54,7 +54,8 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
   SHA-256 manifest — without the daemon, and refuses to reuse an existing path.
   `hello.features` now lists every method each socket dispatches, excluding `hello`, so an
   agent discovers the implemented surface at connect time; a source test pins the list to
-  the dispatcher on both peers. Admin passthrough now honors `--json`: privileged output
+  the dispatcher on both peers, and `daemon status --json` republishes the same list
+  without a second call. Admin passthrough now honors `--json`: privileged output
   streams on stderr, a successful call prints one `{command, exit_code}` object, and a
   non-zero rootd exit becomes the usual error object with a mapped kind (2 usage,
   3 refused, 130 cancelled, otherwise 1), so an install embedded in `create` can no
@@ -682,7 +683,7 @@ Fake-boundary evidence still covers runtime/image hash failures, tamper refusal,
 | State | in-memory daemon map + rootd status/lxc | persistence and crash adoption |
 | Logging | phase logs + 8 MiB rotation | JSONL, `bdroid logs`, correlation IDs, argv/exit/duration |
 | Rootd security | allowlist + path checks; no private mount namespace | `openat2`, 0660 group, mount helper, sandbox restoration |
-| Rootd size | 4835 LOC vs 5000 budget (96%); files over 500 lines warn | budget raised by ADR-0026; split by area when a file crosses 500 lines |
+| Rootd size | 4839 LOC vs 5000 budget (96%); files over 500 lines warn | budget raised by ADR-0026; split by area when a file crosses 500 lines |
 
 ## Not implemented
 

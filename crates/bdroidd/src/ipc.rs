@@ -171,6 +171,7 @@ impl Server {
                     version: self.version.clone(),
                     protocol: PROTOCOL_VERSION,
                     instances: count,
+                    features: FEATURES.iter().map(|f| (*f).to_owned()).collect(),
                 };
                 ok(id, status)
             }

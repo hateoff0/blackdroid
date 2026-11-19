@@ -793,6 +793,13 @@ mod tests {
         let status = server.handle(&Request::new(2, "daemon.status", None), &mut seen);
         let status: DaemonStatus = status.into_result().unwrap();
         assert_eq!(status.instances, 0);
+        assert!(
+            status
+                .features
+                .iter()
+                .map(String::as_str)
+                .eq(crate::FEATURES.iter().copied())
+        );
         let list = server.handle(&Request::new(3, "instance.list", None), &mut seen);
         let list: InstanceList = list.into_result().unwrap();
         assert!(list.instances.is_empty());

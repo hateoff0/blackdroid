@@ -193,6 +193,9 @@ pub struct DaemonStatus {
     pub version: String,
     pub protocol: u32,
     pub instances: usize,
+    /// Methods this daemon dispatches, excluding `hello`; the same list `hello` returns.
+    #[serde(default)]
+    pub features: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
