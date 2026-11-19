@@ -22,10 +22,14 @@ implemented surface at connect time; a test pins that list to the dispatcher, an
 [`../protocol.md`](../protocol.md) is generated from the same tables.
 
 `bdroidd` serves `daemon.status`, `instance.*`, `container.*`, `session.start`, `adb.*`,
-`translator.*`, `runtime.*`, `image.*` and `cache.*`.
+`translator.*`, `runtime.*`, `image.*`, `cache.*`, `gpu.status` and `logs.tail`.
 `instance.up` is the idempotent agent entry point: it starts a stopped guest, waits for a
 booting one and never restarts a booted one (ADR-0035), then starts and connects ADB.
 `instance.reset` erases only Android user data and refuses a non-stopped instance.
+`gpu.status` is the same read-only renderer inventory as `bdroid gpu`, so a launcher does
+not repeat the probe or shell out. `logs.tail` returns the newest 1–1000 lines of one
+instance (session or shell) or rootd log; it validates the instance name and never takes a
+path from the client.
 
 `rootd` serves `hello`, `daemon.status`, `instance.list/prepare/network/delete/reset`,
 `container.start/stop/status`, `runtime.use/rollback`, `image.use`,
@@ -45,9 +49,12 @@ not replayed, so a client subscribes before starting.
 Admin one-shot (`bdroid-rootd admin …`, no socket path): `runtime.install/remove`,
 `image.install/remove`, `setup`, `uninstall`.
 
-Not implemented: `op.list`, `instance.update`,
-`gpu.*`, `translator.verify` (uses ADB directly), `runtime.status/patches/default.set`.
-Runtime/image install/remove are admin one-shot, not socket calls.
+Not implemented: `op.list`, `instance.update`, `gpu.refresh`, `logs.subscribe`,
+`translator.verify` (uses ADB directly), `runtime.status/patches/default.set`.
+Runtime/image install/remove are admin one-shot, not socket calls. Doctor also stays in the
+CLI: its main job is to diagnose a host whose daemon is not reachable, so an RPC served by
+the daemon cannot answer the case it exists for. Admin writes stay with `pkexec` in the
+foreground client because a background daemon has no polkit agent to prompt.
 
 ## Planned API
 
@@ -63,7 +70,7 @@ Runtime/image install/remove are admin one-shot, not socket calls.
 | `image` | `list`, `install` (admin), `remove` (admin) |
 | `gpu` | `status`, `refresh` |
 | `op` | `list`, `cancel` |
-| `events` / `logs` | bounded subscriptions |
+| `events` / `logs` | bounded events; `logs.tail` now, `logs.subscribe` later |
 
 Long operations return `{op_id}` immediately; progress is `op.progress`/`op.done`; admin
 operations return `E_AUTH_DENIED`/`auth.required` instead of performing work. Downloads use

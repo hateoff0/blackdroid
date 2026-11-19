@@ -4,7 +4,7 @@
 //! The bundle deliberately does not contact the daemon: it is most useful when the
 //! daemon is down. `bdroid doctor --json` remains the companion for live host checks.
 
-use crate::logs::{instance_log_at, rootd_log, tail};
+use bdroid_core::{instance_log, rootd_log, tail};
 use serde::Serialize;
 use serde_json::json;
 use std::path::{Path, PathBuf};
@@ -116,7 +116,7 @@ fn collect(
     names.sort();
     for name in names {
         for (shell, stream) in [(false, "session"), (true, "shell")] {
-            let path = instance_log_at(home, name, shell);
+            let path = instance_log(home, name, shell);
             write_log(
                 &mut bundle,
                 &format!("logs/{name}-{stream}.log"),

@@ -208,6 +208,36 @@ pub struct DaemonStatus {
     pub features: Vec<String>,
 }
 
+/// `logs.tail`: one of `name` and `rootd` selects the stream; `shell` picks the compositor
+/// log for an instance. `lines` defaults to 200 and is capped by the daemon.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct LogTailParams {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub rootd: bool,
+    #[serde(default)]
+    pub shell: bool,
+    #[serde(default = "default_tail_lines")]
+    pub lines: usize,
+}
+
+fn default_tail_lines() -> usize {
+    200
+}
+
+/// The newest `lines` of one log. `truncated` means older output was omitted.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct LogTailResult {
+    pub path: String,
+    /// `session`, `shell` or `rootd`.
+    pub stream: String,
+    pub lines: Vec<String>,
+    pub truncated: bool,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -570,6 +600,38 @@ impl GpuMode {
     pub fn supports_native_gl(self) -> bool {
         matches!(self, Self::NvidiaProlapse | Self::GlibcShim)
     }
+}
+
+/// One host render node and its DRM driver.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct GpuRenderer {
+    pub node: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub driver: Option<String>,
+}
+
+/// One product renderer and whether its host assets are present.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct GpuModeStatus {
+    pub mode: GpuMode,
+    /// `ready`, `missing` or `unavailable`.
+    pub state: String,
+    /// `yes`, `missing` or `-` when the mode has no native GL front.
+    pub native_gl: String,
+    pub detail: String,
+}
+
+/// `gpu.status`: read-only host inventory. Nothing is downloaded or changed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct GpuReport {
+    pub renderers: Vec<GpuRenderer>,
+    pub modes: Vec<GpuModeStatus>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recommended: Option<GpuMode>,
+    pub recommended_reason: String,
 }
 
 /// Per-instance values written into the guest `[waydroid]` config that the patched runtime
@@ -1319,6 +1381,8 @@ mod tests {
         HelloParams,
         HelloResult,
         DaemonStatus,
+        LogTailParams,
+        LogTailResult,
         InstanceState,
         Event,
         OpStarted,
@@ -1343,6 +1407,9 @@ mod tests {
         WindowScale,
         ArmTranslator,
         GpuMode,
+        GpuRenderer,
+        GpuModeStatus,
+        GpuReport,
         WaydroidOptions,
         InstanceConfig,
         InstanceSection,

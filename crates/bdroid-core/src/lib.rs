@@ -23,6 +23,7 @@ mod guest_cfg;
 mod image;
 mod instance;
 pub mod keymap;
+mod logs;
 mod paths;
 mod runtime;
 #[cfg(feature = "schema")]
@@ -55,6 +56,7 @@ pub use instance::{
     INSTANCE_FILE, InstanceName, InstanceRecord, MAX_NAME_LEN, SCHEMA_VERSION, default_config,
     instance_bridge, list_instances, load_instance,
 };
+pub use logs::{TAIL_BYTES, instance_log, rootd_log, tail};
 pub use paths::{
     HOST_DRI, HOST_DRM, NATIVE_GL_FRONT, NVIDIA_GLIBC_SHIM, NVIDIA_GUEST, NVIDIA_VERSION,
     ROOT_HOME, VENUS_SOCKET, cache_dir, ensure_disk_space, ensure_private_dir,

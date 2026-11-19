@@ -9,18 +9,11 @@ use crate::{
     HOST_DRI, HOST_DRM, NATIVE_GL_FRONT, NVIDIA_GLIBC_SHIM, NVIDIA_GUEST, NVIDIA_VERSION,
     ROOT_HOME, STOCK_ROOT, VENUS_SOCKET, vendor_image,
 };
-use bdroid_proto::GpuMode;
-use serde::Serialize;
+use bdroid_proto::{GpuMode, GpuModeStatus, GpuRenderer, GpuReport};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-#[derive(Debug, Serialize)]
-pub struct Renderer {
-    pub node: String,
-    pub driver: Option<String>,
-}
-
-pub fn renderers(dri: &Path, drm: &Path) -> Vec<Renderer> {
+pub fn renderers(dri: &Path, drm: &Path) -> Vec<GpuRenderer> {
     let Ok(entries) = std::fs::read_dir(dri) else {
         return Vec::new();
     };
@@ -43,7 +36,7 @@ pub fn renderers(dri: &Path, drm: &Path) -> Vec<Renderer> {
                     })
                 })
                 .filter(|driver| !driver.is_empty());
-            Renderer { node, driver }
+            GpuRenderer { node, driver }
         })
         .collect()
 }
@@ -64,22 +57,6 @@ pub fn render_nodes(dri: &Path, drm: &Path) -> (bool, String) {
     (true, detail)
 }
 
-#[derive(Debug, Serialize)]
-pub struct ModeStatus {
-    pub mode: &'static str,
-    pub state: &'static str,
-    pub native_gl: &'static str,
-    pub detail: String,
-}
-
-#[derive(Debug, Serialize)]
-pub struct Report {
-    pub renderers: Vec<Renderer>,
-    pub modes: Vec<ModeStatus>,
-    pub recommended: Option<&'static str>,
-    pub recommended_reason: String,
-}
-
 /// The `--gpu-mode auto` policy: NVIDIA gets the vendor renderer, every other render node
 /// Mesa. A broken NVIDIA setup still resolves to `nvidia-prolapse`, so rootd reports the
 /// missing asset instead of silently switching renderers.
@@ -88,7 +65,7 @@ pub fn default_mode() -> Result<GpuMode, String> {
 }
 
 /// The inventory for this host.
-pub fn report() -> Report {
+pub fn report() -> GpuReport {
     probe(
         Path::new(HOST_DRI),
         Path::new(HOST_DRM),
@@ -98,7 +75,7 @@ pub fn report() -> Report {
     )
 }
 
-fn resolve_default(renderers: &[Renderer]) -> Result<GpuMode, String> {
+fn resolve_default(renderers: &[GpuRenderer]) -> Result<GpuMode, String> {
     if renderers.is_empty() {
         return Err(format!(
             "no renderD node under {HOST_DRI}; install the GPU driver or pass --gpu-mode"
@@ -120,7 +97,7 @@ fn probe(
     root_home: &Path,
     stock_root: &Path,
     venus_socket: &Path,
-) -> Report {
+) -> GpuReport {
     let renderers = renderers(dri, drm);
     let nvidia = renderers
         .iter()
@@ -142,14 +119,14 @@ fn probe(
     let venus = is_socket(venus_socket);
 
     let modes = vec![
-        ModeStatus {
-            mode: "mesa",
+        GpuModeStatus {
+            mode: GpuMode::Mesa,
             state: if renderers.is_empty() {
-                "missing"
+                "missing".to_owned()
             } else {
-                "ready"
+                "ready".to_owned()
             },
-            native_gl: "-",
+            native_gl: "-".to_owned(),
             detail: if renderers.is_empty() {
                 format!("{renderer}; no stock renderer")
             } else if nvidia {
@@ -158,10 +135,10 @@ fn probe(
                 format!("{renderer}; stock Waydroid; default on AMD/Intel")
             },
         },
-        ModeStatus {
-            mode: "nvidia-prolapse",
-            state: if nvidia && vendor { "ready" } else { "missing" },
-            native_gl: if nvidia { "yes" } else { "-" },
+        GpuModeStatus {
+            mode: GpuMode::NvidiaProlapse,
+            state: if nvidia && vendor { "ready" } else { "missing" }.to_owned(),
+            native_gl: if nvidia { "yes" } else { "-" }.to_owned(),
             detail: if !nvidia {
                 format!("no NVIDIA render node under {HOST_DRI}")
             } else if !vendor {
@@ -176,21 +153,21 @@ fn probe(
                 )
             },
         },
-        ModeStatus {
-            mode: "glibc-shim",
+        GpuModeStatus {
+            mode: GpuMode::GlibcShim,
             state: if !nvidia {
-                "unavailable"
+                "unavailable".to_owned()
             } else if !guest || shim.is_none() {
-                "missing"
+                "missing".to_owned()
             } else {
-                "ready"
+                "ready".to_owned()
             },
             native_gl: if !nvidia || shim.is_none() {
-                "-"
+                "-".to_owned()
             } else if native_front {
-                "yes"
+                "yes".to_owned()
             } else {
-                "missing"
+                "missing".to_owned()
             },
             detail: if !nvidia {
                 "needs an NVIDIA GPU".to_owned()
@@ -215,16 +192,16 @@ fn probe(
                 )
             },
         },
-        ModeStatus {
-            mode: "venus",
+        GpuModeStatus {
+            mode: GpuMode::Venus,
             state: if !nvidia {
-                "unavailable"
+                "unavailable".to_owned()
             } else if !guest || !venus {
-                "missing"
+                "missing".to_owned()
             } else {
-                "ready"
+                "ready".to_owned()
             },
-            native_gl: "-",
+            native_gl: "-".to_owned(),
             detail: if !nvidia {
                 "needs an NVIDIA GPU".to_owned()
             } else if !guest {
@@ -243,15 +220,18 @@ fn probe(
 
     let (recommended, recommended_reason) = if nvidia {
         (
-            Some("nvidia-prolapse"),
+            Some(GpuMode::NvidiaProlapse),
             "NVIDIA renderer detected".to_owned(),
         )
     } else if !renderers.is_empty() {
-        (Some("mesa"), "AMD/Intel renderer detected".to_owned())
+        (
+            Some(GpuMode::Mesa),
+            "AMD/Intel renderer detected".to_owned(),
+        )
     } else {
         (None, "no GPU renderer found".to_owned())
     };
-    Report {
+    GpuReport {
         renderers,
         modes,
         recommended,
@@ -259,7 +239,7 @@ fn probe(
     }
 }
 
-fn renderer_summary(renderers: &[Renderer]) -> String {
+fn renderer_summary(renderers: &[GpuRenderer]) -> String {
     if renderers.is_empty() {
         return format!("no renderD node under {HOST_DRI}");
     }
@@ -350,32 +330,32 @@ mod tests {
             report
                 .modes
                 .iter()
-                .all(|mode| mode.state == "ready" || mode.mode == "mesa"),
+                .all(|mode| mode.state == "ready" || mode.mode == GpuMode::Mesa),
             "{:?}",
             report.modes
         );
-        assert_eq!(report.recommended, Some("nvidia-prolapse"));
+        assert_eq!(report.recommended, Some(GpuMode::NvidiaProlapse));
         let glibc = report
             .modes
             .iter()
-            .find(|mode| mode.mode == "glibc-shim")
+            .find(|mode| mode.mode == GpuMode::GlibcShim)
             .unwrap();
         assert_eq!(glibc.native_gl, "yes");
         let mesa = report
             .modes
             .iter()
-            .find(|mode| mode.mode == "mesa")
+            .find(|mode| mode.mode == GpuMode::Mesa)
             .unwrap();
         assert_eq!(mesa.state, "ready");
     }
 
     #[test]
     fn auto_follows_the_renderer_vendor() {
-        let nvidia = Renderer {
+        let nvidia = GpuRenderer {
             node: "renderD128".to_owned(),
             driver: Some("nvidia".to_owned()),
         };
-        let amd = Renderer {
+        let amd = GpuRenderer {
             node: "renderD128".to_owned(),
             driver: Some("amdgpu".to_owned()),
         };
@@ -436,7 +416,7 @@ mod tests {
         let glibc = report
             .modes
             .iter()
-            .find(|mode| mode.mode == "glibc-shim")
+            .find(|mode| mode.mode == GpuMode::GlibcShim)
             .unwrap();
         assert_eq!(glibc.state, "ready");
         assert_eq!(glibc.native_gl, "missing");

@@ -1,16 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Unix socket transport, connection loop and request dispatch.
 
+use bdroid_core::InstanceName;
 use bdroid_core::ensure_private_dir;
 use bdroid_proto::{
     AdbInstallParams, AdbOpParams, AdbPackageParams, AdbPullParams, AdbPushParams,
     AdbScreenshotParams, AdbShellParams, AdbUiDumpParams, CacheCleanParams, DaemonStatus,
     ErrorKind, Event, HelloParams, HelloResult, ImageDownloadOfficialParams, ImageDownloadParams,
     ImageUseParams, ImageViewParams, InstanceOpParams, InstancePlanParams, InstanceState,
-    JSONRPC_VERSION, MAX_MESSAGE_BYTES, OpCancelParams, OpCancelResult, OpStarted,
-    PROTOCOL_VERSION, PrepareInstanceParams, Request, Response, RpcError, RuntimeCatalogParams,
-    RuntimeDefaultParams, RuntimeDownloadParams, RuntimeRollbackParams, RuntimeUseParams,
-    TranslatorDownloadParams, TranslatorInstallParams, TranslatorRemoveParams,
+    JSONRPC_VERSION, LogTailParams, LogTailResult, MAX_MESSAGE_BYTES, OpCancelParams,
+    OpCancelResult, OpStarted, PROTOCOL_VERSION, PrepareInstanceParams, Request, Response,
+    RpcError, RuntimeCatalogParams, RuntimeDefaultParams, RuntimeDownloadParams,
+    RuntimeRollbackParams, RuntimeUseParams, TranslatorDownloadParams, TranslatorInstallParams,
+    TranslatorRemoveParams,
 };
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -196,6 +198,17 @@ impl Server {
                     features: FEATURES.iter().map(|f| (*f).to_owned()).collect(),
                 };
                 ok(id, status)
+            }
+            "gpu.status" => ok(id, bdroid_core::gpu::report()),
+            "logs.tail" => {
+                let params: LogTailParams = match request.params() {
+                    Ok(params) => params,
+                    Err(e) => return Response::error(id, e),
+                };
+                match self.log_tail(params) {
+                    Ok(result) => ok(id, result),
+                    Err(e) => Response::error(id, e),
+                }
             }
             "instance.list" => match self.instances() {
                 Ok(mut list) => {
@@ -560,6 +573,44 @@ impl Server {
             ),
         }
     }
+
+    fn log_tail(&self, params: LogTailParams) -> Result<LogTailResult, RpcError> {
+        const MAX_LINES: usize = 1000;
+        if params.lines == 0 || params.lines > MAX_LINES {
+            return Err(RpcError::new(
+                ErrorKind::InvalidParams,
+                format!("lines must be between 1 and {MAX_LINES}"),
+            ));
+        }
+        let (path, stream) = if params.rootd {
+            (bdroid_core::rootd_log(), "rootd")
+        } else {
+            let name = params.name.as_deref().ok_or_else(|| {
+                RpcError::new(ErrorKind::InvalidParams, "pass an instance name or rootd")
+            })?;
+            let name = InstanceName::new(name)
+                .map_err(|error| RpcError::new(ErrorKind::InvalidParams, error.to_string()))?;
+            let stream = if params.shell { "shell" } else { "session" };
+            (
+                bdroid_core::instance_log(&self.home, name.as_str(), params.shell),
+                stream,
+            )
+        };
+        let (lines, truncated) = bdroid_core::tail(&path, params.lines).map_err(|error| {
+            let kind = if error.kind() == std::io::ErrorKind::NotFound {
+                ErrorKind::NotFound
+            } else {
+                ErrorKind::Internal
+            };
+            RpcError::new(kind, format!("cannot read {}: {error}", path.display()))
+        })?;
+        Ok(LogTailResult {
+            path: path.display().to_string(),
+            stream: stream.to_owned(),
+            lines,
+            truncated,
+        })
+    }
 }
 
 /// Write an event until the peer closes. The socket is server-to-client after the
@@ -625,8 +676,8 @@ mod tests {
     use crate::Server;
     use crate::test_support::*;
     use bdroid_proto::{
-        EnsureResult, ErrorKind, HelloResult, InstanceList, InstanceLiveStatus, InstanceState,
-        MAX_MESSAGE_BYTES, PROTOCOL_VERSION, Request, Response,
+        EnsureResult, ErrorKind, GpuMode, GpuReport, HelloResult, InstanceList, InstanceLiveStatus,
+        InstanceState, LogTailResult, MAX_MESSAGE_BYTES, PROTOCOL_VERSION, Request, Response,
     };
 
     /// `hello.features` is the method list an agent discovers at runtime, so it must
@@ -690,6 +741,48 @@ mod tests {
         assert_eq!(result.protocol, PROTOCOL_VERSION);
         assert!(result.features.contains(&"instance.list".to_owned()));
         assert!(result.features.contains(&"instance.status".to_owned()));
+    }
+
+    #[test]
+    fn gpu_status_lists_every_product_mode() {
+        let (server, _dir) = server();
+        let mut seen = false;
+        hello(&server, &mut seen);
+        let response = server.handle(&Request::new(2, "gpu.status", None), &mut seen);
+        let report: GpuReport = response.into_result().unwrap();
+        assert_eq!(report.modes.len(), 4);
+        assert!(report.modes.iter().any(|mode| mode.mode == GpuMode::Mesa));
+    }
+
+    #[test]
+    fn logs_tail_reads_an_instance_stream_and_bounds_it() {
+        let (server, _dir) = server();
+        let logs = server.home.join("logs");
+        std::fs::create_dir_all(&logs).unwrap();
+        std::fs::write(logs.join("gaming-session.log"), "one\ntwo\nthree\n").unwrap();
+        let mut seen = false;
+        hello(&server, &mut seen);
+        let response = server.handle(
+            &Request::new(
+                2,
+                "logs.tail",
+                Some(serde_json::json!({"name": "gaming", "lines": 2})),
+            ),
+            &mut seen,
+        );
+        let result: LogTailResult = response.into_result().unwrap();
+        assert_eq!(result.lines, ["two", "three"]);
+        assert!(result.truncated);
+        assert_eq!(result.stream, "session");
+        let response = server.handle(
+            &Request::new(
+                3,
+                "logs.tail",
+                Some(serde_json::json!({"name": "../escape", "lines": 2})),
+            ),
+            &mut seen,
+        );
+        assert_eq!(response.error.unwrap().data.kind, ErrorKind::InvalidParams);
     }
 
     #[test]

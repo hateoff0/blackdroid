@@ -1,37 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Local log tail: instance session/shell files and the rootd service log.
 
-use bdroid_core::InstanceName;
-use std::fs::File;
-use std::io::{Read, Seek, SeekFrom};
-use std::path::{Path, PathBuf};
+use bdroid_core::{InstanceName, instance_log, rootd_log, tail};
+use std::path::PathBuf;
 use std::process::ExitCode;
-
-/// Read at most this much from the end of a log. A rotated file is 8 MiB and a live one
-/// can be larger; `--lines` must not make an agent load the whole thing.
-const TAIL_BYTES: u64 = 2 * 1024 * 1024;
 
 pub(crate) struct LogOptions {
     pub name: Option<String>,
     pub rootd: bool,
     pub shell: bool,
     pub lines: usize,
-}
-
-/// Path of an instance log under an explicit home, for callers that already resolved one.
-pub(crate) fn instance_log_at(home: &Path, name: &str, shell: bool) -> PathBuf {
-    let stream = if shell { "shell" } else { "session" };
-    home.join("logs").join(format!("{name}-{stream}.log"))
-}
-
-/// Path of the per-instance log; `shell` selects the compositor stream.
-pub(crate) fn instance_log(name: &str, shell: bool) -> PathBuf {
-    instance_log_at(&bdroid_core::home(), name, shell)
-}
-
-/// Path of the privileged service log.
-pub(crate) fn rootd_log() -> PathBuf {
-    Path::new(bdroid_core::ROOT_HOME).join("logs/rootd.log")
 }
 
 fn resolve(options: &LogOptions) -> Result<(PathBuf, &'static str), Box<dyn std::error::Error>> {
@@ -44,33 +22,10 @@ fn resolve(options: &LogOptions) -> Result<(PathBuf, &'static str), Box<dyn std:
         .ok_or_else(|| crate::invalid("pass an instance name or --rootd"))?;
     let name = InstanceName::new(name).map_err(|error| crate::invalid(error.to_string()))?;
     let stream = if options.shell { "shell" } else { "session" };
-    Ok((instance_log(name.as_str(), options.shell), stream))
-}
-
-pub(crate) fn tail(
-    path: &Path,
-    limit: usize,
-) -> Result<(Vec<String>, bool), Box<dyn std::error::Error>> {
-    let mut file = File::open(path)
-        .map_err(|error| crate::refused(format!("cannot read {}: {error}", path.display())))?;
-    let len = file.metadata()?.len();
-    let start = len.saturating_sub(TAIL_BYTES);
-    file.seek(SeekFrom::Start(start))?;
-    let mut bytes = Vec::new();
-    file.read_to_end(&mut bytes)?;
-    let text = String::from_utf8_lossy(&bytes);
-    // A read that starts mid-file may begin mid-line; drop that fragment. Then keep only
-    // the requested lines so a log full of short lines cannot allocate them all.
-    let text = if start > 0 {
-        text.split_once('\n').map_or("", |(_, rest)| rest)
-    } else {
-        text.as_ref()
-    };
-    let total = text.lines().count();
-    let truncated = start > 0 || total > limit;
-    let mut lines: Vec<String> = text.lines().rev().take(limit).map(str::to_owned).collect();
-    lines.reverse();
-    Ok((lines, truncated))
+    Ok((
+        instance_log(&bdroid_core::home(), name.as_str(), options.shell),
+        stream,
+    ))
 }
 
 pub(crate) fn logs(
@@ -87,7 +42,8 @@ pub(crate) fn logs(
             path.display()
         )));
     }
-    let (lines, truncated) = tail(&path, options.lines)?;
+    let (lines, truncated) = tail(&path, options.lines)
+        .map_err(|error| crate::refused(format!("cannot read {}: {error}", path.display())))?;
     if json {
         println!(
             "{}",
@@ -119,25 +75,7 @@ pub(crate) fn logs(
 
 #[cfg(test)]
 mod tests {
-    use super::{LogOptions, logs, tail};
-    use std::io::Write;
-
-    #[test]
-    fn tail_keeps_the_newest_lines_and_reports_omissions() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("session.log");
-        let mut file = std::fs::File::create(&path).unwrap();
-        for index in 0..10 {
-            writeln!(file, "line {index}").unwrap();
-        }
-        drop(file);
-        let (lines, truncated) = tail(&path, 3).unwrap();
-        assert_eq!(lines, ["line 7", "line 8", "line 9"]);
-        assert!(truncated);
-        let (all, truncated) = tail(&path, 10).unwrap();
-        assert_eq!(all.len(), 10);
-        assert!(!truncated);
-    }
+    use super::{LogOptions, logs};
 
     #[test]
     fn logs_refuses_a_missing_file_and_zero_lines() {

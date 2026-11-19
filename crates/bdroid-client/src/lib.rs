@@ -24,17 +24,17 @@ use bdroid_proto::{
     AdbInstallParams, AdbOpParams, AdbOutput, AdbPackageParams, AdbPullParams, AdbPullResult,
     AdbPushParams, AdbPushResult, AdbResult, AdbScreenshotParams, AdbScreenshotResult,
     AdbShellParams, AdbUiDumpParams, AdbUiDumpResult, ArmTranslator, CacheCleanParams,
-    CacheCleanResult, CacheList, DaemonStatus, EnsureResult, ErrorKind, Event, HelloParams,
-    HelloResult, ImageBindingResult, ImageDownloadOfficialParams, ImageDownloadParams,
+    CacheCleanResult, CacheList, DaemonStatus, EnsureResult, ErrorKind, Event, GpuReport,
+    HelloParams, HelloResult, ImageBindingResult, ImageDownloadOfficialParams, ImageDownloadParams,
     ImageDownloadResult, ImageUseParams, ImageView, ImageViewParams, InstanceList,
     InstanceLiveStatus, InstanceNetwork, InstanceOpParams, InstanceOpResult, InstancePlan,
-    InstancePlanParams, InstanceResetResult, InstanceStatus, MAX_MESSAGE_BYTES, OpCancelParams,
-    OpCancelResult, OpStarted, PROTOCOL_VERSION, PrepareInstanceParams, PrepareInstanceResult,
-    Request, Response, RpcError, RuntimeBindingResult, RuntimeCatalog, RuntimeCatalogParams,
-    RuntimeDefaultParams, RuntimeDefaultResult, RuntimeDownloadParams, RuntimeDownloadResult,
-    RuntimeList, RuntimeRollbackParams, RuntimeUseParams, TranslatorCacheResult,
-    TranslatorDownloadParams, TranslatorInstallParams, TranslatorList, TranslatorRemoveParams,
-    TranslatorResult,
+    InstancePlanParams, InstanceResetResult, InstanceStatus, LogTailParams, LogTailResult,
+    MAX_MESSAGE_BYTES, OpCancelParams, OpCancelResult, OpStarted, PROTOCOL_VERSION,
+    PrepareInstanceParams, PrepareInstanceResult, Request, Response, RpcError,
+    RuntimeBindingResult, RuntimeCatalog, RuntimeCatalogParams, RuntimeDefaultParams,
+    RuntimeDefaultResult, RuntimeDownloadParams, RuntimeDownloadResult, RuntimeList,
+    RuntimeRollbackParams, RuntimeUseParams, TranslatorCacheResult, TranslatorDownloadParams,
+    TranslatorInstallParams, TranslatorList, TranslatorRemoveParams, TranslatorResult,
 };
 
 #[derive(Debug)]
@@ -249,6 +249,17 @@ impl Client {
 
     pub fn list_instances(&mut self) -> Result<InstanceList, ClientError> {
         let response = self.call("instance.list", None)?;
+        response.into_result().map_err(ClientError::Rpc)
+    }
+
+    pub fn gpu_status(&mut self) -> Result<GpuReport, ClientError> {
+        let response = self.call("gpu.status", None)?;
+        response.into_result().map_err(ClientError::Rpc)
+    }
+
+    pub fn logs_tail(&mut self, params: LogTailParams) -> Result<LogTailResult, ClientError> {
+        let value = serde_json::to_value(params).map_err(ClientError::Json)?;
+        let response = self.call("logs.tail", Some(value))?;
         response.into_result().map_err(ClientError::Rpc)
     }
 

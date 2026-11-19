@@ -26,6 +26,7 @@ JSON-RPC 2.0, one object per NDJSON line. The first command is `hello`; its
 | `container.stop` |
 | `daemon.status` |
 | `events.subscribe` |
+| `gpu.status` |
 | `image.download` |
 | `image.download_official` |
 | `image.use` |
@@ -38,6 +39,7 @@ JSON-RPC 2.0, one object per NDJSON line. The first command is `hello`; its
 | `instance.reset` |
 | `instance.status` |
 | `instance.up` |
+| `logs.tail` |
 | `op.cancel` |
 | `runtime.catalog` |
 | `runtime.default.set` |
