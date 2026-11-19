@@ -48,7 +48,7 @@ single API surface (D10).
 
 | Process | User | Lifetime | Responsible for |
 |---|---|---|---|
-| `bdroidd` | user (systemd user unit, socket activation) | while session lives | API, instance state, downloads, supervision of shell/session, ADB, logs |
+| `bdroidd` | user (systemd user unit) | while session lives | API, instance state, downloads, supervision of shell/session, ADB, logs |
 | `bdroid-rootd` | root (system unit) | always | narrow privileged operations (§7) |
 | `bdroid-rootd admin …` | root, one-shot via `pkexec` | per command | image/runtime install, setup/uninstall |
 | `bdroid-shell` | user, child of bdroidd | while instance session lives | Wayland server for Waydroid, window, scale, input, keymapper, in-process egui sidebar/overlay (ADR-0004, ADR-0005) |
@@ -57,22 +57,22 @@ single API surface (D10).
 | session (patched Waydroid, python) | user, child of bdroidd | while instance lives | Waydroid session + binder services to Android |
 | `adb server` | user | per instance | dedicated `-P` port per instance |
 
-Instances live and die with the daemon (`KillMode=control-group`); adoption after daemon crash
+Instances live and die with the daemon (`KillMode=process`); adoption after daemon crash
 is deliberately v1.1+, not v1.0.
 
 ## 4. Crates and dependency rules
 
 ```
-bdroid-proto ─ types, error kinds, instance schema (serde, ts-rs); no I/O      ≤1.2k LOC
+bdroid-proto ─ types, error kinds, instance schema (serde, ts-rs); no I/O      ≤1.4k LOC
 bdroid-core  ─ pure logic: Draft/resolver, validation, migrations, catalogs,
                 compat, keymap schema, paths                                    ≤3k
-bdroid-client─ async JSON-RPC over UDS (CLI + launcher)                        ≤0.6k
-bdroidd      ─ daemon                                                           ≤6k
+bdroid-client─ sync JSON-RPC over UDS (CLI + launcher)                         ≤0.8k
+bdroidd      ─ daemon                                                           ≤6.6k
 bdroid-rootd ─ root service + admin                                             ≤5k
 bdroid-pointer ─ root-side native pointer-FIFO broker (opt-in)                    ≤1.2k
-bdroid-cli   ─ clap, wizard, formatting                                         ≤3k
+bdroid-cli   ─ clap, wizard, formatting                                         ≤5.7k
 bdroid-shell ─ smithay compositor + keymap engine + egui panels                 ≤5.5k
-xtask        ─ dev tasks (zero deps)                                           ≤1k
+xtask        ─ dev tasks (zero deps)                                           ≤1.1k
 apps/desktop ─ Vue launcher + src-tauri (2 commands: rpc, subscribe)          ≤0.3k Rust
 ```
 
@@ -92,9 +92,10 @@ responses are never dropped.
 Method namespaces: `daemon instance image runtime translator gpu keymap ui op events logs`.
 [`protocol.md`](protocol.md) is generated from the dispatch tables; parameter and result
 types live only in `bdroid-proto`.
-Current implementation: sync client, no subscriptions/events, no long-operation progress;
-`hello`, `daemon.status`, `instance.*`, `container.*`, `session.start`, `adb.*`,
-`translator.*`, `runtime.*`, `image.*` and `cache.*` are what the daemon and rootd serve
+Current implementation: sync client that waits on `op.done`; the daemon serves
+`events.subscribe`, `op.progress`/`op.done`/`op.cancel` and `logs.tail`; `hello`,
+`daemon.status`, `instance.*`, `container.*`, `session.start`, `adb.*`, `translator.*`,
+`runtime.*`, `image.*`, `gpu.status` and `cache.*` are what the daemon and rootd serve
 today, and `hello.features` is the exact method list an agent can discover at runtime.
 Runtime/image install/remove are admin one-shot (`pkexec`), not socket calls. See
 [`status.md`](status.md) and the API in [`plan/daemon.md`](plan/daemon.md).
@@ -178,8 +179,8 @@ sanitized `bugreport`.
 
 Current: command timeouts are partial; session/ADB/start/stop are bounded (start/stop 300 s,
 session 600 s, image download 2 h), writes are not uniformly fsynced. Rootd phase logs,
-per-instance init log, daemon/session log rotation at 8 MiB; events/log streaming are not
-implemented. See [`status.md`](status.md).
+per-instance init log, daemon/session log rotation at 8 MiB; `events.subscribe` and bounded
+`logs.tail` are live, `logs.subscribe` is not. See [`status.md`](status.md).
 Android guest is **not** a security boundary (privileged LXC) — stated in README and SECURITY.md.
 
 ## 9. Deliberately absent

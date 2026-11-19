@@ -96,7 +96,7 @@ stock-multi-1.6.3-mi27          stock    1.6.3    27       mesa                 
 ```
 
 Current `runtime list` shows family/version/modes, installed state, per-instance usage and
-broken entries. Default/update states are not implemented. Broken entries remain removable and
+broken entries. Update states are not implemented. Broken entries remain removable and
 never crash the reader.
 
 ### Install/progress

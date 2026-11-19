@@ -1,6 +1,6 @@
 # Documentation map
 
-Three doc classes (ADR-0013 will formalize): **decisions** (hand-written, short — change only
+Three doc classes (not yet formalized by an ADR): **decisions** (hand-written, short — change only
 via a new ADR), **reference** (generated from code, never hand-written), **guides** (hand-written,
 short, written when the feature works).
 
@@ -10,7 +10,7 @@ short, written when the feature works).
 | [`roadmap.md`](roadmap.md) | everyone — phases, dependencies, acceptance | ✅ current |
 | [`plan/`](plan/README.md) | developers — daemon/instances/runtime/images/keymaps/UX/setup/testing plans | ✅ current |
 | [`architecture.md`](architecture.md) | developers | target contract + current boundary; changes only via ADR |
-| [`adr/`](adr/) | developers — decision records 0001…0040, gaps unassigned (template: [adr/template.md](adr/template.md)) | ✅ current |
+| [`adr/`](adr/) | developers — decision records 0001…0044, gaps unassigned (template: [adr/template.md](adr/template.md)) | ✅ current |
 | [`development.md`](development.md) | developers — env setup, xtask tasks, dev daemon run | ✅ current |
 | [`protocol.md`](protocol.md) | integrators — generated RPC method reference | ✅ current (generated) |
 | [`data-formats.md`](data-formats.md) | users/integrators — generated JSON Schema for the on-disk files | ✅ current (generated) |

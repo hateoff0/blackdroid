@@ -1,6 +1,6 @@
 # Implementation status
 
-> Snapshot: 2026-11-18 · `main`. This page is the only implementation-status claim. Target
+> Snapshot: 2026-11-19 · `main`. This page is the only implementation-status claim. Target
 > contract: [`architecture.md`](architecture.md); plan: [`roadmap.md`](roadmap.md); budgets:
 > [`development.md`](development.md). Decisions: [`adr/`](adr/).
 
@@ -723,10 +723,9 @@ Fake-boundary evidence still covers runtime/image hash failures, tamper refusal,
   desktop UI. The launcher is a separate `bdroid-desktop` process (Tauri 2 + Vue 3,
   ADR-0005); the sidebar/overlay are egui panels rendered by `bdroid-shell`, not separate
   webview windows.
-- GPU status.
 - Remaining clean-host matrix cells: no Waydroid, no NVIDIA, iptables-legacy first install.
-- Events/subscriptions and logging P1.
-- Product soak runner (the harness soak is the executable spec) and logging P1.
+- `logs.subscribe` streaming.
+- Product soak runner (the harness soak is the executable spec).
 
 ## Known limits
 

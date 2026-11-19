@@ -70,11 +70,14 @@ crates/bdroidd         user daemon: state, ADB, translator download, runtime lis
 crates/bdroid-rootd    root service: allowlist, setup, lifecycle, static IP, ADB key,
                        translator, runtime/image admin, DBus policy
 crates/bdroid-cli      `bdroid` thin CLI
+crates/bdroid-shell    Smithay compositor, keymaps, egui panels
+crates/bdroid-pointer  root-side pointer-FIFO broker
+apps/desktop           Vue 3 launcher + generated API bindings (src-tauri pending)
 xtask/                 std-only dev tasks
 docs/                  contract, status, roadmap, ADRs, this guide
 ```
 
-`bdroid-shell`, `apps/desktop` and C–G/mixed GPU modes are planned; runtime/image install and
+`apps/desktop` and mixed renderer roots are planned; the shell, runtime/image install and
 per-instance bindings exist. See [`roadmap.md`](roadmap.md); the actual state is
 [`status.md`](status.md).
 

@@ -75,7 +75,7 @@ yet. `display.mode=headless` runs the same compositor without a host window, ren
 and exposes no host input; control is ADB-only (ADR-0032). `display.mode=direct` starts no
 shell and uses the inherited host display.
 
-Delete (planned):
+Delete:
 
 1. refuse running without `--force`;
 2. stop; kill supervisor; remove D-Bus policy, bridge/nft/rules, binderfs mount and links,
