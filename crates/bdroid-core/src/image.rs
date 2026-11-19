@@ -8,6 +8,7 @@ use std::path::Path;
 use crate::error::CoreError;
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ImageManifest {
     pub schema_version: u32,
     pub id: String,

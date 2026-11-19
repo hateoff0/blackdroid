@@ -10,6 +10,7 @@ use crate::error::CoreError;
 /// A runtime bundle manifest. The bundle itself is installed and owned by rootd; this module
 /// only parses and validates the on-disk description.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct RuntimeManifest {
     pub schema_version: u32,
     pub id: String,
@@ -31,6 +32,7 @@ pub struct RuntimeManifest {
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct RuntimePatchSet {
     pub name: String,
     pub patches: u32,
@@ -43,6 +45,7 @@ pub struct RuntimePatchSet {
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct RuntimeWdn {
     pub version: String,
     pub precondition_sha256: String,

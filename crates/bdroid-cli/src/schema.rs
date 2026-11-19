@@ -155,6 +155,7 @@ pub(crate) fn document() -> Value {
                 "130": "interrupt",
             },
         },
+        "data": bdroid_core::data_format_schemas(),
         "command": describe_command(&command),
     })
 }
@@ -187,6 +188,17 @@ mod tests {
         assert_eq!(kinds["E_DAEMON_UNAVAILABLE"]["exit_code"], 1);
         assert_eq!(kinds["E_INTERNAL"]["exit_code"], 1);
         assert_eq!(kinds.as_object().unwrap().len(), 12);
+    }
+
+    #[test]
+    fn schema_publishes_the_on_disk_formats() {
+        let value = document();
+        for name in ["instance.toml", "config.toml", "runtime.toml", "image.toml"] {
+            assert!(
+                value["data"][name]["schema"]["properties"].is_object(),
+                "{name} has no properties"
+            );
+        }
     }
 
     #[test]

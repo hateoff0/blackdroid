@@ -406,6 +406,7 @@ pub struct EnsureResult {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum DisplayMode {
     Shell,
@@ -415,6 +416,7 @@ pub enum DisplayMode {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum WindowScale {
     Stretch,
@@ -423,6 +425,7 @@ pub enum WindowScale {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum ArmTranslator {
     #[default]
@@ -448,6 +451,7 @@ impl ArmTranslator {
 /// mode's own GLES instead of ANGLE. Only `nvidia-prolapse` and `glibc-shim` have one; `venus`
 /// and `mesa` refuse it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub enum GpuMode {
     /// Stock Waydroid renderer on the host render node (mode M).
@@ -482,6 +486,7 @@ impl GpuMode {
 /// Per-instance values written into the guest `[waydroid]` config that the patched runtime
 /// reads: cgroup caps, a fixed display, and userdata. Absent fields leave the runtime default.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct WaydroidOptions {
     /// cgroup memory cap, MiB.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -531,6 +536,7 @@ pub struct WaydroidOptions {
 pub const INSTANCE_SCHEMA_VERSION: u32 = 3;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct InstanceConfig {
     pub schema_version: u32,
     pub instance: InstanceSection,
@@ -555,23 +561,27 @@ pub struct InstanceConfig {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct InstanceSection {
     pub name: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct DisplaySection {
     pub mode: DisplayMode,
     pub scale: WindowScale,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct RuntimeSection {
     pub python: String,
     pub waydroid: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct AdbSection {
     /// Host ADB server port while this instance is running; 0 when stopped or disabled.
     #[serde(default)]
@@ -851,6 +861,7 @@ pub struct TranslatorCacheResult {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum RuntimeFamily {
     Stock,

@@ -11,6 +11,7 @@ use crate::error::CoreError;
 pub const CONFIG_SCHEMA_VERSION: u32 = 1;
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct UserConfig {
     pub schema_version: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]

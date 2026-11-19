@@ -25,6 +25,8 @@ mod instance;
 pub mod keymap;
 mod paths;
 mod runtime;
+#[cfg(feature = "schema")]
+mod schema;
 #[cfg(test)]
 pub(crate) mod test_support;
 
@@ -65,3 +67,5 @@ pub use runtime::{
     ensure_not_last_runtime, legacy_runtime_id, list_runtime_manifests, load_runtime_manifest,
     preflight_runtime, validate_runtime_manifest,
 };
+#[cfg(feature = "schema")]
+pub use schema::data_format_schemas;
