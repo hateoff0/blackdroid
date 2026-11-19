@@ -90,7 +90,8 @@ progress arrives as `op.progress` / `op.done` notifications; admin ops raise `au
 Subscriptions: `events.*`, `logs.*` with bounded queues (drop-oldest + `daemon.lagged`);
 responses are never dropped.
 Method namespaces: `daemon instance image runtime translator gpu keymap ui op events logs`.
-This table is the only API description — docs are generated from `bdroid-proto`.
+[`protocol.md`](protocol.md) is generated from the dispatch tables; parameter and result
+types live only in `bdroid-proto`.
 Current implementation: sync client, no subscriptions/events, no long-operation progress;
 `hello`, `daemon.status`, `instance.*`, `container.*`, `session.start`, `adb.*`,
 `translator.*`, `runtime.*`, `image.*` and `cache.*` are what the daemon and rootd serve

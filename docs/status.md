@@ -55,7 +55,8 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
   the dispatcher on both peers. Admin passthrough now honors `--json`: privileged output
   streams on stderr and stdout carries one `{command, exit_code}` object, while installs
   embedded in `create` stay silent; `translator verify --json` returns
-  `{name, abilist, ok}`.
+  `{name, abilist, ok}`. `cargo xtask docs` now also generates `docs/protocol.md` from the
+  daemon and rootd dispatch tables, and CI fails when either generated reference drifts.
   Fixture evidence: fake-ADB tests cover package failure stdout/stderr, artifact digests,
   push, UI dump and the response cap; a rootd IPC test covers data-image removal; input
   tests pin quoting, key normalization and pre-connect validation; the CLI parser covers
@@ -685,7 +686,7 @@ Fake-boundary evidence still covers runtime/image hash failures, tamper refusal,
   webview windows.
 - `show-full-ui`, GPU status.
 - Remaining clean-host matrix cells: no Waydroid, no NVIDIA, iptables-legacy first install.
-- Events/subscriptions, `bugreport`, generated protocol docs.
+- Events/subscriptions and logging P1.
 - Product soak runner (the harness soak is the executable spec) and logging P1.
 
 ## Known limits

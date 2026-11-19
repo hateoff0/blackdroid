@@ -18,7 +18,8 @@ client of `bdroidd`; the desktop later is another client.
 
 All messages are one NDJSON line, max 1 MiB, first command `hello`. `hello.features` returns
 every method the peer dispatches except `hello` itself, so a client discovers the exact
-implemented surface at connect time; a test pins that list to the dispatcher.
+implemented surface at connect time; a test pins that list to the dispatcher, and
+[`../protocol.md`](../protocol.md) is generated from the same tables.
 
 `bdroidd` serves `daemon.status`, `instance.*`, `container.*`, `session.start`, `adb.*`,
 `translator.*`, `runtime.*`, `image.*` and `cache.*`.
