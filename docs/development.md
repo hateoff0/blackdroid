@@ -40,7 +40,7 @@ Current (`2026-11-19`; re-run `cargo xtask loc` before refreshing this table):
 | bdroid-client | 625 | 600 | 104% | over budget, under the 150% gate |
 | bdroidd | 5952 | 6000 | 99% | ok, near the ceiling |
 | bdroid-rootd | 4839 | 5000 | 96% | ok |
-| bdroid-cli | 5695 | 5700 | 99% | budget raised by ADR-0039 |
+| bdroid-cli | 5699 | 5700 | 99% | budget raised by ADR-0039 |
 | bdroid-shell | 6019 | 5500 | 109% | over budget, under the 150% gate |
 | bdroid-pointer | 357 | 1200 | 29% | ok |
 | xtask | 1028 | 1100 | 93% | budget raised by ADR-0040 |

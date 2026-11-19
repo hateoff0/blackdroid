@@ -298,8 +298,11 @@ setup path.
 
 ```sh
 bdroid uninstall          # removes owned units, allowlist, binaries; keeps /var/lib/bdroid
-bdroid uninstall --purge  # also removes runtimes, images and instances
+bdroid uninstall --purge  # also removes runtimes, images and instances (asks first)
 ```
+
+`--purge` asks for confirmation before stopping instances; add `--yes` for
+non-interactive runs.
 
 Plain uninstall and `--purge` are live-tested. Review the printed actions before confirming
 if the host also uses stock Waydroid.

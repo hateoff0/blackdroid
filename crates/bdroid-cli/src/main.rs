@@ -52,9 +52,9 @@ use crate::images::{
     list_images, use_image,
 };
 use crate::instance::{
-    Bindings, CreateOptions, PrepareOptions, container_op, create_instance, delete_instance,
-    ensure_instance, instance_info, list_instances, prepare_instance, reset_instance, session,
-    wait_foreground,
+    Bindings, CreateOptions, PrepareOptions, confirm_destructive, container_op, create_instance,
+    delete_instance, ensure_instance, instance_info, list_instances, prepare_instance,
+    reset_instance, session, wait_foreground,
 };
 use crate::keymap::{KeymapCommand, run as run_keymap};
 use crate::library::library;
@@ -124,6 +124,9 @@ enum CliCommand {
     Uninstall {
         #[arg(long)]
         purge: bool,
+        /// Do not ask for confirmation before --purge removes instance data.
+        #[arg(long, requires = "purge")]
+        yes: bool,
     },
     /// Daemon information.
     Daemon {
@@ -878,7 +881,10 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
                 admin_args(&["setup"], AdminOutput::from_json(cli.json))
             }
         }
-        CliCommand::Uninstall { purge } => {
+        CliCommand::Uninstall { purge, yes } => {
+            if purge {
+                confirm_destructive(cli.json, yes, "purge runtimes, images and instances")?;
+            }
             if let Ok(mut client) = bdroid_client::Client::connect(&socket)
                 && let Ok(list) = client.list_instances()
             {
@@ -1707,6 +1713,31 @@ mod tests {
             }
             _ => panic!("expected delete"),
         }
+    }
+
+    #[test]
+    fn parser_requires_purge_for_uninstall_yes() {
+        match Cli::try_parse_from(["bdroid", "uninstall", "--purge", "--yes"])
+            .unwrap()
+            .command
+        {
+            CliCommand::Uninstall { purge, yes } => {
+                assert!(purge);
+                assert!(yes);
+            }
+            _ => panic!("expected uninstall"),
+        }
+        assert!(Cli::try_parse_from(["bdroid", "uninstall", "--yes"]).is_err());
+    }
+
+    #[test]
+    fn destructive_helper_refuses_without_yes_in_json_mode() {
+        let error = crate::instance::confirm_destructive(true, false, "delete gaming")
+            .expect_err("missing --yes must be refused");
+        let failure = Failure::from_error(error.as_ref());
+        assert_eq!(failure.kind, Some(ErrorKind::Precondition));
+        assert_eq!(failure.exit_code(), 3);
+        assert!(crate::instance::confirm_destructive(true, true, "delete gaming").is_ok());
     }
 
     #[test]

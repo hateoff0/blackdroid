@@ -76,6 +76,7 @@ Remove units and allowlist; keep runtimes/images/instances by default
 | Argument | Kind | Required | Values | Default | Help |
 | --- | --- | --- | --- | --- | --- |
 | `--purge` | flag | no | — | — |  |
+| `--yes` | flag | no | — | — | Do not ask for confirmation before --purge removes instance data |
 
 ## `bdroid daemon`
 

@@ -99,9 +99,9 @@ best-effort enables the user daemon (if the user manager is not running it print
 `systemctl --user enable --now bdroidd` command). Install the host packages and the
 Waydroid/waydroid-nvidia deployment first — [`docs/install.md`](docs/install.md) walks that
 path. `bdroid doctor` checks host, rootd, daemon, images and the per-bridge rule status.
-`bdroid uninstall [--purge]` stops running instances, disables both services, removes the owned
-units/allowlist/binaries/manifest/docs/udev and preserves `/var/lib/bdroid`; `--purge` removes
-the data too. The per-bridge firewall accepts (DHCP/DNS/forward) are installed by rootd after
+`bdroid uninstall [--purge] [--yes]` stops running instances, disables both services, removes
+the owned units/allowlist/binaries/manifest/docs/udev and preserves `/var/lib/bdroid`;
+`--purge` also removes the data and asks for confirmation unless `--yes` is set. The per-bridge firewall accepts (DHCP/DNS/forward) are installed by rootd after
 the bridge appears; it uses UFW's before-chains when they are active and visible, otherwise
 direct `INPUT`/`FORWARD` with `iptables-legacy` preferred.
 

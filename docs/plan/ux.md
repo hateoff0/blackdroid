@@ -5,7 +5,7 @@
 ```
 bdroid schema                              # JSON command tree and exit codes
 bdroid doctor [--json]
-bdroid setup [--check|--dry-run] | uninstall [--purge]  # implemented (pkexec)
+bdroid setup [--check|--dry-run] | uninstall [--purge] [--yes]  # implemented (pkexec)
 bdroid create NAME [--runtime auto|ID] [--mode shell|direct|headless] [--scale stretch|fit|native] \
   [--image auto|ID [--image-vendor ID]] [--translator auto|none|libndk|libhoudini] \
   [--gpu-mode auto|mesa|nvidia-prolapse|glibc-shim|venus] [--native-gl] \
@@ -70,6 +70,8 @@ Rules:
   `--yes` is set, stops a running container only with `--force`, and refuses to infer
   consent when stdin is not a terminal or `--json` is set; `reset --data` additionally
   needs a stopped instance and `--yes`, and keeps the instance and its bindings;
+  `uninstall --purge` confirms before stopping instances and needs `--yes` in `--json` or
+  non-interactive use;
 - `--runtime auto` is the default; explicit IDs are shown in errors;
 - `--translator auto` resolves once at create from the CPU (`libhoudini` on Intel x86_64,
   `libndk` otherwise, `none` on ARM) and the instance file stores the concrete value;

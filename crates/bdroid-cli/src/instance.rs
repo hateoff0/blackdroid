@@ -135,6 +135,27 @@ fn confirm(prompt: &str) -> Result<bool, Box<dyn std::error::Error>> {
     ))
 }
 
+/// Gate a destructive action before any daemon or privileged call. `--yes` is the only
+/// consent an agent can give; a terminal gets a prompt and a non-terminal gets a refusal.
+pub(crate) fn confirm_destructive(
+    json: bool,
+    yes: bool,
+    action: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    if yes {
+        return Ok(());
+    }
+    if json {
+        return Err(crate::refused(format!(
+            "{action} needs --yes in --json mode"
+        )));
+    }
+    if !confirm(&format!("{action}?"))? {
+        return Err(crate::cancelled("cancelled before any change"));
+    }
+    Ok(())
+}
+
 fn print_plan(plan: &InstancePlan, dry_run: bool) {
     println!("runtime:    {}", plan.runtime_id.as_deref().unwrap_or("-"));
     println!("            {}", plan.runtime_note);
@@ -232,12 +253,7 @@ pub(crate) fn create_instance(
             plan.downloads.len()
         )));
     }
-    if (needs_download || needs_root) && !options.yes {
-        if json {
-            return Err(crate::refused(
-                "missing artifacts need --yes in --json mode",
-            ));
-        }
+    if needs_download || needs_root {
         let what = if needs_download && needs_root {
             "download the missing artifacts and run the privileged install"
         } else if needs_download {
@@ -245,9 +261,7 @@ pub(crate) fn create_instance(
         } else {
             "run the privileged install for cached artifacts"
         };
-        if !confirm(&format!("{what} for {}?", options.name))? {
-            return Err(crate::cancelled("cancelled before any change"));
-        }
+        confirm_destructive(json, options.yes, &format!("{what} for {}", options.name))?;
     }
     for item in &plan.downloads {
         match item.kind.as_str() {
@@ -335,15 +349,7 @@ pub(crate) fn delete_instance(
     yes: bool,
     json: bool,
 ) -> Result<ExitCode, Box<dyn std::error::Error>> {
-    if !yes {
-        // Deletion removes the container, bindings and user data; never infer consent.
-        if json {
-            return Err(crate::refused("delete needs --yes in --json mode"));
-        }
-        if !confirm(&format!("delete {name} and its user data?"))? {
-            return Err(crate::cancelled("cancelled before any change"));
-        }
-    }
+    confirm_destructive(json, yes, &format!("delete {name} and its user data"))?;
     let mut client = Client::connect(socket)?;
     let result = client.delete_instance(name, force)?;
     emit(json, &result, || println!("deleted {}", result.id))?;
@@ -356,15 +362,7 @@ pub(crate) fn reset_instance(
     yes: bool,
     json: bool,
 ) -> Result<ExitCode, Box<dyn std::error::Error>> {
-    if !yes {
-        // A destructive call must never proceed on an agent's assumption of a default.
-        if json {
-            return Err(crate::refused("reset --data needs --yes in --json mode"));
-        }
-        if !confirm(&format!("erase Android user data for {name}?"))? {
-            return Err(crate::cancelled("cancelled before any change"));
-        }
-    }
+    confirm_destructive(json, yes, &format!("erase Android user data for {name}"))?;
     let mut client = Client::connect(socket)?;
     let result = client.reset_instance(name)?;
     emit(json, &result, || println!("{} user data erased", result.id))?;
