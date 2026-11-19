@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use crate::admin::admin_operation;
+use crate::admin::{AdminOutput, admin_operation};
 use crate::emit;
 
 pub(crate) fn print_binding(result: &bdroid_proto::RuntimeBindingResult) {
@@ -297,7 +297,10 @@ pub(crate) fn download_runtime(
 }
 
 /// A cached id becomes the verified cache directory; an existing path is installed as-is.
-pub(crate) fn install_runtime(target: &str) -> Result<ExitCode, Box<dyn std::error::Error>> {
+pub(crate) fn install_runtime(
+    target: &str,
+    json: bool,
+) -> Result<ExitCode, Box<dyn std::error::Error>> {
     let path = PathBuf::from(target);
     let bundle = if path.is_dir() {
         path
@@ -319,7 +322,11 @@ pub(crate) fn install_runtime(target: &str) -> Result<ExitCode, Box<dyn std::err
         }
         cached
     };
-    admin_operation("runtime.install", &bundle.display().to_string())
+    admin_operation(
+        "runtime.install",
+        &bundle.display().to_string(),
+        AdminOutput::from_json(json),
+    )
 }
 
 #[cfg(test)]

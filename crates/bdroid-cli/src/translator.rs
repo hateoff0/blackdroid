@@ -103,9 +103,15 @@ pub(crate) fn translator_use(
     Ok(ExitCode::SUCCESS)
 }
 
+fn supports_arm(abilist: &str) -> bool {
+    abilist.split(',').any(|abi| abi == "arm64-v8a")
+        && abilist.split(',').any(|abi| abi == "armeabi-v7a")
+}
+
 pub(crate) fn translator_verify(
     socket: &Path,
     name: &str,
+    json: bool,
 ) -> Result<ExitCode, Box<dyn std::error::Error>> {
     let mut client = Client::connect(socket)?;
     let result = client.adb_shell(
@@ -113,9 +119,19 @@ pub(crate) fn translator_verify(
         vec!["getprop".to_owned(), "ro.product.cpu.abilist".to_owned()],
     )?;
     let abilist = result.output.trim();
-    let ok = abilist.split(',').any(|abi| abi == "arm64-v8a")
-        && abilist.split(',').any(|abi| abi == "armeabi-v7a");
-    println!("{name} abilist: {abilist}");
+    let ok = supports_arm(abilist);
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&serde_json::json!({
+                "name": name,
+                "abilist": abilist,
+                "ok": ok,
+            }))?
+        );
+    } else {
+        println!("{name} abilist: {abilist}");
+    }
     Ok(if ok {
         ExitCode::SUCCESS
     } else {
@@ -132,4 +148,16 @@ pub(crate) fn translator_remove(
     let result = client.translator_remove(name)?;
     emit(json, &result, || print_translator(&result))?;
     Ok(ExitCode::SUCCESS)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::supports_arm;
+
+    #[test]
+    fn arm_support_requires_both_guest_abis() {
+        assert!(supports_arm("x86_64,arm64-v8a,armeabi-v7a"));
+        assert!(!supports_arm("x86_64,arm64-v8a"));
+        assert!(!supports_arm("x86_64,armeabi-v7a"));
+    }
 }

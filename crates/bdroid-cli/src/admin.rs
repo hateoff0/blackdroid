@@ -1,17 +1,43 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Privileged rootd admin passthrough.
 
+use std::os::fd::AsFd;
 use std::path::Path;
-use std::process::{Command as ProcessCommand, ExitCode};
+use std::process::{Command as ProcessCommand, ExitCode, Stdio};
+
+/// How a privileged operation reports its own progress.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AdminOutput {
+    /// Stream child output on stdout and stderr; the human default.
+    Human,
+    /// Send child output to stderr and print one `{command, exit_code}` object.
+    Json,
+    /// Send child output to stderr and print nothing; the caller owns stdout.
+    Silent,
+}
+
+impl AdminOutput {
+    pub(crate) fn from_json(json: bool) -> Self {
+        if json { Self::Json } else { Self::Human }
+    }
+}
+
+fn result_object(args: &[&str], code: i32) -> serde_json::Value {
+    serde_json::json!({ "command": args, "exit_code": code })
+}
 
 pub(crate) fn admin_operation(
     command: &str,
     argument: &str,
+    output: AdminOutput,
 ) -> Result<ExitCode, Box<dyn std::error::Error>> {
-    admin_args(&[command, argument])
+    admin_args(&[command, argument], output)
 }
 
-pub(crate) fn admin_args(args: &[&str]) -> Result<ExitCode, Box<dyn std::error::Error>> {
+pub(crate) fn admin_args(
+    args: &[&str],
+    output: AdminOutput,
+) -> Result<ExitCode, Box<dyn std::error::Error>> {
     let installed = Path::new("/usr/bin/bdroid-rootd");
     let sibling = std::env::current_exe()
         .ok()
@@ -46,10 +72,32 @@ pub(crate) fn admin_args(args: &[&str]) -> Result<ExitCode, Box<dyn std::error::
     if let Ok(cli) = std::env::current_exe() {
         command.arg("--cli").arg(cli);
     }
+    if output != AdminOutput::Human {
+        command.stdout(Stdio::from(std::io::stderr().as_fd().try_clone_to_owned()?));
+    }
     let status = command.status()?;
+    if output == AdminOutput::Json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&result_object(args, status.code().unwrap_or(1)))?
+        );
+    }
     Ok(if status.success() {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::result_object;
+
+    #[test]
+    fn json_result_names_the_command_and_its_exit_code() {
+        let value = result_object(&["runtime.remove", "nvidia"], 3);
+        assert_eq!(value["command"][0], "runtime.remove");
+        assert_eq!(value["command"][1], "nvidia");
+        assert_eq!(value["exit_code"], 3);
+    }
 }

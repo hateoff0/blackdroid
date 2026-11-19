@@ -12,7 +12,7 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
-use crate::admin::admin_operation;
+use crate::admin::{AdminOutput, admin_operation};
 use crate::emit;
 use crate::images::{ImageDownloadOptions, cache_image};
 
@@ -292,6 +292,7 @@ pub(crate) fn create_instance(
                 "runtime.install"
             },
             &path.display().to_string(),
+            AdminOutput::Silent,
         )?;
         if code != ExitCode::SUCCESS {
             return Ok(code);

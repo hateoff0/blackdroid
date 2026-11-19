@@ -41,7 +41,7 @@ use std::process::ExitCode;
 use crate::adb::{
     adb_connect, adb_op, adb_package, adb_pull, adb_push, adb_screenshot, adb_shell, adb_ui_dump,
 };
-use crate::admin::{admin_args, admin_operation};
+use crate::admin::{AdminOutput, admin_args, admin_operation};
 use crate::bugreport::bugreport;
 use crate::cache::{clean_cache, list_cache};
 use crate::config::{ConfigCommand, run as run_config};
@@ -870,9 +870,9 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
             if check {
                 preflight(cli.json)
             } else if dry_run {
-                admin_args(&["setup", "--dry-run"])
+                admin_args(&["setup", "--dry-run"], AdminOutput::from_json(cli.json))
             } else {
-                admin_args(&["setup"])
+                admin_args(&["setup"], AdminOutput::from_json(cli.json))
             }
         }
         CliCommand::Uninstall { purge } => {
@@ -886,9 +886,9 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
                 }
             }
             if purge {
-                admin_args(&["uninstall", "--purge"])
+                admin_args(&["uninstall", "--purge"], AdminOutput::from_json(cli.json))
             } else {
-                admin_args(&["uninstall"])
+                admin_args(&["uninstall"], AdminOutput::from_json(cli.json))
             }
         }
         CliCommand::Daemon {
@@ -1102,7 +1102,7 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
         } => translator_remove(&socket, &name, cli.json),
         CliCommand::Translator {
             command: TranslatorCommand::Verify { name },
-        } => translator_verify(&socket, &name),
+        } => translator_verify(&socket, &name, cli.json),
         CliCommand::Runtime {
             command:
                 RuntimeCommand::List {
@@ -1126,13 +1126,13 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
         } => download_runtime(&socket, &id, base_url, cli.json),
         CliCommand::Runtime {
             command: RuntimeCommand::Install { target },
-        } => install_runtime(&target),
+        } => install_runtime(&target, cli.json),
         CliCommand::Runtime {
             command: RuntimeCommand::Remove { id },
         } => {
             let config = bdroid_core::load_user_config(&bdroid_core::config_path())?;
             ensure_not_default(&id, &config)?;
-            admin_operation("runtime.remove", &id)
+            admin_operation("runtime.remove", &id, AdminOutput::from_json(cli.json))
         }
         CliCommand::Runtime {
             command: RuntimeCommand::Use { name, runtime },
@@ -1219,7 +1219,7 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
         ),
         CliCommand::Image {
             command: ImageCommand::Remove { id },
-        } => admin_operation("image.remove", &id),
+        } => admin_operation("image.remove", &id, AdminOutput::from_json(cli.json)),
         CliCommand::Image {
             command:
                 ImageCommand::Use {

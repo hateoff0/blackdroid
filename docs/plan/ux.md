@@ -79,7 +79,9 @@ Rules:
 - `ls --wide` and `info NAME` show runtime, image, translator, GPU and ADB bindings;
 - `cache list` is local-only; `download` never installs and `install` never downloads by id;
 - admin actions print the exact `pkexec` command and never prompt for a password inside a
-  daemon.
+  daemon; in `--json` mode they stream privileged output to stderr and print one
+  `{command, exit_code}` object on stdout, while installs embedded in `create` print
+  nothing so the command still emits exactly one object.
 
 ### Runtime list
 

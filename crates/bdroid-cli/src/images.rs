@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use crate::admin::admin_operation;
+use crate::admin::{AdminOutput, admin_operation};
 use crate::emit;
 
 pub(crate) struct ImageDownloadOptions {
@@ -157,7 +157,11 @@ pub(crate) fn install_image(
         }
         PathBuf::from(result.bundle)
     };
-    admin_operation("image.install", &bundle.display().to_string())
+    admin_operation(
+        "image.install",
+        &bundle.display().to_string(),
+        AdminOutput::from_json(json),
+    )
 }
 
 pub(crate) struct ImageListOptions {
