@@ -687,6 +687,26 @@ pub struct AdbPullResult {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AdbPushParams {
+    pub name: String,
+    /// Host path; read by the daemon, not streamed through JSON.
+    pub local: String,
+    /// Guest path.
+    pub remote: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AdbPushResult {
+    pub id: String,
+    pub local: String,
+    pub remote: String,
+    #[serde(default)]
+    pub bytes: u64,
+    #[serde(default)]
+    pub sha256: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AdbScreenshotParams {
     pub name: String,
     /// Host PNG path; the daemon writes it and returns only its size.

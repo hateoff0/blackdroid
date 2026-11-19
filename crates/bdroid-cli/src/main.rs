@@ -34,7 +34,7 @@ use clap::{Parser, Subcommand, ValueEnum};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use crate::adb::{adb_connect, adb_op, adb_package, adb_pull, adb_screenshot, adb_shell};
+use crate::adb::{adb_connect, adb_op, adb_package, adb_pull, adb_push, adb_screenshot, adb_shell};
 use crate::admin::{admin_args, admin_operation};
 use crate::cache::{clean_cache, list_cache};
 use crate::config::{ConfigCommand, run as run_config};
@@ -416,6 +416,12 @@ enum AdbCommand {
         name: String,
         remote: String,
         local: PathBuf,
+    },
+    /// Copy an absolute host file to the guest.
+    Push {
+        name: String,
+        local: PathBuf,
+        remote: String,
     },
     /// Capture the guest framebuffer to a host PNG.
     Screenshot {
@@ -934,6 +940,14 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
                     local,
                 },
         } => adb_pull(&socket, &name, &remote, &local, cli.json),
+        CliCommand::Adb {
+            command:
+                AdbCommand::Push {
+                    name,
+                    local,
+                    remote,
+                },
+        } => adb_push(&socket, &name, &local, &remote, cli.json),
         CliCommand::Adb {
             command: AdbCommand::Screenshot { name, out },
         } => adb_screenshot(&socket, &name, out.as_deref(), cli.json),

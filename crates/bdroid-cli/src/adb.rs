@@ -150,6 +150,25 @@ pub(crate) fn adb_pull(
     Ok(ExitCode::SUCCESS)
 }
 
+pub(crate) fn adb_push(
+    socket: &Path,
+    name: &str,
+    local: &Path,
+    remote: &str,
+    json: bool,
+) -> Result<ExitCode, Box<dyn std::error::Error>> {
+    let local = absolute(local)?;
+    let mut client = Client::connect(socket)?;
+    let result = client.adb_push(name, path_text(&local)?, remote)?;
+    emit(json, &result, || {
+        println!(
+            "{} -> {} ({} bytes, sha256 {})",
+            result.local, result.remote, result.bytes, result.sha256
+        )
+    })?;
+    Ok(ExitCode::SUCCESS)
+}
+
 pub(crate) fn adb_screenshot(
     socket: &Path,
     name: &str,

@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex};
 
 pub const FEATURES: &[&str] = &[
     "adb.pull",
+    "adb.push",
     "adb.screenshot",
     "cache.clean",
     "cache.list",

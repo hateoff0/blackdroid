@@ -3,8 +3,8 @@
 
 use bdroid_core::load_instance;
 use bdroid_proto::{
-    AdbOutput, AdbPullParams, AdbPullResult, AdbResult, AdbScreenshotParams, AdbScreenshotResult,
-    ErrorKind, RpcError,
+    AdbOutput, AdbPullParams, AdbPullResult, AdbPushParams, AdbPushResult, AdbResult,
+    AdbScreenshotParams, AdbScreenshotResult, ErrorKind, RpcError,
 };
 use sha2::{Digest, Sha256};
 use std::fs;
@@ -489,6 +489,33 @@ impl Server {
         })
     }
 
+    pub(crate) fn adb_push(&self, params: AdbPushParams) -> Result<AdbPushResult, RpcError> {
+        if !Path::new(&params.local).is_absolute() {
+            return Err(RpcError::new(
+                ErrorKind::InvalidParams,
+                "adb push needs an absolute host path",
+            )
+            .with_hint("the daemon's working directory is not the caller's"));
+        }
+        let port = self.adb_port(&params.name)?;
+        let ip = self.guest_ip(&params.name)?;
+        let serial = format!("{ip}:5555");
+        let (bytes, sha256) = file_sha256(Path::new(&params.local))?;
+        self.adb_output(
+            port,
+            &["push", &params.local, &params.remote],
+            Some(&serial),
+            600,
+        )?;
+        Ok(AdbPushResult {
+            id: params.name,
+            local: params.local,
+            remote: params.remote,
+            bytes,
+            sha256,
+        })
+    }
+
     /// Capture the framebuffer as PNG on the host; binary never goes through JSON.
     pub(crate) fn adb_screenshot(
         &self,
@@ -526,7 +553,9 @@ impl Server {
 mod tests {
     use crate::Server;
     use crate::test_support::*;
-    use bdroid_proto::{AdbOutput, AdbPullResult, AdbResult, AdbScreenshotResult, Request};
+    use bdroid_proto::{
+        AdbOutput, AdbPullResult, AdbPushResult, AdbResult, AdbScreenshotResult, Request,
+    };
 
     #[test]
     fn adb_connect_install_uninstall_and_shell_use_the_instance_port() {
@@ -623,6 +652,27 @@ mod tests {
         assert!(!shell.timed_out);
         assert!(!shell.truncated);
 
+        let pushed = dir.path().join("pushed.bin");
+        std::fs::write(&pushed, b"push me").unwrap();
+        let push = server.handle(
+            &Request::new(
+                9,
+                "adb.push",
+                Some(serde_json::json!({
+                    "name": "gaming",
+                    "local": pushed.to_str().unwrap(),
+                    "remote": "/sdcard/in.bin",
+                })),
+            ),
+            &mut seen,
+        );
+        let push: AdbPushResult = push.into_result().unwrap();
+        assert_eq!(push.bytes, 7);
+        assert_eq!(
+            push.sha256,
+            "8d30526ca0296470305267ca7aa4a79ecc289668e9364ae8e11583a4b5ceb18a"
+        );
+
         let failed = server.handle(
             &Request::new(
                 8,
@@ -690,6 +740,7 @@ mod tests {
         assert!(text.contains("-P 5555 shell getprop sys.boot_completed"));
         assert!(text.contains("-P 5555 exec-out screencap -p"));
         assert!(text.contains("-P 5555 pull /sdcard/out.bin"));
+        assert!(text.contains(&format!("-P 5555 push {} /sdcard/in.bin", pushed.display())));
     }
 
     #[test]

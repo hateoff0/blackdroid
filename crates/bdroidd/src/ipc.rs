@@ -3,13 +3,13 @@
 
 use bdroid_core::ensure_private_dir;
 use bdroid_proto::{
-    AdbInstallParams, AdbOpParams, AdbPackageParams, AdbPullParams, AdbScreenshotParams,
-    AdbShellParams, CacheCleanParams, DaemonStatus, ErrorKind, HelloParams, HelloResult,
-    ImageCatalogParams, ImageDownloadOfficialParams, ImageDownloadParams, ImageUseParams,
-    InstanceOpParams, InstancePlanParams, InstanceState, JSONRPC_VERSION, MAX_MESSAGE_BYTES,
-    PROTOCOL_VERSION, PrepareInstanceParams, Request, Response, RpcError, RuntimeCatalogParams,
-    RuntimeDefaultParams, RuntimeDownloadParams, RuntimeRollbackParams, RuntimeUseParams,
-    TranslatorDownloadParams, TranslatorInstallParams, TranslatorRemoveParams,
+    AdbInstallParams, AdbOpParams, AdbPackageParams, AdbPullParams, AdbPushParams,
+    AdbScreenshotParams, AdbShellParams, CacheCleanParams, DaemonStatus, ErrorKind, HelloParams,
+    HelloResult, ImageCatalogParams, ImageDownloadOfficialParams, ImageDownloadParams,
+    ImageUseParams, InstanceOpParams, InstancePlanParams, InstanceState, JSONRPC_VERSION,
+    MAX_MESSAGE_BYTES, PROTOCOL_VERSION, PrepareInstanceParams, Request, Response, RpcError,
+    RuntimeCatalogParams, RuntimeDefaultParams, RuntimeDownloadParams, RuntimeRollbackParams,
+    RuntimeUseParams, TranslatorDownloadParams, TranslatorInstallParams, TranslatorRemoveParams,
 };
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
@@ -397,6 +397,16 @@ impl Server {
                     Err(e) => return Response::error(id, e),
                 };
                 match self.adb_pull(params) {
+                    Ok(result) => ok(id, result),
+                    Err(e) => Response::error(id, e),
+                }
+            }
+            "adb.push" => {
+                let params: AdbPushParams = match request.params() {
+                    Ok(params) => params,
+                    Err(e) => return Response::error(id, e),
+                };
+                match self.adb_push(params) {
                     Ok(result) => ok(id, result),
                     Err(e) => Response::error(id, e),
                 }

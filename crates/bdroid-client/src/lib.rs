@@ -22,11 +22,11 @@ use serde::de::DeserializeOwned;
 
 use bdroid_proto::{
     AdbInstallParams, AdbOpParams, AdbOutput, AdbPackageParams, AdbPullParams, AdbPullResult,
-    AdbResult, AdbScreenshotParams, AdbScreenshotResult, AdbShellParams, ArmTranslator,
-    CacheCleanParams, CacheCleanResult, CacheList, DaemonStatus, EnsureResult, ErrorKind,
-    HelloParams, HelloResult, ImageBindingResult, ImageCatalog, ImageCatalogParams,
-    ImageDownloadOfficialParams, ImageDownloadParams, ImageDownloadResult, ImageList,
-    ImageUseParams, InstanceList, InstanceLiveStatus, InstanceNetwork, InstanceOpParams,
+    AdbPushParams, AdbPushResult, AdbResult, AdbScreenshotParams, AdbScreenshotResult,
+    AdbShellParams, ArmTranslator, CacheCleanParams, CacheCleanResult, CacheList, DaemonStatus,
+    EnsureResult, ErrorKind, HelloParams, HelloResult, ImageBindingResult, ImageCatalog,
+    ImageCatalogParams, ImageDownloadOfficialParams, ImageDownloadParams, ImageDownloadResult,
+    ImageList, ImageUseParams, InstanceList, InstanceLiveStatus, InstanceNetwork, InstanceOpParams,
     InstanceOpResult, InstancePlan, InstancePlanParams, InstanceStatus, MAX_MESSAGE_BYTES,
     PROTOCOL_VERSION, PrepareInstanceParams, PrepareInstanceResult, Request, Response, RpcError,
     RuntimeBindingResult, RuntimeCatalog, RuntimeCatalogParams, RuntimeDefaultParams,
@@ -453,6 +453,22 @@ impl Client {
                 name: name.to_owned(),
                 remote: remote.to_owned(),
                 local: local.to_owned(),
+            },
+        )
+    }
+
+    pub fn adb_push(
+        &mut self,
+        name: &str,
+        local: &str,
+        remote: &str,
+    ) -> Result<AdbPushResult, ClientError> {
+        self.adb_call(
+            "adb.push",
+            AdbPushParams {
+                name: name.to_owned(),
+                local: local.to_owned(),
+                remote: remote.to_owned(),
             },
         )
     }
