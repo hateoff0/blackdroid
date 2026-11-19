@@ -478,7 +478,7 @@ pub(crate) fn wait_foreground(
         }
         if Instant::now() >= deadline {
             return Err(format!(
-                "{name} did not foreground {package} within {timeout}s;                  the value comes from the shell monitor"
+                "{name} did not foreground {package} within {timeout}s; the value comes from the shell monitor"
             )
             .into());
         }
