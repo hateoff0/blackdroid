@@ -168,7 +168,7 @@ images = "/var/lib/bdroid/images"
 - **Multi-instance** (S1): a parameterized Waydroid patch-set runs several containers side by side — separate `/data`, network, binder nodes. NVIDIA vendor rendering is live; the product lifecycle, runtime install and per-instance bindings exist. Mixed renderer roots remain open.
 - **Runtime bundles** (D1): the exact Waydroid tag + patches, hash-verified, installed under a private prefix; switch and roll back versions. **Implemented; live-tested with the carried bundle.**
 - **Image catalog** (D3): official A13 system/vendor channels, resumable downloads, sha256 verification. **Implemented; older-build selection is open.**
-- **ARM translators** (D7/WS pins): per-instance Houdini/NDK, default off, downloaded on request or local bundle, applied by rootd, `abilist` verified through ADB. **libndk live; libhoudini pending.**
+- **ARM translators** (D7/WS pins): per-instance Houdini/NDK, default off, downloaded on request or local bundle, applied by rootd, `abilist` verified through ADB. **libndk and libhoudini live.**
 - **GPU modes** (D18): `mesa` on AMD/Intel; NVIDIA via a wrapped upstream setup — `nvidia-prolapse`, `glibc-shim` and `venus` are live, each with its own GLES where it has one (`--native-gl`); `--gpu-mode auto` resolves from the host renderer. C/D (source NVK) stay harness-only. **`bdroid gpu` reports the assets each renderer needs.**
 - **Window & keymaps** (D4/D6): compositor-drawn window, `stretch`/`fit`/`native` scaling, F11, keymap profiles — **shell v0 and keymaps live; Tauri launcher and egui in-shell panels planned (ADR-0005).**
 
@@ -176,7 +176,7 @@ images = "/var/lib/bdroid/images"
 
 1. Runtime + patch manager and container lifecycle. **Done; runtime install/use/rollback live.**
 2. Per-instance ADB. **Done; live hardware passed.**
-3. ARM translators. **libndk live; libhoudini pending.**
+3. ARM translators. **libndk and libhoudini live.**
 4. Image catalog and setup; then the desktop UI. **Images/setup live; the shell is live; the desktop UI is next; clean-host bootstrap open.**
 
 The shell and desktop do not block ADB or translator work. Mixed renderer roots on one farm
