@@ -34,15 +34,17 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
   `exit_code`, `stderr`, `ip`, `serial`, `--exit-code`), user-data integrity metadata
   (`bytes` + `sha256` on pull/screenshot/push), `adb push`, `adb ui-dump --out`, typed
   ADB identity and `display_mode`/`foreground` in `status`/`info`, `bdroid wait
-  --foreground`, `bdroid reset --data`, and `bdroid schema` (the command tree, flags,
+  --foreground`, `bdroid reset --data`, `bdroid input tap|swipe|text|key` (validated,
+  shell-quoted wrappers over `adb.shell`), and `bdroid schema` (the command tree, flags,
   defaults, possible values, aliases and exit-code contract as JSON, with no daemon
   call). Reset refuses a non-stopped instance at both the daemon and rootd layers,
   removes `data.img` and the user session data dir, and keeps the instance file,
   overlay and shared images. Fixture evidence: fake-ADB tests
   cover package failure stdout/stderr, artifact digests, push, UI dump and the response
-  cap; a rootd IPC test covers data-image removal; the CLI parser covers the reset scope
-  and a schema test pins reset's required `--data`, nested `adb push`/`ui-dump` and
-  create's value enum. The CLI LOC budget was raised by ADR-0037 after the surface
+  cap; a rootd IPC test covers data-image removal; input tests pin quoting, key
+  normalization and pre-connect validation; the CLI parser covers the reset and input
+  scopes, and a schema test pins reset's required `--data`, nested `adb push`/`ui-dump`
+  and create's value enum. The CLI LOC budget was raised by ADR-0037 after the surface
   reached 4793 lines.
 
 ### 2026-11-18

@@ -17,6 +17,8 @@ bdroid ls [--wide] [--json]                 # platform default: id, state, mode,
 bdroid info NAME                            # every binding plus live state/boot/ADB port
 bdroid delete NAME [--force]                # implemented
 bdroid reset NAME --data [--yes]            # stopped instance; erases Android user data
+bdroid input tap NAME X Y | swipe NAME X1 Y1 X2 Y2 [--duration MS] |
+             text NAME TEXT | key NAME KEYCODE|NUMBER
 bdroid adb start|stop|connect|install|uninstall|shell NAME …
 bdroid adb pull NAME REMOTE LOCAL           # guest file to an absolute host path
 bdroid adb screenshot NAME [--out FILE]     # guest framebuffer to a host PNG
@@ -52,6 +54,9 @@ Rules:
 - errors are `message` + `hint` + stable kind; no traceback in normal output;
 - `bdroid schema` prints the command tree, flags, defaults, possible values, aliases and
   the exit-code contract as one JSON object, without contacting the daemon;
+- `bdroid input` quotes text for the guest shell, rejects control characters and shell
+  syntax in key codes, and bounds swipe duration to 1–60000 ms; a failed guest input
+  returns a non-zero CLI status, while `--json` still reports the full `AdbOutput`;
 - destructive commands require explicit name and `--force` only where documented;
   `reset --data` additionally needs a stopped instance and `--yes` when stdin is not a
   terminal or `--json` is set; it keeps the instance and its bindings;

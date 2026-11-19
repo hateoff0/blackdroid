@@ -20,6 +20,7 @@ mod config;
 mod doctor;
 mod gpu;
 mod images;
+mod input;
 mod instance;
 mod keymap;
 mod library;
@@ -291,6 +292,11 @@ enum CliCommand {
         foreground: String,
         #[arg(long, default_value_t = 60, value_name = "SECS")]
         timeout: u64,
+    },
+    /// Send tap, swipe, text or key input to the guest.
+    Input {
+        #[command(subcommand)]
+        command: input::InputAction,
     },
     /// Stop the instance container.
     Stop { name: String },
@@ -943,6 +949,7 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
             foreground,
             timeout,
         } => wait_foreground(&socket, &name, &foreground, timeout, cli.json),
+        CliCommand::Input { command } => input::run(&socket, command, cli.json),
         CliCommand::Stop { name } => container_op(&socket, &name, false, cli.json),
         CliCommand::Session { name } => session(&socket, &name, cli.json),
         CliCommand::Adb {
@@ -1480,6 +1487,42 @@ mod tests {
                     .command,
                 CliCommand::Up { .. }
             ));
+        }
+    }
+
+    #[test]
+    fn parser_accepts_input_actions_and_hyphen_text() {
+        match Cli::try_parse_from(["bdroid", "input", "text", "gaming", "--hello world"])
+            .unwrap()
+            .command
+        {
+            CliCommand::Input {
+                command: crate::input::InputAction::Text { name, text },
+            } => {
+                assert_eq!(name, "gaming");
+                assert_eq!(text, "--hello world");
+            }
+            _ => panic!("expected input text"),
+        }
+        match Cli::try_parse_from([
+            "bdroid",
+            "input",
+            "swipe",
+            "gaming",
+            "1",
+            "2",
+            "3",
+            "4",
+            "--duration",
+            "500",
+        ])
+        .unwrap()
+        .command
+        {
+            CliCommand::Input {
+                command: crate::input::InputAction::Swipe { duration, .. },
+            } => assert_eq!(duration, 500),
+            _ => panic!("expected input swipe"),
         }
     }
 
