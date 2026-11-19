@@ -41,7 +41,9 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
   rootd layers, removes `data.img` and the user session data dir, and keeps the instance
   file, overlay and shared images. Local failures now carry the same kinds: argument
   validation returns 2 (`E_INVALID_PARAMS`), a refused precondition or a missing `--yes`
-  returns 3 (`E_PRECONDITION`), and a declined prompt returns 130 (`E_CANCELLED`).
+  returns 3 (`E_PRECONDITION`), and a declined prompt returns 130 (`E_CANCELLED`). An
+  unreachable daemon socket returns `E_DAEMON_UNAVAILABLE` with a doctor/start hint, and
+  unexpected local failures return `E_INTERNAL`, so no CLI failure carries a null kind.
   Fixture evidence: fake-ADB tests cover package failure stdout/stderr, artifact digests,
   push, UI dump and the response cap; a rootd IPC test covers data-image removal; input
   tests pin quoting, key normalization and pre-connect validation; the CLI parser covers

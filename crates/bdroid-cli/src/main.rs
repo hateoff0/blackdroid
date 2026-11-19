@@ -700,19 +700,18 @@ impl Failure {
         if let Some(failure) = error.downcast_ref::<Failure>() {
             return failure.clone();
         }
-        if let Some(bdroid_client::ClientError::Rpc(rpc)) =
-            error.downcast_ref::<bdroid_client::ClientError>()
-        {
-            return Self {
+        match error.downcast_ref::<bdroid_client::ClientError>() {
+            Some(bdroid_client::ClientError::Rpc(rpc)) => Self {
                 message: rpc.message.clone(),
                 hint: rpc.hint.clone(),
                 kind: Some(rpc.data.kind),
-            };
-        }
-        Self {
-            message: error.to_string(),
-            hint: None,
-            kind: None,
+            },
+            Some(bdroid_client::ClientError::Io(io)) => Self {
+                message: format!("bdroid daemon is not reachable: {io}"),
+                hint: Some("run `bdroid doctor`; start bdroidd.service".to_owned()),
+                kind: Some(ErrorKind::DaemonUnavailable),
+            },
+            _ => Self::local(ErrorKind::Internal, error.to_string()),
         }
     }
 
@@ -1510,6 +1509,23 @@ mod tests {
         assert_eq!(failure(ErrorKind::InvalidParams).exit_code(), 2);
         assert_eq!(failure(ErrorKind::Cancelled).exit_code(), 130);
         assert_eq!(failure(ErrorKind::Internal).exit_code(), 1);
+    }
+
+    #[test]
+    fn an_unreachable_daemon_is_a_named_failure() {
+        let error: Box<dyn std::error::Error> = Box::new(bdroid_client::ClientError::Io(
+            std::io::Error::from(std::io::ErrorKind::NotFound),
+        ));
+        let failure = Failure::from_error(error.as_ref());
+        assert_eq!(failure.kind, Some(ErrorKind::DaemonUnavailable));
+        assert_eq!(failure.exit_code(), 1);
+        assert!(failure.message.contains("not reachable"));
+        assert!(failure.hint.is_some());
+
+        let error: Box<dyn std::error::Error> = "local".into();
+        let failure = Failure::from_error(error.as_ref());
+        assert_eq!(failure.kind, Some(ErrorKind::Internal));
+        assert_eq!(failure.exit_code(), 1);
     }
 
     #[test]
