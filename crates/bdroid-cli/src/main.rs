@@ -400,10 +400,16 @@ enum AdbCommand {
     Install {
         name: String,
         apk: String,
+        /// Exit with the guest status when the install fails.
+        #[arg(long)]
+        exit_code: bool,
     },
     Uninstall {
         name: String,
         package: String,
+        /// Exit with the guest status when uninstall fails.
+        #[arg(long)]
+        exit_code: bool,
     },
     /// Copy a guest file to an absolute host path.
     Pull {
@@ -905,11 +911,21 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
             command: AdbCommand::Connect { name },
         } => adb_connect(&socket, &name, cli.json),
         CliCommand::Adb {
-            command: AdbCommand::Install { name, apk },
-        } => adb_package(&socket, &name, &apk, true, cli.json),
+            command:
+                AdbCommand::Install {
+                    name,
+                    apk,
+                    exit_code,
+                },
+        } => adb_package(&socket, &name, &apk, true, cli.json, exit_code),
         CliCommand::Adb {
-            command: AdbCommand::Uninstall { name, package },
-        } => adb_package(&socket, &name, &package, false, cli.json),
+            command:
+                AdbCommand::Uninstall {
+                    name,
+                    package,
+                    exit_code,
+                },
+        } => adb_package(&socket, &name, &package, false, cli.json, exit_code),
         CliCommand::Adb {
             command:
                 AdbCommand::Pull {

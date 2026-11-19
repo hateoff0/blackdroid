@@ -605,7 +605,25 @@ pub struct AdbOpParams {
 pub struct AdbResult {
     pub id: String,
     pub port: u16,
+    /// Human-readable state (`connected <serial>`, `installed`, `failed`, …).
     pub state: String,
+    /// Guest address and ADB serial, typed so agents do not parse `state`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ip: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub serial: Option<String>,
+    /// Package commands keep stdout: `adb install` prints `Failure [reason]` there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output: Option<String>,
+    /// Guest exit status for package commands; 0 for control commands.
+    #[serde(default)]
+    pub exit_code: i32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stderr: Option<String>,
+    #[serde(default)]
+    pub timed_out: bool,
+    #[serde(default)]
+    pub truncated: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

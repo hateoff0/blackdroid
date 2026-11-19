@@ -317,6 +317,13 @@ impl Server {
                 id: name.to_owned(),
                 port,
                 state: "started".to_owned(),
+                ip: None,
+                serial: None,
+                output: None,
+                exit_code: 0,
+                stderr: None,
+                timed_out: false,
+                truncated: false,
             });
         }
         let port = self.stop_adb(name);
@@ -324,6 +331,13 @@ impl Server {
             id: name.to_owned(),
             port,
             state: "stopped".to_owned(),
+            ip: None,
+            serial: None,
+            output: None,
+            exit_code: 0,
+            stderr: None,
+            timed_out: false,
+            truncated: false,
         })
     }
 
@@ -345,13 +359,21 @@ impl Server {
                     })?
             }
         };
+        let serial = format!("{ip}:5555");
         self.adb_output(port, &["start-server"], None, 30)?;
-        self.adb_output(port, &["connect", &format!("{ip}:5555")], None, 60)?;
-        self.adb_output(port, &["wait-for-device"], Some(&format!("{ip}:5555")), 60)?;
+        self.adb_output(port, &["connect", &serial], None, 60)?;
+        self.adb_output(port, &["wait-for-device"], Some(&serial), 60)?;
         Ok(AdbResult {
             id: name.to_owned(),
             port,
-            state: format!("connected {ip}:5555"),
+            state: format!("connected {serial}"),
+            ip: Some(ip),
+            serial: Some(serial),
+            output: None,
+            exit_code: 0,
+            stderr: None,
+            timed_out: false,
+            truncated: false,
         })
     }
 
@@ -369,15 +391,27 @@ impl Server {
             vec!["uninstall", value]
         };
         let serial = format!("{ip}:5555");
-        self.adb_output(port, &args, Some(&serial), 300)?;
+        let run = self.adb_run(port, &args, Some(&serial), 300)?;
+        let state = if run.timed_out {
+            "timed_out".to_owned()
+        } else if run.exit_code != 0 {
+            "failed".to_owned()
+        } else if action == "install" {
+            "installed".to_owned()
+        } else {
+            "uninstalled".to_owned()
+        };
         Ok(AdbResult {
             id: name.to_owned(),
             port,
-            state: if action == "install" {
-                "installed".to_owned()
-            } else {
-                "uninstalled".to_owned()
-            },
+            state,
+            ip: Some(ip),
+            serial: Some(serial),
+            output: Some(run.stdout),
+            exit_code: run.exit_code,
+            stderr: Some(run.stderr),
+            timed_out: run.timed_out,
+            truncated: run.truncated,
         })
     }
 
@@ -494,7 +528,7 @@ mod tests {
         std::fs::write(
             &adb,
             format!(
-                "#!/bin/sh\nprintf '%s\\n' \"$*\" >> {}\ncase \"$*\" in *shell*) echo shell-ok;; *\"exec-out screencap\"*) printf '\\211PNG\\r\\n\\032\\nrest';; esac\n",
+                "#!/bin/sh\nprintf '%s\\n' \"$*\" >> {}\ncase \"$*\" in *shell*) echo shell-ok;; *\"exec-out screencap\"*) printf '\\211PNG\\r\\n\\032\\nrest';; *\"install -r /tmp/fail.apk\"*) echo 'Failure [INSTALL_FAILED_TEST]'; echo 'reason' >&2; exit 1;; *\"install -r \"*) echo Success;; *\"uninstall com.example\"*) echo Success;; esac\n",
                 log.display()
             ),
         )
@@ -520,6 +554,8 @@ mod tests {
         );
         let connect: AdbResult = connect.into_result().unwrap();
         assert_eq!(connect.state, "connected 192.168.245.50:5555");
+        assert_eq!(connect.ip.as_deref(), Some("192.168.245.50"));
+        assert_eq!(connect.serial.as_deref(), Some("192.168.245.50:5555"));
         let install = server.handle(
             &Request::new(
                 3,
@@ -530,6 +566,9 @@ mod tests {
         );
         let install: AdbResult = install.into_result().unwrap();
         assert_eq!(install.state, "installed");
+        assert_eq!(install.output.as_deref(), Some("Success\n"));
+        assert_eq!(install.exit_code, 0);
+        assert_eq!(install.serial.as_deref(), Some("192.168.245.50:5555"));
         let uninstall = server.handle(
             &Request::new(
                 4,
@@ -540,6 +579,7 @@ mod tests {
         );
         let uninstall: AdbResult = uninstall.into_result().unwrap();
         assert_eq!(uninstall.state, "uninstalled");
+        assert_eq!(uninstall.output.as_deref(), Some("Success\n"));
         let shell = server.handle(
             &Request::new(
                 5,
@@ -554,6 +594,24 @@ mod tests {
         assert!(shell.stderr.is_empty());
         assert!(!shell.timed_out);
         assert!(!shell.truncated);
+
+        let failed = server.handle(
+            &Request::new(
+                8,
+                "adb.install",
+                Some(serde_json::json!({"name": "gaming", "apk": "/tmp/fail.apk"})),
+            ),
+            &mut seen,
+        );
+        let failed: AdbResult = failed.into_result().unwrap();
+        assert_eq!(failed.state, "failed");
+        assert_eq!(failed.exit_code, 1);
+        assert_eq!(
+            failed.output.as_deref(),
+            Some("Failure [INSTALL_FAILED_TEST]\n")
+        );
+        assert_eq!(failed.stderr.as_deref(), Some("reason\n"));
+        assert!(!failed.timed_out);
 
         let shot_path = dir.path().join("shot.png");
         let shot = server.handle(
@@ -591,6 +649,7 @@ mod tests {
         assert!(text.contains("-P 5555 connect 192.168.245.50:5555"));
         assert!(text.contains("-P 5555 install -r /tmp/app.apk"));
         assert!(text.contains("-P 5555 uninstall com.example"));
+        assert!(text.contains("-P 5555 install -r /tmp/fail.apk"));
         assert!(text.contains("-P 5555 shell getprop sys.boot_completed"));
         assert!(text.contains("-P 5555 exec-out screencap -p"));
         assert!(text.contains("-P 5555 pull /sdcard/out.bin"));

@@ -43,6 +43,7 @@ pub(crate) fn adb_package(
     value: &str,
     install: bool,
     json: bool,
+    propagate_exit: bool,
 ) -> Result<ExitCode, Box<dyn std::error::Error>> {
     let mut client = Client::connect(socket)?;
     let result = if install {
@@ -50,9 +51,36 @@ pub(crate) fn adb_package(
     } else {
         client.adb_uninstall(name, value)?
     };
+    let action = if install { "install" } else { "uninstall" };
     emit(json, &result, || {
-        println!("{} adb port {} {}", result.id, result.port, result.state)
+        if let Some(output) = &result.output {
+            print!("{output}");
+            if !output.ends_with('\n') {
+                println!();
+            }
+        } else {
+            println!("{} adb port {} {}", result.id, result.port, result.state);
+        }
+        if let Some(stderr) = &result.stderr
+            && !stderr.is_empty()
+        {
+            eprint!("{stderr}");
+            if !stderr.ends_with('\n') {
+                eprintln!();
+            }
+        }
+        if result.timed_out {
+            eprintln!("bdroid: adb {action} timed out");
+        } else if result.exit_code != 0 {
+            eprintln!("bdroid: adb {action} failed (exit {})", result.exit_code);
+        }
     })?;
+    if result.timed_out {
+        return Ok(ExitCode::FAILURE);
+    }
+    if propagate_exit && result.exit_code != 0 {
+        return Ok(ExitCode::from(result.exit_code.clamp(0, 255) as u8));
+    }
     Ok(ExitCode::SUCCESS)
 }
 
