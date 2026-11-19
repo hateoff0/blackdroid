@@ -94,6 +94,25 @@ fn render_contract(out: &mut String, contract: &Value) {
         }
         let _ = writeln!(out);
     }
+    if let Some(kinds) = contract.get("error_kinds").and_then(Value::as_object) {
+        let mut sorted: Vec<(&String, &Value)> = kinds.iter().collect();
+        sorted.sort_by(|left, right| left.0.cmp(right.0));
+        if !sorted.is_empty() {
+            let _ = writeln!(out, "| Error kind | Exit code | Meaning |");
+            let _ = writeln!(out, "| --- | --- | --- |");
+            for (kind, entry) in sorted {
+                let code_number = entry.get("exit_code").and_then(Value::as_u64).unwrap_or(1);
+                let meaning = text(entry, "meaning").unwrap_or_default();
+                let _ = writeln!(
+                    out,
+                    "| {} | {code_number} | {} |",
+                    code(kind),
+                    cell(meaning)
+                );
+            }
+            let _ = writeln!(out);
+        }
+    }
 }
 
 fn render_command(out: &mut String, command: &Value, parent: &str, level: usize) {
@@ -219,6 +238,10 @@ mod tests {
                 "output": "one object or array per command with --json",
                 "errors": ["message", "hint"],
                 "exit_codes": {"3": "refused", "0": "ok", "130": "interrupt"},
+                "error_kinds": {
+                    "E_CANCELLED": {"exit_code": 130, "meaning": "the caller cancelled"},
+                    "E_PRECONDITION": {"exit_code": 3, "meaning": "a precondition blocks it"},
+                },
             },
             "command": {
                 "name": "bdroid",
@@ -266,6 +289,8 @@ mod tests {
         assert!(text.contains("# bdroid CLI reference"));
         assert!(text.contains("| 0 | ok |"));
         assert!(text.contains("| 130 | interrupt |"));
+        assert!(text.contains("| `E_CANCELLED` | 130 | the caller cancelled |"));
+        assert!(text.contains("| `E_PRECONDITION` | 3 | a precondition blocks it |"));
         assert!(text.contains("## `bdroid up`"));
         assert!(text.contains("Aliases: `ensure`."));
         assert!(text.contains("| `NAME` | positional | yes | — | — | Instance name |"));

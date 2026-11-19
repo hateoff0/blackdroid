@@ -18,6 +18,21 @@ Errors carry `message`, `hint`, `kind`, `exit_code`.
 | 3 | refused or precondition |
 | 130 | interrupt |
 
+| Error kind | Exit code | Meaning |
+| --- | --- | --- |
+| `E_AUTH_DENIED` | 3 | the uid is not allowed |
+| `E_CANCELLED` | 130 | the caller cancelled or declined |
+| `E_DAEMON_UNAVAILABLE` | 1 | the user daemon is unreachable |
+| `E_EXISTS` | 3 | the object already exists |
+| `E_INTERNAL` | 1 | an unexpected local or daemon failure |
+| `E_INVALID_PARAMS` | 2 | invalid command, argument or value |
+| `E_NOT_FOUND` | 1 | the named object does not exist |
+| `E_PRECONDITION` | 3 | a precondition blocks the change |
+| `E_PROTO_MISMATCH` | 1 | the peer speaks another protocol version |
+| `E_ROOTD_UNAVAILABLE` | 1 | the privileged service is unreachable |
+| `E_START_FAILED` | 1 | the guest or a process failed to start |
+| `E_STATE` | 3 | the instance is in the wrong state |
+
 ## Global options
 
 | Argument | Kind | Required | Values | Default | Help |
