@@ -44,14 +44,17 @@ fn tail(path: &Path, limit: usize) -> Result<(Vec<String>, bool), Box<dyn std::e
     let mut bytes = Vec::new();
     file.read_to_end(&mut bytes)?;
     let text = String::from_utf8_lossy(&bytes);
-    let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
-    if start > 0 && !lines.is_empty() {
-        lines.remove(0);
-    }
-    let truncated = start > 0 || lines.len() > limit;
-    if lines.len() > limit {
-        lines.drain(..lines.len() - limit);
-    }
+    // A read that starts mid-file may begin mid-line; drop that fragment. Then keep only
+    // the requested lines so a log full of short lines cannot allocate them all.
+    let text = if start > 0 {
+        text.split_once('\n').map_or("", |(_, rest)| rest)
+    } else {
+        text.as_ref()
+    };
+    let total = text.lines().count();
+    let truncated = start > 0 || total > limit;
+    let mut lines: Vec<String> = text.lines().rev().take(limit).map(str::to_owned).collect();
+    lines.reverse();
     Ok((lines, truncated))
 }
 
