@@ -3,6 +3,7 @@
 ## CLI shape
 
 ```
+bdroid schema                              # JSON command tree and exit codes
 bdroid doctor [--json]
 bdroid setup [--check|--dry-run] | uninstall [--purge]  # implemented (pkexec)
 bdroid create NAME [--runtime auto|ID] [--mode shell|direct|headless] [--scale stretch|fit|native] \
@@ -49,6 +50,8 @@ Rules:
 - mutating commands report the exact thing changed and whether it applies next start;
 - exit codes: 0 ok, 1 operational failure, 2 usage, 3 refused/precondition, 130 interrupt;
 - errors are `message` + `hint` + stable kind; no traceback in normal output;
+- `bdroid schema` prints the command tree, flags, defaults, possible values, aliases and
+  the exit-code contract as one JSON object, without contacting the daemon;
 - destructive commands require explicit name and `--force` only where documented;
   `reset --data` additionally needs a stopped instance and `--yes` when stdin is not a
   terminal or `--json` is set; it keeps the instance and its bindings;

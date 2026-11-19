@@ -25,6 +25,7 @@ mod keymap;
 mod library;
 mod preflight;
 mod runtime;
+mod schema;
 mod translator;
 
 use bdroid_proto::{
@@ -91,6 +92,8 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum CliCommand {
+    /// Print commands, arguments and constraints as JSON.
+    Schema,
     /// Check the host and the daemon without changing anything.
     Doctor {
         /// Host-only preflight: check prerequisites, not the installed daemon.
@@ -772,6 +775,7 @@ fn main() -> ExitCode {
 fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
     let socket = cli.socket.unwrap_or_else(bdroid_core::socket_path);
     match cli.command {
+        CliCommand::Schema => schema::print(),
         CliCommand::Doctor {
             preflight: host_only,
         } => {
