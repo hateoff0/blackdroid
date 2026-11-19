@@ -48,7 +48,7 @@ use crate::images::{
 };
 use crate::instance::{
     Bindings, CreateOptions, PrepareOptions, container_op, create_instance, delete_instance,
-    ensure_instance, instance_info, list_instances, prepare_instance, session,
+    ensure_instance, instance_info, list_instances, prepare_instance, session, wait_foreground,
 };
 use crate::keymap::{KeymapCommand, run as run_keymap};
 use crate::library::library;
@@ -270,6 +270,14 @@ enum CliCommand {
     /// Boot if needed and connect ADB; safe to repeat on a running instance.
     #[command(alias = "ensure")]
     Up { name: String },
+    /// Wait until the foreground package matches.
+    Wait {
+        name: String,
+        #[arg(long, value_name = "PACKAGE")]
+        foreground: String,
+        #[arg(long, default_value_t = 60, value_name = "SECS")]
+        timeout: u64,
+    },
     /// Stop the instance container.
     Stop { name: String },
     /// Start the desktop-user Waydroid session.
@@ -914,6 +922,11 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
         CliCommand::Delete { name, force } => delete_instance(&socket, &name, force, cli.json),
         CliCommand::Start { name } => container_op(&socket, &name, true, cli.json),
         CliCommand::Up { name } => ensure_instance(&socket, &name, cli.json),
+        CliCommand::Wait {
+            name,
+            foreground,
+            timeout,
+        } => wait_foreground(&socket, &name, &foreground, timeout, cli.json),
         CliCommand::Stop { name } => container_op(&socket, &name, false, cli.json),
         CliCommand::Session { name } => session(&socket, &name, cli.json),
         CliCommand::Adb {
@@ -1451,6 +1464,33 @@ mod tests {
                     .command,
                 CliCommand::Up { .. }
             ));
+        }
+    }
+
+    #[test]
+    fn parser_accepts_wait_for_foreground() {
+        match Cli::try_parse_from([
+            "bdroid",
+            "wait",
+            "gaming",
+            "--foreground",
+            "com.example.game",
+            "--timeout",
+            "15",
+        ])
+        .unwrap()
+        .command
+        {
+            CliCommand::Wait {
+                name,
+                foreground,
+                timeout,
+            } => {
+                assert_eq!(name, "gaming");
+                assert_eq!(foreground, "com.example.game");
+                assert_eq!(timeout, 15);
+            }
+            _ => panic!("expected wait"),
         }
     }
 

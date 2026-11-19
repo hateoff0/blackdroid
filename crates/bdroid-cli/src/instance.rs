@@ -10,6 +10,7 @@ use bdroid_proto::{
 use std::io::{IsTerminal, Write};
 use std::path::Path;
 use std::process::ExitCode;
+use std::time::{Duration, Instant};
 
 use crate::admin::admin_operation;
 use crate::emit;
@@ -426,6 +427,42 @@ pub(crate) fn list_instances(
         }
     }
     Ok(ExitCode::SUCCESS)
+}
+
+/// Poll the cached foreground value until the requested package appears.
+///
+/// The shell monitor writes it every two seconds; a headless instance has no
+/// monitor, so this helper is for display modes with a shell.
+pub(crate) fn wait_foreground(
+    socket: &Path,
+    name: &str,
+    package: &str,
+    timeout_secs: u64,
+    json: bool,
+) -> Result<ExitCode, Box<dyn std::error::Error>> {
+    let timeout = timeout_secs.clamp(1, 3600);
+    let deadline = Instant::now() + Duration::from_secs(timeout);
+    let mut client = Client::connect(socket)?;
+    loop {
+        let status = client.instance_status(name)?;
+        if status.foreground.as_deref() == Some(package) {
+            let elapsed = timeout
+                .saturating_sub(deadline.saturating_duration_since(Instant::now()).as_secs());
+            emit(
+                json,
+                &serde_json::json!({"id": name, "foreground": package, "waited_secs": elapsed}),
+                || println!("{name} foreground {package}"),
+            )?;
+            return Ok(ExitCode::SUCCESS);
+        }
+        if Instant::now() >= deadline {
+            return Err(format!(
+                "{name} did not foreground {package} within {timeout}s;                  the value comes from the shell monitor"
+            )
+            .into());
+        }
+        std::thread::sleep(Duration::from_secs(1));
+    }
 }
 
 pub(crate) fn instance_info(
