@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::download::{curl_text, download_base, download_to, hash_file};
+use crate::ops::OperationContext;
 use crate::server::Server;
 
 #[derive(serde::Deserialize)]
@@ -186,6 +187,7 @@ impl Server {
     pub(crate) fn download_image(
         &self,
         params: ImageDownloadParams,
+        context: &OperationContext,
     ) -> Result<ImageDownloadResult, RpcError> {
         let base = params.url.trim_end_matches('/');
         if !(base.starts_with("https://") || base.starts_with("file://")) {
@@ -225,7 +227,13 @@ impl Server {
             ("system.img", &manifest.system_sha256, manifest.system_size),
             ("vendor.img", &manifest.vendor_sha256, manifest.vendor_size),
         ] {
-            download_to(&format!("{base}/{name}"), &partial.join(name), size)?;
+            download_to(
+                &format!("{base}/{name}"),
+                &partial.join(name),
+                size,
+                context.cancel_flag(),
+                &mut |done, total| context.progress(name, done, total),
+            )?;
         }
         for (name, expected) in [
             ("system.img", &manifest.system_sha256),
@@ -307,6 +315,7 @@ impl Server {
     pub(crate) fn download_official_image(
         &self,
         params: ImageDownloadOfficialParams,
+        context: &OperationContext,
     ) -> Result<ImageDownloadResult, RpcError> {
         let (arch, system_type, vendor_type) = match params.id.as_deref() {
             Some(id) => {
@@ -379,7 +388,13 @@ impl Server {
                 continue;
             }
             let archive = partial.join(format!("{name}.zip"));
-            download_to(&entry.url, &archive, entry.size)?;
+            download_to(
+                &entry.url,
+                &archive,
+                entry.size,
+                context.cancel_flag(),
+                &mut |done, total| context.progress(name, done, total),
+            )?;
             let actual = hash_file(&archive)?;
             if actual != entry.id {
                 let _ = std::fs::remove_dir_all(&partial);

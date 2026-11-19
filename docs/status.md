@@ -9,12 +9,12 @@
 | Area | What works | Where |
 |---|---|---|
 | CLI | `doctor`, `gpu`, `library`, `daemon status`, `config`, `create [--dry-run|--yes|--offline]`, `start`, `up`/`ensure`, `session`, `stop`, `ls [--wide]`, `info`, `logs [--shell|--rootd]`, `adb …` (including `pull`/`screenshot`), `translator list/download/use/remove/verify`, `runtime list/download/install/remove/use/default/rollback`, `image list/download/install/remove/use`, `cache list/clean`, `keymap path/show/validate/init`, `setup`, `uninstall [--purge] [--yes]`; `--json` failures carry `message`/`hint`/`kind`/`exit_code`, and exit codes follow plan/ux.md (0/1/2/3/130) | `crates/bdroid-cli` |
-| Daemon | JSON-RPC/NDJSON over UDS, hello-first, instance list/plan/create/status/up, live state and live ADB port, server-pushed state events (`events.subscribe`, bounded queues + `daemon.lagged`), runtime catalog/download and image/translator listing and selection, unprivileged artifact cache, per-instance runtime resolution, ADB serial selection, structured ADB shell results | `crates/bdroidd` |
+| Daemon | JSON-RPC/NDJSON over UDS, hello-first, instance list/plan/create/status/up, live state and live ADB port, server-pushed state events (`events.subscribe`, bounded queues + `daemon.lagged`), downloads as cancelable operations (`op.progress`/`op.done`/`op.cancel`), runtime catalog and image/translator listing and selection, unprivileged artifact cache, per-instance runtime resolution, ADB serial selection, structured ADB shell results | `crates/bdroidd` |
 | Root service | uid allowlist (`SO_PEERCRED`), instance prepare/reset, container start/stop/status, guest network (DHCP first, a waited static fallback that also fills the guest interface table, per-bridge DHCP/DNS/forward firewall rules with UFW/direct backend selection), runtime/image binding and use, install preflight (tree version + required feature IDs or legacy markers, duplicate-id policy), DBus policy, translator apply/remove, ADB key staging, relative-pointer helper lifecycle, stale-process cleanup | `crates/bdroid-rootd` + `bdroid-pointer` |
 | Protocol | JSON-RPC envelope, stable error kinds, instance/runtime/image/translator/ADB/cache DTOs, create-time plan, `AdbOutput` with `exit_code`/`stderr`/`timed_out`/`truncated` | `crates/bdroid-proto` |
 | Core | paths, instance names, `instance.toml` schema 3, registry, runtime/image manifests, scrcpy-mask keymap profiles and bindings | `crates/bdroid-core` |
 | GPU | product renderer names (`mesa`, `nvidia-prolapse`, `glibc-shim`, `venus`) with `native_gl` split out, `--gpu-mode auto`, legacy letter-name migration, host asset report | proto + core + rootd + CLI |
-| Client | sync NDJSON client with socket-startup retry and a 900 s read timeout (overridable per call); `subscribe()` turns one connection into a push stream | `crates/bdroid-client` |
+| Client | sync NDJSON client with socket-startup retry and a 900 s read timeout (overridable per call); `subscribe()` turns one connection into a push stream; blocking `download_*` waits on `op.done`, `start_*_download` + `Subscription` expose progress | `crates/bdroid-client` |
 | Setup | privileged allowlist/dirs/systemd units, udmabuf udev rule, rootd activation with a non-zero exit when inactive, first-run `next:` commands, journaled `setup` with `--dry-run` and rollback, `uninstall [--purge] [--yes]`, expanded `doctor` (binderfs registration, Wayland socket, GPU render node); host setup only | rootd admin + CLI |
 | ADB | per-instance server on a port allocated while the instance runs (5555–5599) and released on stop, `--no-adb`, DHCP guest IP via rootd with a waited static fallback, automatic key staging, `-s <ip>:5555`, install/uninstall/shell/pull/push/screenshot/ui-dump; a guest non-zero exit is a result with stdout+stderr+`exit_code`, not an RPC error; binary and XML artifacts go to host files with `bytes` + `sha256` | rootd + daemon + CLI |
 | Translators | create-time default `auto` (Intel x86_64 → libhoudini, other x86_64 → libndk, ARM → none) stored as a concrete value; `list` shows the compiled pin table, SHA-256/size, cache state, instance bindings and the host `auto` reason; `download` caches libndk/libhoudini without touching an instance; `use auto|none|…` applies a cached payload or a local source; props in `waydroid.cfg` **and** `waydroid_base.prop`; verify ABI; remove | rootd + daemon + CLI |
@@ -94,8 +94,13 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
   connection into a stream of `Event`s (`instance.state`, `daemon.lagged`); every
   subscriber has a 256-event queue, and a slow client loses events without stalling the
   daemon. `Client::subscribe()` exposes the stream; the CLI stays synchronous. The client
-  and daemon budgets were raised to 750/6600 by ADR-0043; operation progress will use the
-  same stream.
+  and daemon budgets were raised to 750/6600 by ADR-0043.
+- Downloads no longer block the request. `image.download`, `image.download_official`,
+  `runtime.download` and `translator.download` return `{op_id}` and publish
+  `op.progress`/`op.done`; `op.cancel` stops the transfer within 100 ms and keeps the
+  partial file, so the next run resumes. `Client::download_*` still blocks for the CLI by
+  waiting on `op.done`, while `start_*_download` and `Subscription` expose progress to the
+  launcher (ADR-0044). The client budget was raised to 800.
 - The lifecycle docs now match `instance.status`: states are listed without
   `Preparing host`/`Container`/`Android boot` substeps or per-instance disk use, which the
   daemon does not report. `show-full-ui` is removed from the product plan because

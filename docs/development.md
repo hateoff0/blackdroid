@@ -32,14 +32,14 @@ excluded (ADR-0022). CI fails only above **150 %** of a crate budget. Raw files 
 lines** are soft warnings. `cargo xtask deps` counts transitive dependencies and also fails
 above 150 %. Raising a budget requires an ADR.
 
-Current (`2026-11-19`; re-run `cargo xtask loc` before refreshing this table):
+Current (`2026-11-20`; re-run `cargo xtask loc` before refreshing this table):
 
 | Crate | LOC | Budget | Used | Status |
 |---|---:|---:|---:|---|
-| bdroid-proto | 1254 | 1400 | 89% | TS derives; budget raised by ADR-0041 |
+| bdroid-proto | 1294 | 1400 | 92% | TS derives; budget raised by ADR-0041 |
 | bdroid-core | 3856 | 3000 | 128% | over budget, under the 150% gate |
-| bdroid-client | 679 | 750 | 91% | budget raised by ADR-0043 |
-| bdroidd | 6188 | 6600 | 94% | budget raised by ADR-0043 |
+| bdroid-client | 768 | 800 | 96% | budget raised by ADR-0044 |
+| bdroidd | 6395 | 6600 | 97% | budget raised by ADR-0043 |
 | bdroid-rootd | 4839 | 5000 | 96% | ok |
 | bdroid-cli | 5576 | 5700 | 97% | budget raised by ADR-0039 |
 | bdroid-shell | 6019 | 5500 | 109% | over budget, under the 150% gate |

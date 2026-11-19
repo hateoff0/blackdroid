@@ -415,6 +415,28 @@ pub struct InstanceLiveStatus {
     pub foreground: Option<String>,
 }
 
+/// Returned immediately by a long operation. Subscribe before starting it; events are
+/// not replayed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct OpStarted {
+    pub op_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct OpCancelParams {
+    pub op_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct OpCancelResult {
+    pub op_id: String,
+    /// `false` when the operation already finished.
+    pub cancelled: bool,
+}
+
 /// One server-pushed notification on an `events.subscribe` connection.
 ///
 /// The wire envelope is `{"jsonrpc":"2.0","method":"event","params":{...}}`;
@@ -426,6 +448,24 @@ pub enum Event {
     /// A cached instance state changed; refetch `instance.status` for live fields.
     #[serde(rename = "instance.state")]
     InstanceState { id: String, state: InstanceState },
+    /// Bytes or a phase changed. `total` is 0 when the size is unknown.
+    #[serde(rename = "op.progress")]
+    OpProgress {
+        op_id: String,
+        phase: String,
+        done: u64,
+        total: u64,
+    },
+    /// Terminal: exactly one of `result` and `error` is present.
+    #[serde(rename = "op.done")]
+    OpDone {
+        op_id: String,
+        #[cfg_attr(feature = "ts", ts(type = "unknown"))]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        result: Option<Value>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<RpcError>,
+    },
     /// The subscriber fell behind and this many events were dropped.
     #[serde(rename = "daemon.lagged")]
     Lagged { dropped: u64 },
@@ -1281,6 +1321,9 @@ mod tests {
         DaemonStatus,
         InstanceState,
         Event,
+        OpStarted,
+        OpCancelParams,
+        OpCancelResult,
         InstanceSummary,
         InstanceList,
         PrepareInstanceParams,

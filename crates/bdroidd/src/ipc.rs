@@ -7,10 +7,10 @@ use bdroid_proto::{
     AdbScreenshotParams, AdbShellParams, AdbUiDumpParams, CacheCleanParams, DaemonStatus,
     ErrorKind, Event, HelloParams, HelloResult, ImageDownloadOfficialParams, ImageDownloadParams,
     ImageUseParams, ImageViewParams, InstanceOpParams, InstancePlanParams, InstanceState,
-    JSONRPC_VERSION, MAX_MESSAGE_BYTES, PROTOCOL_VERSION, PrepareInstanceParams, Request, Response,
-    RpcError, RuntimeCatalogParams, RuntimeDefaultParams, RuntimeDownloadParams,
-    RuntimeRollbackParams, RuntimeUseParams, TranslatorDownloadParams, TranslatorInstallParams,
-    TranslatorRemoveParams,
+    JSONRPC_VERSION, MAX_MESSAGE_BYTES, OpCancelParams, OpCancelResult, OpStarted,
+    PROTOCOL_VERSION, PrepareInstanceParams, Request, Response, RpcError, RuntimeCatalogParams,
+    RuntimeDefaultParams, RuntimeDownloadParams, RuntimeRollbackParams, RuntimeUseParams,
+    TranslatorDownloadParams, TranslatorInstallParams, TranslatorRemoveParams,
 };
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -239,20 +239,24 @@ impl Server {
                     Ok(params) => params,
                     Err(e) => return Response::error(id, e),
                 };
-                match self.download_official_image(params) {
-                    Ok(result) => ok(id, result),
-                    Err(e) => Response::error(id, e),
-                }
+                let server = self.clone();
+                let op_id = self.start_operation(move |context| {
+                    let result = server.download_official_image(params, &context)?;
+                    crate::ops::value(result)
+                });
+                ok(id, OpStarted { op_id })
             }
             "image.download" => {
                 let params: ImageDownloadParams = match request.params() {
                     Ok(params) => params,
                     Err(e) => return Response::error(id, e),
                 };
-                match self.download_image(params) {
-                    Ok(result) => ok(id, result),
-                    Err(e) => Response::error(id, e),
-                }
+                let server = self.clone();
+                let op_id = self.start_operation(move |context| {
+                    let result = server.download_image(params, &context)?;
+                    crate::ops::value(result)
+                });
+                ok(id, OpStarted { op_id })
             }
             "image.use" => {
                 let params: ImageUseParams = match request.params() {
@@ -317,10 +321,12 @@ impl Server {
                     Ok(params) => params,
                     Err(e) => return Response::error(id, e),
                 };
-                match self.download_runtime(params) {
-                    Ok(result) => ok(id, result),
-                    Err(e) => Response::error(id, e),
-                }
+                let server = self.clone();
+                let op_id = self.start_operation(move |context| {
+                    let result = server.download_runtime(params, &context)?;
+                    crate::ops::value(result)
+                });
+                ok(id, OpStarted { op_id })
             }
             "runtime.default.set" => {
                 let params: RuntimeDefaultParams = match request.params() {
@@ -341,10 +347,12 @@ impl Server {
                     Ok(params) => params,
                     Err(e) => return Response::error(id, e),
                 };
-                match self.download_translator(params.translator) {
-                    Ok(result) => ok(id, result),
-                    Err(e) => Response::error(id, e),
-                }
+                let server = self.clone();
+                let op_id = self.start_operation(move |context| {
+                    let result = server.download_translator(params.translator, &context)?;
+                    crate::ops::value(result)
+                });
+                ok(id, OpStarted { op_id })
             }
             "translator.apply" => {
                 let mut params: TranslatorInstallParams = match request.params() {
@@ -519,6 +527,20 @@ impl Server {
                     Err(e) => Response::error(id, e),
                 }
             }
+            "op.cancel" => {
+                let params: OpCancelParams = match request.params() {
+                    Ok(params) => params,
+                    Err(e) => return Response::error(id, e),
+                };
+                let cancelled = self.cancel_operation(&params.op_id);
+                ok(
+                    id,
+                    OpCancelResult {
+                        op_id: params.op_id,
+                        cancelled,
+                    },
+                )
+            }
             "instance.create" => {
                 let params: PrepareInstanceParams = match request.params() {
                     Ok(params) => params,
@@ -573,6 +595,10 @@ fn stream_events(
                 write_event(writer, &event)?;
             }
             Err(RecvTimeoutError::Timeout) => {
+                let dropped = lagged.swap(0, Ordering::Relaxed);
+                if dropped > 0 {
+                    write_event(writer, &Event::Lagged { dropped })?;
+                }
                 if closed.load(Ordering::Relaxed) {
                     return Ok(());
                 }
@@ -851,5 +877,68 @@ mod tests {
         drop(reader);
         drop(client);
         handle.join().unwrap().unwrap();
+    }
+
+    #[test]
+    fn an_image_download_runs_as_an_operation_and_reports_done() {
+        let (server, _dir) = server();
+        let (events, _lagged, _id) = server.subscribe();
+        let mut seen = false;
+        server.handle(
+            &Request::new(
+                1,
+                "hello",
+                Some(serde_json::json!({"client": "test", "protocol": PROTOCOL_VERSION})),
+            ),
+            &mut seen,
+        );
+        let response = server.handle(
+            &Request::new(
+                2,
+                "image.download",
+                Some(serde_json::json!({"url": "ftp://example.invalid"})),
+            ),
+            &mut seen,
+        );
+        let started: bdroid_proto::OpStarted = response.into_result().unwrap();
+        let event = events
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .unwrap();
+        match event {
+            bdroid_proto::Event::OpDone {
+                op_id,
+                result,
+                error,
+            } => {
+                assert_eq!(op_id, started.op_id);
+                assert!(result.is_none());
+                assert_eq!(
+                    error.expect("the invalid URL fails").data.kind,
+                    ErrorKind::InvalidParams
+                );
+            }
+            other => panic!("unexpected event {other:?}"),
+        }
+    }
+
+    #[test]
+    fn cancelling_an_unknown_operation_is_false() {
+        let (server, _dir) = server();
+        let mut seen = false;
+        server.handle(
+            &Request::new(
+                1,
+                "hello",
+                Some(serde_json::json!({"client": "test", "protocol": PROTOCOL_VERSION})),
+            ),
+            &mut seen,
+        );
+        let response = server.handle(
+            &Request::new(2, "op.cancel", Some(serde_json::json!({"op_id": "op-404"}))),
+            &mut seen,
+        );
+        let result: bdroid_proto::OpCancelResult = response.into_result().unwrap();
+        assert_eq!(result.op_id, "op-404");
+        assert!(!result.cancelled);
     }
 }

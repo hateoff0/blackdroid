@@ -8,7 +8,10 @@ use bdroid_proto::{
 };
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::AtomicBool;
 
+use crate::download::download_to;
+use crate::ops::OperationContext;
 use crate::server::Server;
 
 struct TranslatorPin {
@@ -80,9 +83,6 @@ const HOUDINI_PIN: TranslatorPin = TranslatorPin {
 };
 
 const TRANSLATOR_PINS: [&TranslatorPin; 2] = [&LIBNDK_PIN, &HOUDINI_PIN];
-
-/// A translator archive is ~18–75 MiB; anything past this cap is not a pinned payload.
-const MAX_ARCHIVE_BYTES: u64 = 256 * 1024 * 1024;
 
 /// Intel's own bridge on Intel CPUs, Google's NDK translation otherwise; a non-x86_64 host
 /// runs ARM code natively and needs neither.
@@ -207,6 +207,16 @@ impl Server {
     }
 
     pub(crate) fn ensure_translator(&self, translator: ArmTranslator) -> Result<PathBuf, RpcError> {
+        let cancel = AtomicBool::new(false);
+        self.ensure_translator_with(translator, &cancel, &mut |_, _| {})
+    }
+
+    fn ensure_translator_with(
+        &self,
+        translator: ArmTranslator,
+        cancel: &AtomicBool,
+        progress: &mut dyn FnMut(u64, u64),
+    ) -> Result<PathBuf, RpcError> {
         migrate_legacy_cache(&self.home);
         let pin = pin(translator)?;
         let cache = cache_root(&self.home).join(pin.translator.as_str());
@@ -221,44 +231,7 @@ impl Server {
         std::fs::create_dir_all(&cache)
             .map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string()))?;
         let archive = cache.with_extension("zip");
-        let curl = Command::new("curl")
-            .args([
-                "-fL",
-                "--connect-timeout",
-                "15",
-                "--max-time",
-                "300",
-                "--max-filesize",
-                &MAX_ARCHIVE_BYTES.to_string(),
-                "-o",
-            ])
-            .arg(&archive)
-            .arg(pin.url)
-            .output()
-            .map_err(|e| RpcError::new(ErrorKind::Precondition, format!("cannot run curl: {e}")))?;
-        if !curl.status.success() {
-            let _ = std::fs::remove_file(&archive);
-            return Err(RpcError::new(
-                ErrorKind::Precondition,
-                format!(
-                    "translator download failed: {}",
-                    String::from_utf8_lossy(&curl.stderr).trim()
-                ),
-            ));
-        }
-        let size = std::fs::metadata(&archive)
-            .map(|meta| meta.len())
-            .unwrap_or(0);
-        if size != pin.bytes {
-            let _ = std::fs::remove_file(&archive);
-            return Err(RpcError::new(
-                ErrorKind::Precondition,
-                format!(
-                    "translator archive is {size} bytes, the pinned payload is {}; refusing",
-                    pin.bytes
-                ),
-            ));
-        }
+        download_to(pin.url, &archive, pin.bytes, cancel, progress)?;
         let digest = Command::new("sha256sum")
             .arg(&archive)
             .output()
@@ -379,8 +352,12 @@ impl Server {
     pub(crate) fn download_translator(
         &self,
         translator: ArmTranslator,
+        context: &OperationContext,
     ) -> Result<TranslatorCacheResult, RpcError> {
-        let path = self.ensure_translator(translator)?;
+        let path =
+            self.ensure_translator_with(translator, context.cancel_flag(), &mut |done, total| {
+                context.progress("archive", done, total)
+            })?;
         Ok(TranslatorCacheResult {
             translator,
             path: path.display().to_string(),

@@ -44,6 +44,7 @@ pub const FEATURES: &[&str] = &[
     "instance.reset",
     "instance.status",
     "instance.up",
+    "op.cancel",
     "runtime.catalog",
     "runtime.default.set",
     "runtime.download",
@@ -91,6 +92,9 @@ pub struct Server {
     /// Live `events.subscribe` connections; publishes are non-blocking.
     pub(crate) subscribers: Arc<Mutex<Vec<Subscriber>>>,
     pub(crate) next_subscriber: Arc<AtomicU64>,
+    /// Running operations by id; the value is the cooperative cancel flag.
+    pub(crate) ops: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>,
+    pub(crate) next_op: Arc<AtomicU64>,
     pub(crate) adb_lock: Arc<Mutex<()>>,
     pub(crate) shells: Arc<Mutex<HashMap<String, Child>>>,
     pub(crate) shell_lock: Arc<Mutex<()>>,
@@ -127,6 +131,8 @@ impl Server {
             states: Arc::new(Mutex::new(HashMap::new())),
             subscribers: Arc::new(Mutex::new(Vec::new())),
             next_subscriber: Arc::new(AtomicU64::new(0)),
+            ops: Arc::new(Mutex::new(HashMap::new())),
+            next_op: Arc::new(AtomicU64::new(0)),
             adb_lock: Arc::new(Mutex::new(())),
             shells: Arc::new(Mutex::new(HashMap::new())),
             shell_lock: Arc::new(Mutex::new(())),

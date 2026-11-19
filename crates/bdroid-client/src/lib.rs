@@ -28,12 +28,13 @@ use bdroid_proto::{
     HelloResult, ImageBindingResult, ImageDownloadOfficialParams, ImageDownloadParams,
     ImageDownloadResult, ImageUseParams, ImageView, ImageViewParams, InstanceList,
     InstanceLiveStatus, InstanceNetwork, InstanceOpParams, InstanceOpResult, InstancePlan,
-    InstancePlanParams, InstanceResetResult, InstanceStatus, MAX_MESSAGE_BYTES, PROTOCOL_VERSION,
-    PrepareInstanceParams, PrepareInstanceResult, Request, Response, RpcError,
-    RuntimeBindingResult, RuntimeCatalog, RuntimeCatalogParams, RuntimeDefaultParams,
-    RuntimeDefaultResult, RuntimeDownloadParams, RuntimeDownloadResult, RuntimeList,
-    RuntimeRollbackParams, RuntimeUseParams, TranslatorCacheResult, TranslatorDownloadParams,
-    TranslatorInstallParams, TranslatorList, TranslatorRemoveParams, TranslatorResult,
+    InstancePlanParams, InstanceResetResult, InstanceStatus, MAX_MESSAGE_BYTES, OpCancelParams,
+    OpCancelResult, OpStarted, PROTOCOL_VERSION, PrepareInstanceParams, PrepareInstanceResult,
+    Request, Response, RpcError, RuntimeBindingResult, RuntimeCatalog, RuntimeCatalogParams,
+    RuntimeDefaultParams, RuntimeDefaultResult, RuntimeDownloadParams, RuntimeDownloadResult,
+    RuntimeList, RuntimeRollbackParams, RuntimeUseParams, TranslatorCacheResult,
+    TranslatorDownloadParams, TranslatorInstallParams, TranslatorList, TranslatorRemoveParams,
+    TranslatorResult,
 };
 
 #[derive(Debug)]
@@ -125,6 +126,32 @@ impl Subscription {
         }
         Ok(Some(note.params))
     }
+
+    /// Block until `op_id` finishes and decode its result. A lag marker is an error
+    /// here: the dropped event may be this operation's `op.done`.
+    pub fn wait<T: DeserializeOwned>(&mut self, op_id: &str) -> Result<T, ClientError> {
+        loop {
+            match self.next_event()? {
+                Some(Event::OpDone {
+                    op_id: done,
+                    result,
+                    error,
+                }) if done == op_id => {
+                    if let Some(error) = error {
+                        return Err(ClientError::Rpc(error));
+                    }
+                    let value = result.unwrap_or(serde_json::Value::Null);
+                    return serde_json::from_value(value).map_err(ClientError::Json);
+                }
+                Some(Event::Lagged { dropped }) => {
+                    return Err(ClientError::Protocol(format!(
+                        "event stream lagged by {dropped}; the operation may still be running"
+                    )));
+                }
+                _ => {}
+            }
+        }
+    }
 }
 
 impl Client {
@@ -191,6 +218,28 @@ impl Client {
             _writer: self.writer,
             pending: Vec::new(),
         })
+    }
+
+    fn start<T: serde::Serialize>(
+        &mut self,
+        method: &str,
+        params: &T,
+    ) -> Result<OpStarted, ClientError> {
+        let value = serde_json::to_value(params).map_err(ClientError::Json)?;
+        let response = self.call(method, Some(value))?;
+        response.into_result().map_err(ClientError::Rpc)
+    }
+
+    /// Subscribe first, then start: events are not replayed, so a listener opened after
+    /// the start could miss `op.done`.
+    fn operation<T: DeserializeOwned, P: serde::Serialize>(
+        &mut self,
+        method: &str,
+        params: &P,
+    ) -> Result<T, ClientError> {
+        let mut events = Client::connect(&self.socket_path())?.subscribe()?;
+        let started = self.start(method, params)?;
+        events.wait(&started.op_id)
     }
 
     pub fn status(&mut self) -> Result<DaemonStatus, ClientError> {
@@ -304,18 +353,30 @@ impl Client {
         &mut self,
         params: ImageDownloadOfficialParams,
     ) -> Result<ImageDownloadResult, ClientError> {
-        let value = serde_json::to_value(params).map_err(ClientError::Json)?;
-        let response = self.call("image.download_official", Some(value))?;
-        response.into_result().map_err(ClientError::Rpc)
+        self.operation("image.download_official", &params)
+    }
+
+    /// Start without waiting; use a [`Subscription`] for progress and `op.done`.
+    pub fn start_official_image_download(
+        &mut self,
+        params: ImageDownloadOfficialParams,
+    ) -> Result<OpStarted, ClientError> {
+        self.start("image.download_official", &params)
     }
 
     pub fn download_image(
         &mut self,
         params: ImageDownloadParams,
     ) -> Result<ImageDownloadResult, ClientError> {
-        let value = serde_json::to_value(params).map_err(ClientError::Json)?;
-        let response = self.call("image.download", Some(value))?;
-        response.into_result().map_err(ClientError::Rpc)
+        self.operation("image.download", &params)
+    }
+
+    /// Start without waiting; use a [`Subscription`] for progress and `op.done`.
+    pub fn start_image_download(
+        &mut self,
+        params: ImageDownloadParams,
+    ) -> Result<OpStarted, ClientError> {
+        self.start("image.download", &params)
     }
 
     pub fn use_image(&mut self, params: ImageUseParams) -> Result<ImageBindingResult, ClientError> {
@@ -361,9 +422,20 @@ impl Client {
             id: id.to_owned(),
             base,
         };
-        let value = serde_json::to_value(params).map_err(ClientError::Json)?;
-        let response = self.call("runtime.download", Some(value))?;
-        response.into_result().map_err(ClientError::Rpc)
+        self.operation("runtime.download", &params)
+    }
+
+    /// Start without waiting; use a [`Subscription`] for progress and `op.done`.
+    pub fn start_runtime_download(
+        &mut self,
+        id: &str,
+        base: Option<String>,
+    ) -> Result<OpStarted, ClientError> {
+        let params = RuntimeDownloadParams {
+            id: id.to_owned(),
+            base,
+        };
+        self.start("runtime.download", &params)
     }
 
     pub fn start_session(&mut self, name: &str) -> Result<InstanceOpResult, ClientError> {
@@ -463,8 +535,25 @@ impl Client {
         translator: ArmTranslator,
     ) -> Result<TranslatorCacheResult, ClientError> {
         let params = TranslatorDownloadParams { translator };
+        self.operation("translator.download", &params)
+    }
+
+    /// Start without waiting; use a [`Subscription`] for progress and `op.done`.
+    pub fn start_translator_download(
+        &mut self,
+        translator: ArmTranslator,
+    ) -> Result<OpStarted, ClientError> {
+        let params = TranslatorDownloadParams { translator };
+        self.start("translator.download", &params)
+    }
+
+    /// Set the cooperative cancel flag; `false` means the operation already finished.
+    pub fn cancel_operation(&mut self, op_id: &str) -> Result<OpCancelResult, ClientError> {
+        let params = OpCancelParams {
+            op_id: op_id.to_owned(),
+        };
         let value = serde_json::to_value(params).map_err(ClientError::Json)?;
-        let response = self.call("translator.download", Some(value))?;
+        let response = self.call("op.cancel", Some(value))?;
         response.into_result().map_err(ClientError::Rpc)
     }
 
@@ -729,6 +818,69 @@ mod tests {
         let mut client = Client::connect(&path).unwrap();
         assert_eq!(client.status().unwrap().instances, 0);
         assert!(client.list_instances().unwrap().instances.is_empty());
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn an_operation_waits_for_done_on_the_subscription() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("bdroidd.sock");
+        let listener = UnixListener::bind(&path).unwrap();
+        let server = thread::spawn(move || {
+            let reply = |writer: &mut std::os::unix::net::UnixStream, id, result| {
+                let response = Response::ok(id, result);
+                writeln!(writer, "{}", serde_json::to_string(&response).unwrap()).unwrap();
+            };
+            let hello =
+                serde_json::json!({"protocol": 1, "daemon_version": "test", "features": []});
+
+            let (main, _) = listener.accept().unwrap();
+            let mut main_reader = BufReader::new(main.try_clone().unwrap());
+            let mut main_writer = main;
+            let mut line = String::new();
+            main_reader.read_line(&mut line).unwrap();
+            reply(&mut main_writer, 1, hello.clone());
+
+            let (subscription, _) = listener.accept().unwrap();
+            let mut subscription_reader = BufReader::new(subscription.try_clone().unwrap());
+            let mut subscription_writer = subscription;
+            line.clear();
+            subscription_reader.read_line(&mut line).unwrap();
+            reply(&mut subscription_writer, 1, hello);
+            line.clear();
+            subscription_reader.read_line(&mut line).unwrap();
+            let req: Request = serde_json::from_str(&line).unwrap();
+            assert_eq!(req.method, "events.subscribe");
+            reply(&mut subscription_writer, req.id, serde_json::json!({}));
+
+            line.clear();
+            main_reader.read_line(&mut line).unwrap();
+            let req: Request = serde_json::from_str(&line).unwrap();
+            assert_eq!(req.method, "image.download");
+            reply(
+                &mut main_writer,
+                req.id,
+                serde_json::json!({"op_id": "op-1"}),
+            );
+            writeln!(
+                subscription_writer,
+                "{}",
+                serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "method": "event",
+                    "params": {"kind": "op.done", "op_id": "op-1", "result": {"id": "x", "bundle": "/tmp/x"}},
+                })
+            )
+            .unwrap();
+        });
+
+        let mut client = Client::connect(&path).unwrap();
+        let result = client
+            .download_image(ImageDownloadParams {
+                url: "file:///unused".to_owned(),
+            })
+            .unwrap();
+        assert_eq!(result.id, "x");
         server.join().unwrap();
     }
 }

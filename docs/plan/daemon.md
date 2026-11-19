@@ -33,13 +33,19 @@ booting one and never restarts a booted one (ADR-0035), then starts and connects
 from disk by `bdroidd`; rootd keeps the writes.
 
 `events.subscribe` turns one connection into a server-push stream of `Event`s
-(`instance.state`, `daemon.lagged`). It is one-way after the ack; a slow subscriber loses
-events and sees a lag marker instead of stalling the daemon.
+(`instance.state`, `op.progress`, `op.done`, `daemon.lagged`). It is one-way after the ack;
+a slow subscriber loses events and sees a lag marker instead of stalling the daemon.
+
+`image.download`, `image.download_official`, `runtime.download` and
+`translator.download` return `{op_id}` immediately and run on a daemon worker. The worker
+publishes byte progress and exactly one terminal result; `op.cancel` sets a cooperative
+flag, kills `curl` within 100 ms and keeps the partial file for the next resume. Events are
+not replayed, so a client subscribes before starting.
 
 Admin one-shot (`bdroid-rootd admin …`, no socket path): `runtime.install/remove`,
 `image.install/remove`, `setup`, `uninstall`.
 
-Not implemented: operation progress, `instance.update`,
+Not implemented: `op.list`, `instance.update`,
 `gpu.*`, `translator.verify` (uses ADB directly), `runtime.status/patches/default.set`.
 Runtime/image install/remove are admin one-shot, not socket calls.
 
@@ -60,7 +66,9 @@ Runtime/image install/remove are admin one-shot, not socket calls.
 | `events` / `logs` | bounded subscriptions |
 
 Long operations return `{op_id}` immediately; progress is `op.progress`/`op.done`; admin
-operations return `E_AUTH_DENIED`/`auth.required` instead of performing work.
+operations return `E_AUTH_DENIED`/`auth.required` instead of performing work. Downloads use
+this now; `instance.up`/`session.start` stay synchronous until a supervisor can clean up a
+cancelled boot.
 
 ## State
 

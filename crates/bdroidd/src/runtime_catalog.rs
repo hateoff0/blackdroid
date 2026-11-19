@@ -14,6 +14,7 @@ use bdroid_proto::{
 use std::path::{Path, PathBuf};
 
 use crate::download::{curl_text, download_to, hash_file};
+use crate::ops::OperationContext;
 use crate::server::Server;
 
 const CATALOG_SCHEMA_VERSION: u32 = 1;
@@ -287,6 +288,7 @@ impl Server {
     pub(crate) fn download_runtime(
         &self,
         params: RuntimeDownloadParams,
+        context: &OperationContext,
     ) -> Result<RuntimeDownloadResult, RpcError> {
         if !valid_id(&params.id) {
             return Err(RpcError::new(
@@ -320,7 +322,6 @@ impl Server {
         bdroid_core::ensure_disk_space(&cache, entry.size, &format!("runtime {}", entry.id))
             .map_err(|e| RpcError::new(ErrorKind::Precondition, e.to_string()))?;
         let partial = partial_dir(&cache).join(&entry.id);
-        let _ = std::fs::remove_dir_all(&partial);
         std::fs::create_dir_all(&partial)
             .map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string()))?;
 
@@ -373,7 +374,13 @@ impl Server {
                     std::fs::create_dir_all(parent)
                         .map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string()))?;
                 }
-                download_to(&format!("{}/{relative}", entry.url), &path, 0)?;
+                download_to(
+                    &format!("{}/{relative}", entry.url),
+                    &path,
+                    0,
+                    context.cancel_flag(),
+                    &mut |done, _| context.progress(&relative, done, 0),
+                )?;
                 let actual = hash_file(&path)?;
                 if actual != expected {
                     return Err(RpcError::new(
@@ -393,7 +400,9 @@ impl Server {
                 .map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string()))?;
             Ok(())
         })();
-        if result.is_err() {
+        if let Err(error) = &result
+            && error.data.kind != ErrorKind::Cancelled
+        {
             let _ = std::fs::remove_dir_all(&partial);
         }
         result?;
@@ -500,10 +509,17 @@ url = "runtime-a"
         assert_eq!(catalog.runtimes.len(), 1);
         assert_eq!(catalog.runtimes[0].id, "runtime-a");
         let downloaded = server
-            .download_runtime(bdroid_proto::RuntimeDownloadParams {
-                id: "runtime-a".to_owned(),
-                base: Some(base),
-            })
+            .download_runtime(
+                bdroid_proto::RuntimeDownloadParams {
+                    id: "runtime-a".to_owned(),
+                    base: Some(base),
+                },
+                &crate::ops::OperationContext::new(
+                    server.clone(),
+                    "test".to_owned(),
+                    std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+                ),
+            )
             .unwrap();
         assert!(Path::new(&downloaded.bundle).join("runtime.toml").is_file());
         assert!(

@@ -21,6 +21,7 @@ mod foreground;
 mod images;
 mod instance;
 mod ipc;
+mod ops;
 mod runtime;
 mod runtime_catalog;
 mod server;

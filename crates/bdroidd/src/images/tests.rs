@@ -3,6 +3,14 @@ use bdroid_proto::{ImageCatalogParams, ImageDownloadParams, ImageViewParams};
 use sha2::Digest;
 use std::path::{Path, PathBuf};
 
+fn context(server: &crate::Server) -> crate::ops::OperationContext {
+    crate::ops::OperationContext::new(
+        server.clone(),
+        "test".to_owned(),
+        std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+    )
+}
+
 fn source_bundle(dir: &Path, system: &[u8], vendor: &[u8]) -> PathBuf {
     std::fs::create_dir_all(dir).unwrap();
     std::fs::write(dir.join("system.img"), system).unwrap();
@@ -157,9 +165,12 @@ fn downloads_an_image_bundle_and_verifies_hashes() {
     let (server, dir) = server();
     let source = source_bundle(&dir.path().join("source"), b"system", b"vendor");
     let result = server
-        .download_image(ImageDownloadParams {
-            url: format!("file://{}", source.display()),
-        })
+        .download_image(
+            ImageDownloadParams {
+                url: format!("file://{}", source.display()),
+            },
+            &context(&server),
+        )
         .unwrap();
     assert_eq!(result.id, "official-a13");
     assert!(
@@ -177,9 +188,12 @@ fn resumes_a_partial_bundle_and_a_failed_transfer_keeps_it() {
     std::fs::create_dir_all(&partial).unwrap();
     std::fs::write(partial.join("system.img"), b"sys").unwrap();
     let result = server
-        .download_image(ImageDownloadParams {
-            url: format!("file://{}", source.display()),
-        })
+        .download_image(
+            ImageDownloadParams {
+                url: format!("file://{}", source.display()),
+            },
+            &context(&server),
+        )
         .unwrap();
     assert_eq!(
         std::fs::read(Path::new(&result.bundle).join("system.img")).unwrap(),
@@ -194,9 +208,12 @@ fn resumes_a_partial_bundle_and_a_failed_transfer_keeps_it() {
     std::fs::create_dir_all(&partial).unwrap();
     std::fs::write(partial.join("vendor.img"), b"ven").unwrap();
     let error = server
-        .download_image(ImageDownloadParams {
-            url: format!("file://{}", broken.display()),
-        })
+        .download_image(
+            ImageDownloadParams {
+                url: format!("file://{}", broken.display()),
+            },
+            &context(&server),
+        )
         .unwrap_err();
     assert!(!error.message.is_empty());
     assert_eq!(
@@ -221,9 +238,12 @@ fn a_failed_verification_does_not_replace_a_cached_image() {
     std::fs::create_dir_all(&cached).unwrap();
     std::fs::write(cached.join("marker"), b"keep").unwrap();
     let error = server
-        .download_image(ImageDownloadParams {
-            url: format!("file://{}", source.display()),
-        })
+        .download_image(
+            ImageDownloadParams {
+                url: format!("file://{}", source.display()),
+            },
+            &context(&server),
+        )
         .unwrap_err();
     assert!(error.message.contains("hash mismatch"));
     assert!(cached.join("marker").is_file());
