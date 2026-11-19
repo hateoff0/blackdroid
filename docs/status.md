@@ -39,7 +39,9 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
   (the command tree, flags, defaults, possible values, aliases and exit-code contract as
   JSON, with no daemon call). Reset refuses a non-stopped instance at both the daemon and
   rootd layers, removes `data.img` and the user session data dir, and keeps the instance
-  file, overlay and shared images. Local failures now carry the same kinds: argument
+  file, overlay and shared images. `delete` now asks for confirmation unless `--yes` is
+  set (and refuses `--json` or non-interactive use without it); `--force` only stops a
+  running container. Local failures now carry the same kinds: argument
   validation returns 2 (`E_INVALID_PARAMS`), a refused precondition or a missing `--yes`
   returns 3 (`E_PRECONDITION`), and a declined prompt returns 130 (`E_CANCELLED`). An
   unreachable daemon socket returns `E_DAEMON_UNAVAILABLE` with a doctor/start hint, and
@@ -676,7 +678,7 @@ Fake-boundary evidence still covers runtime/image hash failures, tamper refusal,
 | Images | official catalog and `--base-url` mirror/offline tree, resumable downloads, per-instance binding, disk preflight for install/downloads | older-build selection, mixed A/B + C–G, live vendor matrix |
 | Translator | libndk and libhoudini live install/verify/remove; arm64-only APK installed, launched and ran ARM binaries under libhoudini, then was rejected without it | auto-verify after boot, sha256/size hardening, Termux bootstrap hit one Houdini illegal-address log while other ARM binaries continued |
 | Setup | units/allowlist/dirs, udmabuf udev rule, user-unit activation, rootd activation with a non-zero exit, first-run `next:` commands, read-only `setup --check` preflight, journaled `setup --dry-run` and rollback, firewall backend report, clean-host prerequisite/remedy guide, checksummed `install.sh` artifact under `/usr/bin`, ADB key generation before boot; live first install, repeat, failed run, plain/`--purge` uninstall and packaged reinstall on one host shape | no-Waydroid, no-NVIDIA and iptables-legacy-first-install cells |
-| Lifecycle | start/session/stop, `delete [--force]` (container, bridge/firewall, binderfs, D-Bus policy, tree, user data), `reset --data` on a stopped instance, stale cleanup | no product soak runner; the harness soak is the executable spec |
+| Lifecycle | start/session/stop, `delete [--force] [--yes]` (container, bridge/firewall, binderfs, D-Bus policy, tree, user data; confirmation unless `--yes`), `reset --data` on a stopped instance, stale cleanup | no product soak runner; the harness soak is the executable spec |
 | State | in-memory daemon map + rootd status/lxc | persistence and crash adoption |
 | Logging | phase logs + 8 MiB rotation | JSONL, `bdroid logs`, correlation IDs, argv/exit/duration |
 | Rootd security | allowlist + path checks; no private mount namespace | `openat2`, 0660 group, mount helper, sandbox restoration |

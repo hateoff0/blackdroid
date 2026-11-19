@@ -332,8 +332,18 @@ pub(crate) fn delete_instance(
     socket: &Path,
     name: &str,
     force: bool,
+    yes: bool,
     json: bool,
 ) -> Result<ExitCode, Box<dyn std::error::Error>> {
+    if !yes {
+        // Deletion removes the container, bindings and user data; never infer consent.
+        if json {
+            return Err(crate::refused("delete needs --yes in --json mode"));
+        }
+        if !confirm(&format!("delete {name} and its user data?"))? {
+            return Err(crate::cancelled("cancelled before any change"));
+        }
+    }
     let mut client = Client::connect(socket)?;
     let result = client.delete_instance(name, force)?;
     emit(json, &result, || println!("deleted {}", result.id))?;

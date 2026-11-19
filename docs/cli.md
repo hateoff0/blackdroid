@@ -202,6 +202,7 @@ Delete an instance: container, bridges, firewall rules, binderfs and the data di
 | --- | --- | --- | --- | --- | --- |
 | `NAME` | positional | yes | — | — |  |
 | `--force` | flag | no | — | — | Stop a running container first |
+| `--yes` | flag | no | — | — | Do not ask for confirmation; required when stdin is not a terminal |
 
 ## `bdroid reset`
 

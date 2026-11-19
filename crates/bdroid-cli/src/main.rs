@@ -279,6 +279,9 @@ enum CliCommand {
         /// Stop a running container first.
         #[arg(long)]
         force: bool,
+        /// Do not ask for confirmation; required when stdin is not a terminal.
+        #[arg(long)]
+        yes: bool,
     },
     /// Erase Android user data; the instance and its bindings stay.
     Reset {
@@ -1015,7 +1018,9 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
             )
         }
         CliCommand::Config { command } => run_config(command, cli.json),
-        CliCommand::Delete { name, force } => delete_instance(&socket, &name, force, cli.json),
+        CliCommand::Delete { name, force, yes } => {
+            delete_instance(&socket, &name, force, yes, cli.json)
+        }
         CliCommand::Reset { name, data: _, yes } => reset_instance(&socket, &name, yes, cli.json),
         CliCommand::Start { name } => container_op(&socket, &name, true, cli.json),
         CliCommand::Up { name } => ensure_instance(&socket, &name, cli.json),
@@ -1687,6 +1692,21 @@ mod tests {
             _ => panic!("expected reset"),
         }
         assert!(Cli::try_parse_from(["bdroid", "reset", "gaming"]).is_err());
+    }
+
+    #[test]
+    fn parser_accepts_force_and_yes_for_delete() {
+        match Cli::try_parse_from(["bdroid", "delete", "gaming", "--force", "--yes"])
+            .unwrap()
+            .command
+        {
+            CliCommand::Delete { name, force, yes } => {
+                assert_eq!(name, "gaming");
+                assert!(force);
+                assert!(yes);
+            }
+            _ => panic!("expected delete"),
+        }
     }
 
     #[test]

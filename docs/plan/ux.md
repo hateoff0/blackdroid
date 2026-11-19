@@ -18,7 +18,7 @@ bdroid info NAME                            # every binding plus live state/boot
 bdroid logs NAME [--shell] [--lines N]      # local tail; no daemon, works when it is down
 bdroid logs --rootd [--lines N]             # /var/lib/bdroid/logs/rootd.log
 bdroid bugreport [--out DIR]                # local evidence dir; refuses an existing path
-bdroid delete NAME [--force]                # implemented
+bdroid delete NAME [--force] [--yes]       # implemented; --force stops a running container
 bdroid reset NAME --data [--yes]            # stopped instance; erases Android user data
 bdroid input tap NAME X Y | swipe NAME X1 Y1 X2 Y2 [--duration MS] |
              text NAME TEXT | key NAME KEYCODE|NUMBER
@@ -66,9 +66,10 @@ Rules:
 - `bdroid input` quotes text for the guest shell, rejects control characters and shell
   syntax in key codes, and bounds swipe duration to 1–60000 ms; a failed guest input
   returns a non-zero CLI status, while `--json` still reports the full `AdbOutput`;
-- destructive commands require explicit name and `--force` only where documented;
-  `reset --data` additionally needs a stopped instance and `--yes` when stdin is not a
-  terminal or `--json` is set; it keeps the instance and its bindings;
+- destructive commands require an explicit name and confirmation; `delete` prompts unless
+  `--yes` is set, stops a running container only with `--force`, and refuses to infer
+  consent when stdin is not a terminal or `--json` is set; `reset --data` additionally
+  needs a stopped instance and `--yes`, and keeps the instance and its bindings;
 - `--runtime auto` is the default; explicit IDs are shown in errors;
 - `--translator auto` resolves once at create from the CPU (`libhoudini` on Intel x86_64,
   `libndk` otherwise, `none` on ARM) and the instance file stores the concrete value;
