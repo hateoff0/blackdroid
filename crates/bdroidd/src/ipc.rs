@@ -5,7 +5,7 @@ use bdroid_core::ensure_private_dir;
 use bdroid_proto::{
     AdbInstallParams, AdbOpParams, AdbPackageParams, AdbPullParams, AdbPushParams,
     AdbScreenshotParams, AdbShellParams, AdbUiDumpParams, CacheCleanParams, DaemonStatus,
-    ErrorKind, HelloParams, HelloResult, ImageDownloadOfficialParams, ImageDownloadParams,
+    ErrorKind, Event, HelloParams, HelloResult, ImageDownloadOfficialParams, ImageDownloadParams,
     ImageUseParams, ImageViewParams, InstanceOpParams, InstancePlanParams, InstanceState,
     JSONRPC_VERSION, MAX_MESSAGE_BYTES, PROTOCOL_VERSION, PrepareInstanceParams, Request, Response,
     RpcError, RuntimeCatalogParams, RuntimeDefaultParams, RuntimeDownloadParams,
@@ -13,10 +13,14 @@ use bdroid_proto::{
     TranslatorRemoveParams,
 };
 use std::fs;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::fs::{FileTypeExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::thread;
+use std::time::Duration;
 
 use crate::server::FEATURES;
 use crate::server::Server;
@@ -107,7 +111,25 @@ impl Server {
                 return Ok(());
             }
             let response = match serde_json::from_slice::<Request>(&line) {
-                Ok(request) => self.handle(&request, &mut hello_seen),
+                Ok(request) => {
+                    // The feature audit reads method names from `"method" =>` arms.
+                    #[allow(clippy::match_like_matches_macro)]
+                    let streaming = match request.method.as_str() {
+                        "events.subscribe" => true,
+                        _ => false,
+                    };
+                    if streaming && hello_seen && request.jsonrpc == JSONRPC_VERSION {
+                        // Register before the ack: an event published after the client reads
+                        // the response must already be queued for it.
+                        let (events, lagged, subscriber) = self.subscribe();
+                        let ack = Response::ok(request.id, serde_json::json!({}));
+                        write_response(&mut writer, &ack)?;
+                        let streamed = stream_events(&mut writer, events, lagged);
+                        self.unsubscribe(subscriber);
+                        return streamed;
+                    }
+                    self.handle(&request, &mut hello_seen)
+                }
                 Err(e) => Response::error(
                     0,
                     RpcError::new(
@@ -518,6 +540,60 @@ impl Server {
     }
 }
 
+/// Write an event until the peer closes. The socket is server-to-client after the
+/// subscribe ack; a reader thread only watches for EOF so an idle subscription is
+/// reaped instead of leaking a thread and a queue.
+fn stream_events(
+    writer: &mut UnixStream,
+    events: Receiver<Event>,
+    lagged: Arc<AtomicU64>,
+) -> std::io::Result<()> {
+    let mut reader = writer.try_clone()?;
+    let closed = Arc::new(AtomicBool::new(false));
+    let flag = Arc::clone(&closed);
+    thread::spawn(move || {
+        let mut buf = [0u8; 64];
+        loop {
+            match reader.read(&mut buf) {
+                Ok(0) | Err(_) => {
+                    flag.store(true, Ordering::Relaxed);
+                    return;
+                }
+                Ok(_) => {}
+            }
+        }
+    });
+    loop {
+        match events.recv_timeout(Duration::from_millis(500)) {
+            Ok(event) => {
+                let dropped = lagged.swap(0, Ordering::Relaxed);
+                if dropped > 0 {
+                    write_event(writer, &Event::Lagged { dropped })?;
+                }
+                write_event(writer, &event)?;
+            }
+            Err(RecvTimeoutError::Timeout) => {
+                if closed.load(Ordering::Relaxed) {
+                    return Ok(());
+                }
+            }
+            Err(RecvTimeoutError::Disconnected) => return Ok(()),
+        }
+    }
+}
+
+fn write_event(writer: &mut UnixStream, event: &Event) -> std::io::Result<()> {
+    let mut line = serde_json::to_vec(&serde_json::json!({
+        "jsonrpc": JSONRPC_VERSION,
+        "method": "event",
+        "params": event,
+    }))
+    .map_err(std::io::Error::other)?;
+    line.push(b'\n');
+    writer.write_all(&line)?;
+    writer.flush()
+}
+
 #[cfg(test)]
 mod tests {
     use crate::Server;
@@ -726,5 +802,54 @@ mod tests {
         assert_eq!(result.adb, "connected 192.168.245.50:5555");
         assert_eq!(result.adb_serial.as_deref(), Some("192.168.245.50:5555"));
         assert!((5555..=5599).contains(&result.adb_port), "{result:?}");
+    }
+
+    #[test]
+    fn events_subscribe_streams_state_changes() {
+        use std::io::{BufRead, BufReader, Write};
+
+        let (server, _dir) = server();
+        let (mut client, server_end) = std::os::unix::net::UnixStream::pair().unwrap();
+        let worker = server.clone();
+        let handle = std::thread::spawn(move || worker.connection(server_end));
+        let mut reader = BufReader::new(client.try_clone().unwrap());
+
+        let hello = Request::new(
+            1,
+            "hello",
+            Some(serde_json::json!({"client": "test", "protocol": PROTOCOL_VERSION})),
+        );
+        client
+            .write_all(format!("{}\n", serde_json::to_string(&hello).unwrap()).as_bytes())
+            .unwrap();
+        let mut line = String::new();
+        reader.read_line(&mut line).unwrap();
+
+        let subscribe = Request::new(2, "events.subscribe", None);
+        client
+            .write_all(format!("{}\n", serde_json::to_string(&subscribe).unwrap()).as_bytes())
+            .unwrap();
+        line.clear();
+        reader.read_line(&mut line).unwrap();
+        let ack: Response = serde_json::from_str(&line).unwrap();
+        assert!(ack.error.is_none());
+
+        server.set_state("gaming", InstanceState::Running);
+        line.clear();
+        reader.read_line(&mut line).unwrap();
+        let note: serde_json::Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(note["method"], "event");
+        let event: bdroid_proto::Event = serde_json::from_value(note["params"].clone()).unwrap();
+        assert_eq!(
+            event,
+            bdroid_proto::Event::InstanceState {
+                id: "gaming".to_owned(),
+                state: InstanceState::Running,
+            }
+        );
+
+        drop(reader);
+        drop(client);
+        handle.join().unwrap().unwrap();
     }
 }

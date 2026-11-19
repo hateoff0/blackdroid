@@ -3,12 +3,17 @@
 
 use bdroid_client::Client;
 use bdroid_core::{home as default_home, socket_path as default_socket};
-use bdroid_proto::{ErrorKind, InstanceState, RpcError};
+use bdroid_proto::{ErrorKind, Event, InstanceState, RpcError};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Child;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
 use std::sync::{Arc, Mutex};
+
+/// Per-subscriber queue. A slow client loses events instead of stalling the daemon;
+/// the next delivered event is preceded by `daemon.lagged`.
+pub(crate) const EVENT_QUEUE: usize = 256;
 
 pub const FEATURES: &[&str] = &[
     "adb.connect",
@@ -26,6 +31,7 @@ pub const FEATURES: &[&str] = &[
     "container.start",
     "container.stop",
     "daemon.status",
+    "events.subscribe",
     "image.download",
     "image.download_official",
     "image.view",
@@ -55,6 +61,18 @@ pub const DEFAULT_ROOTD_SOCKET: &str = "/run/bdroid/rootd.sock";
 
 pub const DEFAULT_ROOT_HOME: &str = "/var/lib/bdroid";
 
+pub(crate) struct Subscriber {
+    id: u64,
+    tx: SyncSender<Event>,
+    lagged: Arc<AtomicU64>,
+}
+
+impl std::fmt::Debug for Subscriber {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("Subscriber")
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Server {
     pub(crate) home: PathBuf,
@@ -70,6 +88,9 @@ pub struct Server {
     pub(crate) shell_runtime: PathBuf,
     pub(crate) config: PathBuf,
     pub(crate) states: Arc<Mutex<HashMap<String, InstanceState>>>,
+    /// Live `events.subscribe` connections; publishes are non-blocking.
+    pub(crate) subscribers: Arc<Mutex<Vec<Subscriber>>>,
+    pub(crate) next_subscriber: Arc<AtomicU64>,
     pub(crate) adb_lock: Arc<Mutex<()>>,
     pub(crate) shells: Arc<Mutex<HashMap<String, Child>>>,
     pub(crate) shell_lock: Arc<Mutex<()>>,
@@ -104,6 +125,8 @@ impl Server {
                 .unwrap_or_else(bdroid_core::runtime_dir),
             config: bdroid_core::config_path(),
             states: Arc::new(Mutex::new(HashMap::new())),
+            subscribers: Arc::new(Mutex::new(Vec::new())),
+            next_subscriber: Arc::new(AtomicU64::new(0)),
             adb_lock: Arc::new(Mutex::new(())),
             shells: Arc::new(Mutex::new(HashMap::new())),
             shell_lock: Arc::new(Mutex::new(())),
@@ -172,9 +195,55 @@ impl Server {
     }
 
     pub(crate) fn set_state(&self, name: &str, state: InstanceState) {
-        if let Ok(mut states) = self.states.lock() {
-            states.insert(name.to_owned(), state);
+        let changed = self
+            .states
+            .lock()
+            .map(|mut states| states.insert(name.to_owned(), state) != Some(state))
+            .unwrap_or(false);
+        if changed {
+            self.publish(Event::InstanceState {
+                id: name.to_owned(),
+                state,
+            });
         }
+    }
+
+    /// Register a bounded event queue for one `events.subscribe` connection.
+    pub(crate) fn subscribe(&self) -> (Receiver<Event>, Arc<AtomicU64>, u64) {
+        let (tx, rx) = sync_channel(EVENT_QUEUE);
+        let lagged = Arc::new(AtomicU64::new(0));
+        let id = self.next_subscriber.fetch_add(1, Ordering::Relaxed);
+        if let Ok(mut subscribers) = self.subscribers.lock() {
+            subscribers.push(Subscriber {
+                id,
+                tx,
+                lagged: Arc::clone(&lagged),
+            });
+        }
+        (rx, lagged, id)
+    }
+
+    /// Remove a closed subscription before waiting for the next publish to notice.
+    pub(crate) fn unsubscribe(&self, id: u64) {
+        if let Ok(mut subscribers) = self.subscribers.lock() {
+            subscribers.retain(|subscriber| subscriber.id != id);
+        }
+    }
+
+    /// Fan out one event without blocking. A full queue increments that subscriber's
+    /// lag counter; a closed queue removes the subscriber.
+    pub(crate) fn publish(&self, event: Event) {
+        let Ok(mut subscribers) = self.subscribers.lock() else {
+            return;
+        };
+        subscribers.retain(|subscriber| match subscriber.tx.try_send(event.clone()) {
+            Ok(()) => true,
+            Err(TrySendError::Full(_)) => {
+                subscriber.lagged.fetch_add(1, Ordering::Relaxed);
+                true
+            }
+            Err(TrySendError::Disconnected(_)) => false,
+        });
     }
 
     /// Forget the cached state so the next `instance.list` asks rootd again.
@@ -208,5 +277,41 @@ impl Server {
             last.unwrap_or_else(|| "rootd is not reachable".to_owned()),
         )
         .with_hint("check bdroid-rootd and this uid in /etc/bdroid/rootd.toml"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::server;
+
+    #[test]
+    fn a_state_event_is_published_once_per_change() {
+        let (server, _dir) = server();
+        let (events, _lagged, _id) = server.subscribe();
+        server.set_state("gaming", InstanceState::Running);
+        server.set_state("gaming", InstanceState::Running);
+        assert_eq!(
+            events.try_recv().unwrap(),
+            Event::InstanceState {
+                id: "gaming".to_owned(),
+                state: InstanceState::Running,
+            }
+        );
+        assert!(events.try_recv().is_err());
+    }
+
+    #[test]
+    fn a_full_queue_counts_drops_instead_of_blocking() {
+        let (server, _dir) = server();
+        let (events, lagged, _id) = server.subscribe();
+        for n in 0..EVENT_QUEUE + 5 {
+            server.publish(Event::InstanceState {
+                id: format!("i{n}"),
+                state: InstanceState::Running,
+            });
+        }
+        assert_eq!(lagged.load(Ordering::Relaxed), 5);
+        assert_eq!(events.try_iter().count(), EVENT_QUEUE);
     }
 }

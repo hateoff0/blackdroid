@@ -415,6 +415,22 @@ pub struct InstanceLiveStatus {
     pub foreground: Option<String>,
 }
 
+/// One server-pushed notification on an `events.subscribe` connection.
+///
+/// The wire envelope is `{"jsonrpc":"2.0","method":"event","params":{...}}`;
+/// `params` is this tagged enum.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum Event {
+    /// A cached instance state changed; refetch `instance.status` for live fields.
+    #[serde(rename = "instance.state")]
+    InstanceState { id: String, state: InstanceState },
+    /// The subscriber fell behind and this many events were dropped.
+    #[serde(rename = "daemon.lagged")]
+    Lagged { dropped: u64 },
+}
+
 /// Result of the idempotent `instance.up`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -1264,6 +1280,7 @@ mod tests {
         HelloResult,
         DaemonStatus,
         InstanceState,
+        Event,
         InstanceSummary,
         InstanceList,
         PrepareInstanceParams,

@@ -35,6 +35,7 @@
 | 0040 | Raise the `xtask` LOC budget for the data-format reference | accepted | a field-table renderer replaces the schema dump |
 | 0041 | Generated TypeScript bindings for the RPC contract | accepted | the desktop replaces generated DTOs with a different contract |
 | 0042 | One `image.view` inventory RPC | accepted | a second client needs a different merge, or the catalog moves out of the daemon |
+| 0043 | Server-pushed events | accepted | a client needs several subscriptions over one connection, or log streaming |
 
 Planned as phases land: 0008 JSON-RPC transport (D10) · 0009 files-as-database (D11) · 0010 data layout (D12) ·
 0011 install method (D13) · 0012 v1.0 boundary (D14/D15) · 0013 Conventional Commits +

@@ -32,10 +32,14 @@ booting one and never restarts a booted one (ADR-0035), then starts and connects
 `translator.apply/remove`. Runtime/image listing and the per-instance binding view are read
 from disk by `bdroidd`; rootd keeps the writes.
 
+`events.subscribe` turns one connection into a server-push stream of `Event`s
+(`instance.state`, `daemon.lagged`). It is one-way after the ack; a slow subscriber loses
+events and sees a lag marker instead of stalling the daemon.
+
 Admin one-shot (`bdroid-rootd admin …`, no socket path): `runtime.install/remove`,
 `image.install/remove`, `setup`, `uninstall`.
 
-Not implemented: events/subscriptions, operation progress, `instance.update`,
+Not implemented: operation progress, `instance.update`,
 `gpu.*`, `translator.verify` (uses ADB directly), `runtime.status/patches/default.set`.
 Runtime/image install/remove are admin one-shot, not socket calls.
 

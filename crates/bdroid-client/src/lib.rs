@@ -24,16 +24,16 @@ use bdroid_proto::{
     AdbInstallParams, AdbOpParams, AdbOutput, AdbPackageParams, AdbPullParams, AdbPullResult,
     AdbPushParams, AdbPushResult, AdbResult, AdbScreenshotParams, AdbScreenshotResult,
     AdbShellParams, AdbUiDumpParams, AdbUiDumpResult, ArmTranslator, CacheCleanParams,
-    CacheCleanResult, CacheList, DaemonStatus, EnsureResult, ErrorKind, HelloParams, HelloResult,
-    ImageBindingResult, ImageDownloadOfficialParams, ImageDownloadParams, ImageDownloadResult,
-    ImageUseParams, ImageView, ImageViewParams, InstanceList, InstanceLiveStatus, InstanceNetwork,
-    InstanceOpParams, InstanceOpResult, InstancePlan, InstancePlanParams, InstanceResetResult,
-    InstanceStatus, MAX_MESSAGE_BYTES, PROTOCOL_VERSION, PrepareInstanceParams,
-    PrepareInstanceResult, Request, Response, RpcError, RuntimeBindingResult, RuntimeCatalog,
-    RuntimeCatalogParams, RuntimeDefaultParams, RuntimeDefaultResult, RuntimeDownloadParams,
-    RuntimeDownloadResult, RuntimeList, RuntimeRollbackParams, RuntimeUseParams,
-    TranslatorCacheResult, TranslatorDownloadParams, TranslatorInstallParams, TranslatorList,
-    TranslatorRemoveParams, TranslatorResult,
+    CacheCleanResult, CacheList, DaemonStatus, EnsureResult, ErrorKind, Event, HelloParams,
+    HelloResult, ImageBindingResult, ImageDownloadOfficialParams, ImageDownloadParams,
+    ImageDownloadResult, ImageUseParams, ImageView, ImageViewParams, InstanceList,
+    InstanceLiveStatus, InstanceNetwork, InstanceOpParams, InstanceOpResult, InstancePlan,
+    InstancePlanParams, InstanceResetResult, InstanceStatus, MAX_MESSAGE_BYTES, PROTOCOL_VERSION,
+    PrepareInstanceParams, PrepareInstanceResult, Request, Response, RpcError,
+    RuntimeBindingResult, RuntimeCatalog, RuntimeCatalogParams, RuntimeDefaultParams,
+    RuntimeDefaultResult, RuntimeDownloadParams, RuntimeDownloadResult, RuntimeList,
+    RuntimeRollbackParams, RuntimeUseParams, TranslatorCacheResult, TranslatorDownloadParams,
+    TranslatorInstallParams, TranslatorList, TranslatorRemoveParams, TranslatorResult,
 };
 
 #[derive(Debug)]
@@ -76,6 +76,55 @@ pub struct Client {
     reader: BufReader<UnixStream>,
     writer: UnixStream,
     next_id: u64,
+}
+
+/// A server-push connection opened with `events.subscribe`.
+///
+/// The daemon answers the subscribe request and then only writes notifications; use a
+/// separate [`Client`] for RPC while this is open.
+pub struct Subscription {
+    reader: BufReader<UnixStream>,
+    _writer: UnixStream,
+    pending: Vec<u8>,
+}
+
+impl Subscription {
+    /// Wait for one event. `Ok(None)` means the read timed out with no event; a
+    /// closed daemon returns an error.
+    pub fn next_event(&mut self) -> Result<Option<Event>, ClientError> {
+        match self.reader.read_until(b'\n', &mut self.pending) {
+            Ok(0) => {
+                return Err(ClientError::Protocol(
+                    "daemon closed the event stream".to_owned(),
+                ));
+            }
+            Ok(_) => {}
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) =>
+            {
+                return Ok(None);
+            }
+            Err(e) => return Err(ClientError::Io(e)),
+        }
+        #[derive(serde::Deserialize)]
+        struct Notification {
+            method: String,
+            params: Event,
+        }
+        let note: Notification =
+            serde_json::from_slice(&self.pending).map_err(ClientError::Json)?;
+        self.pending.clear();
+        if note.method != "event" {
+            return Err(ClientError::Protocol(format!(
+                "unexpected event method {:?}",
+                note.method
+            )));
+        }
+        Ok(Some(note.params))
+    }
 }
 
 impl Client {
@@ -124,6 +173,24 @@ impl Client {
         let value = serde_json::to_value(params).map_err(ClientError::Json)?;
         let response = self.call("hello", Some(value))?;
         response.into_result().map_err(ClientError::Rpc)
+    }
+
+    /// Consume this connection into an event stream. A slow consumer gets
+    /// `daemon.lagged` and loses the oldest events rather than stalling the daemon.
+    pub fn subscribe(mut self) -> Result<Subscription, ClientError> {
+        let response = self.call("events.subscribe", None)?;
+        if let Some(error) = response.error {
+            return Err(ClientError::Rpc(error));
+        }
+        // Long-lived: no event for a while is normal, so wake up and let the caller
+        // decide whether to reconnect.
+        self.writer
+            .set_read_timeout(Some(std::time::Duration::from_secs(30)))?;
+        Ok(Subscription {
+            reader: self.reader,
+            _writer: self.writer,
+            pending: Vec::new(),
+        })
     }
 
     pub fn status(&mut self) -> Result<DaemonStatus, ClientError> {

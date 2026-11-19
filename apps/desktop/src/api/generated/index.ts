@@ -26,6 +26,7 @@ export * from "./DisplaySection";
 export * from "./EnsureResult";
 export * from "./ErrorData";
 export * from "./ErrorKind";
+export * from "./Event";
 export * from "./GpuMode";
 export * from "./HelloParams";
 export * from "./HelloResult";
