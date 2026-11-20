@@ -124,6 +124,7 @@ dependencies = [
 name = "bdroid-desktop"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "bdroid-client",
  "bdroid-core",
  "serde_json",
