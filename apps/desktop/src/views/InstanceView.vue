@@ -318,7 +318,10 @@ async function onApkPicked(event: Event): Promise<void> {
     });
     const payload = dataUrl.slice(dataUrl.indexOf(",") + 1);
     staged = await invoke<string>("save_upload_b64", { name: file.name, data: payload });
-    await rpc("adb.install", { name: id.value, apk: staged });
+    const result = await rpc<{ state: string; output?: string | null }>("adb.install", { name: id.value, apk: staged });
+    if (result.state !== "installed") {
+      throw new Error(result.output?.trim() || settings.t("instance.apps.installFailed"));
+    }
     toasts.push(settings.t("instance.apps.installed", { file: file.name }));
     await loadApps();
   } catch (reason) {
@@ -405,12 +408,15 @@ async function confirmUninstall(): Promise<void> {
   pendingUninstall.value = null;
   if (!pkg) return;
   try {
-    await rpc("adb.uninstall", { name: id.value, package: pkg });
+    const result = await rpc<{ state: string; output?: string | null }>("adb.uninstall", { name: id.value, package: pkg });
+    if (result.state !== "uninstalled") {
+      throw new Error(result.output?.trim() || settings.t("instance.apps.uninstallFailed", { pkg }));
+    }
     toasts.push(settings.t("instance.apps.uninstalled", { pkg }));
+    if (apps.value) apps.value = apps.value.filter((entry) => entry !== pkg);
   } catch (reason) {
     toasts.push(errorText(reason));
   }
-  if (apps.value) apps.value = apps.value.filter((entry) => entry !== pkg);
 }
 
 // Reka's Select fires its outside-dismiss in the same task; opening the

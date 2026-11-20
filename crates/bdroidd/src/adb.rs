@@ -417,9 +417,11 @@ impl Server {
         };
         let serial = format!("{ip}:5555");
         let run = self.adb_run(port, &args, Some(&serial), 300)?;
+        // adb can exit 0 with `Failure [INSTALL_PARSE_FAILED...]` on stdout:
+        // only the `Success` line proves the package operation.
         let state = if run.timed_out {
             "timed_out".to_owned()
-        } else if run.exit_code != 0 {
+        } else if run.exit_code != 0 || !run.stdout.contains("Success") {
             "failed".to_owned()
         } else if action == "install" {
             "installed".to_owned()
