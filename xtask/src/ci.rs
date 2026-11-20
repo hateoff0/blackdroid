@@ -28,6 +28,19 @@ pub fn run(_args: &[String]) -> TaskResult {
         let desktop = Path::new("apps/desktop");
         sh::run_in(desktop, "bun", &["run", "typecheck"])?;
         sh::run_in(desktop, "bun", &["test"])?;
+        // src-tauri is a separate workspace; the main clippy pass never sees it.
+        sh::run_in(
+            desktop,
+            "cargo",
+            &[
+                "clippy",
+                "--manifest-path",
+                "src-tauri/Cargo.toml",
+                "--",
+                "-D",
+                "warnings",
+            ],
+        )?;
     }
     Ok(())
 }

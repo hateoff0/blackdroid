@@ -30,6 +30,79 @@ fn doctor() -> Result<Value, String> {
         .map_err(|error| format!("cannot parse bdroid doctor: {error}"))
 }
 
+/// Window geometry survives in a file because Wayland refuses any resize of a
+/// mapped window: the saved size must be applied when the window is created.
+fn window_state_path(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
+    use tauri::Manager;
+    app.path()
+        .app_config_dir()
+        .map(|dir| dir.join("window.json"))
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn window_state_save(app: tauri::AppHandle, state: Value) -> Result<(), String> {
+    let path = window_state_path(&app)?;
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    std::fs::write(&path, state.to_string()).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn window_state_reset(app: tauri::AppHandle) -> Result<(), String> {
+    let path = window_state_path(&app)?;
+    if path.exists() {
+        std::fs::remove_file(&path).map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+/// Typed global settings registry, via the CLI until a daemon RPC lands.
+#[tauri::command]
+fn config_list() -> Result<Value, String> {
+    let output = std::process::Command::new("bdroid")
+        .args(["config", "list", "--json"])
+        .output()
+        .map_err(|error| format!("cannot run bdroid config: {error}"))?;
+    serde_json::from_slice(&output.stdout)
+        .map_err(|_| String::from("cannot parse bdroid config list"))
+}
+
+#[tauri::command]
+fn config_set(key: String, value: String) -> Result<Value, String> {
+    let output = std::process::Command::new("bdroid")
+        .args(["config", "set", &key, &value, "--json"])
+        .output()
+        .map_err(|error| format!("cannot run bdroid config: {error}"))?;
+    if !output.status.success() {
+        let text = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+        return Err(if text.is_empty() {
+            format!("bdroid config set failed: {}", output.status)
+        } else {
+            text
+        });
+    }
+    Ok(serde_json::from_slice(&output.stdout).unwrap_or(Value::Null))
+}
+
+#[tauri::command]
+fn config_unset(key: String) -> Result<Value, String> {
+    let output = std::process::Command::new("bdroid")
+        .args(["config", "unset", &key, "--json"])
+        .output()
+        .map_err(|error| format!("cannot run bdroid config: {error}"))?;
+    if !output.status.success() {
+        let text = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+        return Err(if text.is_empty() {
+            format!("bdroid config unset failed: {}", output.status)
+        } else {
+            text
+        });
+    }
+    Ok(serde_json::from_slice(&output.stdout).unwrap_or(Value::Null))
+}
+
 /// Read a file as base64 and delete it. Used to hand the guest screenshot,
 /// which the daemon writes to a host path, to the webview without a file dialog.
 #[tauri::command]
@@ -85,6 +158,46 @@ pub fn run() -> tauri::Result<()> {
         tauri_plugin_mcp_bridge::Config::localhost_only(),
     ));
     builder
-        .invoke_handler(tauri::generate_handler![rpc, doctor, read_file_b64, subscribe])
+        .invoke_handler(tauri::generate_handler![
+            rpc,
+            doctor,
+            read_file_b64,
+            subscribe,
+            config_list,
+            config_set,
+            config_unset,
+            window_state_save,
+            window_state_reset
+        ])
+        .setup(|app| {
+            // The main window has `"create": false`: geometry from the previous
+            // session has to land before the first map, or Wayland ignores it.
+            let handle = app.handle().clone();
+            if let Some(cfg) = app
+                .config()
+                .app
+                .windows
+                .iter()
+                .find(|window| window.label == "main")
+            {
+                let mut builder = tauri::WebviewWindowBuilder::from_config(&handle, cfg)?;
+                let saved = window_state_path(&handle)
+                    .ok()
+                    .and_then(|path| std::fs::read_to_string(path).ok())
+                    .and_then(|text| serde_json::from_str::<Value>(&text).ok());
+                if let Some(saved) = saved.as_ref() {
+                    if let (Some(width), Some(height)) =
+                        (saved["width"].as_f64(), saved["height"].as_f64())
+                    {
+                        builder = builder.inner_size(width, height);
+                    }
+                    if let (Some(x), Some(y)) = (saved["x"].as_f64(), saved["y"].as_f64()) {
+                        builder = builder.position(x, y);
+                    }
+                }
+                builder.build()?;
+            }
+            Ok(())
+        })
         .run(tauri::generate_context!())
 }

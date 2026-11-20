@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from "vue";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { RouterLink, RouterView } from "vue-router";
 import { useDebounceFn, useIntervalFn } from "@vueuse/core";
-import { isTauri } from "@tauri-apps/api/core";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 import {
   Boxes,
   Images,
@@ -30,7 +30,7 @@ onMounted(() => {
   void daemon.refresh();
   void daemon.connectEvents();
   window.addEventListener("keydown", onKeydown);
-  void restoreWindow();
+  void trackWindowState();
 });
 onUnmounted(() => window.removeEventListener("keydown", onKeydown));
 
@@ -50,40 +50,36 @@ function onKeydown(event: KeyboardEvent): void {
   }
 }
 
-async function restoreWindow(): Promise<void> {
-  if (!isTauri() || !settings.rememberWindow) return;
-  const { getCurrentWindow, LogicalPosition, LogicalSize } = await import("@tauri-apps/api/window");
+async function trackWindowState(): Promise<void> {
+  if (!isTauri()) return;
+  localStorage.removeItem(WINDOW_KEY); // superseded by the $configDir/window.json state
+  const { getCurrentWindow } = await import("@tauri-apps/api/window");
   const window_ = getCurrentWindow();
-  const saved = localStorage.getItem(WINDOW_KEY);
-  if (saved) {
-    try {
-      const rect = JSON.parse(saved) as { x: number; y: number; width: number; height: number };
-      await window_.setSize(new LogicalSize(rect.width, rect.height));
-      await window_.setPosition(new LogicalPosition(rect.x, rect.y));
-    } catch {
-      localStorage.removeItem(WINDOW_KEY);
-    }
-  }
-
   const save = useDebounceFn(async () => {
+    if (!settings.rememberWindow) return;
     if ((await window_.isMaximized()) || (await window_.isMinimized())) return;
     const size = await window_.innerSize();
     const position = await window_.outerPosition();
     const scale = await window_.scaleFactor();
-    localStorage.setItem(
-      WINDOW_KEY,
-      JSON.stringify({
+    void invoke("window_state_save", {
+      state: {
         width: size.width / scale,
         height: size.height / scale,
         x: position.x / scale,
         y: position.y / scale,
-      }),
-    );
+      },
+    });
   }, 500);
-
   await window_.onResized(() => void save());
   await window_.onMoved(() => void save());
 }
+
+watch(
+  () => settings.rememberWindow,
+  (remember) => {
+    if (isTauri() && !remember) void invoke("window_state_reset");
+  },
+);
 
 function startResize(event: PointerEvent): void {
   if (settings.sidebarCollapsed) return;

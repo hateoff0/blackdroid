@@ -284,7 +284,7 @@ function onScreenToggle(event: Event): void {
 
 useIntervalFn(() => {
   if (screenOpen.value && running.value && !screenLoading.value) void capture();
-}, 5000);
+}, 30000);
 
 async function confirmUninstall(): Promise<void> {
   const pkg = pendingUninstall.value;

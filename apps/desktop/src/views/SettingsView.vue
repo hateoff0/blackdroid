@@ -1,26 +1,83 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
-import { isTauri } from "@tauri-apps/api/core";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 import { getVersion } from "@tauri-apps/api/app";
-import { HardDriveDownload, RefreshCw, Trash2 } from "@lucide/vue";
+import { Copy, HardDriveDownload, RefreshCw, Trash2 } from "@lucide/vue";
 import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { errorText, rpc } from "@/api/daemon";
 import type { CacheCleanResult, CacheList } from "@/api/generated";
 import { formatBytes } from "@/lib/format";
 import { useDaemonStore } from "@/stores/daemon";
+import { useHostStore } from "@/stores/host";
 import { useSettingsStore, type Language, type Theme } from "@/stores/settings";
 import { useToastStore } from "@/stores/toasts";
 
 const settings = useSettingsStore();
 const daemon = useDaemonStore();
+const host = useHostStore();
 const toasts = useToastStore();
 const version = ref("—");
+
+interface ConfigRow {
+  key: string;
+  scope: string;
+  root: boolean;
+  applies: string;
+  default: unknown;
+  description: string;
+  source: string;
+  value: unknown;
+}
+
+const configRows = ref<ConfigRow[] | null>(null);
+const configLoading = ref(false);
+const configSaving = ref(false);
+
+async function loadConfig(): Promise<void> {
+  if (!isTauri() || configLoading.value) return;
+  configLoading.value = true;
+  try {
+    configRows.value = await invoke<ConfigRow[]>("config_list");
+  } catch (reason) {
+    configRows.value = [];
+    toasts.push(errorText(reason));
+  } finally {
+    configLoading.value = false;
+  }
+}
+
+function configText(value: unknown): string {
+  if (value === null || value === undefined || value === "") return "—";
+  return Array.isArray(value) ? value.join(", ") : String(value);
+}
+
+async function setRuntimeDefault(value: string): Promise<void> {
+  if (configSaving.value) return;
+  configSaving.value = true;
+  try {
+    if (value) await invoke("config_set", { key: "user.runtime_default", value });
+    else await invoke("config_unset", { key: "user.runtime_default" });
+    toasts.push(settings.t("settings.system.updated"));
+  } catch (reason) {
+    toasts.push(errorText(reason));
+  } finally {
+    configSaving.value = false;
+    await loadConfig();
+  }
+}
+
+async function copySetCommand(row: ConfigRow): Promise<void> {
+  const value = Array.isArray(row.value) ? row.value.join(",") : String(row.value ?? row.default ?? "");
+  await navigator.clipboard.writeText(`sudo bdroid config set ${row.key} ${value}`);
+  toasts.push(settings.t("settings.system.copied"));
+}
 
 const cache = ref<CacheList | null>(null);
 const cacheLoading = ref(false);
@@ -62,6 +119,7 @@ function languageLabel(value: Language): string {
 onMounted(async () => {
   void daemon.refresh();
   void loadCache();
+  void loadConfig();
   if (!isTauri()) return;
   version.value = await getVersion();
 });
@@ -124,6 +182,49 @@ onMounted(async () => {
             <p class="mt-1 text-xs text-muted-foreground">{{ settings.t("settings.rememberHint") }}</p>
           </div>
           <Switch id="remember-window" v-model="settings.rememberWindow" />
+        </div>
+      </CardContent>
+    </Card>
+
+    <Card size="sm">
+      <CardHeader>
+        <CardTitle>{{ settings.t("settings.system.title") }}</CardTitle>
+      </CardHeader>
+      <CardContent class="space-y-1">
+        <p class="pb-1 text-xs text-muted-foreground">{{ settings.t("settings.system.hint") }}</p>
+        <div v-if="configLoading && !configRows" class="space-y-2">
+          <Skeleton v-for="index in 3" :key="index" class="h-10 w-full rounded-lg" />
+        </div>
+        <div v-for="row in configRows ?? []" :key="row.key" class="flex items-center gap-3 border-t py-2">
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-2">
+              <span class="font-mono text-xs">{{ row.key }}</span>
+              <Badge v-if="row.root" variant="outline" class="text-[10px] text-muted-foreground">
+                {{ settings.t("settings.system.rootScope") }}
+              </Badge>
+            </div>
+            <p class="truncate text-xs text-muted-foreground" :title="row.description">{{ row.description }}</p>
+          </div>
+          <Select
+            v-if="row.key === 'user.runtime_default' && !row.root"
+            :model-value="configText(row.value) === '—' ? '__unset__' : String(row.value)"
+            :disabled="configSaving"
+            @update:model-value="setRuntimeDefault(String($event) === '__unset__' ? '' : String($event))"
+          >
+            <SelectTrigger class="h-7 w-52" :aria-label="row.key">
+              <SelectValue :placeholder="settings.t('settings.system.unset')" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="__unset__">{{ settings.t("settings.system.unset") }}</SelectItem>
+              <SelectItem v-for="runtime in host.installedRuntimes" :key="runtime.id" :value="runtime.id">
+                {{ runtime.id }}
+              </SelectItem>
+            </SelectContent>
+          </Select>
+          <Button v-else-if="row.root" size="icon-sm" variant="ghost" :title="row.applies" @click="copySetCommand(row)">
+            <Copy />
+          </Button>
+          <span v-else class="font-mono text-xs text-muted-foreground">{{ configText(row.value) }}</span>
         </div>
       </CardContent>
     </Card>
