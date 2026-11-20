@@ -13,6 +13,7 @@ import {
   Home,
   Layers,
   Loader2,
+  PackagePlus,
   Play,
   RefreshCw,
   RotateCcw,
@@ -292,6 +293,46 @@ async function loadApps(): Promise<void> {
 
 function onAppsToggle(event: Event): void {
   if ((event.target as HTMLDetailsElement).open && !apps.value) void loadApps();
+}
+
+const apkInput = ref<HTMLInputElement | null>(null);
+const apkBusy = ref(false);
+
+function pickApk(): void {
+  apkInput.value?.click();
+}
+
+async function onApkPicked(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = "";
+  if (!file || apkBusy.value) return;
+  apkBusy.value = true;
+  let staged: string | null = null;
+  try {
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as string);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(file);
+    });
+    const payload = dataUrl.slice(dataUrl.indexOf(",") + 1);
+    staged = await invoke<string>("save_upload_b64", { name: file.name, data: payload });
+    await rpc("adb.install", { name: id.value, apk: staged });
+    toasts.push(settings.t("instance.apps.installed", { file: file.name }));
+    await loadApps();
+  } catch (reason) {
+    toasts.push(errorText(reason));
+  } finally {
+    apkBusy.value = false;
+    if (staged) {
+      try {
+        await invoke("read_file_b64", { path: staged });
+      } catch {
+        // Best-effort cleanup; /tmp reclaim covers the rest.
+      }
+    }
+  }
 }
 
 const plan = ref<InstancePlan | null>(null);
@@ -636,16 +677,36 @@ onMounted(() => {
           <span class="font-normal text-muted-foreground">· {{ settings.t("instance.apps.hint") }}</span>
         </summary>
         <div class="space-y-2 px-4 pb-4">
-          <Button
-            size="sm"
-            variant="ghost"
-            class="h-7 px-2 text-xs"
-            :disabled="appsLoading"
-            @click="void loadApps()"
-          >
-            <RefreshCw class="size-3.5" :class="appsLoading && 'animate-spin'" />
-            {{ settings.t("instance.apps.refresh") }}
-          </Button>
+          <div class="flex flex-wrap gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              class="h-7 px-2 text-xs"
+              :disabled="apkBusy"
+              @click="pickApk"
+            >
+              <Loader2 v-if="apkBusy" class="size-3.5 animate-spin" />
+              <PackagePlus v-else class="size-3.5" />
+              {{ settings.t("instance.apps.install") }}
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              class="h-7 px-2 text-xs"
+              :disabled="appsLoading"
+              @click="void loadApps()"
+            >
+              <RefreshCw class="size-3.5" :class="appsLoading && 'animate-spin'" />
+              {{ settings.t("instance.apps.refresh") }}
+            </Button>
+          </div>
+          <input
+            ref="apkInput"
+            type="file"
+            accept=".apk,application/vnd.android.package-archive"
+            class="hidden"
+            @change="onApkPicked"
+          />
           <p v-if="appsError" class="text-sm text-destructive">{{ appsError }}</p>
           <p v-else-if="apps && !apps.length" class="text-sm text-muted-foreground">
             {{ settings.t("instance.apps.empty") }}

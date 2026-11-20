@@ -58,6 +58,30 @@ fn window_state_reset(app: tauri::AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// Stages an uploaded APK in the temp dir and returns its path for `adb.install`.
+/// The webview file picker cannot expose real paths, so the bytes travel through here.
+#[tauri::command]
+fn save_upload_b64(name: String, data: String) -> Result<String, String> {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    if name.is_empty()
+        || name.contains('/')
+        || name.contains("\\")
+        || !name.to_lowercase().ends_with(".apk")
+    {
+        return Err("only plain .apk file names are accepted".to_owned());
+    }
+    let bytes = STANDARD
+        .decode(data)
+        .map_err(|error| format!("bad upload payload: {error}"))?;
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    let path = std::env::temp_dir().join(format!("bdroid-upload-{stamp}-{name}"));
+    std::fs::write(&path, bytes).map_err(|error| error.to_string())?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
 /// Typed global settings registry, via the CLI until a daemon RPC lands.
 #[tauri::command]
 fn config_list() -> Result<Value, String> {
@@ -169,7 +193,8 @@ pub fn run() -> tauri::Result<()> {
             config_set,
             config_unset,
             window_state_save,
-            window_state_reset
+            window_state_reset,
+            save_upload_b64
         ])
         .setup(|app| {
             // The main window has `"create": false`: geometry from the previous

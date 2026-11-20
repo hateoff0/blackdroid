@@ -192,6 +192,7 @@ them. This also makes direct mode honest instead of leaving a half-dead instance
 | `cache list/clean` | Settings Download cache | purge is destructive-confirm |
 | `input key` | detail Controls card | Back/Home/Recents, running only |
 | `adb uninstall`, packages list | detail Apps card | third-party packages, running only |
+| `adb install` | detail Apps card Install APK | webview file picker → byte-staging → `adb.install` |
 | `instance.prepare` | detail Re-prepare button | options preserved via `waydroid` in `instance.status` |
 | `create/prepare --width/--height/--density/--refresh/--cpu-limit/...` | detail Display & performance card | live values, stopped only, applied via re-prepare |
 | `runtime use` | detail Bindings runtime picker | stopped, >1 installed runtime, re-prepare afterwards |
