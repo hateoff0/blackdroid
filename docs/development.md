@@ -25,6 +25,18 @@
 
 `cargo xtask ci` is the same gate as GitHub Actions. Do not push with a red gate.
 
+### Launcher MCP (development)
+
+`cd apps/desktop && bun run dev:mcp` builds the launcher with the optional
+`tauri-plugin-mcp-bridge` and merges `src-tauri/tauri.mcp.conf.json`, which adds the
+`mcp-bridge:default` capability and `withGlobalTauri`; the bridge binds to `127.0.0.1`
+(WebSocket from port 9223). Point an MCP client at `bunx @hypothesi/tauri-mcp-server` to
+screenshot the webview, inspect the DOM, or call the generic `rpc` command:
+`webview-execute-js --script '(async () => await window.__TAURI__.core.invoke("rpc",
+{ method: "daemon.status", params: null }))()'`. The `mcp` feature and the extra
+capability are off by default and must stay out of release builds; it is a development
+aid, not part of the product contract.
+
 ## LOC and dependency budgets
 
 `cargo xtask loc` counts **production** `*.rs` lines per crate: `#[cfg(test)]` items are
@@ -44,7 +56,7 @@ Current (`2026-11-20`; re-run `cargo xtask loc` before refreshing this table):
 | bdroid-cli | 5538 | 5700 | 97% | budget raised by ADR-0039 |
 | bdroid-shell | 6045 | 5500 | 109% | over budget, under the 150% gate |
 | bdroid-pointer | 357 | 1200 | 29% | ok |
-| src-tauri | 43 | 300 | 14% | launcher bridge; not in the root workspace |
+| src-tauri | 49 | 300 | 16% | launcher bridge; not in the root workspace |
 | xtask | 1097 | 1100 | 99% | budget raised by ADR-0040 |
 
 Dependencies are within budget: proto 11, core 25/40, client 12/30, daemon 34/120,

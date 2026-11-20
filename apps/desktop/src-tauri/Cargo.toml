@@ -21,6 +21,7 @@ bdroid-client = { path = "../../../crates/bdroid-client" }
 bdroid-core = { path = "../../../crates/bdroid-core" }
 serde_json = "1"
 tauri = { version = "2", features = [] }
+tauri-plugin-mcp-bridge = { version = "0.13", optional = true }
 webkit2gtk-nvidia-quirk = "2.3"
 
 [lints.rust]
@@ -32,3 +33,6 @@ expect_used = "deny"
 panic = "deny"
 todo = "deny"
 dbg_macro = "deny"
+
+[features]
+mcp = ["dep:tauri-plugin-mcp-bridge"]

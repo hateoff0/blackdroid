@@ -37,7 +37,8 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
   on Wayland, showed `daemon 0.1.0 · protocol 1 · 1 instances` and the stopped `shell1`
   row with its runtime, with no blank window; the first-run, runtime, image and instance
   flows are next. CI installs Bun and runs `typecheck`/`bun test` once `package.json`
-  exists.
+  exists. A debug-only `mcp` feature adds the localhost `tauri-plugin-mcp-bridge` so an
+  agent can screenshot, inspect and click the webview; release builds do not enable it.
 - A launcher can see the host window. `instance.list` and `instance.status` carry an
   optional `window` (`open`, `detached`, `headless`), and the daemon publishes
   `window.state` on `events.subscribe`; the shell reports a close through the new

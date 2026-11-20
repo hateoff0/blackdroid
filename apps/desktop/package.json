@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite --port 1420",
+    "dev:mcp": "tauri dev --config src-tauri/tauri.mcp.conf.json --features mcp",
     "build": "vue-tsc --noEmit && vite build",
     "typecheck": "vue-tsc --noEmit",
     "test": "bun test",

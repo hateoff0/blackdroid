@@ -18,7 +18,13 @@ fn rpc(method: String, params: Option<Value>) -> Result<Value, String> {
 }
 
 pub fn run() -> tauri::Result<()> {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // Debug-only bridge for agent-driven UI checks; it is not part of a release build.
+    #[cfg(feature = "mcp")]
+    let builder = builder.plugin(tauri_plugin_mcp_bridge::init_with_config(
+        tauri_plugin_mcp_bridge::Config::localhost_only(),
+    ));
+    builder
         .invoke_handler(tauri::generate_handler![rpc])
         .run(tauri::generate_context!())
 }
