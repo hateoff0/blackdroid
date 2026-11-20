@@ -6,6 +6,13 @@ export function rpc<T>(method: string, params?: unknown): Promise<T> {
   return invoke<T>("rpc", { method, params: params ?? null });
 }
 
+/// Tauri rejects `rpc` with the daemon's string error; keep local errors readable too.
+export function errorText(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (value instanceof Error) return value.message;
+  return JSON.stringify(value);
+}
+
 export async function loadOverview(): Promise<{
   daemon: DaemonStatus;
   instances: InstanceSummary[];
