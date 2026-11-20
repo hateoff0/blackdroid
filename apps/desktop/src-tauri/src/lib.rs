@@ -82,6 +82,33 @@ fn save_upload_b64(name: String, data: String) -> Result<String, String> {
     Ok(path.to_string_lossy().into_owned())
 }
 
+/// Moves a file the daemon just pulled out of the guest into the user's
+/// Downloads directory; returns the final path for the toast.
+#[tauri::command]
+fn save_pulled(app: tauri::AppHandle, path: String, name: String) -> Result<String, String> {
+    use tauri::Manager;
+    let file = std::path::Path::new(&name)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "bad file name".to_owned())?;
+    let dir = app.path().download_dir().map_err(|error| error.to_string())?;
+    std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+    let mut dest = dir.join(file);
+    if dest.exists() {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        dest = dir.join(format!("{stamp}-{file}"));
+    }
+    if std::fs::rename(&path, &dest).is_err() {
+        std::fs::copy(&path, &dest).map_err(|error| error.to_string())?;
+        let _ = std::fs::remove_file(&path);
+    }
+    Ok(dest.display().to_string())
+}
+
 /// Typed global settings registry, via the CLI until a daemon RPC lands.
 #[tauri::command]
 fn config_list() -> Result<Value, String> {
@@ -194,7 +221,8 @@ pub fn run() -> tauri::Result<()> {
             config_unset,
             window_state_save,
             window_state_reset,
-            save_upload_b64
+            save_upload_b64,
+            save_pulled
         ])
         .setup(|app| {
             // The main window has `"create": false`: geometry from the previous

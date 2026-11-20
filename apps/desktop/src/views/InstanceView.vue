@@ -417,6 +417,27 @@ useIntervalFn(() => {
   if (screenOpen.value && running.value && !screenLoading.value) void capture();
 }, 30000);
 
+const pullPath = ref("");
+const pullBusy = ref(false);
+
+async function pullFile(): Promise<void> {
+  const remote = pullPath.value.trim();
+  if (!remote || pullBusy.value) return;
+  pullBusy.value = true;
+  try {
+    const base = remote.split("/").filter(Boolean).pop() ?? "file";
+    const local = `${await tempDir()}/bdroid-pull-${Date.now()}-${base}`;
+    await rpc("adb.pull", { name: id.value, remote, local });
+    const saved = await invoke<string>("save_pulled", { path: local, name: base });
+    toasts.push(settings.t("instance.controls.pulled", { path: saved }));
+    pullPath.value = "";
+  } catch (reason) {
+    toasts.push(errorText(reason));
+  } finally {
+    pullBusy.value = false;
+  }
+}
+
 async function confirmUninstall(): Promise<void> {
   const pkg = pendingUninstall.value;
   pendingUninstall.value = null;
@@ -667,6 +688,24 @@ onMounted(() => {
               <Loader2 v-if="keyBusy === key.code" class="animate-spin" />
               <component :is="key.icon" v-else />
               {{ settings.t(key.label) }}
+            </Button>
+          </div>
+          <div class="mt-3 flex gap-2">
+            <Input
+              v-model="pullPath"
+              :placeholder="settings.t('instance.controls.pullPlaceholder')"
+              class="h-8 font-mono text-xs"
+              @keydown.enter="void pullFile()"
+            />
+            <Button
+              size="sm"
+              variant="outline"
+              :disabled="pullBusy || !pullPath.trim()"
+              @click="void pullFile()"
+            >
+              <Loader2 v-if="pullBusy" class="animate-spin" />
+              <Download v-else />
+              {{ settings.t("instance.controls.pull") }}
             </Button>
           </div>
         </CardContent>
