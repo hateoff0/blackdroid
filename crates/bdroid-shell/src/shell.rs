@@ -123,6 +123,9 @@ pub struct Shell {
     /// The compositor asked to close the window; the run loop destroys it after
     /// the dispatch returns, because a calloop source cannot remove itself.
     detach_requested: bool,
+    /// Instance name and daemon socket for the detach report.
+    name: Option<String>,
+    daemon_socket: Option<PathBuf>,
 }
 
 impl Shell {
@@ -133,6 +136,8 @@ impl Shell {
         mut graphics: Graphics,
     ) -> anyhow::Result<Self> {
         let headless = graphics.is_headless();
+        let name = args.name.clone();
+        let daemon_socket = args.daemon_socket.clone();
         let display_handle = display.borrow().handle();
         let guest_size: Size<i32, Logical> = (args.width, args.height).into();
         let refresh_mhz = (args.refresh as i32) * 1000;
@@ -342,6 +347,8 @@ impl Shell {
             focused: true,
             pending_motion: (0.0, 0.0),
             detach_requested: false,
+            name,
+            daemon_socket,
         })
     }
 
@@ -400,6 +407,19 @@ impl Shell {
         );
         self.damage_tracker = OutputDamageTracker::from_output(&self.host_output);
         info!("window closed; the instance keeps running in the background");
+        if let (Some(socket), Some(name)) = (self.daemon_socket.clone(), self.name.clone()) {
+            // The daemon may be down; its retry belongs off the render thread.
+            std::thread::spawn(move || {
+                match bdroid_client::Client::connect(&socket)
+                    .and_then(|mut client| client.window_detached(&name))
+                {
+                    Ok(_) => info!("reported the detached window to the daemon"),
+                    Err(error) => {
+                        warn!(%error, "cannot report the detached window to the daemon")
+                    }
+                }
+            });
+        }
         Ok(())
     }
 

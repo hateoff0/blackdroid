@@ -3,7 +3,7 @@
 
 use bdroid_client::Client;
 use bdroid_core::{home as default_home, socket_path as default_socket};
-use bdroid_proto::{ErrorKind, Event, InstanceState, RpcError};
+use bdroid_proto::{ErrorKind, Event, InstanceState, RpcError, WindowState};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Child;
@@ -58,6 +58,7 @@ pub const FEATURES: &[&str] = &[
     "translator.download",
     "translator.list",
     "translator.remove",
+    "ui.detached",
 ];
 
 pub const DEFAULT_ROOTD_SOCKET: &str = "/run/bdroid/rootd.sock";
@@ -91,6 +92,8 @@ pub struct Server {
     pub(crate) shell_runtime: PathBuf,
     pub(crate) config: PathBuf,
     pub(crate) states: Arc<Mutex<HashMap<String, InstanceState>>>,
+    /// Host window state per instance; cleared when the shell stops.
+    pub(crate) windows: Arc<Mutex<HashMap<String, WindowState>>>,
     /// Live `events.subscribe` connections; publishes are non-blocking.
     pub(crate) subscribers: Arc<Mutex<Vec<Subscriber>>>,
     pub(crate) next_subscriber: Arc<AtomicU64>,
@@ -131,6 +134,7 @@ impl Server {
                 .unwrap_or_else(bdroid_core::runtime_dir),
             config: bdroid_core::config_path(),
             states: Arc::new(Mutex::new(HashMap::new())),
+            windows: Arc::new(Mutex::new(HashMap::new())),
             subscribers: Arc::new(Mutex::new(Vec::new())),
             next_subscriber: Arc::new(AtomicU64::new(0)),
             ops: Arc::new(Mutex::new(HashMap::new())),
@@ -213,6 +217,33 @@ impl Server {
                 id: name.to_owned(),
                 state,
             });
+        }
+    }
+
+    pub(crate) fn window(&self, name: &str) -> Option<WindowState> {
+        self.windows
+            .lock()
+            .ok()
+            .and_then(|windows| windows.get(name).copied())
+    }
+
+    pub(crate) fn set_window(&self, name: &str, window: WindowState) {
+        let changed = self
+            .windows
+            .lock()
+            .map(|mut windows| windows.insert(name.to_owned(), window) != Some(window))
+            .unwrap_or(false);
+        if changed {
+            self.publish(Event::Window {
+                id: name.to_owned(),
+                window,
+            });
+        }
+    }
+
+    pub(crate) fn clear_window(&self, name: &str) {
+        if let Ok(mut windows) = self.windows.lock() {
+            windows.remove(name);
         }
     }
 
@@ -307,6 +338,24 @@ mod tests {
             }
         );
         assert!(events.try_recv().is_err());
+    }
+
+    #[test]
+    fn a_window_event_is_published_once_per_change() {
+        let (server, _dir) = server();
+        let (events, _lagged, _id) = server.subscribe();
+        server.set_window("gaming", WindowState::Open);
+        server.set_window("gaming", WindowState::Open);
+        assert_eq!(
+            events.try_recv().unwrap(),
+            Event::Window {
+                id: "gaming".to_owned(),
+                window: WindowState::Open,
+            }
+        );
+        assert!(events.try_recv().is_err());
+        server.clear_window("gaming");
+        assert_eq!(server.window("gaming"), None);
     }
 
     #[test]

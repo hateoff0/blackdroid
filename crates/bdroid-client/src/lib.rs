@@ -453,6 +453,11 @@ impl Client {
         self.instance_op("session.start", name)
     }
 
+    /// The shell reports that the user closed its host window (ADR-0033).
+    pub fn window_detached(&mut self, name: &str) -> Result<InstanceOpResult, ClientError> {
+        self.instance_op("ui.detached", name)
+    }
+
     pub fn use_runtime(
         &mut self,
         name: &str,

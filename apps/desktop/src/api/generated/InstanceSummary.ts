@@ -3,5 +3,10 @@ import type { ArmTranslator } from "./ArmTranslator";
 import type { DisplayMode } from "./DisplayMode";
 import type { GpuMode } from "./GpuMode";
 import type { InstanceState } from "./InstanceState";
+import type { WindowState } from "./WindowState";
 
-export type InstanceSummary = { id: string, name: string, state: InstanceState, display_mode: DisplayMode, adb_port: number, runtime_id?: string | null, image_system?: string | null, image_vendor?: string | null, translator: ArmTranslator, gpu_mode?: GpuMode | null, native_gl?: boolean | null, broken?: string | null, };
+export type InstanceSummary = { id: string, name: string, state: InstanceState, display_mode: DisplayMode, adb_port: number, 
+/**
+ * Host window state; absent when the instance has no display or is stopped.
+ */
+window?: WindowState | null, runtime_id?: string | null, image_system?: string | null, image_vendor?: string | null, translator: ArmTranslator, gpu_mode?: GpuMode | null, native_gl?: boolean | null, broken?: string | null, };

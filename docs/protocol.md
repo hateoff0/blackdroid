@@ -52,6 +52,7 @@ JSON-RPC 2.0, one object per NDJSON line. The first command is `hello`; its
 | `translator.download` |
 | `translator.list` |
 | `translator.remove` |
+| `ui.detached` |
 
 ## `bdroid-rootd`
 

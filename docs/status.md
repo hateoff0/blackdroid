@@ -9,7 +9,7 @@
 | Area | What works | Where |
 |---|---|---|
 | CLI | `doctor`, `gpu`, `library`, `daemon status`, `config`, `create [--dry-run|--yes|--offline]`, `start`, `up`/`ensure`, `session`, `stop`, `ls [--wide]`, `info`, `logs [--shell|--rootd]`, `adb …` (including `pull`/`screenshot`), `translator list/download/use/remove/verify`, `runtime list/download/install/remove/use/default/rollback`, `image list/download/install/remove/use`, `cache list/clean`, `keymap path/show/validate/init`, `setup`, `uninstall [--purge] [--yes]`; `--json` failures carry `message`/`hint`/`kind`/`exit_code`, and exit codes follow plan/ux.md (0/1/2/3/130) | `crates/bdroid-cli` |
-| Daemon | JSON-RPC/NDJSON over UDS, hello-first, instance list/plan/create/status/up, live state and live ADB port, server-pushed state events (`events.subscribe`, bounded queues + `daemon.lagged`), downloads as cancelable operations (`op.progress`/`op.done`/`op.cancel`), `gpu.status` inventory, bounded `logs.tail`, runtime catalog and image/translator listing and selection, unprivileged artifact cache, per-instance runtime resolution, ADB serial selection, structured ADB shell results | `crates/bdroidd` |
+| Daemon | JSON-RPC/NDJSON over UDS, hello-first, instance list/plan/create/status/up, live state and live ADB port, server-pushed state and window events (`events.subscribe`, bounded queues + `daemon.lagged`, `instance.state`/`window.state`), `ui.detached` window-state reporting, downloads as cancelable operations (`op.progress`/`op.done`/`op.cancel`), `gpu.status` inventory, bounded `logs.tail`, runtime catalog and image/translator listing and selection, unprivileged artifact cache, per-instance runtime resolution, ADB serial selection, structured ADB shell results | `crates/bdroidd` |
 | Root service | uid allowlist (`SO_PEERCRED`), instance prepare/reset, container start/stop/status, guest network (DHCP first, a waited static fallback that also fills the guest interface table, per-bridge DHCP/DNS/forward firewall rules with UFW/direct backend selection), runtime/image binding and use, install preflight (tree version + required feature IDs or legacy markers, duplicate-id policy), DBus policy, translator apply/remove, ADB key staging, relative-pointer helper lifecycle, stale-process cleanup | `crates/bdroid-rootd` + `bdroid-pointer` |
 | Protocol | JSON-RPC envelope, stable error kinds, instance/runtime/image/translator/ADB/cache DTOs, create-time plan, `AdbOutput` with `exit_code`/`stderr`/`timed_out`/`truncated` | `crates/bdroid-proto` |
 | Core | paths, instance names, `instance.toml` schema 3, registry, runtime/image manifests, scrcpy-mask keymap profiles and bindings | `crates/bdroid-core` |
@@ -27,6 +27,17 @@
 
 Host: 2026-11-04, NVIDIA example-gpu, LXC 7, WDN 0.2.0-1 (`nvidia-prolapse` vendor image
 v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
+
+### 2026-11-20
+
+- A launcher can see the host window. `instance.list` and `instance.status` carry an
+  optional `window` (`open`, `detached`, `headless`), and the daemon publishes
+  `window.state` on `events.subscribe`; the shell reports a close through the new
+  `ui.detached(name)` call before it keeps rendering offscreen (ADR-0045). The daemon
+  tracks `open`/`headless` on shell start and drops the field on shell stop. Reattaching
+  stays out: Winit 0.30 allows one event loop per process and Smithay has no public winit
+  backend constructor, so `session` keeps restarting a live guest (ADR-0035) instead of
+  pretending to reattach.
 
 ### 2026-11-19
 

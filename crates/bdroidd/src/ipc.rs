@@ -489,6 +489,16 @@ impl Server {
                     Err(e) => Response::error(id, e),
                 }
             }
+            "ui.detached" => {
+                let params: InstanceOpParams = match request.params() {
+                    Ok(params) => params,
+                    Err(e) => return Response::error(id, e),
+                };
+                match self.report_window_detached(&params.name) {
+                    Ok(result) => ok(id, result),
+                    Err(e) => Response::error(id, e),
+                }
+            }
             "container.start" | "container.stop" => {
                 let params: InstanceOpParams = match request.params() {
                     Ok(params) => params,
@@ -677,7 +687,8 @@ mod tests {
     use crate::test_support::*;
     use bdroid_proto::{
         EnsureResult, ErrorKind, GpuMode, GpuReport, HelloResult, InstanceList, InstanceLiveStatus,
-        InstanceState, LogTailResult, MAX_MESSAGE_BYTES, PROTOCOL_VERSION, Request, Response,
+        InstanceOpResult, InstanceState, LogTailResult, MAX_MESSAGE_BYTES, PROTOCOL_VERSION,
+        Request, Response, WindowState,
     };
 
     /// `hello.features` is the method list an agent discovers at runtime, so it must
@@ -843,6 +854,7 @@ mod tests {
         let (stop, handle) =
             fake_rootd(&dir.path().join("run/rootd.sock"), &dir.path().join("root"));
 
+        server.set_window("gaming", WindowState::Open);
         let mut seen = false;
         hello(&server, &mut seen);
         let status = server.handle(
@@ -864,6 +876,44 @@ mod tests {
         assert_eq!(status.adb_ip.as_deref(), Some("192.168.245.50"));
         assert_eq!(status.adb_serial.as_deref(), Some("192.168.245.50:5555"));
         assert_eq!(status.foreground.as_deref(), Some("com.example.game"));
+        assert_eq!(status.window, Some(WindowState::Open));
+    }
+
+    #[test]
+    fn ui_detached_marks_only_a_tracked_window() {
+        let (server, _dir) = server();
+        let mut seen = false;
+        hello(&server, &mut seen);
+        let detached = server.handle(
+            &Request::new(
+                2,
+                "ui.detached",
+                Some(serde_json::json!({"name": "gaming"})),
+            ),
+            &mut seen,
+        );
+        assert_eq!(detached.error.unwrap().data.kind, ErrorKind::Precondition);
+
+        server.set_window("gaming", WindowState::Open);
+        let (events, _lagged, _id) = server.subscribe();
+        let detached = server.handle(
+            &Request::new(
+                3,
+                "ui.detached",
+                Some(serde_json::json!({"name": "gaming"})),
+            ),
+            &mut seen,
+        );
+        let detached: InstanceOpResult = detached.into_result().unwrap();
+        assert_eq!(detached.state, "detached");
+        assert_eq!(
+            events.try_recv().unwrap(),
+            bdroid_proto::Event::Window {
+                id: "gaming".to_owned(),
+                window: WindowState::Detached,
+            }
+        );
+        assert_eq!(server.window("gaming"), Some(WindowState::Detached));
     }
 
     #[test]

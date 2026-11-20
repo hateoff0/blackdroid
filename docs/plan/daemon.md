@@ -22,14 +22,16 @@ implemented surface at connect time; a test pins that list to the dispatcher, an
 [`../protocol.md`](../protocol.md) is generated from the same tables.
 
 `bdroidd` serves `daemon.status`, `instance.*`, `container.*`, `session.start`, `adb.*`,
-`translator.*`, `runtime.*`, `image.*`, `cache.*`, `gpu.status` and `logs.tail`.
+`translator.*`, `runtime.*`, `image.*`, `cache.*`, `gpu.status`, `logs.tail` and
+`ui.detached`.
 `instance.up` is the idempotent agent entry point: it starts a stopped guest, waits for a
 booting one and never restarts a booted one (ADR-0035), then starts and connects ADB.
 `instance.reset` erases only Android user data and refuses a non-stopped instance.
 `gpu.status` is the same read-only renderer inventory as `bdroid gpu`, so a launcher does
 not repeat the probe or shell out. `logs.tail` returns the newest 1–1000 lines of one
 instance (session or shell) or rootd log; it validates the instance name and never takes a
-path from the client.
+path from the client. `ui.detached` is the shell's one-shot report that the user closed
+the host window (ADR-0033, ADR-0045); it only moves a tracked window to `detached`.
 
 `rootd` serves `hello`, `daemon.status`, `instance.list/prepare/network/delete/reset`,
 `container.start/stop/status`, `runtime.use/rollback`, `image.use`,
@@ -37,7 +39,7 @@ path from the client.
 from disk by `bdroidd`; rootd keeps the writes.
 
 `events.subscribe` turns one connection into a server-push stream of `Event`s
-(`instance.state`, `op.progress`, `op.done`, `daemon.lagged`). It is one-way after the ack;
+(`instance.state`, `window.state`, `op.progress`, `op.done`, `daemon.lagged`). It is one-way after the ack;
 a slow subscriber loses events and sees a lag marker instead of stalling the daemon.
 
 `image.download`, `image.download_official`, `runtime.download` and

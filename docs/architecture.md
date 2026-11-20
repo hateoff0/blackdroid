@@ -95,8 +95,8 @@ types live only in `bdroid-proto`.
 Current implementation: sync client that waits on `op.done`; the daemon serves
 `events.subscribe`, `op.progress`/`op.done`/`op.cancel` and `logs.tail`; `hello`,
 `daemon.status`, `instance.*`, `container.*`, `session.start`, `adb.*`, `translator.*`,
-`runtime.*`, `image.*`, `gpu.status` and `cache.*` are what the daemon and rootd serve
-today, and `hello.features` is the exact method list an agent can discover at runtime.
+`runtime.*`, `image.*`, `gpu.status`, `logs.tail`, `ui.detached` and `cache.*` are what the
+daemon and rootd serve today, and `hello.features` is the exact method list an agent can discover at runtime.
 Runtime/image install/remove are admin one-shot (`pkexec`), not socket calls. See
 [`status.md`](status.md) and the API in [`plan/daemon.md`](plan/daemon.md).
 
@@ -125,7 +125,9 @@ and socket name to the runtime session; `container.stop` and `instance.delete` s
 shell. The daemon also supervises the shell child: if it exits without an intentional stop
 (crash or SIGKILL), the daemon stops the container and ADB and records `Stopped` (ADR-0031).
 Closing the window does not exit: the shell destroys the host window, keeps rendering into
-an offscreen texture and leaves the instance reachable over ADB until `bdroid stop` (ADR-0033).
+an offscreen texture and leaves the instance reachable over ADB until `bdroid stop`
+(ADR-0033). The daemon tracks the host window per instance (`open`, `detached`, `headless`)
+and publishes `window.state`; the shell reports the close with `ui.detached` (ADR-0045).
 `instance.prepare` also writes `waydroid.active_apps=Waydroid` into the instance
 `[properties]` so hwcomposer's full-ui mode presents the whole Android display; `Direct`
 removes it and keeps the inherited host display. A headless shell has no winit window: it

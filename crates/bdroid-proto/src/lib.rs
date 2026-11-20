@@ -241,6 +241,18 @@ pub struct LogTailResult {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum WindowState {
+    /// The host window exists and presents frames.
+    Open,
+    /// The user closed the window; the instance keeps rendering offscreen (ADR-0033).
+    Detached,
+    /// The instance renders offscreen by design (ADR-0032).
+    Headless,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum InstanceState {
     Stopped,
     Starting,
@@ -259,6 +271,9 @@ pub struct InstanceSummary {
     pub display_mode: DisplayMode,
     #[serde(default)]
     pub adb_port: u16,
+    /// Host window state; absent when the instance has no display or is stopped.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window: Option<WindowState>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub runtime_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -435,6 +450,9 @@ pub struct InstanceLiveStatus {
     /// Configured display mode, when the instance file is readable.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub display_mode: Option<DisplayMode>,
+    /// Host window state; absent when the instance has no display or is stopped.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window: Option<WindowState>,
     /// Guest address and ADB serial, when ADB is running and the IP is known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub adb_ip: Option<String>,
@@ -478,6 +496,9 @@ pub enum Event {
     /// A cached instance state changed; refetch `instance.status` for live fields.
     #[serde(rename = "instance.state")]
     InstanceState { id: String, state: InstanceState },
+    /// The host window opened, detached or became headless (ADR-0033, ADR-0045).
+    #[serde(rename = "window.state")]
+    Window { id: String, window: WindowState },
     /// Bytes or a phase changed. `total` is 0 when the size is unknown.
     #[serde(rename = "op.progress")]
     OpProgress {
@@ -1383,6 +1404,7 @@ mod tests {
         DaemonStatus,
         LogTailParams,
         LogTailResult,
+        WindowState,
         InstanceState,
         Event,
         OpStarted,

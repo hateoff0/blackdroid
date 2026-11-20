@@ -95,3 +95,4 @@ export * from "./TranslatorRemoveParams";
 export * from "./TranslatorResult";
 export * from "./WaydroidOptions";
 export * from "./WindowScale";
+export * from "./WindowState";

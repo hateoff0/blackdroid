@@ -7,7 +7,7 @@
 //! private `bdroid/` runtime directory.
 
 use bdroid_core::ensure_private_dir;
-use bdroid_proto::{ErrorKind, InstanceConfig, InstanceState, RpcError};
+use bdroid_proto::{ErrorKind, InstanceConfig, InstanceState, RpcError, WindowState};
 use std::fs;
 use std::os::unix::fs::FileTypeExt;
 use std::path::{Path, PathBuf};
@@ -133,7 +133,11 @@ impl Server {
             .arg("--scale")
             .arg(scale)
             .arg("--title")
-            .arg(format!("blackdroid ({name})"));
+            .arg(format!("blackdroid ({name})"))
+            .arg("--name")
+            .arg(name)
+            .arg("--daemon-socket")
+            .arg(&self.socket);
         if headless {
             command.arg("--headless");
         } else {
@@ -180,6 +184,14 @@ impl Server {
         if !headless {
             self.start_foreground_monitor(name);
         }
+        self.set_window(
+            name,
+            if headless {
+                WindowState::Headless
+            } else {
+                WindowState::Open
+            },
+        );
         Ok(socket)
     }
 
@@ -211,6 +223,7 @@ impl Server {
         if is_socket(&socket) {
             let _ = fs::remove_file(socket);
         }
+        self.clear_window(name);
     }
 
     fn start_shell_monitor(&self, name: &str) {
@@ -310,6 +323,7 @@ impl Server {
         if is_socket(&socket) {
             let _ = fs::remove_file(socket);
         }
+        self.clear_window(name);
         self.stop_after_shell_exit(name);
     }
 

@@ -220,6 +220,7 @@ name = "bdroid-shell"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "bdroid-client",
  "bdroid-core",
  "clap",
  "evdev",

@@ -8,7 +8,7 @@ use bdroid_core::{
 use bdroid_proto::{
     DisplayMode, EnsureResult, ErrorKind, InstanceList, InstanceLiveStatus, InstanceOpResult,
     InstanceResetResult, InstanceState, InstanceStatus, PrepareInstanceParams,
-    PrepareInstanceResult, RpcError, RuntimeList, RuntimeSection,
+    PrepareInstanceResult, RpcError, RuntimeList, RuntimeSection, WindowState,
 };
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
@@ -681,9 +681,29 @@ impl Server {
             boot_completed: status.boot_completed,
             adb_port,
             display_mode,
+            window: self.window(name),
             adb_ip,
             adb_serial,
             foreground,
+        })
+    }
+
+    /// The shell reports that the user closed its host window (ADR-0033). Open and headless
+    /// states come from the daemon; this only moves a tracked window to `Detached`.
+    pub(crate) fn report_window_detached(&self, name: &str) -> Result<InstanceOpResult, RpcError> {
+        let name = InstanceName::new(name)
+            .map_err(|e| RpcError::new(ErrorKind::InvalidParams, e.to_string()))?;
+        if self.window(name.as_str()).is_none() {
+            return Err(RpcError::new(
+                ErrorKind::Precondition,
+                format!("no host window is tracked for {}", name.as_str()),
+            )
+            .with_hint("the instance stopped or never had a window"));
+        }
+        self.set_window(name.as_str(), WindowState::Detached);
+        Ok(InstanceOpResult {
+            id: name.as_str().to_owned(),
+            state: "detached".to_owned(),
         })
     }
 
@@ -764,6 +784,7 @@ impl Server {
             // The live port lives in the daemon's state file (ADR-0007); the instance
             // file keeps `port = 0` and must not be reported as the current binding.
             instance.adb_port = self.read_adb_port(&instance.id).unwrap_or(0);
+            instance.window = self.window(&instance.id);
             if let Some(state) = self.state(&instance.id) {
                 instance.state = state;
                 continue;

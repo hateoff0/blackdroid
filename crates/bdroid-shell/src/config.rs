@@ -30,6 +30,12 @@ pub struct Args {
     /// Host window title.
     #[arg(long, default_value = "blackdroid")]
     pub title: String,
+    /// Instance name reported to the daemon with the window state.
+    #[arg(long)]
+    pub name: Option<String>,
+    /// `bdroidd` socket; the shell reports a detached window to it.
+    #[arg(long)]
+    pub daemon_socket: Option<PathBuf>,
     /// scrcpy-mask JSON profile; bound keys and buttons become guest touches.
     #[arg(long)]
     pub keymap: Option<PathBuf>,

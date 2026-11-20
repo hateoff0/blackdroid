@@ -13,6 +13,7 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow = "1"
+bdroid-client = { version = "0.1.0", path = "../bdroid-client" }
 bdroid-core = { version = "0.1.0", path = "../bdroid-core" }
 clap = { version = "4", features = ["derive"] }
 evdev = "0.13"
