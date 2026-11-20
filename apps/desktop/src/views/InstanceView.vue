@@ -127,6 +127,54 @@ async function sendKey(code: string): Promise<void> {
   }
 }
 
+const apps = ref<string[] | null>(null);
+const appsLoading = ref(false);
+const appsError = ref<string | null>(null);
+const pendingUninstall = ref<string | null>(null);
+
+async function loadApps(): Promise<void> {
+  if (appsLoading.value) return;
+  appsLoading.value = true;
+  try {
+    const result = await rpc<AdbOutput>("adb.shell", {
+      name: id.value,
+      args: ["pm", "list", "packages", "-3"],
+      timeout_secs: 20,
+    });
+    if (result.timed_out || result.exit_code !== 0) {
+      appsError.value = settings.t("instance.apps.failed");
+    } else {
+      apps.value = result.output
+        .split("\n")
+        .map((line) => line.trim().replace(/^package:/, ""))
+        .filter(Boolean)
+        .sort();
+      appsError.value = null;
+    }
+  } catch (reason) {
+    appsError.value = errorText(reason);
+  } finally {
+    appsLoading.value = false;
+  }
+}
+
+function onAppsToggle(event: Event): void {
+  if ((event.target as HTMLDetailsElement).open && !apps.value) void loadApps();
+}
+
+async function confirmUninstall(): Promise<void> {
+  const pkg = pendingUninstall.value;
+  pendingUninstall.value = null;
+  if (!pkg) return;
+  try {
+    await rpc("adb.uninstall", { name: id.value, package: pkg });
+    toasts.push(settings.t("instance.apps.uninstalled", { pkg }));
+  } catch (reason) {
+    toasts.push(errorText(reason));
+  }
+  if (apps.value) apps.value = apps.value.filter((entry) => entry !== pkg);
+}
+
 // Reka's Select fires its outside-dismiss in the same task; opening the
 // dialog immediately would close it again instantly, so wait one frame.
 function pickImage(value: unknown): void {
@@ -366,6 +414,44 @@ onMounted(() => {
         </CardContent>
       </Card>
 
+      <details v-if="running" class="rounded-xl border bg-card" @toggle="onAppsToggle">
+        <summary class="flex cursor-pointer items-center gap-2 px-4 py-3 text-sm font-medium">
+          {{ settings.t("instance.apps.title") }}
+          <span v-if="apps" class="font-normal text-muted-foreground">· {{ apps.length }}</span>
+          <span class="font-normal text-muted-foreground">· {{ settings.t("instance.apps.hint") }}</span>
+        </summary>
+        <div class="space-y-2 px-4 pb-4">
+          <Button
+            size="sm"
+            variant="ghost"
+            class="h-7 px-2 text-xs"
+            :disabled="appsLoading"
+            @click="void loadApps()"
+          >
+            <RefreshCw class="size-3.5" :class="appsLoading && 'animate-spin'" />
+            {{ settings.t("instance.apps.refresh") }}
+          </Button>
+          <p v-if="appsError" class="text-sm text-destructive">{{ appsError }}</p>
+          <p v-else-if="apps && !apps.length" class="text-sm text-muted-foreground">
+            {{ settings.t("instance.apps.empty") }}
+          </p>
+          <ul v-else-if="apps" class="divide-y">
+            <li v-for="pkg in apps" :key="pkg" class="flex items-center gap-3 py-1.5">
+              <span class="min-w-0 flex-1 truncate font-mono text-xs">{{ pkg }}</span>
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                class="size-7 shrink-0 text-muted-foreground hover:text-destructive"
+                :aria-label="settings.t('instance.apps.uninstall')"
+                @click="pendingUninstall = pkg"
+              >
+                <Trash2 class="size-3.5" />
+              </Button>
+            </li>
+          </ul>
+        </div>
+      </details>
+
       <Card size="sm">
         <CardHeader>
           <CardTitle>{{ settings.t("instance.section.bindings") }}</CardTitle>
@@ -493,6 +579,15 @@ onMounted(() => {
         :confirm-label="settings.t('instance.images.switch.confirm')"
         @update:open="closeImageDialog"
         @confirm="confirmImage"
+      />
+      <ConfirmDialog
+        :open="!!pendingUninstall"
+        :title="settings.t('instance.apps.uninstall.title', { pkg: pendingUninstall ?? '' })"
+        :description="settings.t('instance.apps.uninstall.body')"
+        :confirm-label="settings.t('instance.apps.uninstall')"
+        destructive
+        @update:open="pendingUninstall = null"
+        @confirm="confirmUninstall"
       />
       <ConfirmDialog
         :open="!!pendingReset"
