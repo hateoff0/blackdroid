@@ -193,6 +193,7 @@ them. This also makes direct mode honest instead of leaving a half-dead instance
 | `input key` | detail Controls card | Back/Home/Recents, running only |
 | `adb uninstall`, packages list | detail Apps card | third-party packages, running only |
 | `instance.prepare` | detail Re-prepare button | options preserved via `waydroid` in `instance.status` |
+| `create/prepare --width/--height/--density/--refresh/--cpu-limit/...` | detail Display & performance card | live values, stopped only, applied via re-prepare |
 | `runtime use` | detail Bindings runtime picker | stopped, >1 installed runtime, re-prepare afterwards |
 | `config list/get/set/unset` | Settings System card | registry rows; runtime_default editable, host keys copy a sudo command |
 | `doctor` | Doctor page | host bridge until a daemon RPC lands |

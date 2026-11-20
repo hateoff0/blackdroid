@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from "vue";
+import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import { isTauri, invoke } from "@tauri-apps/api/core";
 import { tempDir } from "@tauri-apps/api/path";
@@ -32,6 +32,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
 import { Skeleton } from "@/components/ui/skeleton";
 import { errorText, rpc } from "@/api/daemon";
 import { formatBytes } from "@/lib/format";
@@ -102,6 +104,77 @@ const pendingRuntime = ref<string | null>(null);
 const runtimeKey = ref(0);
 const pendingPrepare = ref(false);
 const preparing = ref(false);
+
+const advFields = [
+  ["width", "instance.adv.width"],
+  ["height", "instance.adv.height"],
+  ["lcd_density", "instance.adv.density"],
+  ["refresh_hz", "instance.adv.refresh"],
+  ["memory_limit_mib", "instance.adv.mem"],
+  ["memory_high_mib", "instance.adv.memHigh"],
+  ["cpu_limit", "instance.adv.cpu"],
+  ["pids_limit", "instance.adv.pids"],
+  ["io_limit_mib", "instance.adv.io"],
+  ["data_size_mib", "instance.adv.data"],
+] as const;
+const gpuModeOptions = ["mesa", "nvidia-prolapse", "glibc-shim", "venus"] as const;
+
+const adv = reactive<Record<string, string>>({});
+const advGpu = ref("__auto__");
+const advNativeGl = ref(false);
+const advAdb = ref(true);
+const advDirty = ref(false);
+const pendingAdvanced = ref(false);
+
+function advInit(): void {
+  const w = (status.value?.waydroid ?? {}) as Record<string, unknown>;
+  for (const [key] of advFields) adv[key] = w[key] == null ? "" : String(w[key]);
+  advGpu.value = (w.gpu_mode as string | undefined) ?? "__auto__";
+  advNativeGl.value = w.native_gl === true;
+  advAdb.value = w.adb !== false;
+  advDirty.value = false;
+}
+
+function advMark(): void {
+  advDirty.value = true;
+}
+
+watch(status, () => {
+  if (!advDirty.value) advInit();
+}, { immediate: true });
+
+async function confirmAdvanced(): Promise<void> {
+  pendingAdvanced.value = false;
+  const w = { ...(status.value?.waydroid ?? {}) } as Record<string, unknown>;
+  for (const [key] of advFields) {
+    const raw = adv[key]?.trim();
+    if (raw) w[key] = Number(raw);
+    else delete w[key];
+  }
+  if (advGpu.value === "__auto__") delete w.gpu_mode;
+  else w.gpu_mode = advGpu.value;
+  if (advNativeGl.value) w.native_gl = true;
+  else delete w.native_gl;
+  if (advAdb.value) delete w.adb;
+  else w.adb = false;
+  try {
+    await rpc("instance.prepare", {
+      name: id.value,
+      mode: null,
+      scale: null,
+      runtime_id: null,
+      translator: null,
+      image_system: null,
+      image_vendor: null,
+      waydroid: w,
+    });
+    toasts.push(settings.t("instance.adv.applied"));
+    await daemon.refresh();
+  } catch (reason) {
+    toasts.push(errorText(reason));
+  }
+  advInit();
+}
 
 function pickRuntime(value: unknown): void {
   const target = String(value);
@@ -664,6 +737,64 @@ onMounted(() => {
         </div>
       </Card>
 
+      <Card size="sm">
+        <CardHeader class="flex flex-row items-center justify-between space-y-0">
+          <CardTitle>{{ settings.t("instance.adv.title") }}</CardTitle>
+          <Button
+            v-if="stoppedOrBroken && advDirty"
+            size="sm"
+            @click="pendingAdvanced = true"
+          >
+            {{ settings.t("instance.adv.apply") }}
+          </Button>
+        </CardHeader>
+        <CardContent>
+          <p class="pb-3 text-xs text-muted-foreground">
+            {{ stoppedOrBroken ? settings.t("instance.adv.hint") : settings.t("instance.adv.runningHint") }}
+          </p>
+          <div class="grid gap-x-6 gap-y-3 sm:grid-cols-2">
+            <label v-for="[key, labelKey] in advFields" :key="key" class="flex items-center justify-between gap-3">
+              <span class="text-muted-foreground">{{ settings.t(labelKey) }}</span>
+              <Input
+                v-model="adv[key]"
+                type="number"
+                min="0"
+                :placeholder="settings.t('common.auto')"
+                :disabled="!stoppedOrBroken"
+                class="h-8 w-28 text-right font-mono text-xs"
+                @input="advMark"
+              />
+            </label>
+            <div class="flex items-center justify-between gap-3">
+              <span class="text-muted-foreground">{{ settings.t("instance.adv.gpu") }}</span>
+              <Select
+                :model-value="advGpu"
+                :disabled="!stoppedOrBroken"
+                @update:model-value="advGpu = String($event); advMark()"
+              >
+                <SelectTrigger class="h-8 w-44" :aria-label="settings.t('instance.adv.gpu')">
+                  <SelectValue :placeholder="settings.t('common.auto')" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__auto__">{{ settings.t("instance.adv.gpuAuto") }}</SelectItem>
+                  <SelectItem v-for="mode in gpuModeOptions" :key="mode" :value="mode">
+                    {{ settings.t(`instance.gpu.${mode}`) }}
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div class="flex items-center justify-between gap-3">
+              <span class="text-muted-foreground">{{ settings.t("instance.adv.nativeGl") }}</span>
+              <Switch :model-value="advNativeGl" :disabled="!stoppedOrBroken" @update:model-value="advNativeGl = Boolean($event); advMark()" />
+            </div>
+            <div class="flex items-center justify-between gap-3">
+              <span class="text-muted-foreground">{{ settings.t("instance.adv.adb") }}</span>
+              <Switch :model-value="advAdb" :disabled="!stoppedOrBroken" @update:model-value="advAdb = Boolean($event); advMark()" />
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
       <details class="rounded-xl border bg-card" @toggle="onPlanToggle">
         <summary class="flex cursor-pointer items-center gap-2 px-4 py-3 text-sm font-medium">
           {{ settings.t("instance.plan.title") }}
@@ -790,6 +921,14 @@ onMounted(() => {
         :confirm-label="settings.t('instance.images.switch.confirm')"
         @update:open="closeImageDialog"
         @confirm="confirmImage"
+      />
+      <ConfirmDialog
+        :open="pendingAdvanced"
+        :title="settings.t('instance.adv.title', { name: instance.name })"
+        :description="settings.t('instance.adv.body')"
+        :confirm-label="settings.t('instance.adv.apply')"
+        @update:open="pendingAdvanced = false"
+        @confirm="confirmAdvanced"
       />
       <ConfirmDialog
         :open="!!pendingRuntime"
