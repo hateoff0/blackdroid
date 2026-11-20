@@ -668,9 +668,9 @@ impl Server {
             self.guest_ip(name).ok()
         };
         let adb_serial = adb_ip.as_ref().map(|ip| format!("{ip}:5555"));
-        let display_mode = load_instance(self.root_home(), name)
-            .ok()
-            .map(|record| record.config.display.mode);
+        let record = load_instance(self.root_home(), name).ok();
+        let display_mode = record.as_ref().map(|record| record.config.display.mode);
+        let waydroid = record.as_ref().map(|record| record.config.waydroid.clone());
         let foreground = std::fs::read_to_string(self.foreground_path(name))
             .ok()
             .map(|text| text.trim().to_owned())
@@ -681,6 +681,7 @@ impl Server {
             boot_completed: status.boot_completed,
             adb_port,
             display_mode,
+            waydroid,
             window: self.window(name),
             adb_ip,
             adb_serial,

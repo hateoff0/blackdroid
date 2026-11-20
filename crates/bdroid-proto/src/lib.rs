@@ -450,6 +450,9 @@ pub struct InstanceLiveStatus {
     /// Configured display mode, when the instance file is readable.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub display_mode: Option<DisplayMode>,
+    /// Stored waydroid options, so a client can re-prepare without losing them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waydroid: Option<WaydroidOptions>,
     /// Host window state; absent when the instance has no display or is stopped.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub window: Option<WindowState>,

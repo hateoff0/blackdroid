@@ -98,6 +98,61 @@ const pendingImage = ref<string | null>(null);
 const imageSwitching = ref(false);
 const keyBusy = ref<string | null>(null);
 
+const pendingRuntime = ref<string | null>(null);
+const runtimeKey = ref(0);
+const pendingPrepare = ref(false);
+const preparing = ref(false);
+
+function pickRuntime(value: unknown): void {
+  const target = String(value);
+  if (!target || target === (instance.value?.runtime_id ?? "")) return;
+  requestAnimationFrame(() => {
+    pendingRuntime.value = target;
+  });
+}
+
+function closeRuntimeDialog(): void {
+  pendingRuntime.value = null;
+  runtimeKey.value += 1;
+}
+
+async function confirmRuntime(): Promise<void> {
+  const target = pendingRuntime.value;
+  closeRuntimeDialog();
+  if (!target) return;
+  try {
+    await rpc("runtime.use", { name: id.value, runtime_id: target });
+    toasts.push(settings.t("instance.runtime.switched", { runtime: target }));
+  } catch (reason) {
+    toasts.push(errorText(reason));
+  }
+  await daemon.refresh();
+}
+
+async function confirmPrepare(): Promise<void> {
+  pendingPrepare.value = false;
+  if (preparing.value) return;
+  preparing.value = true;
+  try {
+    await rpc("instance.prepare", {
+      name: id.value,
+      mode: null,
+      scale: null,
+      runtime_id: null,
+      translator: null,
+      image_system: null,
+      image_vendor: null,
+      waydroid: status.value?.waydroid ?? {},
+    });
+    toasts.push(settings.t("instance.prepare.done"));
+  } catch (reason) {
+    toasts.push(errorText(reason));
+  } finally {
+    preparing.value = false;
+    await daemon.refresh();
+  }
+}
+
 const guestKeys = [
   { code: "BACK", icon: ArrowLeft, label: "instance.controls.back" },
   { code: "HOME", icon: Home, label: "instance.controls.home" },
@@ -546,7 +601,22 @@ onMounted(() => {
         <CardContent class="grid gap-x-6 gap-y-2.5 sm:grid-cols-2">
           <div class="flex items-center justify-between gap-3">
             <span class="text-muted-foreground">{{ settings.t("instance.field.runtime") }}</span>
-            <span class="truncate font-mono text-xs">{{ instance.runtime_id ?? settings.t("common.auto") }}</span>
+            <Select
+              v-if="stoppedOrBroken && host.installedRuntimes.length > 1"
+              :key="`r-${runtimeKey}`"
+              :model-value="instance.runtime_id ?? ''"
+              @update:model-value="pickRuntime"
+            >
+              <SelectTrigger class="h-7 w-52" :aria-label="settings.t('instance.field.runtime')">
+                <SelectValue :placeholder="settings.t('common.auto')" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem v-for="runtime in host.installedRuntimes" :key="runtime.id" :value="runtime.id">
+                  {{ runtime.id }}
+                </SelectItem>
+              </SelectContent>
+            </Select>
+            <span v-else class="truncate font-mono text-xs">{{ instance.runtime_id ?? settings.t("common.auto") }}</span>
           </div>
           <div class="flex items-center justify-between gap-3">
             <span class="text-muted-foreground">{{ settings.t("instance.field.images") }}</span>
@@ -584,6 +654,14 @@ onMounted(() => {
             <span>{{ instance.native_gl ? settings.t("instance.yes") : settings.t("instance.no") }}</span>
           </div>
         </CardContent>
+        <div v-if="stoppedOrBroken" class="flex flex-wrap items-center gap-2 border-t px-4 py-2.5">
+          <Button size="sm" variant="outline" :disabled="preparing" @click="pendingPrepare = true">
+            <Loader2 v-if="preparing" class="animate-spin" />
+            <RotateCcw v-else />
+            {{ preparing ? settings.t("instance.prepare.doing") : settings.t("instance.prepare.action") }}
+          </Button>
+          <span class="text-xs text-muted-foreground">{{ settings.t("instance.prepare.hint") }}</span>
+        </div>
       </Card>
 
       <details class="rounded-xl border bg-card" @toggle="onPlanToggle">
@@ -712,6 +790,22 @@ onMounted(() => {
         :confirm-label="settings.t('instance.images.switch.confirm')"
         @update:open="closeImageDialog"
         @confirm="confirmImage"
+      />
+      <ConfirmDialog
+        :open="!!pendingRuntime"
+        :title="settings.t('instance.runtime.switch.title', { name: instance.name })"
+        :description="settings.t('instance.runtime.switch.body', { runtime: pendingRuntime ?? '' })"
+        :confirm-label="settings.t('instance.runtime.switch.confirm')"
+        @update:open="closeRuntimeDialog"
+        @confirm="confirmRuntime"
+      />
+      <ConfirmDialog
+        :open="pendingPrepare"
+        :title="settings.t('instance.prepare.title', { name: instance.name })"
+        :description="settings.t('instance.prepare.body')"
+        :confirm-label="settings.t('instance.prepare.action')"
+        @update:open="pendingPrepare = false"
+        @confirm="confirmPrepare"
       />
       <ConfirmDialog
         :open="!!pendingUninstall"
