@@ -36,6 +36,9 @@ pub struct Args {
     /// `bdroidd` socket; the shell reports a detached window to it.
     #[arg(long)]
     pub daemon_socket: Option<PathBuf>,
+    /// Unix socket the daemon uses to reopen a detached window.
+    #[arg(long)]
+    pub control_socket: Option<PathBuf>,
     /// scrcpy-mask JSON profile; bound keys and buttons become guest touches.
     #[arg(long)]
     pub keymap: Option<PathBuf>,

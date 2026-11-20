@@ -9,7 +9,9 @@
 use bdroid_core::ensure_private_dir;
 use bdroid_proto::{ErrorKind, InstanceConfig, InstanceState, RpcError, WindowState};
 use std::fs;
+use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::FileTypeExt;
+use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
@@ -19,6 +21,7 @@ use std::time::{Duration, Instant};
 use crate::server::Server;
 
 const SOCKET_TIMEOUT: Duration = Duration::from_secs(5);
+const CONTROL_TIMEOUT: Duration = Duration::from_secs(15);
 const POLL: Duration = Duration::from_millis(50);
 const EXIT_POLL: Duration = Duration::from_millis(250);
 
@@ -38,9 +41,21 @@ impl Server {
     }
 
     fn shell_pid_path(&self, name: &str) -> PathBuf {
-        self.shell_runtime
-            .join("bdroid-shells")
-            .join(format!("{name}.pid"))
+        self.shell_dir().join(format!("{name}.pid"))
+    }
+
+    fn shell_dir(&self) -> PathBuf {
+        self.shell_runtime.join("bdroid-shells")
+    }
+
+    /// The shell's control socket: the daemon asks it to reopen a detached window.
+    fn shell_control_path(&self, name: &str) -> PathBuf {
+        self.shell_dir().join(format!("{name}.ctl"))
+    }
+
+    /// Window state mirrored by the shell, used after a daemon restart.
+    fn shell_window_path(&self, name: &str) -> PathBuf {
+        self.shell_dir().join(format!("{name}.window"))
     }
 
     /// Keymaps live next to the configured `config.toml`, not next to the daemon's
@@ -77,8 +92,13 @@ impl Server {
 
         ensure_private_dir(&self.shell_runtime)
             .map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string()))?;
+        ensure_private_dir(&self.shell_dir())
+            .map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string()))?;
         let socket_path = self.shell_socket_path(name);
         clear_socket(&socket_path)?;
+        let control = self.shell_control_path(name);
+        let _ = fs::remove_file(&control);
+        let _ = fs::remove_file(self.shell_window_path(name));
 
         let log = self.home.join("logs").join(format!("{name}-shell.log"));
         if let Some(parent) = log.parent() {
@@ -138,6 +158,7 @@ impl Server {
             .arg(name)
             .arg("--daemon-socket")
             .arg(&self.socket);
+        command.arg("--control-socket").arg(&control);
         if headless {
             command.arg("--headless");
         } else {
@@ -224,6 +245,57 @@ impl Server {
             let _ = fs::remove_file(socket);
         }
         self.clear_window(name);
+        let _ = fs::remove_file(self.shell_control_path(name));
+        let _ = fs::remove_file(self.shell_window_path(name));
+    }
+
+    /// Ask the live shell to recreate its host window (ADR-0046). The guest is not
+    /// restarted; only the compositor's window and EGL surface are new.
+    pub(crate) fn open_shell_window(&self, name: &str) -> Result<(), RpcError> {
+        let path = self.shell_control_path(name);
+        let mut stream = UnixStream::connect(&path).map_err(|error| {
+            RpcError::new(
+                ErrorKind::State,
+                format!("shell control socket {}: {error}", path.display()),
+            )
+            .with_hint("the shell is not running; start the instance")
+        })?;
+        let _ = stream.set_read_timeout(Some(CONTROL_TIMEOUT));
+        let _ = stream.set_write_timeout(Some(CONTROL_TIMEOUT));
+        stream.write_all(b"open\n").map_err(|error| {
+            RpcError::new(
+                ErrorKind::Internal,
+                format!("cannot ask the shell: {error}"),
+            )
+        })?;
+        let mut reply = String::new();
+        BufReader::new(stream)
+            .read_line(&mut reply)
+            .map_err(|error| {
+                RpcError::new(
+                    ErrorKind::StartFailed,
+                    format!("the shell did not answer in time: {error}"),
+                )
+                .with_hint("the guest keeps running; retry or stop and start the instance")
+            })?;
+        let reply = reply.trim();
+        if reply == "window open" {
+            return Ok(());
+        }
+        let message = reply.strip_prefix("error ").unwrap_or(reply);
+        Err(RpcError::new(ErrorKind::StartFailed, message.to_owned())
+            .with_hint("the guest keeps running; retry or stop and start the instance"))
+    }
+
+    /// Window state mirrored by the shell, so a daemon restart does not lose it.
+    pub(crate) fn read_shell_window(&self, name: &str) -> Option<WindowState> {
+        let text = fs::read_to_string(self.shell_window_path(name)).ok()?;
+        match text.trim() {
+            "open" => Some(WindowState::Open),
+            "detached" => Some(WindowState::Detached),
+            "headless" => Some(WindowState::Headless),
+            _ => None,
+        }
     }
 
     fn start_shell_monitor(&self, name: &str) {

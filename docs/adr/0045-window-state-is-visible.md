@@ -1,6 +1,6 @@
 # 0045 – Window state is visible
 
-- **Status:** accepted
+- **Status:** accepted, amended 2026-11-20 (reopening is possible, see ADR-0046)
 - **Date:** 2026-11-20
 - **Decisions:** ADR-0031 (supervision), ADR-0032 (headless), ADR-0033 (detach), ADR-0043 (events)
 - **Gate:** the shell gains a control channel or a backend that can recreate the window
@@ -25,10 +25,13 @@ clears the field when the shell stops. The shell reports a close with a new one-
 `ui.detached(name)`, before it continues rendering; `ui.detached` only moves a tracked
 window to `detached` and fails with `E_PRECONDITION` when there is no window.
 
-Reattaching is not part of this decision. Winit 0.30 allows one event loop per process and
-Smithay's winit backend has no public constructor, so a running shell cannot create a second
-window; a control channel that only reports state would not change that. `session` keeps its
-ADR-0035 behavior (restart the guest), and the launcher can show `detached` and offer stop.
+Reattaching is not part of this decision. At the time of writing, Smithay's winit backend
+had no public constructor for a window created after startup, and winit allows one event
+loop per process, so a running shell could not create a second window; a control channel
+that only reports state would not change that. ADR-0046 later showed that one loop can own
+a sequence of windows and added the reattach path. `session` keeps its ADR-0035 behavior
+(restart the guest), and a launcher that does not implement reopen can show `detached` and
+offer stop.
 
 ## Consequences
 

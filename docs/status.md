@@ -43,10 +43,10 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
   optional `window` (`open`, `detached`, `headless`), and the daemon publishes
   `window.state` on `events.subscribe`; the shell reports a close through the new
   `ui.detached(name)` call before it keeps rendering offscreen (ADR-0045). The daemon
-  tracks `open`/`headless` on shell start and drops the field on shell stop. Reattaching
-  stays out: Winit 0.30 allows one event loop per process and Smithay has no public winit
-  backend constructor, so `session` keeps restarting a live guest (ADR-0035) instead of
-  pretending to reattach.
+  tracks `open`/`headless` on shell start and drops the field on shell stop. `window.open`
+  reopens a detached window on the shell's live winit loop; the guest session is not
+  restarted (ADR-0046). Live check: close then open kept the same boot id and foreground
+  app.
 
 ### 2026-11-19
 

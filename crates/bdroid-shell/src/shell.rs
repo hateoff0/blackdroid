@@ -20,8 +20,12 @@ mod render;
 
 use std::{
     cell::RefCell,
-    os::fd::AsFd,
-    path::PathBuf,
+    io::{BufRead, BufReader, Write},
+    os::{
+        fd::AsFd,
+        unix::net::{UnixListener, UnixStream},
+    },
+    path::{Path, PathBuf},
     rc::Rc,
     sync::Arc,
     time::{Duration, Instant},
@@ -32,7 +36,7 @@ use bdroid_core::keymap::KeymapProfile;
 use smithay::{
     backend::{
         renderer::{ImportDma, ImportMemWl, damage::OutputDamageTracker, gles::GlesRenderer},
-        winit::{self, WinitEvent},
+        winit::{self, WinitEvent, WinitEventLoop},
     },
     desktop::{PopupManager, Space, Window},
     input::{Seat, SeatState, keyboard::XkbConfig, pointer::CursorImageStatus},
@@ -123,6 +127,16 @@ pub struct Shell {
     /// The compositor asked to close the window; the run loop destroys it after
     /// the dispatch returns, because a calloop source cannot remove itself.
     detach_requested: bool,
+    /// The control socket asked for the window back; the run loop recreates it
+    /// because the winit loop is not reachable from a calloop callback.
+    attach_requested: bool,
+    /// Accepted control connection waiting for the result of an attach.
+    control_reply: Option<UnixStream>,
+    control: Option<UnixListener>,
+    control_path: Option<PathBuf>,
+    /// `--headless`: no window can ever be attached.
+    headless: bool,
+    title: String,
     /// Instance name and daemon socket for the detach report.
     name: Option<String>,
     daemon_socket: Option<PathBuf>,
@@ -347,6 +361,12 @@ impl Shell {
             focused: true,
             pending_motion: (0.0, 0.0),
             detach_requested: false,
+            attach_requested: false,
+            control_reply: None,
+            control: None,
+            control_path: args.control_socket.clone(),
+            headless: args.headless,
+            title: args.title.clone(),
             name,
             daemon_socket,
         })
@@ -392,6 +412,117 @@ impl Shell {
         std::mem::take(&mut self.detach_requested)
     }
 
+    fn take_attach_request(&mut self) -> bool {
+        std::mem::take(&mut self.attach_requested)
+    }
+
+    fn window_state_path(&self) -> Option<PathBuf> {
+        self.control_path
+            .as_ref()
+            .map(|path| path.with_extension("window"))
+    }
+
+    /// Mirror the window state next to the control socket so the daemon can recover
+    /// it after a restart without asking the shell.
+    fn write_window_state(&self) {
+        let Some(path) = self.window_state_path() else {
+            return;
+        };
+        let state = if self.headless {
+            "headless"
+        } else if self.graphics.is_detached() {
+            "detached"
+        } else {
+            "open"
+        };
+        if let Err(error) = std::fs::write(&path, format!("{state}\n")) {
+            warn!(%error, path = %path.display(), "cannot write the window state");
+        }
+    }
+
+    /// Read one command from a pending control connection. Only `open` exists;
+    /// the reply waits until the run loop has tried to recreate the window.
+    fn accept_control(&mut self) {
+        let Some(listener) = &self.control else {
+            return;
+        };
+        let stream = match listener.accept() {
+            Ok((stream, _)) => stream,
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => return,
+            Err(error) => {
+                warn!(%error, "cannot accept a window control connection");
+                return;
+            }
+        };
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+        let mut command = String::new();
+        let read = BufReader::new(&stream).read_line(&mut command);
+        match (read, command.trim()) {
+            (Ok(_), "open") => {
+                self.attach_requested = true;
+                self.control_reply = Some(stream);
+            }
+            (Ok(_), other) => {
+                let mut stream = stream;
+                let _ = writeln!(stream, "error unknown command {other}");
+            }
+            (Err(error), _) => {
+                let mut stream = stream;
+                let _ = writeln!(stream, "error cannot read the command: {error}");
+            }
+        }
+    }
+
+    fn reply_control(&mut self, result: anyhow::Result<()>) {
+        let Some(mut stream) = self.control_reply.take() else {
+            return;
+        };
+        let line = match result {
+            Ok(()) => "window open\n".to_owned(),
+            Err(error) => format!("error {error:#}\n"),
+        };
+        if let Err(error) = stream.write_all(line.as_bytes()) {
+            warn!(%error, "cannot answer the window control connection");
+        }
+    }
+
+    /// Recreate the host window on the running winit loop and render into it again.
+    ///
+    /// The guest kept its Wayland socket and its Android session while detached, so
+    /// this only swaps the output sink; it never calls `session.start`.
+    fn attach_window(&mut self, event_loop: &mut WinitEventLoop) -> anyhow::Result<()> {
+        if self.headless {
+            bail!("this shell was started headless and has no window");
+        }
+        if !self.graphics.is_detached() {
+            return Ok(());
+        }
+        let attributes = WindowAttributes::default()
+            .with_title(self.title.clone())
+            .with_inner_size(LogicalSize::new(
+                f64::from(self.guest_size.w),
+                f64::from(self.guest_size.h),
+            ));
+        let window = event_loop
+            .create_window(attributes)
+            .map_err(|err| anyhow!("cannot create the host window: {err:?}"))?;
+        let backend = match winit::init_from_window::<GlesRenderer>(window) {
+            Ok(backend) => backend,
+            Err(err) => {
+                // Do not keep an invisible window when the renderer cannot bind it.
+                event_loop.release_window();
+                return Err(anyhow!("cannot render into the host window: {err:?}"));
+            }
+        };
+        self.graphics.attach(backend);
+        self.focused = true;
+        let size = self.graphics.host_size();
+        self.resize(size);
+        self.write_window_state();
+        info!("window reopened; the guest session was not restarted");
+        Ok(())
+    }
+
     /// Closing the window keeps the instance alive (ADR-0033). The compositor
     /// renders into an offscreen target so the guest keeps its display, and the
     /// daemon only stops the instance on a real shell exit.
@@ -406,6 +537,7 @@ impl Shell {
             None,
         );
         self.damage_tracker = OutputDamageTracker::from_output(&self.host_output);
+        self.write_window_state();
         info!("window closed; the instance keeps running in the background");
         if let (Some(socket), Some(name)) = (self.daemon_socket.clone(), self.name.clone()) {
             // The daemon may be down; its retry belongs off the render thread.
@@ -471,7 +603,7 @@ pub fn run(args: Args) -> anyhow::Result<()> {
         Display::new().context("cannot create the Wayland display")?,
     ));
 
-    let (graphics, event_source) = if args.headless {
+    let (graphics, mut winit_loop) = if args.headless {
         (Graphics::headless(args.width, args.height)?, None)
     } else {
         let attributes = WindowAttributes::default()
@@ -480,39 +612,66 @@ pub fn run(args: Args) -> anyhow::Result<()> {
                 f64::from(args.width),
                 f64::from(args.height),
             ));
-        let (backend, source) = winit::init_from_attributes::<GlesRenderer>(attributes)
+        let (backend, event_loop) = winit::init_from_attributes::<GlesRenderer>(attributes)
             .map_err(|err| anyhow!("cannot create the host window: {err:?}"))?;
-        (Graphics::from_backend(backend), Some(source))
+        (Graphics::from_backend(backend), Some(event_loop))
     };
 
     let mut shell = Shell::new(&mut event_loop, display, args, graphics)?;
-    let mut window_source = None;
-    if let Some(source) = event_source {
-        window_source = Some(
-            event_loop
-                .handle()
-                .insert_source(source, |event, _, shell| shell.handle_winit_event(event))
-                .map_err(|err| anyhow!("cannot watch the host window: {err:?}"))?,
+    if let Some(path) = shell.control_path.clone() {
+        let listener = bind_control(&path)?;
+        shell.control = Some(
+            listener
+                .try_clone()
+                .with_context(|| format!("cannot duplicate the control socket {path:?}"))?,
         );
+        event_loop
+            .handle()
+            .insert_source(
+                Generic::new(listener, Interest::READ, CalloopMode::Level),
+                |_, _, shell: &mut Shell| {
+                    shell.accept_control();
+                    Ok(PostAction::Continue)
+                },
+            )
+            .map_err(|err| anyhow!("cannot watch the control socket: {err:?}"))?;
     }
+    shell.write_window_state();
     let frame_budget = Duration::from_secs_f64(1.0 / f64::from(shell.refresh.max(1)));
 
     loop {
+        // The winit loop stays alive while detached so a later `open` can create
+        // a new window on it (ADR-0046). It is pumped by hand because the attach
+        // path needs the loop itself, which a calloop source would own.
+        if let Some(winit_loop) = winit_loop.as_mut() {
+            winit_loop.dispatch_new_events(|event| shell.handle_winit_event(event));
+        }
+
         let dispatch = event_loop.dispatch(Some(frame_budget), &mut shell);
 
         // A calloop source cannot remove itself, so the close request is applied
-        // here. Dropping the winit event loop destroys the toplevel: Wayland has
-        // no unmap, and a minimized window keeps a task entry the user asked to
-        // remove. The guest display lives on the shell's own Wayland display.
+        // here. Dropping the window's last reference destroys the toplevel: Wayland
+        // has no unmap, and a minimized window keeps a task entry the user asked
+        // to remove. The guest display lives on the shell's own Wayland display.
         if shell.take_detach_request() {
             match shell.detach_window() {
                 Ok(()) => {
-                    if let Some(token) = window_source.take() {
-                        event_loop.handle().remove(token);
+                    if let Some(winit_loop) = winit_loop.as_mut() {
+                        winit_loop.release_window();
                     }
                 }
                 Err(err) => warn!(%err, "cannot detach the window; keeping it open"),
             }
+        }
+
+        // The control socket only records the request; the window is created here,
+        // where the winit loop is reachable.
+        if shell.take_attach_request() {
+            let result = match winit_loop.as_mut() {
+                Some(winit_loop) => shell.attach_window(winit_loop),
+                None => Err(anyhow!("no winit event loop")),
+            };
+            shell.reply_control(result);
         }
 
         if let Err(err) = dispatch {
@@ -538,5 +697,32 @@ pub fn run(args: Args) -> anyhow::Result<()> {
         }
     }
 
+    if let Some(path) = &shell.control_path {
+        let _ = std::fs::remove_file(path);
+        let _ = std::fs::remove_file(path.with_extension("window"));
+    }
     Ok(())
+}
+
+/// Bind the window control socket and leave a stale one behind if it is a socket.
+fn bind_control(path: &Path) -> anyhow::Result<UnixListener> {
+    if let Some(parent) = path.parent() {
+        bdroid_core::ensure_private_dir(parent)
+            .with_context(|| format!("cannot create {}", parent.display()))?;
+    }
+    match std::fs::remove_file(path) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => {
+            return Err(error).with_context(|| format!("cannot clear {}", path.display()));
+        }
+    }
+    let listener = UnixListener::bind(path)
+        .with_context(|| format!("cannot bind the control socket {}", path.display()))?;
+    listener
+        .set_nonblocking(true)
+        .context("cannot make the control socket nonblocking")?;
+    std::fs::set_permissions(path, std::os::unix::fs::PermissionsExt::from_mode(0o600))
+        .with_context(|| format!("cannot restrict {}", path.display()))?;
+    Ok(listener)
 }

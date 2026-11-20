@@ -537,3 +537,44 @@ fn session_on_a_running_guest_restarts_it_before_booting() {
     stop.store(true, Ordering::Relaxed);
     handle.join().unwrap();
 }
+
+#[test]
+fn window_open_asks_the_shell_and_marks_the_window_open() {
+    use std::io::{BufRead, BufReader, Write};
+    use std::os::unix::net::UnixListener;
+
+    let dir = tempfile::tempdir().unwrap();
+    let server = with_shell(dir.path());
+    let name = "gaming";
+    let instance = bdroid_core::instance_dir(server.root_home(), name);
+    fs::create_dir_all(&instance).unwrap();
+    fs::write(
+        instance.join(bdroid_core::INSTANCE_FILE),
+        toml::to_string(&config()).unwrap(),
+    )
+    .unwrap();
+    fs::create_dir_all(server.rootd_socket().parent().unwrap()).unwrap();
+    fs::create_dir_all(server.shell_dir()).unwrap();
+    let (stop, handle) = fake_rootd(server.rootd_socket(), server.root_home());
+
+    let listener = UnixListener::bind(server.shell_control_path(name)).unwrap();
+    let shell = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut command = String::new();
+        BufReader::new(stream.try_clone().unwrap())
+            .read_line(&mut command)
+            .unwrap();
+        assert_eq!(command.trim(), "open");
+        stream.write_all(b"window open\n").unwrap();
+    });
+
+    server.set_state(name, InstanceState::Running);
+    server.set_window(name, WindowState::Detached);
+    let result = server.open_window(name).unwrap();
+    assert_eq!(result.state, "open");
+    assert_eq!(server.window(name), Some(WindowState::Open));
+    shell.join().unwrap();
+
+    stop.store(true, Ordering::Relaxed);
+    handle.join().unwrap();
+}

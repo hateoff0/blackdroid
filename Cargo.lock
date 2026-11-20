@@ -1678,7 +1678,7 @@ checksum = "149309498a5f7334b12ddae0cad8aba81ce785fe91755068867e017cf98fee46"
 [[package]]
 name = "smithay"
 version = "0.7.0"
-source = "git+ssh://git@github.com/hateoff0/smithay-relative.git?rev=8242fe64498775f6c1e092ff78bb07013f213bbe#8242fe64498775f6c1e092ff78bb07013f213bbe"
+source = "git+https://github.com/hateoff0/smithay?rev=44318411f1239abdc9198275470d6bc6629e55ea#44318411f1239abdc9198275470d6bc6629e55ea"
 dependencies = [
  "appendlist",
  "atomic_float",

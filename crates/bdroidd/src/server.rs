@@ -59,6 +59,7 @@ pub const FEATURES: &[&str] = &[
     "translator.list",
     "translator.remove",
     "ui.detached",
+    "window.open",
 ];
 
 pub const DEFAULT_ROOTD_SOCKET: &str = "/run/bdroid/rootd.sock";
@@ -221,10 +222,23 @@ impl Server {
     }
 
     pub(crate) fn window(&self, name: &str) -> Option<WindowState> {
-        self.windows
+        if let Some(window) = self
+            .windows
             .lock()
             .ok()
             .and_then(|windows| windows.get(name).copied())
+        {
+            return Some(window);
+        }
+        // The in-memory map is empty after a daemon restart; a running shell
+        // mirrors its window state next to its control socket (ADR-0046).
+        if matches!(
+            self.state(name),
+            Some(InstanceState::Running | InstanceState::Starting | InstanceState::Frozen)
+        ) {
+            return self.read_shell_window(name);
+        }
+        None
     }
 
     pub(crate) fn set_window(&self, name: &str, window: WindowState) {

@@ -469,6 +469,11 @@ impl Client {
         self.instance_op("ui.detached", name)
     }
 
+    /// Reopen a detached host window without restarting the guest (ADR-0046).
+    pub fn window_open(&mut self, name: &str) -> Result<InstanceOpResult, ClientError> {
+        self.instance_op("window.open", name)
+    }
+
     pub fn use_runtime(
         &mut self,
         name: &str,

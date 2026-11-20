@@ -67,6 +67,11 @@ impl Graphics {
         Self::Window(Box::new(backend))
     }
 
+    /// Return to the host-window sink after a detach (ADR-0046).
+    pub(super) fn attach(&mut self, backend: WinitGraphicsBackend<GlesRenderer>) {
+        *self = Self::Window(Box::new(backend));
+    }
+
     pub(super) fn headless(width: i32, height: i32) -> anyhow::Result<Self> {
         Ok(Self::Headless(Box::new(Headless::new(width, height)?)))
     }

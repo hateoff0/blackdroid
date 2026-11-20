@@ -128,7 +128,8 @@ shell. The daemon also supervises the shell child: if it exits without an intent
 Closing the window does not exit: the shell destroys the host window, keeps rendering into
 an offscreen texture and leaves the instance reachable over ADB until `bdroid stop`
 (ADR-0033). The daemon tracks the host window per instance (`open`, `detached`, `headless`)
-and publishes `window.state`; the shell reports the close with `ui.detached` (ADR-0045).
+and publishes `window.state`; the shell reports the close with `ui.detached` (ADR-0045) and
+reopens a detached window on its live winit loop through `window.open` (ADR-0046).
 `instance.prepare` also writes `waydroid.active_apps=Waydroid` into the instance
 `[properties]` so hwcomposer's full-ui mode presents the whole Android display; `Direct`
 removes it and keeps the inherited host display. A headless shell has no winit window: it

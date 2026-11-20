@@ -127,6 +127,8 @@ No silent mode substitution.
 
 ## Desktop (scaffold, G)
 
+Detailed launcher UI decisions: [`launcher-ui.md`](launcher-ui.md).
+
 The Tauri window and its generic `rpc` bridge are scaffolded; the flows below are the target.
 Hub: launcher navigation sidebar (Instances, Runtime, Images, Settings) + main panel. This
 sidebar is part of the launcher; the in-window sidebar over the guest is a separate surface
@@ -155,10 +157,11 @@ sidebar is part of the launcher; the in-window sidebar over the guest is a separ
 - Status: `Stopped`, `Starting`, `Running`, `Stopping`, `Frozen`, `Broken` (no start
   substeps; `instance.status` does not report them).
 - Runtime, image set, mode, scale, ADB port/state, translator.
-- Start/Stop, Open window (when shell exists), ADB connect, Install APK, Runtime change
-  (disabled while running with “stop first”), Rollback, Delete. Closing the window detaches
-  the instance: it keeps running without a window and must be stopped explicitly. Reopening
-  the window is not available yet.
+- Start/Stop, Open window (a running, detached shell), ADB connect, Install APK, Runtime
+  change (disabled while running with “stop first”), Rollback, Delete. Closing the window
+  detaches the instance: it keeps running without a window. Reopening calls `window.open`
+  and does not restart the guest (ADR-0046); if the shell cannot answer, the fallback is
+  Stop + Start with an explicit warning.
 - Broken binding banner with remedy and copyable details.
 
 ### In-window sidebar and overlay
@@ -172,7 +175,7 @@ They are not separate windows and not Vue pages.
   gameplay.
 - Both use the launcher's design tokens (colours, spacing, font) but not its Vue components.
 - They live with the shell. Closing the window detaches the instance (ADR-0033); the panels
-  are not a way to reopen a detached window.
+  render only with the window, and the launcher is the way to reopen it (ADR-0046).
 
 ### Errors and honesty
 

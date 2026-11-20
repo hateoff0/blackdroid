@@ -688,6 +688,55 @@ impl Server {
         })
     }
 
+    /// Reopen the host window of a running, detached `shell` instance (ADR-0046).
+    ///
+    /// This is not `session.start`: the guest keeps running and the shell only
+    /// recreates its winit window and EGL surface.
+    pub(crate) fn open_window(&self, name: &str) -> Result<InstanceOpResult, RpcError> {
+        let name = InstanceName::new(name)
+            .map_err(|e| RpcError::new(ErrorKind::InvalidParams, e.to_string()))?;
+        let name = name.as_str();
+        let record = load_instance(self.root_home(), name)
+            .map_err(|e| RpcError::new(ErrorKind::NotFound, e.to_string()))?;
+        if record.config.display.mode != DisplayMode::Shell {
+            return Err(RpcError::new(
+                ErrorKind::Precondition,
+                format!("{name} does not own a host window"),
+            )
+            .with_hint("only shell mode can reopen a detached window"));
+        }
+        let status = self.container_status(name)?;
+        if status.state != InstanceState::Running {
+            return Err(RpcError::new(
+                ErrorKind::Precondition,
+                format!("{name} is {:?}, not running", status.state),
+            )
+            .with_hint("start the instance, then open its window"));
+        }
+        match self.window(name) {
+            Some(WindowState::Open) => {
+                return Ok(InstanceOpResult {
+                    id: name.to_owned(),
+                    state: "open".to_owned(),
+                });
+            }
+            Some(WindowState::Detached) => {}
+            _ => {
+                return Err(RpcError::new(
+                    ErrorKind::Precondition,
+                    format!("{name} has no detached window"),
+                )
+                .with_hint("only a closed shell window can be reopened"));
+            }
+        }
+        self.open_shell_window(name)?;
+        self.set_window(name, WindowState::Open);
+        Ok(InstanceOpResult {
+            id: name.to_owned(),
+            state: "open".to_owned(),
+        })
+    }
+
     /// The shell reports that the user closed its host window (ADR-0033). Open and headless
     /// states come from the daemon; this only moves a tracked window to `Detached`.
     pub(crate) fn report_window_detached(&self, name: &str) -> Result<InstanceOpResult, RpcError> {
@@ -784,15 +833,14 @@ impl Server {
             // The live port lives in the daemon's state file (ADR-0007); the instance
             // file keeps `port = 0` and must not be reported as the current binding.
             instance.adb_port = self.read_adb_port(&instance.id).unwrap_or(0);
-            instance.window = self.window(&instance.id);
             if let Some(state) = self.state(&instance.id) {
                 instance.state = state;
-                continue;
-            }
-            if let Ok(status) = self.container_status(&instance.id) {
+            } else if let Ok(status) = self.container_status(&instance.id) {
                 instance.state = status.state;
                 self.set_state(&instance.id, status.state);
             }
+            // Resolve the state first: the window fallback only trusts a live shell.
+            instance.window = self.window(&instance.id);
         }
     }
 }

@@ -499,6 +499,16 @@ impl Server {
                     Err(e) => Response::error(id, e),
                 }
             }
+            "window.open" => {
+                let params: InstanceOpParams = match request.params() {
+                    Ok(params) => params,
+                    Err(e) => return Response::error(id, e),
+                };
+                match self.open_window(&params.name) {
+                    Ok(result) => ok(id, result),
+                    Err(e) => Response::error(id, e),
+                }
+            }
             "container.start" | "container.stop" => {
                 let params: InstanceOpParams = match request.params() {
                     Ok(params) => params,
