@@ -1,8 +1,18 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, nextTick, onMounted, ref } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import { useIntervalFn } from "@vueuse/core";
-import { AlertTriangle, ArrowLeft, ExternalLink, Loader2, Play, RotateCcw, Square, Trash2 } from "@lucide/vue";
+import {
+  AlertTriangle,
+  ArrowLeft,
+  ExternalLink,
+  Loader2,
+  Play,
+  RefreshCw,
+  RotateCcw,
+  Square,
+  Trash2,
+} from "@lucide/vue";
 import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import ErrorBanner from "@/components/ErrorBanner.vue";
 import StateBadge from "@/components/StateBadge.vue";
@@ -11,7 +21,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { errorText, rpc } from "@/api/daemon";
-import type { InstanceLiveStatus, InstanceOpParams, InstanceSummary } from "@/api/generated";
+import type { InstanceLiveStatus, InstanceOpParams, InstanceSummary, LogTailResult } from "@/api/generated";
 import { useDaemonStore } from "@/stores/daemon";
 import { useSettingsStore } from "@/stores/settings";
 
@@ -27,6 +37,36 @@ const loading = ref(false);
 const error = ref<string | null>(null);
 const pendingDelete = ref<InstanceSummary | null>(null);
 const pendingReset = ref<InstanceSummary | null>(null);
+
+const logs = ref<LogTailResult | null>(null);
+const logsShell = ref(false);
+const logsLoading = ref(false);
+const logsError = ref<string | null>(null);
+const logsBox = ref<HTMLElement | null>(null);
+
+async function loadLogs(): Promise<void> {
+  if (logsLoading.value) return;
+  logsLoading.value = true;
+  try {
+    logs.value = await rpc<LogTailResult>("logs.tail", {
+      name: id.value,
+      rootd: false,
+      shell: logsShell.value,
+      lines: 300,
+    });
+    logsError.value = null;
+    await nextTick();
+    if (logsBox.value) logsBox.value.scrollTop = logsBox.value.scrollHeight;
+  } catch (reason) {
+    logsError.value = errorText(reason);
+  } finally {
+    logsLoading.value = false;
+  }
+}
+
+function onLogsToggle(event: Event): void {
+  if ((event.target as HTMLDetailsElement).open && !logs.value) void loadLogs();
+}
 
 const busy = computed(() => (instance.value ? daemon.busy[instance.value.id] : undefined));
 const running = computed(
@@ -223,6 +263,60 @@ onMounted(() => {
           </div>
         </CardContent>
       </Card>
+
+      <details class="rounded-xl border bg-card" @toggle="onLogsToggle">
+        <summary class="flex cursor-pointer items-center gap-2 px-4 py-3 text-sm font-medium">
+          {{ settings.t("instance.section.logs") }}
+          <span class="font-normal text-muted-foreground">
+            · {{ logsShell ? settings.t("instance.logs.shell") : settings.t("instance.logs.session") }}
+          </span>
+        </summary>
+        <div class="space-y-2 px-4 pb-4">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <Button
+              size="sm"
+              variant="ghost"
+              class="h-7 px-2 text-xs"
+              :class="!logsShell && 'bg-muted font-medium'"
+              @click="logsShell = false; void loadLogs()"
+            >
+              {{ settings.t("instance.logs.session") }}
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              class="h-7 px-2 text-xs"
+              :class="logsShell && 'bg-muted font-medium'"
+              @click="logsShell = true; void loadLogs()"
+            >
+              {{ settings.t("instance.logs.shell") }}
+            </Button>
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              class="size-7"
+              :aria-label="settings.t('instance.logs.refresh')"
+              :disabled="logsLoading"
+              @click="void loadLogs()"
+            >
+              <RefreshCw class="size-3.5" :class="logsLoading && 'animate-spin'" />
+            </Button>
+            <span v-if="logs" class="ml-auto truncate font-mono text-[10px] text-muted-foreground">
+              {{ logs.path }}
+            </span>
+          </div>
+          <p v-if="logsError" class="text-sm text-destructive">{{ logsError }}</p>
+          <pre
+            v-else-if="logs"
+            ref="logsBox"
+            class="max-h-64 overflow-auto whitespace-pre-wrap rounded-lg bg-background p-3 font-mono text-[11px] leading-relaxed"
+          >{{ logs.lines.join("\n") || settings.t("instance.logs.empty") }}</pre>
+          <p v-else-if="!logsLoading" class="text-sm text-muted-foreground">…</p>
+          <p v-if="logs?.truncated" class="text-[11px] text-muted-foreground">
+            {{ settings.t("instance.logs.truncated") }}
+          </p>
+        </div>
+      </details>
 
       <details class="rounded-xl border bg-card px-4 py-3">
         <summary class="cursor-pointer text-sm font-medium">

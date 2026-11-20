@@ -88,6 +88,12 @@ const en = {
   "instance.field.adbIp": "Guest IP",
   "instance.field.serial": "Serial",
   "instance.details.hint": "Raw status for bug reports.",
+  "instance.section.logs": "Logs",
+  "instance.logs.session": "Session",
+  "instance.logs.shell": "Shell",
+  "instance.logs.refresh": "Refresh logs",
+  "instance.logs.empty": "No output.",
+  "instance.logs.truncated": "Older lines were omitted.",
   "instance.yes": "Yes",
   "instance.no": "No",
 
@@ -288,6 +294,12 @@ const ru: Record<MessageKey, string> = {
   "instance.field.adbIp": "IP гостя",
   "instance.field.serial": "Серийный номер",
   "instance.details.hint": "Сырое состояние для баг-репорта.",
+  "instance.section.logs": "Логи",
+  "instance.logs.session": "Сессия",
+  "instance.logs.shell": "Шелл",
+  "instance.logs.refresh": "Обновить логи",
+  "instance.logs.empty": "Нет вывода.",
+  "instance.logs.truncated": "Старые строки опущены.",
   "instance.yes": "Да",
   "instance.no": "Нет",
 
@@ -413,7 +425,7 @@ export function translate(locale: Locale, key: MessageKey | PluralKey, params?: 
   const table = dictionaries[locale] as Record<string, string>;
   const n = params?.n;
   let text: string =
-    typeof n === "number" ? table[`${key}.${pluralRules[locale].select(n)}`] ?? table[key] ?? key : table[key];
+    typeof n === "number" ? table[`${key}.${pluralRules[locale].select(n)}`] ?? table[key] ?? key : table[key] ?? key;
   for (const [name, value] of Object.entries(params ?? {})) {
     text = text.replaceAll(`{${name}}`, String(value));
   }
