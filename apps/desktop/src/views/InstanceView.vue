@@ -6,6 +6,8 @@ import {
   AlertTriangle,
   ArrowLeft,
   ExternalLink,
+  Home,
+  Layers,
   Loader2,
   Play,
   RefreshCw,
@@ -29,6 +31,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { errorText, rpc } from "@/api/daemon";
 import type {
+  AdbOutput,
   ImageBindingResult,
   InstanceLiveStatus,
   InstanceOpParams,
@@ -87,6 +90,30 @@ function onLogsToggle(event: Event): void {
 
 const pendingImage = ref<string | null>(null);
 const imageSwitching = ref(false);
+const keyBusy = ref<string | null>(null);
+
+const guestKeys = [
+  { code: "BACK", icon: ArrowLeft, label: "instance.controls.back" },
+  { code: "HOME", icon: Home, label: "instance.controls.home" },
+  { code: "APP_SWITCH", icon: Layers, label: "instance.controls.recents" },
+] as const;
+
+async function sendKey(code: string): Promise<void> {
+  if (keyBusy.value) return;
+  keyBusy.value = code;
+  try {
+    const result = await rpc<AdbOutput>("adb.shell", {
+      name: id.value,
+      args: ["input", "keyevent", `KEYCODE_${code}`],
+      timeout_secs: 10,
+    });
+    if (result.timed_out || result.exit_code !== 0) toasts.push(settings.t("instance.controls.failed"));
+  } catch (reason) {
+    toasts.push(errorText(reason));
+  } finally {
+    keyBusy.value = null;
+  }
+}
 
 // Reka's Select fires its outside-dismiss in the same task; opening the
 // dialog immediately would close it again instantly, so wait one frame.
@@ -291,6 +318,28 @@ onMounted(() => {
           </CardContent>
         </Card>
       </div>
+
+      <Card v-if="running" size="sm">
+        <CardHeader>
+          <CardTitle>{{ settings.t("instance.controls.title") }}</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div class="flex gap-2">
+            <Button
+              v-for="key in guestKeys"
+              :key="key.code"
+              size="sm"
+              variant="outline"
+              :disabled="keyBusy !== null"
+              @click="void sendKey(key.code)"
+            >
+              <Loader2 v-if="keyBusy === key.code" class="animate-spin" />
+              <component :is="key.icon" v-else />
+              {{ settings.t(key.label) }}
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
 
       <Card size="sm">
         <CardHeader>

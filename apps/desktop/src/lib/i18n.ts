@@ -98,6 +98,11 @@ const en = {
   "instance.images.switch.body": "The instance will use {image} on the next start. Android data is kept.",
   "instance.images.switch.confirm": "Switch",
   "instance.images.switched": "Images now {system} / {vendor}.",
+  "instance.controls.title": "Controls",
+  "instance.controls.back": "Back",
+  "instance.controls.home": "Home",
+  "instance.controls.recents": "Recents",
+  "instance.controls.failed": "Input failed.",
   "instance.yes": "Yes",
   "instance.no": "No",
 
@@ -318,6 +323,11 @@ const ru: Record<MessageKey, string> = {
   "instance.images.switch.body": "На следующем запуске инстанс будет использовать {image}. Данные Android сохранятся.",
   "instance.images.switch.confirm": "Сменить",
   "instance.images.switched": "Образы теперь {system} / {vendor}.",
+  "instance.controls.title": "Управление",
+  "instance.controls.back": "Назад",
+  "instance.controls.home": "Домой",
+  "instance.controls.recents": "Недавние",
+  "instance.controls.failed": "Ввод не выполнен.",
   "instance.yes": "Да",
   "instance.no": "Нет",
 
