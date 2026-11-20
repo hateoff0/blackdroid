@@ -117,36 +117,38 @@ fn read_file_b64(path: String) -> Result<String, String> {
 /// restarts and tells the launcher to fall back to polling while it is down.
 #[tauri::command]
 fn subscribe(events: tauri::ipc::Channel<Value>) {
-    std::thread::spawn(move || loop {
-        let mut delay = std::time::Duration::from_secs(1);
-        let path = bdroid_core::socket_path();
-        let connected = Client::connect(&path).and_then(|client| client.subscribe());
-        let mut subscription = match connected {
-            Ok(subscription) => subscription,
-            Err(_) => {
-                let _ = events.send(serde_json::json!({ "kind": "disconnected" }));
-                std::thread::sleep(delay);
-                delay = std::time::Duration::from_secs(5);
-                continue;
-            }
-        };
-        let _ = events.send(serde_json::json!({ "kind": "subscribed" }));
+    std::thread::spawn(move || {
         loop {
-            match subscription.next_event() {
-                Ok(Some(event)) => match serde_json::to_value(event) {
-                    Ok(value) => {
-                        if events.send(value).is_err() {
-                            return;
+            let mut delay = std::time::Duration::from_secs(1);
+            let path = bdroid_core::socket_path();
+            let connected = Client::connect(&path).and_then(|client| client.subscribe());
+            let mut subscription = match connected {
+                Ok(subscription) => subscription,
+                Err(_) => {
+                    let _ = events.send(serde_json::json!({ "kind": "disconnected" }));
+                    std::thread::sleep(delay);
+                    delay = std::time::Duration::from_secs(5);
+                    continue;
+                }
+            };
+            let _ = events.send(serde_json::json!({ "kind": "subscribed" }));
+            loop {
+                match subscription.next_event() {
+                    Ok(Some(event)) => match serde_json::to_value(event) {
+                        Ok(value) => {
+                            if events.send(value).is_err() {
+                                return;
+                            }
                         }
-                    }
-                    Err(_) => continue,
-                },
-                Ok(None) => continue,
-                Err(_) => break,
+                        Err(_) => continue,
+                    },
+                    Ok(None) => continue,
+                    Err(_) => break,
+                }
             }
+            let _ = events.send(serde_json::json!({ "kind": "disconnected" }));
+            std::thread::sleep(std::time::Duration::from_secs(2));
         }
-        let _ = events.send(serde_json::json!({ "kind": "disconnected" }));
-        std::thread::sleep(std::time::Duration::from_secs(2));
     });
 }
 
