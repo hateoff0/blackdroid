@@ -94,6 +94,10 @@ const en = {
   "instance.logs.refresh": "Refresh logs",
   "instance.logs.empty": "No output.",
   "instance.logs.truncated": "Older lines were omitted.",
+  "instance.images.switch.title": "Switch image for {name}?",
+  "instance.images.switch.body": "The instance will use {image} on the next start. Android data is kept.",
+  "instance.images.switch.confirm": "Switch",
+  "instance.images.switched": "Images now {system} / {vendor}.",
   "instance.yes": "Yes",
   "instance.no": "No",
 
@@ -310,6 +314,10 @@ const ru: Record<MessageKey, string> = {
   "instance.logs.refresh": "Обновить логи",
   "instance.logs.empty": "Нет вывода.",
   "instance.logs.truncated": "Старые строки опущены.",
+  "instance.images.switch.title": "Сменить образ для {name}?",
+  "instance.images.switch.body": "На следующем запуске инстанс будет использовать {image}. Данные Android сохранятся.",
+  "instance.images.switch.confirm": "Сменить",
+  "instance.images.switched": "Образы теперь {system} / {vendor}.",
   "instance.yes": "Да",
   "instance.no": "Нет",
 

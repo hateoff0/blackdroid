@@ -19,16 +19,33 @@ import StateBadge from "@/components/StateBadge.vue";
 import WindowBadge from "@/components/WindowBadge.vue";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { errorText, rpc } from "@/api/daemon";
-import type { InstanceLiveStatus, InstanceOpParams, InstanceSummary, LogTailResult } from "@/api/generated";
+import type {
+  ImageBindingResult,
+  InstanceLiveStatus,
+  InstanceOpParams,
+  InstanceSummary,
+  LogTailResult,
+} from "@/api/generated";
 import { useDaemonStore } from "@/stores/daemon";
+import { useHostStore } from "@/stores/host";
 import { useSettingsStore } from "@/stores/settings";
+import { useToastStore } from "@/stores/toasts";
 
 const route = useRoute();
 const router = useRouter();
 const daemon = useDaemonStore();
+const host = useHostStore();
 const settings = useSettingsStore();
+const toasts = useToastStore();
 
 const id = computed(() => String(route.params.id));
 const instance = computed(() => daemon.find(id.value));
@@ -66,6 +83,48 @@ async function loadLogs(): Promise<void> {
 
 function onLogsToggle(event: Event): void {
   if ((event.target as HTMLDetailsElement).open && !logs.value) void loadLogs();
+}
+
+const pendingImage = ref<string | null>(null);
+const imageSwitching = ref(false);
+
+// Reka's Select fires its outside-dismiss in the same task; opening the
+// dialog immediately would close it again instantly, so wait one frame.
+function pickImage(value: unknown): void {
+  const target = String(value);
+  if (!target || target === (instance.value?.image_system ?? "")) return;
+  requestAnimationFrame(() => {
+    pendingImage.value = target;
+  });
+}
+
+// Remounting the select after the dialog closes snaps its trigger text back
+// to the actual binding when the user cancels.
+const selectKey = ref(0);
+
+function closeImageDialog(): void {
+  pendingImage.value = null;
+  selectKey.value += 1;
+}
+
+async function confirmImage(): Promise<void> {
+  const target = pendingImage.value;
+  pendingImage.value = null;
+  if (!target || imageSwitching.value) return;
+  imageSwitching.value = true;
+  try {
+    const result = await rpc<ImageBindingResult>("image.use", {
+      name: id.value,
+      system: target,
+      vendor: null,
+    });
+    toasts.push(settings.t("instance.images.switched", { system: result.image_system, vendor: result.image_vendor }));
+  } catch (reason) {
+    toasts.push(errorText(reason));
+  } finally {
+    imageSwitching.value = false;
+  }
+  await daemon.refresh();
 }
 
 const busy = computed(() => (instance.value ? daemon.busy[instance.value.id] : undefined));
@@ -112,6 +171,7 @@ function confirmReset(): void {
 
 onMounted(() => {
   void daemon.refresh();
+  void host.load();
   void loadStatus();
 });
 </script>
@@ -243,7 +303,22 @@ onMounted(() => {
           </div>
           <div class="flex items-center justify-between gap-3">
             <span class="text-muted-foreground">{{ settings.t("instance.field.images") }}</span>
-            <span class="truncate font-mono text-xs">{{ instance.image_system ?? settings.t("common.auto") }}</span>
+            <Select
+              v-if="stoppedOrBroken && host.installedImages.length"
+              :key="selectKey"
+              :model-value="instance.image_system ?? ''"
+              @update:model-value="pickImage"
+            >
+              <SelectTrigger class="h-7 w-52" :aria-label="settings.t('instance.field.images')">
+                <SelectValue :placeholder="settings.t('common.auto')" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem v-for="image in host.installedImages" :key="image.id" :value="image.id">
+                  {{ image.id }}
+                </SelectItem>
+              </SelectContent>
+            </Select>
+            <span v-else class="truncate font-mono text-xs">{{ instance.image_system ?? settings.t("common.auto") }}</span>
           </div>
           <div class="flex items-center justify-between gap-3">
             <span class="text-muted-foreground">{{ settings.t("instance.field.mode") }}</span>
@@ -336,6 +411,14 @@ onMounted(() => {
         destructive
         @update:open="pendingDelete = null"
         @confirm="confirmDelete"
+      />
+      <ConfirmDialog
+        :open="!!pendingImage"
+        :title="settings.t('instance.images.switch.title', { name: instance.name })"
+        :description="settings.t('instance.images.switch.body', { image: pendingImage ?? '' })"
+        :confirm-label="settings.t('instance.images.switch.confirm')"
+        @update:open="closeImageDialog"
+        @confirm="confirmImage"
       />
       <ConfirmDialog
         :open="!!pendingReset"
