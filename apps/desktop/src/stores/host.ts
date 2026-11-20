@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { errorText, rpc } from "@/api/daemon";
 import type { DoctorReport } from "@/api/doctor";
 import type { GpuReport, ImageView, RuntimeInfo, RuntimeList } from "@/api/generated";
+import { useToastStore } from "@/stores/toasts";
 
 export const useHostStore = defineStore("host", () => {
   const doctor = ref<DoctorReport | null>(null);
@@ -13,6 +14,7 @@ export const useHostStore = defineStore("host", () => {
   const loaded = ref(false);
   const loading = ref(false);
   const error = ref<string | null>(null);
+  const toasts = useToastStore();
 
   const issues = computed(() => doctor.value?.checks.filter((check) => !check.ok) ?? []);
   const installedRuntimes = computed(() => runtimes.value.filter((runtime) => runtime.installed));
@@ -41,6 +43,15 @@ export const useHostStore = defineStore("host", () => {
     loading.value = false;
   }
 
+  async function setDefaultRuntime(runtimeId: string): Promise<void> {
+    try {
+      await rpc("runtime.default.set", { runtime_id: runtimeId });
+      runtimes.value = (await rpc<RuntimeList>("runtime.list")).runtimes;
+    } catch (reason) {
+      toasts.push(errorText(reason));
+    }
+  }
+
   return {
     doctor,
     gpu,
@@ -53,5 +64,6 @@ export const useHostStore = defineStore("host", () => {
     installedRuntimes,
     installedImages,
     load,
+    setDefaultRuntime,
   };
 });

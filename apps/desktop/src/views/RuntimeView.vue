@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { AlertTriangle, RefreshCw } from "@lucide/vue";
 import ErrorBanner from "@/components/ErrorBanner.vue";
 import { Badge } from "@/components/ui/badge";
@@ -13,6 +13,13 @@ import { useSettingsStore } from "@/stores/settings";
 
 const host = useHostStore();
 const settings = useSettingsStore();
+const busyRuntime = ref<string | null>(null);
+
+async function makeDefault(runtimeId: string): Promise<void> {
+  busyRuntime.value = runtimeId;
+  await host.setDefaultRuntime(runtimeId);
+  busyRuntime.value = null;
+}
 
 const groups = computed(() => {
   const map = new Map<string, RuntimeInfo[]>();
@@ -100,6 +107,16 @@ onMounted(() => host.load());
               <AlertTriangle class="mt-0.5 size-3 shrink-0" />
               {{ runtime.broken }}
             </p>
+            <Button
+              v-if="runtime.installed && !runtime.default"
+              size="sm"
+              variant="outline"
+              class="w-full"
+              :disabled="busyRuntime === runtime.id"
+              @click="makeDefault(runtime.id)"
+            >
+              {{ settings.t("runtime.makeDefault") }}
+            </Button>
           </CardContent>
         </Card>
       </div>

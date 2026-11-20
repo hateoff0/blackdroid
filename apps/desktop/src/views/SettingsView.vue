@@ -2,15 +2,51 @@
 import { onMounted, ref } from "vue";
 import { isTauri } from "@tauri-apps/api/core";
 import { getVersion } from "@tauri-apps/api/app";
+import { HardDriveDownload, RefreshCw, Trash2 } from "@lucide/vue";
+import ConfirmDialog from "@/components/ConfirmDialog.vue";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
+import { errorText, rpc } from "@/api/daemon";
+import type { CacheCleanResult, CacheList } from "@/api/generated";
+import { formatBytes } from "@/lib/format";
 import { useDaemonStore } from "@/stores/daemon";
 import { useSettingsStore, type Language, type Theme } from "@/stores/settings";
+import { useToastStore } from "@/stores/toasts";
 
 const settings = useSettingsStore();
 const daemon = useDaemonStore();
+const toasts = useToastStore();
 const version = ref("—");
+
+const cache = ref<CacheList | null>(null);
+const cacheLoading = ref(false);
+const pendingPurge = ref(false);
+
+async function loadCache(): Promise<void> {
+  if (cacheLoading.value) return;
+  cacheLoading.value = true;
+  try {
+    cache.value = await rpc<CacheList>("cache.list");
+  } catch (reason) {
+    toasts.push(errorText(reason));
+  } finally {
+    cacheLoading.value = false;
+  }
+}
+
+async function cleanCache(all: boolean): Promise<void> {
+  try {
+    const result = await rpc<CacheCleanResult>("cache.clean", { kind: null, id: null, all });
+    toasts.push(settings.t("settings.cache.freed", { n: result.removed, size: formatBytes(result.bytes) }));
+  } catch (reason) {
+    toasts.push(errorText(reason));
+  }
+  await loadCache();
+}
 
 const themes: Theme[] = ["system", "light", "dark"];
 const languages: Language[] = ["system", "en", "ru"];
@@ -25,6 +61,7 @@ function languageLabel(value: Language): string {
 
 onMounted(async () => {
   void daemon.refresh();
+  void loadCache();
   if (!isTauri()) return;
   version.value = await getVersion();
 });
@@ -90,6 +127,60 @@ onMounted(async () => {
         </div>
       </CardContent>
     </Card>
+
+    <Card size="sm">
+      <CardHeader class="flex flex-row items-center justify-between space-y-0">
+        <CardTitle>{{ settings.t("settings.cache.title") }}</CardTitle>
+        <span v-if="cache" class="text-xs text-muted-foreground">{{ formatBytes(cache.total_bytes) }}</span>
+      </CardHeader>
+      <CardContent class="space-y-3">
+        <div v-if="cacheLoading && !cache" class="space-y-2">
+          <Skeleton v-for="index in 2" :key="index" class="h-8 w-full rounded-lg" />
+        </div>
+        <p v-else-if="!cache?.entries.length" class="text-sm text-muted-foreground">
+          {{ settings.t("settings.cache.empty") }}
+        </p>
+        <ul v-else class="divide-y text-sm">
+          <li v-for="entry in cache?.entries" :key="`${entry.kind}/${entry.id}`" class="flex items-center gap-3 py-1.5">
+            <HardDriveDownload class="size-4 shrink-0 text-muted-foreground" />
+            <span class="min-w-0 flex-1 truncate font-mono text-xs">{{ entry.kind }}/{{ entry.id }}</span>
+            <Badge v-if="entry.partial" variant="outline" class="text-[10px] text-muted-foreground">
+              {{ settings.t("settings.cache.partial") }}
+            </Badge>
+            <span class="font-mono text-xs text-muted-foreground">{{ formatBytes(entry.bytes) }}</span>
+          </li>
+        </ul>
+        <div class="flex flex-wrap items-center gap-2">
+          <Button size="sm" variant="outline" :disabled="cacheLoading" @click="void cleanCache(false)">
+            {{ settings.t("settings.cache.cleanPartial") }}
+          </Button>
+          <Button size="sm" variant="destructive" :disabled="cacheLoading" @click="pendingPurge = true">
+            <Trash2 />
+            {{ settings.t("settings.cache.cleanAll") }}
+          </Button>
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            class="ml-auto size-8"
+            :aria-label="settings.t('settings.cache.refresh')"
+            :disabled="cacheLoading"
+            @click="void loadCache()"
+          >
+            <RefreshCw class="size-4" :class="cacheLoading && 'animate-spin'" />
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
+
+    <ConfirmDialog
+      :open="pendingPurge"
+      :title="settings.t('settings.cache.purge.title')"
+      :description="settings.t('settings.cache.purge.body')"
+      :confirm-label="settings.t('settings.cache.cleanAll')"
+      destructive
+      @update:open="pendingPurge = false"
+      @confirm="pendingPurge = false; void cleanCache(true)"
+    />
 
     <Card size="sm">
       <CardHeader>
