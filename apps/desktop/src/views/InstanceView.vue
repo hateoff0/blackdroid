@@ -740,20 +740,31 @@ onMounted(() => {
       <Card size="sm">
         <CardHeader class="flex flex-row items-center justify-between space-y-0">
           <CardTitle>{{ settings.t("instance.adv.title") }}</CardTitle>
-          <Button
-            v-if="stoppedOrBroken && advDirty"
-            size="sm"
-            @click="pendingAdvanced = true"
-          >
-            {{ settings.t("instance.adv.apply") }}
-          </Button>
+          <div class="flex items-center gap-2">
+            <span v-if="advDirty" class="text-xs text-warning">{{ settings.t("instance.adv.dirty") }}</span>
+            <Button
+              v-if="stoppedOrBroken && advDirty"
+              size="sm"
+              variant="ghost"
+              @click="advInit"
+            >
+              {{ settings.t("common.cancel") }}
+            </Button>
+            <Button
+              v-if="stoppedOrBroken && advDirty"
+              size="sm"
+              @click="pendingAdvanced = true"
+            >
+              {{ settings.t("instance.adv.apply") }}
+            </Button>
+          </div>
         </CardHeader>
         <CardContent>
           <p class="pb-3 text-xs text-muted-foreground">
             {{ stoppedOrBroken ? settings.t("instance.adv.hint") : settings.t("instance.adv.runningHint") }}
           </p>
           <div class="grid gap-x-6 gap-y-3 sm:grid-cols-2">
-            <label v-for="[key, labelKey] in advFields" :key="key" class="flex items-center justify-between gap-3">
+            <label v-for="[key, labelKey] in advFields" :key="key" class="flex items-center justify-between gap-3" :title="stoppedOrBroken ? undefined : settings.t('instance.adv.runningHint')">
               <span class="text-muted-foreground">{{ settings.t(labelKey) }}</span>
               <Input
                 v-model="adv[key]"
@@ -765,7 +776,7 @@ onMounted(() => {
                 @input="advMark"
               />
             </label>
-            <div class="flex items-center justify-between gap-3">
+            <div class="flex items-center justify-between gap-3" :title="stoppedOrBroken ? undefined : settings.t('instance.adv.runningHint')">
               <span class="text-muted-foreground">{{ settings.t("instance.adv.gpu") }}</span>
               <Select
                 :model-value="advGpu"
@@ -783,11 +794,11 @@ onMounted(() => {
                 </SelectContent>
               </Select>
             </div>
-            <div class="flex items-center justify-between gap-3">
+            <div class="flex items-center justify-between gap-3" :title="stoppedOrBroken ? undefined : settings.t('instance.adv.runningHint')">
               <span class="text-muted-foreground">{{ settings.t("instance.adv.nativeGl") }}</span>
               <Switch :model-value="advNativeGl" :disabled="!stoppedOrBroken" @update:model-value="advNativeGl = Boolean($event); advMark()" />
             </div>
-            <div class="flex items-center justify-between gap-3">
+            <div class="flex items-center justify-between gap-3" :title="stoppedOrBroken ? undefined : settings.t('instance.adv.runningHint')">
               <span class="text-muted-foreground">{{ settings.t("instance.adv.adb") }}</span>
               <Switch :model-value="advAdb" :disabled="!stoppedOrBroken" @update:model-value="advAdb = Boolean($event); advMark()" />
             </div>
