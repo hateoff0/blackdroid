@@ -1,0 +1,257 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from "vue";
+import { RouterLink, useRoute, useRouter } from "vue-router";
+import { useIntervalFn } from "@vueuse/core";
+import { AlertTriangle, ArrowLeft, ExternalLink, Loader2, Play, RotateCcw, Square, Trash2 } from "@lucide/vue";
+import ConfirmDialog from "@/components/ConfirmDialog.vue";
+import ErrorBanner from "@/components/ErrorBanner.vue";
+import StateBadge from "@/components/StateBadge.vue";
+import WindowBadge from "@/components/WindowBadge.vue";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
+import { errorText, rpc } from "@/api/daemon";
+import type { InstanceLiveStatus, InstanceOpParams, InstanceSummary } from "@/api/generated";
+import { useDaemonStore } from "@/stores/daemon";
+import { useSettingsStore } from "@/stores/settings";
+
+const route = useRoute();
+const router = useRouter();
+const daemon = useDaemonStore();
+const settings = useSettingsStore();
+
+const id = computed(() => String(route.params.id));
+const instance = computed(() => daemon.find(id.value));
+const status = ref<InstanceLiveStatus | null>(null);
+const loading = ref(false);
+const error = ref<string | null>(null);
+const pendingDelete = ref<InstanceSummary | null>(null);
+const pendingReset = ref<InstanceSummary | null>(null);
+
+const busy = computed(() => (instance.value ? daemon.busy[instance.value.id] : undefined));
+const running = computed(
+  () => instance.value?.state === "running" || instance.value?.state === "frozen",
+);
+const detached = computed(() => running.value && instance.value?.window === "detached");
+const stoppedOrBroken = computed(
+  () => instance.value?.state === "stopped" || instance.value?.state === "broken",
+);
+const busyLabel = computed(() => {
+  if (busy.value === "stop") return settings.t("instance.action.stopping");
+  if (busy.value === "open") return settings.t("instance.action.opening");
+  return settings.t("instance.action.starting");
+});
+
+async function loadStatus(): Promise<void> {
+  if (loading.value) return;
+  loading.value = true;
+  try {
+    const params: InstanceOpParams = { name: id.value, pointer: false };
+    status.value = await rpc<InstanceLiveStatus>("instance.status", params);
+    error.value = null;
+  } catch (reason) {
+    error.value = errorText(reason);
+  } finally {
+    loading.value = false;
+  }
+}
+
+useIntervalFn(loadStatus, 5000);
+
+function confirmDelete(): void {
+  const target = pendingDelete.value;
+  pendingDelete.value = null;
+  if (target) void daemon.remove(target.id).then(() => router.push("/instances"));
+}
+
+function confirmReset(): void {
+  const target = pendingReset.value;
+  pendingReset.value = null;
+  if (target) void daemon.reset(target.id).then(loadStatus);
+}
+
+onMounted(() => {
+  void daemon.refresh();
+  void loadStatus();
+});
+</script>
+
+<template>
+  <section class="mx-auto max-w-3xl space-y-5">
+    <div>
+      <Button variant="ghost" size="sm" as-child class="-ml-2 text-muted-foreground">
+        <RouterLink to="/instances">
+          <ArrowLeft />
+          {{ settings.t("instance.back") }}
+        </RouterLink>
+      </Button>
+    </div>
+
+    <ErrorBanner v-if="error" :message="error" />
+
+    <div v-if="!instance && !daemon.loading" class="rounded-xl border border-dashed px-6 py-12 text-center">
+      <p class="font-medium">{{ settings.t("instance.notFound") }}</p>
+      <Button as-child variant="outline" class="mt-4">
+        <RouterLink to="/instances">{{ settings.t("instance.back") }}</RouterLink>
+      </Button>
+    </div>
+
+    <template v-else-if="instance">
+      <header class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex min-w-0 items-center gap-3">
+          <h1 class="truncate text-2xl font-semibold tracking-tight">{{ instance.name }}</h1>
+          <StateBadge :state="instance.state" />
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <Button v-if="busy" size="sm" disabled>
+            <Loader2 class="animate-spin" />
+            {{ busyLabel }}
+          </Button>
+          <template v-else-if="instance">
+            <Button v-if="instance.state === 'stopped'" size="sm" @click="daemon.start(instance.id)">
+              <Play />
+              {{ settings.t("instance.action.start") }}
+            </Button>
+            <template v-else-if="running">
+              <Button v-if="detached" size="sm" @click="daemon.open(instance.id)">
+                <ExternalLink />
+                {{ settings.t("instance.action.open") }}
+              </Button>
+              <Button size="sm" variant="outline" @click="daemon.stop(instance.id)">
+                <Square />
+                {{ settings.t("instance.action.stop") }}
+              </Button>
+            </template>
+            <Button
+              v-if="stoppedOrBroken"
+              size="sm"
+              variant="outline"
+              @click="pendingReset = instance"
+            >
+              <RotateCcw />
+              {{ settings.t("instance.action.reset") }}
+            </Button>
+            <Button
+              v-if="stoppedOrBroken"
+              size="sm"
+              variant="destructive"
+              @click="pendingDelete = instance"
+            >
+              <Trash2 />
+              {{ settings.t("instance.action.delete") }}
+            </Button>
+          </template>
+        </div>
+      </header>
+
+      <p v-if="instance.broken" class="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+        <AlertTriangle class="mt-0.5 size-4 shrink-0" />
+        {{ instance.broken }}
+      </p>
+
+      <div class="grid gap-4 md:grid-cols-2">
+        <Card size="sm">
+          <CardHeader>
+            <CardTitle>{{ settings.t("instance.section.status") }}</CardTitle>
+          </CardHeader>
+          <CardContent class="space-y-2.5">
+            <div class="flex items-center justify-between gap-3">
+              <span class="text-muted-foreground">{{ settings.t("instance.field.boot") }}</span>
+              <span>{{ status?.boot_completed ? settings.t("instance.yes") : settings.t("instance.no") }}</span>
+            </div>
+            <div class="flex items-center justify-between gap-3">
+              <span class="text-muted-foreground">{{ settings.t("instance.field.foreground") }}</span>
+              <span class="truncate font-mono text-xs">{{ status?.foreground ?? "—" }}</span>
+            </div>
+            <div class="flex items-center justify-between gap-3">
+              <span class="text-muted-foreground">{{ settings.t("instance.field.window") }}</span>
+              <WindowBadge :instance="instance" />
+            </div>
+            <Skeleton v-if="!status" class="h-4 w-32" />
+          </CardContent>
+        </Card>
+
+        <Card size="sm">
+          <CardHeader>
+            <CardTitle>{{ settings.t("instance.section.adb") }}</CardTitle>
+          </CardHeader>
+          <CardContent class="space-y-2.5">
+            <div class="flex items-center justify-between gap-3">
+              <span class="text-muted-foreground">{{ settings.t("instance.field.adbPort") }}</span>
+              <span class="font-mono text-xs">{{ status?.adb_port || "—" }}</span>
+            </div>
+            <div class="flex items-center justify-between gap-3">
+              <span class="text-muted-foreground">{{ settings.t("instance.field.adbIp") }}</span>
+              <span class="font-mono text-xs">{{ status?.adb_ip ?? "—" }}</span>
+            </div>
+            <div class="flex items-center justify-between gap-3">
+              <span class="text-muted-foreground">{{ settings.t("instance.field.serial") }}</span>
+              <span class="truncate font-mono text-xs">{{ status?.adb_serial ?? "—" }}</span>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      <Card size="sm">
+        <CardHeader>
+          <CardTitle>{{ settings.t("instance.section.bindings") }}</CardTitle>
+        </CardHeader>
+        <CardContent class="grid gap-x-6 gap-y-2.5 sm:grid-cols-2">
+          <div class="flex items-center justify-between gap-3">
+            <span class="text-muted-foreground">{{ settings.t("instance.field.runtime") }}</span>
+            <span class="truncate font-mono text-xs">{{ instance.runtime_id ?? settings.t("common.auto") }}</span>
+          </div>
+          <div class="flex items-center justify-between gap-3">
+            <span class="text-muted-foreground">{{ settings.t("instance.field.images") }}</span>
+            <span class="truncate font-mono text-xs">{{ instance.image_system ?? settings.t("common.auto") }}</span>
+          </div>
+          <div class="flex items-center justify-between gap-3">
+            <span class="text-muted-foreground">{{ settings.t("instance.field.mode") }}</span>
+            <span>{{ instance.display_mode }}</span>
+          </div>
+          <div class="flex items-center justify-between gap-3">
+            <span class="text-muted-foreground">{{ settings.t("instance.field.translator") }}</span>
+            <span>{{ instance.translator }}</span>
+          </div>
+          <div class="flex items-center justify-between gap-3">
+            <span class="text-muted-foreground">{{ settings.t("instance.field.gpu") }}</span>
+            <span>{{ instance.gpu_mode ?? settings.t("common.auto") }}</span>
+          </div>
+          <div class="flex items-center justify-between gap-3">
+            <span class="text-muted-foreground">{{ settings.t("instance.field.nativeGl") }}</span>
+            <span>{{ instance.native_gl ? settings.t("instance.yes") : settings.t("instance.no") }}</span>
+          </div>
+        </CardContent>
+      </Card>
+
+      <details class="rounded-xl border bg-card px-4 py-3">
+        <summary class="cursor-pointer text-sm font-medium">
+          {{ settings.t("instance.section.details") }}
+          <span class="font-normal text-muted-foreground">· {{ settings.t("instance.details.hint") }}</span>
+        </summary>
+        <pre class="mt-3 max-h-80 overflow-auto whitespace-pre-wrap text-xs">{{
+          JSON.stringify({ summary: instance, status }, null, 2)
+        }}</pre>
+      </details>
+
+      <ConfirmDialog
+        :open="!!pendingDelete"
+        :title="settings.t('instance.delete.title', { name: pendingDelete?.name ?? '' })"
+        :description="settings.t('instance.delete.body')"
+        :confirm-label="settings.t('instance.delete.confirm')"
+        destructive
+        @update:open="pendingDelete = null"
+        @confirm="confirmDelete"
+      />
+      <ConfirmDialog
+        :open="!!pendingReset"
+        :title="settings.t('instance.reset.title', { name: pendingReset?.name ?? '' })"
+        :description="settings.t('instance.reset.body')"
+        :confirm-label="settings.t('instance.reset.confirm')"
+        destructive
+        @update:open="pendingReset = null"
+        @confirm="confirmReset"
+      />
+    </template>
+  </section>
+</template>

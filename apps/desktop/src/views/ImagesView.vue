@@ -1,121 +1,102 @@
 <script setup lang="ts">
-import { onMounted, ref } from "vue";
-import { RefreshCw } from "@lucide/vue";
+import { computed, onMounted } from "vue";
+import { AlertTriangle, RefreshCw } from "@lucide/vue";
+import ErrorBanner from "@/components/ErrorBanner.vue";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import { errorText, rpc } from "@/api/daemon";
-import type { ImageView } from "@/api/generated";
+import { formatBytes } from "@/lib/format";
+import { useHostStore } from "@/stores/host";
+import { useSettingsStore } from "@/stores/settings";
 
-const view = ref<ImageView | null>(null);
-const loading = ref(false);
-const error = ref<string | null>(null);
+const host = useHostStore();
+const settings = useSettingsStore();
 
-function megabytes(bytes: number): string {
-  return `${Math.round(bytes / 1024 / 1024)} MB`;
-}
-
-async function refresh(): Promise<void> {
-  if (loading.value) return;
-  loading.value = true;
-  try {
-    view.value = await rpc<ImageView>("image.view", {});
-    error.value = null;
-  } catch (reason) {
-    error.value = errorText(reason);
-  } finally {
-    loading.value = false;
+const images = computed(() => host.images?.images ?? []);
+const channels = computed(() => {
+  const map = new Map<string, typeof images.value>();
+  for (const image of images.value) {
+    const list = map.get(image.channel) ?? [];
+    list.push(image);
+    map.set(image.channel, list);
   }
-}
+  return [...map.entries()];
+});
 
-onMounted(refresh);
+onMounted(() => host.load());
 </script>
 
 <template>
-  <section class="space-y-6">
-    <header class="flex items-start justify-between gap-4">
+  <section class="mx-auto max-w-5xl space-y-5">
+    <header class="flex flex-wrap items-start justify-between gap-3">
       <div>
-        <h1 class="text-xl font-semibold">Images</h1>
-        <p class="mt-1 text-sm text-muted-foreground">
-          Installed, cached and catalog system/vendor pairs.
-        </p>
+        <h1 class="text-2xl font-semibold tracking-tight">{{ settings.t("images.title") }}</h1>
+        <p class="mt-1 text-sm text-muted-foreground">{{ settings.t("images.subtitle") }}</p>
       </div>
-      <Button variant="outline" size="sm" :disabled="loading" @click="refresh">
-        <RefreshCw :class="{ 'animate-spin': loading }" />
-        Refresh
+      <Button variant="outline" size="sm" :disabled="host.loading" @click="host.load(true)">
+        <RefreshCw :class="{ 'animate-spin': host.loading }" />
+        {{ settings.t("common.refresh") }}
       </Button>
     </header>
 
-    <Alert v-if="error" variant="destructive">
-      <AlertTitle>Cannot read the image inventory</AlertTitle>
-      <AlertDescription>{{ error }}</AlertDescription>
+    <ErrorBanner v-if="host.error" :message="host.error" />
+
+    <Alert v-if="host.images?.catalog_error">
+      <AlertTitle>{{ settings.t("images.title") }}</AlertTitle>
+      <AlertDescription>{{ host.images.catalog_error }} {{ settings.t("images.empty") }}</AlertDescription>
     </Alert>
 
-    <Card>
-      <CardHeader>
-        <CardTitle>Image sets</CardTitle>
-        <CardDescription>
-          From image.view<template v-if="view?.source"> · catalog {{ view.source }}</template>
-          <template v-if="view?.from_cache"> · cached catalog</template>.
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        <Alert v-if="view?.catalog_error" class="mb-4">
-          <AlertTitle>Catalog unavailable</AlertTitle>
-          <AlertDescription>{{ view.catalog_error }} Local rows are still shown.</AlertDescription>
-        </Alert>
-        <div v-if="loading && !view" class="space-y-2">
-          <Skeleton class="h-8 w-full" />
-          <Skeleton class="h-8 w-full" />
-        </div>
-        <p v-else-if="!view?.images.length" class="text-sm text-muted-foreground">
-          No images yet. Download one with <code>bdroid image download</code>.
-        </p>
-        <Table v-else>
-          <TableHeader>
-            <TableRow>
-              <TableHead>ID</TableHead>
-              <TableHead>Android</TableHead>
-              <TableHead>Variant</TableHead>
-              <TableHead>Channel</TableHead>
-              <TableHead>Size</TableHead>
-              <TableHead>State</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            <TableRow v-for="image in view.images" :key="image.id">
-              <TableCell class="font-medium">{{ image.id }}</TableCell>
-              <TableCell>{{ image.android }}</TableCell>
-              <TableCell>{{ image.variant }}</TableCell>
-              <TableCell>{{ image.channel }}</TableCell>
-              <TableCell class="text-muted-foreground">
-                {{ megabytes(image.system_size + image.vendor_size) }}
-              </TableCell>
-              <TableCell class="space-x-1">
-                <Badge v-if="image.installed" variant="default">installed</Badge>
-                <Badge v-if="image.cached && !image.installed" variant="secondary">cached</Badge>
-                <Badge v-if="image.available && !image.cached && !image.installed" variant="outline">
-                  catalog
-                </Badge>
-                <Badge v-if="image.broken" variant="destructive">broken</Badge>
-                <span v-if="image.used_by.length" class="text-xs text-muted-foreground">
-                  used by {{ image.used_by.join(", ") }}
-                </span>
-              </TableCell>
-            </TableRow>
-          </TableBody>
-        </Table>
-      </CardContent>
-    </Card>
+    <div v-if="host.loading && !images.length" class="grid gap-3 sm:grid-cols-2">
+      <Skeleton v-for="index in 4" :key="index" class="h-36 rounded-xl" />
+    </div>
+
+    <div v-else-if="!images.length" class="rounded-xl border border-dashed px-6 py-12 text-center text-sm text-muted-foreground">
+      {{ settings.t("images.empty") }}
+    </div>
+
+    <section v-for="[channel, entries] in channels" :key="channel" class="space-y-3">
+      <h2 class="text-sm font-medium text-muted-foreground">
+        {{ settings.t("images.channel", { channel }) }}
+      </h2>
+      <div class="grid gap-3 sm:grid-cols-2">
+        <Card v-for="image in entries" :key="image.id" size="sm">
+          <CardHeader>
+            <CardTitle class="flex flex-wrap items-center gap-2 font-mono text-sm">
+              {{ image.id }}
+              <Badge v-if="image.installed" variant="default">
+                {{ settings.t("images.badge.installed") }}
+              </Badge>
+              <Badge v-if="image.cached && !image.installed" variant="secondary">
+                {{ settings.t("images.badge.cached") }}
+              </Badge>
+              <Badge v-if="image.available && !image.cached && !image.installed" variant="outline">
+                {{ settings.t("images.badge.catalog") }}
+              </Badge>
+              <Badge v-if="image.broken" variant="destructive">
+                {{ settings.t("images.badge.broken") }}
+              </Badge>
+            </CardTitle>
+          </CardHeader>
+          <CardContent class="space-y-2 text-sm">
+            <p>
+              {{ settings.t("images.android", { version: image.android }) }}
+              <span class="text-muted-foreground"> · {{ image.variant }}</span>
+            </p>
+            <p class="text-xs text-muted-foreground">
+              {{ formatBytes(image.system_size + image.vendor_size) }}
+            </p>
+            <p v-if="image.used_by.length" class="text-xs text-muted-foreground">
+              {{ settings.t("images.usedBy", { names: image.used_by.join(", ") }) }}
+            </p>
+            <p v-if="image.broken" class="flex items-start gap-1.5 text-xs text-destructive">
+              <AlertTriangle class="mt-0.5 size-3 shrink-0" />
+              {{ image.broken }}
+            </p>
+          </CardContent>
+        </Card>
+      </div>
+    </section>
   </section>
 </template>

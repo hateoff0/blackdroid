@@ -122,4 +122,20 @@
   body {
     @apply bg-background text-foreground;
   }
+  /* Tailwind v4 preflight kills the pointer cursor; restore it for anything activatable. */
+  button:not(:disabled),
+  [role="button"]:not(:disabled),
+  [role="menuitem"],
+  [role="menuitemradio"],
+  [role="option"],
+  [role="tab"],
+  summary,
+  label:has(input:not([disabled])) {
+    cursor: pointer;
+  }
+  /* WebKitGTK draws no consistent focus ring; every activatable element gets one. */
+  :focus-visible {
+    outline: 2px solid var(--color-ring);
+    outline-offset: 2px;
+  }
 }

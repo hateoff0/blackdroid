@@ -17,6 +17,56 @@ fn rpc(method: String, params: Option<Value>) -> Result<Value, String> {
         .map_err(|error| error.to_string())
 }
 
+/// Temporary doctor bridge: the daemon has no doctor RPC yet, so the launcher runs
+/// the CLI and reads its JSON. Remove when `doctor` becomes a daemon method.
+#[tauri::command(async)]
+fn doctor() -> Result<Value, String> {
+    let output = std::process::Command::new("bdroid")
+        .args(["doctor", "--json"])
+        .output()
+        .map_err(|error| format!("cannot run bdroid doctor: {error}"))?;
+    // The CLI exits with 1 when a check fails but still prints the report.
+    serde_json::from_slice(&output.stdout)
+        .map_err(|error| format!("cannot parse bdroid doctor: {error}"))
+}
+
+/// Forward daemon events to the webview. The thread reconnects when the daemon
+/// restarts and tells the launcher to fall back to polling while it is down.
+#[tauri::command]
+fn subscribe(events: tauri::ipc::Channel<Value>) {
+    std::thread::spawn(move || loop {
+        let mut delay = std::time::Duration::from_secs(1);
+        let path = bdroid_core::socket_path();
+        let connected = Client::connect(&path).and_then(|client| client.subscribe());
+        let mut subscription = match connected {
+            Ok(subscription) => subscription,
+            Err(_) => {
+                let _ = events.send(serde_json::json!({ "kind": "disconnected" }));
+                std::thread::sleep(delay);
+                delay = std::time::Duration::from_secs(5);
+                continue;
+            }
+        };
+        let _ = events.send(serde_json::json!({ "kind": "subscribed" }));
+        loop {
+            match subscription.next_event() {
+                Ok(Some(event)) => match serde_json::to_value(event) {
+                    Ok(value) => {
+                        if events.send(value).is_err() {
+                            return;
+                        }
+                    }
+                    Err(_) => continue,
+                },
+                Ok(None) => continue,
+                Err(_) => break,
+            }
+        }
+        let _ = events.send(serde_json::json!({ "kind": "disconnected" }));
+        std::thread::sleep(std::time::Duration::from_secs(2));
+    });
+}
+
 pub fn run() -> tauri::Result<()> {
     let builder = tauri::Builder::default();
     // Debug-only bridge for agent-driven UI checks; it is not part of a release build.
@@ -25,6 +75,6 @@ pub fn run() -> tauri::Result<()> {
         tauri_plugin_mcp_bridge::Config::localhost_only(),
     ));
     builder
-        .invoke_handler(tauri::generate_handler![rpc])
+        .invoke_handler(tauri::generate_handler![rpc, doctor, subscribe])
         .run(tauri::generate_context!())
 }

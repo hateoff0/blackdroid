@@ -1,71 +1,231 @@
 <script setup lang="ts">
-import { onMounted } from "vue";
+import { computed, onMounted, onUnmounted, ref } from "vue";
 import { RouterLink, RouterView } from "vue-router";
-import { useIntervalFn } from "@vueuse/core";
-import { Boxes, Images, MonitorSmartphone, Settings } from "@lucide/vue";
+import { useDebounceFn, useIntervalFn } from "@vueuse/core";
+import { isTauri } from "@tauri-apps/api/core";
+import {
+  Boxes,
+  Images,
+  MonitorSmartphone,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Settings,
+  Stethoscope,
+} from "@lucide/vue";
+import CommandPalette from "@/components/CommandPalette.vue";
+import CreateDialog from "@/components/CreateDialog.vue";
+import ToastHost from "@/components/ToastHost.vue";
+import { Button } from "@/components/ui/button";
+import { createOpen } from "@/lib/ui";
 import { useDaemonStore } from "@/stores/daemon";
+import { clampSidebarWidth, useSettingsStore } from "@/stores/settings";
 
 const daemon = useDaemonStore();
+const settings = useSettingsStore();
+const paletteOpen = ref(false);
+const resizing = ref(false);
+const WINDOW_KEY = "bdroid.window";
 
-onMounted(daemon.refresh);
-useIntervalFn(daemon.refresh, 5000);
+onMounted(() => {
+  void daemon.refresh();
+  void daemon.connectEvents();
+  window.addEventListener("keydown", onKeydown);
+  void restoreWindow();
+});
+onUnmounted(() => window.removeEventListener("keydown", onKeydown));
+
+// The subscription is the fast path; the poll only runs while it is down.
+useIntervalFn(() => {
+  if (!daemon.live) void daemon.refresh();
+}, 5000);
+
+function onKeydown(event: KeyboardEvent): void {
+  if (!(event.ctrlKey || event.metaKey)) return;
+  if (event.key.toLowerCase() === "k") {
+    event.preventDefault();
+    paletteOpen.value = !paletteOpen.value;
+  } else if (event.key.toLowerCase() === "n") {
+    event.preventDefault();
+    createOpen.value = true;
+  }
+}
+
+async function restoreWindow(): Promise<void> {
+  if (!isTauri() || !settings.rememberWindow) return;
+  const { getCurrentWindow, LogicalPosition, LogicalSize } = await import("@tauri-apps/api/window");
+  const window_ = getCurrentWindow();
+  const saved = localStorage.getItem(WINDOW_KEY);
+  if (saved) {
+    try {
+      const rect = JSON.parse(saved) as { x: number; y: number; width: number; height: number };
+      await window_.setSize(new LogicalSize(rect.width, rect.height));
+      await window_.setPosition(new LogicalPosition(rect.x, rect.y));
+    } catch {
+      localStorage.removeItem(WINDOW_KEY);
+    }
+  }
+
+  const save = useDebounceFn(async () => {
+    if ((await window_.isMaximized()) || (await window_.isMinimized())) return;
+    const size = await window_.innerSize();
+    const position = await window_.outerPosition();
+    const scale = await window_.scaleFactor();
+    localStorage.setItem(
+      WINDOW_KEY,
+      JSON.stringify({
+        width: size.width / scale,
+        height: size.height / scale,
+        x: position.x / scale,
+        y: position.y / scale,
+      }),
+    );
+  }, 500);
+
+  await window_.onResized(() => void save());
+  await window_.onMoved(() => void save());
+}
+
+function startResize(event: PointerEvent): void {
+  if (settings.sidebarCollapsed) return;
+  event.preventDefault();
+  resizing.value = true;
+  const startX = event.clientX;
+  const startWidth = settings.sidebarWidth;
+  const move = (moveEvent: PointerEvent) => {
+    settings.sidebarWidth = clampSidebarWidth(startWidth + moveEvent.clientX - startX);
+  };
+  const stop = () => {
+    resizing.value = false;
+    window.removeEventListener("pointermove", move);
+  };
+  window.addEventListener("pointermove", move);
+  window.addEventListener("pointerup", stop, { once: true });
+}
+
+const nav = [
+  { to: "/instances", label: "nav.instances", icon: MonitorSmartphone },
+  { to: "/runtime", label: "nav.runtime", icon: Boxes },
+  { to: "/images", label: "nav.images", icon: Images },
+] as const;
+
+const navClass =
+  "flex items-center gap-2.5 rounded-md px-2.5 py-2 text-sm text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground";
+const navIconClass = `${navClass} justify-center px-0`;
+const navActive = "bg-sidebar-accent text-sidebar-accent-foreground font-medium";
+
+const width = computed(() => (settings.sidebarCollapsed ? 64 : settings.sidebarWidth));
+const daemonTone = computed(() =>
+  daemon.daemon ? "bg-emerald-500" : daemon.error ? "bg-destructive" : "bg-muted-foreground",
+);
+const daemonLabel = computed(() => {
+  if (daemon.daemon) return settings.t("daemon.online");
+  return daemon.error ? settings.t("daemon.offline") : settings.t("daemon.connecting");
+});
 </script>
 
 <template>
-  <div class="flex min-h-screen bg-background text-foreground">
-    <aside class="flex w-56 shrink-0 flex-col border-r border-sidebar-border bg-sidebar">
-      <div class="px-5 py-5">
-        <p class="text-lg font-semibold leading-none">blackdroid</p>
-        <p class="mt-1 text-xs text-muted-foreground">Waydroid superset</p>
+  <div class="flex h-screen bg-background text-foreground" :class="{ 'cursor-col-resize select-none': resizing }">
+    <aside
+      class="relative flex shrink-0 flex-col border-r border-sidebar-border bg-sidebar"
+      :style="{ width: `${width}px` }"
+    >
+      <div
+        class="flex items-center py-4"
+        :class="settings.sidebarCollapsed ? 'flex-col gap-2 px-0' : 'gap-2.5 px-2.5'"
+      >
+        <span class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+          <Boxes class="size-4" />
+        </span>
+        <p v-if="!settings.sidebarCollapsed" class="flex-1 text-sm font-semibold leading-tight">
+          blackdroid
+        </p>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          :title="settings.sidebarCollapsed ? settings.t('sidebar.expand') : settings.t('sidebar.collapse')"
+          :aria-label="settings.sidebarCollapsed ? settings.t('sidebar.expand') : settings.t('sidebar.collapse')"
+          @click="settings.sidebarCollapsed = !settings.sidebarCollapsed"
+        >
+          <PanelLeftOpen v-if="settings.sidebarCollapsed" />
+          <PanelLeftClose v-else />
+        </Button>
       </div>
 
-      <nav class="flex flex-col gap-1 px-3">
+      <nav class="flex flex-col gap-0.5" :class="settings.sidebarCollapsed ? 'items-center px-0' : 'px-2.5'">
         <RouterLink
-          to="/instances"
-          class="flex items-center gap-2 rounded-md px-3 py-2 text-sm text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-          active-class="bg-sidebar-accent text-sidebar-accent-foreground"
+          v-for="item in nav"
+          :key="item.to"
+          :to="item.to"
+          :class="settings.sidebarCollapsed ? navIconClass : navClass"
+          :active-class="navActive"
+          :title="settings.sidebarCollapsed ? settings.t(item.label) : undefined"
         >
-          <MonitorSmartphone class="size-4" />
-          Instances
-        </RouterLink>
-        <RouterLink
-          to="/images"
-          class="flex items-center gap-2 rounded-md px-3 py-2 text-sm text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-          active-class="bg-sidebar-accent text-sidebar-accent-foreground"
-        >
-          <Images class="size-4" />
-          Images
-        </RouterLink>
-        <RouterLink
-          to="/runtime"
-          class="flex items-center gap-2 rounded-md px-3 py-2 text-sm text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-          active-class="bg-sidebar-accent text-sidebar-accent-foreground"
-        >
-          <Boxes class="size-4" />
-          Runtime
-        </RouterLink>
-        <RouterLink
-          to="/settings"
-          class="flex items-center gap-2 rounded-md px-3 py-2 text-sm text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-          active-class="bg-sidebar-accent text-sidebar-accent-foreground"
-        >
-          <Settings class="size-4" />
-          Settings
+          <component :is="item.icon" :class="settings.sidebarCollapsed ? 'size-5' : 'size-4'" />
+          <template v-if="!settings.sidebarCollapsed">
+            <span class="flex-1">{{ settings.t(item.label) }}</span>
+            <span v-if="item.to === '/instances' && daemon.instances.length" class="text-xs text-muted-foreground">
+              {{ daemon.instances.length }}
+            </span>
+          </template>
         </RouterLink>
       </nav>
 
-      <div class="mt-auto space-y-1 border-t border-sidebar-border p-4 text-xs">
-        <p v-if="daemon.daemon">
-          daemon {{ daemon.daemon.version }} · protocol {{ daemon.daemon.protocol }}
-        </p>
-        <p v-else-if="daemon.error" class="text-destructive">daemon offline</p>
-        <p v-else class="text-muted-foreground">connecting…</p>
-        <p class="text-muted-foreground">{{ daemon.instances.length }} instances</p>
+      <nav
+        class="mt-auto flex flex-col gap-0.5 pb-1"
+        :class="settings.sidebarCollapsed ? 'items-center px-0' : 'px-2.5'"
+      >
+        <RouterLink
+          to="/doctor"
+          :class="settings.sidebarCollapsed ? navIconClass : navClass"
+          :active-class="navActive"
+          :title="settings.sidebarCollapsed ? settings.t('nav.doctor') : undefined"
+        >
+          <Stethoscope :class="settings.sidebarCollapsed ? 'size-5' : 'size-4'" />
+          <span v-if="!settings.sidebarCollapsed">{{ settings.t("nav.doctor") }}</span>
+        </RouterLink>
+        <RouterLink
+          to="/settings"
+          :class="settings.sidebarCollapsed ? navIconClass : navClass"
+          :active-class="navActive"
+          :title="settings.sidebarCollapsed ? settings.t('nav.settings') : undefined"
+        >
+          <Settings :class="settings.sidebarCollapsed ? 'size-5' : 'size-4'" />
+          <span v-if="!settings.sidebarCollapsed">{{ settings.t("nav.settings") }}</span>
+        </RouterLink>
+      </nav>
+
+      <div class="pb-3 pt-2" :class="settings.sidebarCollapsed ? 'flex justify-center' : 'px-2.5'">
+        <RouterLink
+          to="/doctor"
+          class="flex items-center rounded-md hover:bg-sidebar-accent"
+          :class="settings.sidebarCollapsed ? 'justify-center p-2' : 'gap-2 px-2.5 py-2'"
+          :title="daemonLabel"
+        >
+          <span class="size-2 shrink-0 rounded-full" :class="daemonTone" />
+          <span v-if="!settings.sidebarCollapsed" class="truncate text-xs" :class="daemon.error && !daemon.daemon ? 'text-destructive' : 'text-muted-foreground'">
+            {{ daemonLabel }}
+          </span>
+        </RouterLink>
       </div>
+
+      <div
+        v-if="!settings.sidebarCollapsed"
+        class="absolute inset-y-0 -right-1 z-10 w-2 cursor-col-resize hover:bg-border/60"
+        role="separator"
+        aria-orientation="vertical"
+        :aria-label="settings.t('sidebar.collapse')"
+        @pointerdown="startResize"
+      />
     </aside>
 
-    <main class="min-w-0 flex-1 overflow-auto p-6">
-      <RouterView />
+    <main class="min-w-0 flex-1 overflow-auto">
+      <div class="p-6 lg:p-8">
+        <RouterView />
+      </div>
     </main>
+
+    <CommandPalette v-model:open="paletteOpen" />
+    <CreateDialog v-model:open="createOpen" />
+    <ToastHost />
   </div>
 </template>

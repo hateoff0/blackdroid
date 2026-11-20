@@ -160,3 +160,20 @@ container may stay `Running` with no Android session, especially in `direct` mod
 no shell exists. Proposed fix: track the session child like the shell child and stop the
 instance on an unexpected exit; mark intentional stops so the monitor does not race
 them. This also makes direct mode honest instead of leaving a half-dead instance.
+
+## Interaction rules (agreed 2026-11-20, before feature expansion)
+
+- **Modal vs page.** Short forms that keep the list context (create instance, confirmations,
+  palette) are modals with a blurred overlay. Anything worth linking to or exploring deeply
+  (instance page, doctor, runtime, images) is a route. Never both for the same thing.
+- **Notifications.** Transient results (action failures, op errors) go to the toast host,
+  never to page banners. Banners stay only for persistent page-level failures (daemon down).
+- **Plurals.** Any interpolated count uses `key.<one|few|many|other>` resolved through
+  `Intl.PluralRules` for the active locale. No hand-rolled plural strings in components.
+- **Long operations.** Anything that can run over ~2 s runs as a daemon op: progress and
+  `op.cancel` via events, shown in the operations strip. Buttons never fake a spinner
+  without a cancellable op behind it.
+- **Keyboard.** Every activatable element has a visible `:focus-visible` ring; Esc closes
+  overlays; arrows + Enter drive the palette. New controls must follow this.
+- **URL state.** Filter/search state of a list lives in the hash query (deep-linkable);
+  user preferences (view mode, sidebar) live in localStorage.
