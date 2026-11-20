@@ -177,3 +177,20 @@ them. This also makes direct mode honest instead of leaving a half-dead instance
   overlays; arrows + Enter drive the palette. New controls must follow this.
 - **URL state.** Filter/search state of a list lives in the hash query (deep-linkable);
   user preferences (view mode, sidebar) live in localStorage.
+
+## CLI → launcher port map (2026-11-20)
+
+| CLI | Launcher | Notes |
+| --- | --- | --- |
+| `list`, `status` | Instances list + detail | live fields via events; poll only when the subscription is down |
+| `create` | New instance modal | `instance.plan` summary line |
+| `up` | Start button | idempotent boot + ADB |
+| `stop`, `open`, `delete`, `reset` | buttons + menu | delete/reset behind confirm |
+| `logs` | detail Logs card, Doctor Daemon log | session/shell/rootd tails |
+| `image use` | detail Bindings picker | stopped only, confirm dialog |
+| `runtime default` | Runtime page Make default | |
+| `cache list/clean` | Settings Download cache | purge is destructive-confirm |
+| `input key` | detail Controls card | Back/Home/Recents, running only |
+| `adb uninstall`, packages list | detail Apps card | third-party packages, running only |
+| `doctor` | Doctor page | host bridge until a daemon RPC lands |
+| `down`, `prepare`, `runtime use/rollback`, `image install`, `adb install/push/pull/shell/ui_dump`, `wait`, `config`, `setup`, `uninstall`, `bugreport` | stay in CLI | privileged install bridge, option-preserving re-prepare or host-level scope |
