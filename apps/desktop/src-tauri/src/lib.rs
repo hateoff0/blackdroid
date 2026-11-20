@@ -30,6 +30,16 @@ fn doctor() -> Result<Value, String> {
         .map_err(|error| format!("cannot parse bdroid doctor: {error}"))
 }
 
+/// Read a file as base64 and delete it. Used to hand the guest screenshot,
+/// which the daemon writes to a host path, to the webview without a file dialog.
+#[tauri::command]
+fn read_file_b64(path: String) -> Result<String, String> {
+    use base64::Engine as _;
+    let bytes = std::fs::read(&path).map_err(|error| error.to_string())?;
+    let _ = std::fs::remove_file(&path);
+    Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
+}
+
 /// Forward daemon events to the webview. The thread reconnects when the daemon
 /// restarts and tells the launcher to fall back to polling while it is down.
 #[tauri::command]
@@ -75,6 +85,6 @@ pub fn run() -> tauri::Result<()> {
         tauri_plugin_mcp_bridge::Config::localhost_only(),
     ));
     builder
-        .invoke_handler(tauri::generate_handler![rpc, doctor, subscribe])
+        .invoke_handler(tauri::generate_handler![rpc, doctor, read_file_b64, subscribe])
         .run(tauri::generate_context!())
 }

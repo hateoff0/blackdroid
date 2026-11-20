@@ -193,5 +193,6 @@ them. This also makes direct mode honest instead of leaving a half-dead instance
 | `input key` | detail Controls card | Back/Home/Recents, running only |
 | `adb uninstall`, packages list | detail Apps card | third-party packages, running only |
 | `doctor` | Doctor page | host bridge until a daemon RPC lands |
+| `adb screenshot` | detail Screen card | 5 s live preview via the host temp file bridge |
 | `create --dry-run`, `plan` | detail Preview card | read-only; the actual `prepare` stays in CLI |
 | `session`, `prepare`, `runtime use/rollback`, `image install`, `adb install/push/pull/shell/ui_dump`, `wait`, `config`, `setup`, `uninstall`, `bugreport` | stay in CLI | privileged install bridge, option-preserving re-prepare or host-level scope |

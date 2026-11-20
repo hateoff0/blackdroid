@@ -119,6 +119,8 @@ const en = {
   "instance.plan.downloads": "Ready to download",
   "instance.plan.installs": "Waiting in cache, need administrator approval",
   "instance.plan.ready": "Everything is in place; nothing would be downloaded.",
+  "instance.screen.title": "Screen",
+  "instance.screen.hint": "live preview, refreshes every 5 s",
   "instance.yes": "Yes",
   "instance.no": "No",
 
@@ -361,6 +363,8 @@ const ru: Record<MessageKey, string> = {
   "instance.plan.downloads": "Можно скачать",
   "instance.plan.installs": "Лежит в кэше, нужно подтверждение администратора",
   "instance.plan.ready": "Всё на месте; ничего скачивать не придётся.",
+  "instance.screen.title": "Экран",
+  "instance.screen.hint": "живой предпросмотр, обновление каждые 5 с",
   "instance.yes": "Да",
   "instance.no": "Нет",
 

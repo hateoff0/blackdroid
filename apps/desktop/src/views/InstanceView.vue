@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
+import { isTauri, invoke } from "@tauri-apps/api/core";
+import { tempDir } from "@tauri-apps/api/path";
 import { useIntervalFn } from "@vueuse/core";
 import {
   AlertTriangle,
@@ -193,6 +195,41 @@ async function loadPlan(): Promise<void> {
 function onPlanToggle(event: Event): void {
   if ((event.target as HTMLDetailsElement).open && !plan.value) void loadPlan();
 }
+
+const inTauri = isTauri();
+const screen = ref<string | null>(null);
+const screenLoading = ref(false);
+const screenError = ref<string | null>(null);
+const screenOpen = ref(false);
+let shotSeq = 0;
+
+async function capture(): Promise<void> {
+  if (screenLoading.value) return;
+  screenLoading.value = true;
+  const seq = ++shotSeq;
+  const path = `${await tempDir()}/bdroid-shot-${Date.now()}.png`;
+  try {
+    await rpc("adb.screenshot", { name: id.value, out: path });
+    const data = await invoke<string>("read_file_b64", { path });
+    if (seq === shotSeq) {
+      screen.value = `data:image/png;base64,${data}`;
+      screenError.value = null;
+    }
+  } catch (reason) {
+    if (seq === shotSeq) screenError.value = errorText(reason);
+  } finally {
+    screenLoading.value = false;
+  }
+}
+
+function onScreenToggle(event: Event): void {
+  screenOpen.value = (event.target as HTMLDetailsElement).open;
+  if (screenOpen.value && !screen.value) void capture();
+}
+
+useIntervalFn(() => {
+  if (screenOpen.value && running.value && !screenLoading.value) void capture();
+}, 5000);
 
 async function confirmUninstall(): Promise<void> {
   const pkg = pendingUninstall.value;
@@ -445,6 +482,24 @@ onMounted(() => {
           </div>
         </CardContent>
       </Card>
+
+      <details v-if="running && inTauri" class="rounded-xl border bg-card" @toggle="onScreenToggle">
+        <summary class="flex cursor-pointer items-center gap-2 px-4 py-3 text-sm font-medium">
+          {{ settings.t("instance.screen.title") }}
+          <span class="font-normal text-muted-foreground">· {{ settings.t("instance.screen.hint") }}</span>
+          <Loader2 v-if="screenLoading" class="size-3.5 animate-spin text-muted-foreground" />
+        </summary>
+        <div class="space-y-2 px-4 pb-4">
+          <p v-if="screenError" class="text-sm text-destructive">{{ screenError }}</p>
+          <img
+            v-else-if="screen"
+            :src="screen"
+            :alt="settings.t('instance.screen.title')"
+            class="mx-auto max-h-[28rem] rounded-lg border bg-background"
+          />
+          <Skeleton v-else class="mx-auto h-64 w-36 rounded-lg" />
+        </div>
+      </details>
 
       <details v-if="running" class="rounded-xl border bg-card" @toggle="onAppsToggle">
         <summary class="flex cursor-pointer items-center gap-2 px-4 py-3 text-sm font-medium">
