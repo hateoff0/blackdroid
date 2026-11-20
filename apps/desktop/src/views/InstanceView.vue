@@ -5,6 +5,8 @@ import { useIntervalFn } from "@vueuse/core";
 import {
   AlertTriangle,
   ArrowLeft,
+  Check,
+  Copy,
   ExternalLink,
   Home,
   Layers,
@@ -97,6 +99,16 @@ const guestKeys = [
   { code: "HOME", icon: Home, label: "instance.controls.home" },
   { code: "APP_SWITCH", icon: Layers, label: "instance.controls.recents" },
 ] as const;
+
+const serialCopied = ref(false);
+
+async function copySerial(): Promise<void> {
+  const serial = status.value?.adb_serial;
+  if (!serial) return;
+  await navigator.clipboard.writeText(serial);
+  serialCopied.value = true;
+  setTimeout(() => (serialCopied.value = false), 1500);
+}
 
 async function sendKey(code: string): Promise<void> {
   if (keyBusy.value) return;
@@ -313,7 +325,20 @@ onMounted(() => {
             </div>
             <div class="flex items-center justify-between gap-3">
               <span class="text-muted-foreground">{{ settings.t("instance.field.serial") }}</span>
-              <span class="truncate font-mono text-xs">{{ status?.adb_serial ?? "—" }}</span>
+              <div class="flex min-w-0 items-center gap-1.5">
+                <span class="truncate font-mono text-xs">{{ status?.adb_serial ?? "—" }}</span>
+                <Button
+                  v-if="status?.adb_serial"
+                  size="icon-sm"
+                  variant="ghost"
+                  class="size-6 shrink-0"
+                  :aria-label="settings.t('common.copy')"
+                  @click="copySerial"
+                >
+                  <Check v-if="serialCopied" class="size-3" />
+                  <Copy v-else class="size-3" />
+                </Button>
+              </div>
             </div>
           </CardContent>
         </Card>

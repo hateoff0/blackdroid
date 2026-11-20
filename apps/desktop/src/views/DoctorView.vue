@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, nextTick, onMounted, ref } from "vue";
 import { isTauri } from "@tauri-apps/api/core";
 import { Check, Copy, RefreshCw, X } from "@lucide/vue";
 import ErrorBanner from "@/components/ErrorBanner.vue";
@@ -7,6 +7,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { errorText, rpc } from "@/api/daemon";
+import type { LogTailResult } from "@/api/generated";
 import { useDaemonStore } from "@/stores/daemon";
 import { useHostStore } from "@/stores/host";
 import { useSettingsStore } from "@/stores/settings";
@@ -18,6 +20,26 @@ const copied = ref(false);
 
 const failed = computed(() => host.issues.length);
 
+const daemonLog = ref<LogTailResult | null>(null);
+const logLoading = ref(false);
+const logError = ref<string | null>(null);
+const logBox = ref<HTMLElement | null>(null);
+
+async function loadDaemonLog(): Promise<void> {
+  if (logLoading.value) return;
+  logLoading.value = true;
+  try {
+    daemonLog.value = await rpc<LogTailResult>("logs.tail", { rootd: true, shell: false, lines: 300 });
+    logError.value = null;
+    await nextTick();
+    if (logBox.value) logBox.value.scrollTop = logBox.value.scrollHeight;
+  } catch (reason) {
+    logError.value = errorText(reason);
+  } finally {
+    logLoading.value = false;
+  }
+}
+
 async function copy(): Promise<void> {
   const report = {
     daemon: daemon.daemon,
@@ -27,6 +49,10 @@ async function copy(): Promise<void> {
   await navigator.clipboard.writeText(JSON.stringify(report, null, 2));
   copied.value = true;
   setTimeout(() => (copied.value = false), 1500);
+}
+
+function onLogToggle(event: Event): void {
+  if ((event.target as HTMLDetailsElement).open && !daemonLog.value) void loadDaemonLog();
 }
 
 onMounted(() => {
@@ -164,5 +190,33 @@ onMounted(() => {
         </CardContent>
       </Card>
     </div>
+
+    <details class="rounded-xl border bg-card" @toggle="onLogToggle">
+      <summary class="flex cursor-pointer items-center gap-2 px-4 py-3 text-sm font-medium">
+        {{ settings.t("doctor.log.title") }}
+        <span v-if="daemonLog" class="font-normal truncate font-mono text-[10px] text-muted-foreground">{{ daemonLog.path }}</span>
+      </summary>
+      <div class="space-y-2 px-4 pb-4">
+        <Button
+          size="sm"
+          variant="ghost"
+          class="h-7 px-2 text-xs"
+          :disabled="logLoading"
+          @click="void loadDaemonLog()"
+        >
+          <RefreshCw class="size-3.5" :class="logLoading && 'animate-spin'" />
+          {{ settings.t("instance.logs.refresh") }}
+        </Button>
+        <p v-if="logError" class="text-sm text-destructive">{{ logError }}</p>
+        <pre
+          v-else-if="daemonLog"
+          ref="logBox"
+          class="max-h-64 overflow-auto whitespace-pre-wrap rounded-lg bg-background p-3 font-mono text-[11px] leading-relaxed"
+        >{{ daemonLog.lines.join("\n") || settings.t("instance.logs.empty") }}</pre>
+        <p v-if="daemonLog?.truncated" class="text-[11px] text-muted-foreground">
+          {{ settings.t("instance.logs.truncated") }}
+        </p>
+      </div>
+    </details>
   </section>
 </template>
