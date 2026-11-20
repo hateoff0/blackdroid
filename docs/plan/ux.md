@@ -125,8 +125,9 @@ applies:  next start
 If `--mode` is unavailable: `mode G is not in runtime …` plus the missing asset and a remedy.
 No silent mode substitution.
 
-## Desktop (planned, G)
+## Desktop (scaffold, G)
 
+The Tauri window and its generic `rpc` bridge are scaffolded; the flows below are the target.
 Hub: launcher navigation sidebar (Instances, Runtime, Images, Settings) + main panel. This
 sidebar is part of the launcher; the in-window sidebar over the guest is a separate surface
 (below).

@@ -19,10 +19,18 @@ pub fn run(_args: &[String]) -> TaskResult {
             );
             continue;
         }
+        let manifest = format!("{}/Cargo.toml", c.path);
         let out = sh::capture(
             "cargo",
             &[
-                "tree", "-p", c.name, "-e", "normal", "--prefix", "none", "--quiet",
+                "tree",
+                "--manifest-path",
+                &manifest,
+                "-e",
+                "normal",
+                "--prefix",
+                "none",
+                "--quiet",
             ],
         )?;
         let mut deps: BTreeSet<String> = BTreeSet::new();

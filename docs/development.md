@@ -4,7 +4,7 @@
 
 - `rustup` with `rust-toolchain.toml` (pinned; MSRV = stable − 2).
 - `cargo install cargo-deny` — `cargo xtask ci` runs license/advisory checks with it.
-- `bun` — only when `apps/desktop` lands (P2).
+- `bun` — the launcher (`apps/desktop`) and its typecheck/tests run in CI.
 - Runtime tools for live work: LXC, binder kernel support, `adb`, `curl`, `unzip`/`md5sum`
   (translators), and for NVIDIA modes the WDN host stack.
 - A clean-host install is in [`install.md`](install.md); `bdroid setup` configures the product,
@@ -38,13 +38,14 @@ Current (`2026-11-20`; re-run `cargo xtask loc` before refreshing this table):
 |---|---:|---:|---:|---|
 | bdroid-proto | 1377 | 1400 | 98% | TS derives; budget raised by ADR-0041 |
 | bdroid-core | 3885 | 3000 | 129% | over budget, under the 150% gate |
-| bdroid-client | 784 | 800 | 98% | budget raised by ADR-0044 |
+| bdroid-client | 795 | 800 | 99% | budget raised by ADR-0044 |
 | bdroidd | 6524 | 6600 | 98% | budget raised by ADR-0043 |
 | bdroid-rootd | 4839 | 5000 | 96% | ok |
 | bdroid-cli | 5538 | 5700 | 97% | budget raised by ADR-0039 |
 | bdroid-shell | 6045 | 5500 | 109% | over budget, under the 150% gate |
 | bdroid-pointer | 357 | 1200 | 29% | ok |
-| xtask | 1089 | 1100 | 99% | budget raised by ADR-0040 |
+| src-tauri | 43 | 300 | 14% | launcher bridge; not in the root workspace |
+| xtask | 1097 | 1100 | 99% | budget raised by ADR-0040 |
 
 Dependencies are within budget: proto 11, core 25/40, client 12/30, daemon 34/120,
 rootd 34/60, cli 53/100, xtask 5. The optional `ts` feature adds `ts-rs` only to the
@@ -72,7 +73,7 @@ crates/bdroid-rootd    root service: allowlist, setup, lifecycle, static IP, ADB
 crates/bdroid-cli      `bdroid` thin CLI
 crates/bdroid-shell    Smithay compositor, keymaps, egui panels
 crates/bdroid-pointer  root-side pointer-FIFO broker
-apps/desktop           Vue 3 launcher + generated API bindings (src-tauri pending)
+apps/desktop           Vue 3 launcher + Tauri bridge (src-tauri) + generated API bindings
 xtask/                 std-only dev tasks
 docs/                  contract, status, roadmap, ADRs, this guide
 ```

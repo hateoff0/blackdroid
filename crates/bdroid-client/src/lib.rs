@@ -192,6 +192,17 @@ impl Client {
         Ok(client)
     }
 
+    /// Untyped request for a generic bridge (the launcher): the caller casts the
+    /// result to the generated binding. Typed methods stay the preferred path.
+    pub fn request(
+        &mut self,
+        method: &str,
+        params: Option<serde_json::Value>,
+    ) -> Result<serde_json::Value, ClientError> {
+        let response = self.call(method, params)?;
+        response.into_result().map_err(ClientError::Rpc)
+    }
+
     pub fn hello(&mut self) -> Result<HelloResult, ClientError> {
         let params = HelloParams {
             client: "bdroid-cli".to_owned(),

@@ -2,8 +2,9 @@
 
 Target contract: changes here require an ADR. Decisions referenced as D-nn; ADRs in `docs/adr/`.
 What is actually implemented — and with which fixtures — is tracked in
-[`status.md`](status.md). The desktop UI and C–G/mixed GPU modes below are target
-architecture, not shipped code; the shell v0 is live.
+[`status.md`](status.md). The desktop scaffold (Tauri window and one generic RPC bridge)
+and the shell v0 are live; the desktop flows and C–G/mixed GPU modes below are target
+architecture, not shipped code.
 
 ## 1. Shape
 

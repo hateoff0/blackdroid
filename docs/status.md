@@ -1,6 +1,6 @@
 # Implementation status
 
-> Snapshot: 2026-11-19 · `main`. This page is the only implementation-status claim. Target
+> Snapshot: 2026-11-20 · `main`. This page is the only implementation-status claim. Target
 > contract: [`architecture.md`](architecture.md); plan: [`roadmap.md`](roadmap.md); budgets:
 > [`development.md`](development.md). Decisions: [`adr/`](adr/).
 
@@ -30,6 +30,14 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
 
 ### 2026-11-20
 
+- The launcher window is live. `apps/desktop` now has a Tauri 2 shell and a Vue 3 screen
+  that loads `daemon.status` and `instance.list` through one generic `rpc` bridge over
+  `bdroid-client` (the typed methods remain the preferred path). The WebKitGTK NVIDIA quirk
+  runs before Tauri starts (ADR-0005). Live on the NVIDIA host: the window opened directly
+  on Wayland, showed `daemon 0.1.0 · protocol 1 · 1 instances` and the stopped `shell1`
+  row with its runtime, with no blank window; the first-run, runtime, image and instance
+  flows are next. CI installs Bun and runs `typecheck`/`bun test` once `package.json`
+  exists.
 - A launcher can see the host window. `instance.list` and `instance.status` carry an
   optional `window` (`open`, `detached`, `headless`), and the daemon publishes
   `window.state` on `events.subscribe`; the shell reports a close through the new
