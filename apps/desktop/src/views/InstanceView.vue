@@ -19,6 +19,7 @@ import {
   RotateCcw,
   Square,
   Trash2,
+  Undo2,
 } from "@lucide/vue";
 import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import ErrorBanner from "@/components/ErrorBanner.vue";
@@ -197,6 +198,19 @@ async function confirmRuntime(): Promise<void> {
   try {
     await rpc("runtime.use", { name: id.value, runtime_id: target });
     toasts.push(settings.t("instance.runtime.switched", { runtime: target }));
+  } catch (reason) {
+    toasts.push(errorText(reason));
+  }
+  await daemon.refresh();
+}
+
+const pendingRollback = ref(false);
+
+async function confirmRollback(): Promise<void> {
+  pendingRollback.value = false;
+  try {
+    const result = await rpc<{ runtime_id: string }>("runtime.rollback", { name: id.value });
+    toasts.push(settings.t("instance.runtime.rolledBack", { runtime: result.runtime_id }));
   } catch (reason) {
     toasts.push(errorText(reason));
   }
@@ -757,6 +771,16 @@ onMounted(() => {
               </SelectContent>
             </Select>
             <span v-else class="truncate font-mono text-xs">{{ instance.runtime_id ?? settings.t("common.auto") }}</span>
+            <Button
+              v-if="stoppedOrBroken && instance.runtime_id"
+              size="icon-sm"
+              variant="ghost"
+              class="shrink-0 text-muted-foreground hover:text-foreground"
+              :title="settings.t('instance.runtime.rollback')"
+              @click="pendingRollback = true"
+            >
+              <Undo2 class="size-3.5" />
+            </Button>
           </div>
           <div class="flex items-center justify-between gap-3">
             <span class="text-muted-foreground">{{ settings.t("instance.field.images") }}</span>
@@ -999,6 +1023,14 @@ onMounted(() => {
         :confirm-label="settings.t('instance.images.switch.confirm')"
         @update:open="closeImageDialog"
         @confirm="confirmImage"
+      />
+      <ConfirmDialog
+        :open="pendingRollback"
+        :title="settings.t('instance.runtime.rollbackTitle')"
+        :description="settings.t('instance.runtime.rollbackBody', { name: instance.name })"
+        :confirm-label="settings.t('instance.runtime.rollback')"
+        @update:open="pendingRollback = false"
+        @confirm="confirmRollback"
       />
       <ConfirmDialog
         :open="pendingAdvanced"

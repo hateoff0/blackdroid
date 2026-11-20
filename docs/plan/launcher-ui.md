@@ -196,8 +196,9 @@ them. This also makes direct mode honest instead of leaving a half-dead instance
 | `instance.prepare` | detail Re-prepare button | options preserved via `waydroid` in `instance.status` |
 | `create/prepare --width/--height/--density/--refresh/--cpu-limit/...` | detail Display & performance card | live values, stopped only, applied via re-prepare |
 | `runtime use` | detail Bindings runtime picker | stopped, >1 installed runtime, re-prepare afterwards |
+| `runtime rollback` | detail Bindings rollback button | stopped, restores previous binding |
 | `config list/get/set/unset` | Settings System card | registry rows; runtime_default editable, host keys copy a sudo command |
 | `doctor` | Doctor page | host bridge until a daemon RPC lands |
 | `adb screenshot` | detail Screen card | 30 s live preview via the host temp file bridge |
 | `create --dry-run`, `plan` | detail Preview card | read-only what-if view |
-| `session`, `runtime rollback`, `image install`, `adb install/push/pull/shell/ui_dump`, `wait`, `setup`, `uninstall`, `bugreport` | stay in CLI | privileged install bridge or host-level scope |
+| `session`, `image install`, `adb push/pull/shell/ui_dump`, `wait`, `setup`, `uninstall`, `bugreport` | stay in CLI | privileged install bridge or host-level scope |
