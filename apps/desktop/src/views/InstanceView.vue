@@ -895,6 +895,19 @@ async function connectAdb(): Promise<void> {
   }
 }
 
+async function stopAdb(): Promise<void> {
+  if (adbBusy.value) return;
+  adbBusy.value = true;
+  try {
+    await rpc<AdbResult>("adb.stop", { name: id.value });
+  } catch (reason) {
+    toasts.push(errorText(reason));
+  } finally {
+    adbBusy.value = false;
+    await loadStatus();
+  }
+}
+
 useIntervalFn(loadStatus, 5000);
 
 function confirmDelete(): void {
@@ -1029,7 +1042,21 @@ onMounted(() => {
                 <Loader2 v-if="adbBusy" class="size-3 animate-spin" />
                 {{ settings.t("instance.adb.connect") }}
               </Button>
-              <span v-else class="font-mono text-xs">{{ status?.adb_port || "—" }}</span>
+              <div v-else class="flex items-center gap-1.5">
+                <span class="font-mono text-xs">{{ status?.adb_port || "—" }}</span>
+                <Button
+                  v-if="status?.adb_port"
+                  size="sm"
+                  variant="ghost"
+                  class="h-6 px-2 text-xs"
+                  :disabled="adbBusy"
+                  :title="settings.t('instance.adb.stopHint')"
+                  @click="void stopAdb()"
+                >
+                  <Loader2 v-if="adbBusy" class="size-3 animate-spin" />
+                  {{ settings.t("instance.adb.stop") }}
+                </Button>
+              </div>
             </div>
             <div class="flex items-center justify-between gap-3">
               <span class="text-muted-foreground">{{ settings.t("instance.field.adbIp") }}</span>
