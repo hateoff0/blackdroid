@@ -9,6 +9,7 @@ import {
   ArrowLeft,
   Check,
   Copy,
+  Download,
   ExternalLink,
   Home,
   Layers,
@@ -20,6 +21,7 @@ import {
   Square,
   Trash2,
   Undo2,
+  Upload,
 } from "@lucide/vue";
 import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import ErrorBanner from "@/components/ErrorBanner.vue";
@@ -324,14 +326,7 @@ async function onApkPicked(event: Event): Promise<void> {
   apkBusy.value = true;
   let staged: string | null = null;
   try {
-    const dataUrl = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result as string);
-      reader.onerror = () => reject(reader.error);
-      reader.readAsDataURL(file);
-    });
-    const payload = dataUrl.slice(dataUrl.indexOf(",") + 1);
-    staged = await invoke<string>("save_upload_b64", { name: file.name, data: payload });
+    staged = await stageFile(file);
     const result = await rpc<{ state: string; output?: string | null }>("adb.install", { name: id.value, apk: staged });
     if (result.state !== "installed") {
       throw new Error(result.output?.trim() || settings.t("instance.apps.installFailed"));
@@ -342,13 +337,7 @@ async function onApkPicked(event: Event): Promise<void> {
     toasts.push(errorText(reason));
   } finally {
     apkBusy.value = false;
-    if (staged) {
-      try {
-        await invoke("read_file_b64", { path: staged });
-      } catch {
-        // Best-effort cleanup; /tmp reclaim covers the rest.
-      }
-    }
+    if (staged) await stageFileCleanup(staged);
   }
 }
 
@@ -420,6 +409,27 @@ useIntervalFn(() => {
 const pullPath = ref("");
 const pullBusy = ref(false);
 
+async function stageFile(file: File): Promise<string> {
+  const dataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as string);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+  return invoke<string>("save_upload_b64", {
+    name: file.name,
+    data: dataUrl.slice(dataUrl.indexOf(",") + 1),
+  });
+}
+
+async function stageFileCleanup(staged: string): Promise<void> {
+  try {
+    await invoke("read_file_b64", { path: staged });
+  } catch {
+    // The staged file is best-effort to remove.
+  }
+}
+
 async function pullFile(): Promise<void> {
   const remote = pullPath.value.trim();
   if (!remote || pullBusy.value) return;
@@ -435,6 +445,38 @@ async function pullFile(): Promise<void> {
     toasts.push(errorText(reason));
   } finally {
     pullBusy.value = false;
+  }
+}
+
+const pushPath = ref("");
+const pushBusy = ref(false);
+const pushInput = ref<HTMLInputElement | null>(null);
+
+function pickPushFile(): void {
+  if (!pushBusy.value) pushInput.value?.click();
+}
+
+async function onPushPicked(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = "";
+  if (!file || pushBusy.value) return;
+  const remote = pushPath.value.trim() || `/sdcard/Download/${file.name}`;
+  if (!remote.startsWith("/")) {
+    toasts.push(settings.t("instance.controls.pushBadPath"));
+    return;
+  }
+  pushBusy.value = true;
+  let staged: string | null = null;
+  try {
+    staged = await stageFile(file);
+    await rpc("adb.push", { name: id.value, local: staged, remote });
+    toasts.push(settings.t("instance.controls.pushed", { file: file.name, remote }));
+  } catch (reason) {
+    toasts.push(errorText(reason));
+  } finally {
+    pushBusy.value = false;
+    if (staged) await stageFileCleanup(staged);
   }
 }
 
@@ -707,6 +749,24 @@ onMounted(() => {
               <Download v-else />
               {{ settings.t("instance.controls.pull") }}
             </Button>
+          </div>
+          <div class="mt-2 flex gap-2">
+            <Input
+              v-model="pushPath"
+              :placeholder="settings.t('instance.controls.pushPlaceholder')"
+              class="h-8 font-mono text-xs"
+            />
+            <Button
+              size="sm"
+              variant="outline"
+              :disabled="pushBusy"
+              @click="pickPushFile"
+            >
+              <Loader2 v-if="pushBusy" class="animate-spin" />
+              <Upload v-else />
+              {{ settings.t("instance.controls.push") }}
+            </Button>
+            <input ref="pushInput" type="file" class="hidden" @change="onPushPicked" />
           </div>
         </CardContent>
       </Card>

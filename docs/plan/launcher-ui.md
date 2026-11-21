@@ -194,6 +194,7 @@ them. This also makes direct mode honest instead of leaving a half-dead instance
 | `adb uninstall`, packages list | detail Apps card | third-party packages, running only |
 | `adb install` | detail Apps card Install APK | webview file picker → byte-staging → `adb.install` |
 | `adb pull` | detail Controls card | path input → daemon temp → moved into ~/Downloads |
+| `adb push` | detail Controls card | file picker → byte-staging → guest path (default /sdcard/Download) |
 | `instance.prepare` | detail Re-prepare button | options preserved via `waydroid` in `instance.status` |
 | `create/prepare --width/--height/--density/--refresh/--cpu-limit/...` | detail Display & performance card | live values, stopped only, applied via re-prepare |
 | `runtime use` | detail Bindings runtime picker | stopped, >1 installed runtime, re-prepare afterwards |
@@ -202,4 +203,4 @@ them. This also makes direct mode honest instead of leaving a half-dead instance
 | `doctor` | Doctor page | host bridge until a daemon RPC lands |
 | `adb screenshot` | detail Screen card | 30 s live preview via the host temp file bridge |
 | `create --dry-run`, `plan` | detail Preview card | read-only what-if view |
-| `session`, `image install`, `adb push/shell/ui_dump`, `wait`, `setup`, `uninstall`, `bugreport` | stay in CLI | privileged install bridge or host-level scope |
+| `session`, `image install`, `adb shell/ui_dump`, `wait`, `setup`, `uninstall`, `bugreport` | stay in CLI | privileged install bridge or host-level scope |

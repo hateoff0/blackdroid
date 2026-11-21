@@ -58,17 +58,13 @@ fn window_state_reset(app: tauri::AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// Stages an uploaded APK in the temp dir and returns its path for `adb.install`.
-/// The webview file picker cannot expose real paths, so the bytes travel through here.
+/// Stages an uploaded file (APK, or anything for adb push) in the temp dir;
+/// the webview file picker cannot expose real paths, so bytes travel through here.
 #[tauri::command]
 fn save_upload_b64(name: String, data: String) -> Result<String, String> {
     use base64::{Engine as _, engine::general_purpose::STANDARD};
-    if name.is_empty()
-        || name.contains('/')
-        || name.contains("\\")
-        || !name.to_lowercase().ends_with(".apk")
-    {
-        return Err("only plain .apk file names are accepted".to_owned());
+    if name.is_empty() || name.contains('/') || name.contains("\\") || name.contains("..") {
+        return Err("only plain file names are accepted".to_owned());
     }
     let bytes = STANDARD
         .decode(data)
