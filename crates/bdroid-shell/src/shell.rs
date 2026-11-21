@@ -46,7 +46,7 @@ use smithay::{
         wayland_server::{Display, DisplayHandle, backend::ClientData},
         winit::{
             dpi::LogicalSize,
-            window::{Fullscreen, WindowAttributes},
+            window::{Fullscreen, Icon, WindowAttributes},
         },
     },
     utils::{Logical, Physical, Point, Size, Transform},
@@ -499,6 +499,7 @@ impl Shell {
         }
         let attributes = WindowAttributes::default()
             .with_title(self.title.clone())
+            .with_window_icon(window_icon())
             .with_inner_size(LogicalSize::new(
                 f64::from(self.guest_size.w),
                 f64::from(self.guest_size.h),
@@ -589,6 +590,11 @@ impl Shell {
     }
 }
 
+/// The blackdroid mark for the host window, premultiplied RGBA from `assets/icon.svg`.
+fn window_icon() -> Option<Icon> {
+    Icon::from_rgba(include_bytes!("../assets/icon.rgba").to_vec(), 64, 64).ok()
+}
+
 pub fn run(args: Args) -> anyhow::Result<()> {
     if args.width <= 0 || args.height <= 0 {
         bail!("width and height must be positive");
@@ -608,6 +614,7 @@ pub fn run(args: Args) -> anyhow::Result<()> {
     } else {
         let attributes = WindowAttributes::default()
             .with_title(args.title.clone())
+            .with_window_icon(window_icon())
             .with_inner_size(LogicalSize::new(
                 f64::from(args.width),
                 f64::from(args.height),

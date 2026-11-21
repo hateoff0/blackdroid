@@ -14,6 +14,7 @@ import {
 } from "@lucide/vue";
 import CommandPalette from "@/components/CommandPalette.vue";
 import CreateDialog from "@/components/CreateDialog.vue";
+import Logo from "@/components/Logo.vue";
 import ToastHost from "@/components/ToastHost.vue";
 import { Button } from "@/components/ui/button";
 import { createOpen } from "@/lib/ui";
@@ -129,9 +130,7 @@ const daemonLabel = computed(() => {
         class="flex items-center py-4"
         :class="settings.sidebarCollapsed ? 'flex-col gap-2 px-0' : 'gap-2.5 px-2.5'"
       >
-        <span class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-          <Boxes class="size-4" />
-        </span>
+        <Logo class="size-8 shrink-0" />
         <p v-if="!settings.sidebarCollapsed" class="flex-1 text-sm font-semibold leading-tight">
           blackdroid
         </p>
