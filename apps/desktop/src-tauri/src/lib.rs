@@ -26,7 +26,10 @@ fn bugreport(app: tauri::AppHandle) -> Result<String, String> {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs();
-    let dir = app.path().download_dir().map_err(|error| error.to_string())?;
+    let dir = app
+        .path()
+        .download_dir()
+        .map_err(|error| error.to_string())?;
     std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
     let out = dir.join(format!("bdroid-bugreport-{stamp}"));
     let output = std::process::Command::new("bdroid")
@@ -110,7 +113,10 @@ fn save_pulled(app: tauri::AppHandle, path: String, name: String) -> Result<Stri
         .and_then(|s| s.to_str())
         .filter(|s| !s.is_empty())
         .ok_or_else(|| "bad file name".to_owned())?;
-    let dir = app.path().download_dir().map_err(|error| error.to_string())?;
+    let dir = app
+        .path()
+        .download_dir()
+        .map_err(|error| error.to_string())?;
     std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
     let mut dest = dir.join(file);
     if dest.exists() {
@@ -125,6 +131,145 @@ fn save_pulled(app: tauri::AppHandle, path: String, name: String) -> Result<Stri
         let _ = std::fs::remove_file(&path);
     }
     Ok(dest.display().to_string())
+}
+
+// Per-instance keymaps live in ~/.config/bdroid/keymaps and are edited here
+// directly; the running shell reloads its profile file when it changes.
+
+/// One row of the launcher's keymap card: the instance default plus one entry
+/// per app overlay. A profile that cannot be parsed still shows, with the parse
+/// failure as its only warning, so one broken file cannot hide the others.
+#[derive(serde::Serialize)]
+struct KeymapProfileSummary {
+    /// `None` is the instance default profile.
+    package: Option<String>,
+    mappings: usize,
+    warnings: Vec<String>,
+    mouse_as_touch: bool,
+}
+
+fn keymap_file(name: &str, package: Option<&str>) -> Result<std::path::PathBuf, String> {
+    let name = bdroid_core::InstanceName::new(name).map_err(|error| error.to_string())?;
+    match package {
+        None => Ok(bdroid_core::keymap_path(name.as_str())),
+        Some(package) => bdroid_core::keymap_package_path(name.as_str(), package)
+            .ok_or_else(|| format!("invalid package name: {package}")),
+    }
+}
+
+fn keymap_summary(path: &std::path::Path, package: Option<String>) -> KeymapProfileSummary {
+    match bdroid_core::keymap::KeymapProfile::load(path) {
+        Ok(profile) => KeymapProfileSummary {
+            package,
+            mappings: profile.mappings.len(),
+            warnings: profile
+                .diagnostics()
+                .iter()
+                .map(ToString::to_string)
+                .collect(),
+            mouse_as_touch: profile.mouse_as_touch,
+        },
+        Err(error) => KeymapProfileSummary {
+            package,
+            mappings: 0,
+            warnings: vec![error.to_string()],
+            mouse_as_touch: false,
+        },
+    }
+}
+
+fn keymap_write(
+    path: &std::path::Path,
+    profile: &bdroid_core::keymap::KeymapProfile,
+) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    }
+    let mut text = serde_json::to_string_pretty(profile).map_err(|error| error.to_string())?;
+    text.push('\n');
+    let temporary = path.with_extension("json.tmp");
+    std::fs::write(&temporary, text).map_err(|error| error.to_string())?;
+    std::fs::rename(&temporary, path).map_err(|error| error.to_string())
+}
+
+/// The default profile first, then app overlays sorted by package.
+#[tauri::command(async)]
+fn keymap_list(name: String) -> Result<Vec<KeymapProfileSummary>, String> {
+    let default = keymap_file(&name, None)?;
+    let mut profiles = Vec::new();
+    if default.is_file() {
+        profiles.push(keymap_summary(&default, None));
+    }
+    let overlays = default
+        .parent()
+        .zip(default.file_stem())
+        .map(|(dir, stem)| dir.join(stem))
+        .ok_or_else(|| "keymap path has no parent".to_owned())?;
+    if overlays.is_dir() {
+        let mut files: Vec<_> = std::fs::read_dir(&overlays)
+            .map_err(|error| error.to_string())?
+            .filter_map(|entry| entry.ok())
+            .map(|entry| entry.path())
+            .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
+            .collect();
+        files.sort();
+        for file in files {
+            let package = file
+                .file_stem()
+                .and_then(|stem| stem.to_str())
+                .map(str::to_owned);
+            profiles.push(keymap_summary(&file, package));
+        }
+    }
+    Ok(profiles)
+}
+
+/// Creates the default profile unless it already exists (same defaults as
+/// `bdroid keymap init`).
+#[tauri::command]
+fn keymap_init(name: String, package: Option<String>) -> Result<(), String> {
+    let path = keymap_file(&name, package.as_deref())?;
+    if path.exists() {
+        return Err("profile already exists".to_owned());
+    }
+    keymap_write(&path, &bdroid_core::keymap::KeymapProfile::empty(1280, 720))
+}
+
+/// Validates and installs a staged profile file as the default or an overlay,
+/// replacing what was there.
+#[tauri::command]
+fn keymap_import(
+    name: String,
+    package: Option<String>,
+    path: String,
+) -> Result<KeymapProfileSummary, String> {
+    let profile = bdroid_core::keymap::KeymapProfile::load(std::path::Path::new(&path))
+        .map_err(|error| format!("not a valid keymap profile: {error}"))?;
+    let target = keymap_file(&name, package.as_deref())?;
+    keymap_write(&target, &profile)?;
+    Ok(keymap_summary(&target, package))
+}
+
+#[tauri::command]
+fn keymap_set_mouse_as_touch(
+    name: String,
+    package: Option<String>,
+    on: bool,
+) -> Result<(), String> {
+    let path = keymap_file(&name, package.as_deref())?;
+    let mut profile =
+        bdroid_core::keymap::KeymapProfile::load(&path).map_err(|error| error.to_string())?;
+    profile.mouse_as_touch = on;
+    keymap_write(&path, &profile)
+}
+
+#[tauri::command]
+fn keymap_delete(name: String, package: Option<String>) -> Result<(), String> {
+    let path = keymap_file(&name, package.as_deref())?;
+    if path.is_file() {
+        std::fs::remove_file(&path).map_err(|error| error.to_string())?;
+    }
+    Ok(())
 }
 
 /// Typed global settings registry, via the CLI until a daemon RPC lands.
@@ -241,6 +386,11 @@ pub fn run() -> tauri::Result<()> {
             window_state_reset,
             save_upload_b64,
             save_pulled,
+            keymap_list,
+            keymap_init,
+            keymap_import,
+            keymap_set_mouse_as_touch,
+            keymap_delete,
             bugreport
         ])
         .setup(|app| {
@@ -274,4 +424,66 @@ pub fn run() -> tauri::Result<()> {
             Ok(())
         })
         .run(tauri::generate_context!())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The keymap paths follow `$XDG_CONFIG_HOME`, so the environment tweak lives
+    /// in this single sequential test.
+    #[allow(unsafe_code, clippy::unwrap_used, clippy::expect_used)]
+    #[test]
+    fn keymap_commands_round_trip() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        unsafe { std::env::set_var("XDG_CONFIG_HOME", dir.path()) };
+        let profile = |package: Option<&str>| {
+            keymap_list("demo".to_owned())
+                .expect("list")
+                .into_iter()
+                .find(|row| row.package.as_deref() == package)
+                .expect("profile")
+        };
+
+        keymap_init("demo".to_owned(), None).expect("init");
+        assert!(
+            keymap_init("demo".to_owned(), None).is_err(),
+            "refuses to clobber"
+        );
+        keymap_set_mouse_as_touch("demo".to_owned(), None, true).expect("toggle");
+        assert!(profile(None).mouse_as_touch);
+
+        let junk = dir.path().join("junk.json");
+        std::fs::write(&junk, "not json").expect("write junk");
+        assert!(
+            keymap_import(
+                "demo".to_owned(),
+                Some("com.x".to_owned()),
+                junk.display().to_string()
+            )
+            .is_err()
+        );
+        let good = dir.path().join("good.json");
+        std::fs::write(
+            &good,
+            r#"{"version":"0.0.1","original_size":{"width":1280,"height":720},"mappings":[]}"#,
+        )
+        .expect("write good");
+        keymap_import(
+            "demo".to_owned(),
+            Some("com.x".to_owned()),
+            good.display().to_string(),
+        )
+        .expect("import");
+        let profiles = keymap_list("demo".to_owned()).expect("list");
+        assert_eq!(profiles.len(), 2);
+        assert_eq!(profiles[1].package.as_deref(), Some("com.x"));
+
+        keymap_set_mouse_as_touch("demo".to_owned(), None, false).expect("toggle back");
+        assert!(!profile(None).mouse_as_touch);
+        assert!(!profile(Some("com.x")).mouse_as_touch);
+
+        keymap_delete("demo".to_owned(), Some("com.x".to_owned())).expect("delete");
+        assert_eq!(keymap_list("demo".to_owned()).expect("list").len(), 1);
+    }
 }

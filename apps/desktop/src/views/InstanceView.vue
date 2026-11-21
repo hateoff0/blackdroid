@@ -16,6 +16,7 @@ import {
   Home,
   Layers,
   Loader2,
+  Mouse,
   PackagePlus,
   Play,
   RefreshCw,
@@ -529,6 +530,108 @@ async function onApkPicked(event: Event): Promise<void> {
   } finally {
     apkBusy.value = false;
     if (staged) await stageFileCleanup(staged);
+  }
+}
+
+type KeymapRow = {
+  package: string | null;
+  mappings: number;
+  warnings: string[];
+  mouse_as_touch: boolean;
+};
+
+const keymap = ref<KeymapRow[] | null>(null);
+const keymapLoading = ref(false);
+const keymapBusy = ref(false);
+const keymapOverlayPackage = ref("");
+const keymapFileInput = ref<HTMLInputElement | null>(null);
+const keymapImportTarget = ref<string | null | undefined>(undefined);
+const pendingKeymapDelete = ref<KeymapRow | null>(null);
+
+async function loadKeymap(): Promise<void> {
+  if (keymapLoading.value) return;
+  keymapLoading.value = true;
+  try {
+    keymap.value = await invoke<KeymapRow[]>("keymap_list", { name: id.value });
+  } catch (reason) {
+    toasts.push(errorText(reason));
+  } finally {
+    keymapLoading.value = false;
+  }
+}
+
+function onKeymapToggle(event: Event): void {
+  if ((event.target as HTMLDetailsElement).open) {
+    if (!keymap.value) void loadKeymap();
+    if (!apps.value) void loadApps();
+  }
+}
+
+async function createKeymap(): Promise<void> {
+  if (keymapBusy.value) return;
+  keymapBusy.value = true;
+  try {
+    await invoke("keymap_init", { name: id.value, package: null });
+    toasts.push(settings.t("instance.keymap.created"));
+    await loadKeymap();
+  } catch (reason) {
+    toasts.push(errorText(reason));
+  } finally {
+    keymapBusy.value = false;
+  }
+}
+
+function pickKeymapFile(target: string | null): void {
+  keymapImportTarget.value = target;
+  keymapFileInput.value?.click();
+}
+
+async function onKeymapFilePicked(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = "";
+  if (!file || keymapBusy.value) return;
+  keymapBusy.value = true;
+  let staged: string | null = null;
+  try {
+    staged = await stageFile(file);
+    await invoke("keymap_import", {
+      name: id.value,
+      package: keymapImportTarget.value ?? null,
+      path: staged,
+    });
+    toasts.push(settings.t("instance.keymap.imported"));
+    await loadKeymap();
+  } catch (reason) {
+    toasts.push(errorText(reason));
+  } finally {
+    keymapBusy.value = false;
+    if (staged) await stageFileCleanup(staged);
+  }
+}
+
+async function toggleKeymapMouse(row: KeymapRow, on: boolean): Promise<void> {
+  try {
+    await invoke("keymap_set_mouse_as_touch", { name: id.value, package: row.package, on });
+    row.mouse_as_touch = on;
+  } catch (reason) {
+    toasts.push(errorText(reason));
+  }
+}
+
+async function confirmKeymapDelete(): Promise<void> {
+  const row = pendingKeymapDelete.value;
+  pendingKeymapDelete.value = null;
+  if (!row || keymapBusy.value) return;
+  keymapBusy.value = true;
+  try {
+    await invoke("keymap_delete", { name: id.value, package: row.package });
+    toasts.push(settings.t("instance.keymap.removed"));
+    await loadKeymap();
+  } catch (reason) {
+    toasts.push(errorText(reason));
+  } finally {
+    keymapBusy.value = false;
   }
 }
 
@@ -1069,6 +1172,123 @@ onMounted(() => {
         </div>
       </details>
 
+      <details
+        v-if="instance.display_mode === 'shell'"
+        class="rounded-xl border bg-card"
+        @toggle="onKeymapToggle"
+      >
+        <summary class="flex cursor-pointer items-center gap-2 px-4 py-3 text-sm font-medium">
+          {{ settings.t("instance.keymap.title") }}
+          <span v-if="keymap" class="font-normal text-muted-foreground">· {{ keymap.length }}</span>
+          <span class="font-normal text-muted-foreground">· {{ settings.t("instance.keymap.hint") }}</span>
+        </summary>
+        <div class="space-y-2 px-4 pb-4">
+          <div class="flex flex-wrap items-center gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              class="h-7 px-2 text-xs"
+              :disabled="keymapBusy || (keymap?.length ?? 0) > 0"
+              @click="void createKeymap()"
+            >
+              {{ settings.t("instance.keymap.create") }}
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              class="h-7 px-2 text-xs"
+              :disabled="keymapBusy"
+              @click="pickKeymapFile(null)"
+            >
+              <Upload class="size-3.5" />
+              {{ settings.t("instance.keymap.import") }}
+            </Button>
+            <div class="flex min-w-0 items-center gap-2">
+              <span class="text-xs text-muted-foreground">{{ settings.t("instance.keymap.overlay") }}</span>
+              <Select v-model="keymapOverlayPackage">
+                <SelectTrigger class="h-7 w-44 text-xs" :aria-label="settings.t('instance.keymap.overlay')">
+                  <SelectValue :placeholder="settings.t('instance.keymap.overlayPlaceholder')" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem v-for="pkg in apps" :key="pkg" :value="pkg">
+                    <span class="font-mono">{{ pkg }}</span>
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+              <Button
+                size="sm"
+                variant="outline"
+                class="h-7 px-2 text-xs"
+                :disabled="keymapBusy || !keymapOverlayPackage"
+                @click="pickKeymapFile(keymapOverlayPackage)"
+              >
+                {{ settings.t("instance.keymap.import") }}
+              </Button>
+            </div>
+          </div>
+          <input
+            ref="keymapFileInput"
+            type="file"
+            accept=".json,application/json"
+            class="hidden"
+            @change="onKeymapFilePicked"
+          />
+          <ul v-if="keymapLoading" class="space-y-2">
+            <li v-for="row in 2" :key="row"><Skeleton class="h-7 w-full" /></li>
+          </ul>
+          <p v-else-if="keymap && !keymap.length" class="text-sm text-muted-foreground">
+            {{ settings.t("instance.keymap.empty") }}
+          </p>
+          <ul v-else-if="keymap" class="divide-y">
+            <li v-for="row in keymap" :key="row.package ?? ''" class="py-2">
+              <div class="flex items-center gap-3">
+                <span
+                  class="min-w-0 flex-1 truncate text-sm"
+                  :class="row.package && 'font-mono text-xs'"
+                >
+                  {{ row.package ?? settings.t("instance.keymap.default") }}
+                </span>
+                <span class="shrink-0 text-xs text-muted-foreground">
+                  {{ settings.t("instance.keymap.bindings", { n: row.mappings }) }}
+                </span>
+                <span
+                  class="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground"
+                  :title="settings.t('instance.keymap.mouseHint')"
+                >
+                  <Mouse class="size-3.5" />
+                  <Switch
+                    :id="`keymap-mouse-${row.package ?? 'default'}`"
+                    :model-value="row.mouse_as_touch"
+                    :aria-label="settings.t('instance.keymap.mouseAsTouch')"
+                    :disabled="row.warnings.length > 0 && row.mappings === 0"
+                    @update:model-value="void toggleKeymapMouse(row, Boolean($event))"
+                  />
+                </span>
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  class="size-7 shrink-0 text-muted-foreground hover:text-destructive"
+                  :aria-label="settings.t('instance.keymap.remove')"
+                  @click="pendingKeymapDelete = row"
+                >
+                  <Trash2 class="size-3.5" />
+                </Button>
+              </div>
+              <ul v-if="row.warnings.length" class="mt-1 space-y-0.5">
+                <li
+                  v-for="warning in row.warnings"
+                  :key="warning"
+                  class="flex items-start gap-1.5 text-xs text-muted-foreground"
+                >
+                  <AlertTriangle class="mt-0.5 size-3 shrink-0" />
+                  {{ warning }}
+                </li>
+              </ul>
+            </li>
+          </ul>
+        </div>
+      </details>
+
       <Card size="sm">
         <CardHeader>
           <CardTitle>{{ settings.t("instance.section.bindings") }}</CardTitle>
@@ -1427,6 +1647,19 @@ onMounted(() => {
         destructive
         @update:open="pendingUninstall = null"
         @confirm="confirmUninstall"
+      />
+      <ConfirmDialog
+        :open="!!pendingKeymapDelete"
+        :title="settings.t('instance.keymap.remove.title')"
+        :description="
+          pendingKeymapDelete?.package
+            ? settings.t('instance.keymap.remove.bodyPkg', { pkg: pendingKeymapDelete.package, name: instance?.name ?? '' })
+            : settings.t('instance.keymap.remove.bodyDefault', { name: instance?.name ?? '' })
+        "
+        destructive
+        :confirm-label="settings.t('instance.keymap.confirm')"
+        @update:open="pendingKeymapDelete = null"
+        @confirm="confirmKeymapDelete"
       />
       <ConfirmDialog
         :open="!!pendingReset"

@@ -126,6 +126,28 @@ const en = {
   "instance.apps.hint": "third-party packages",
   "instance.apps.refresh": "Refresh",
   "instance.apps.empty": "No third-party packages installed.",
+  "instance.keymap.title": "Keyboard & mouse",
+  "instance.keymap.hint": "live reload",
+  "instance.keymap.default": "Default",
+  "instance.keymap.bindings.one": "{n} binding",
+  "instance.keymap.bindings.few": "{n} bindings",
+  "instance.keymap.bindings.many": "{n} bindings",
+  "instance.keymap.bindings.other": "{n} bindings",
+  "instance.keymap.empty": "No profiles yet — create an empty one or import a scrcpy-mask JSON.",
+  "instance.keymap.create": "Create empty",
+  "instance.keymap.import": "Import…",
+  "instance.keymap.overlay": "App overlay:",
+  "instance.keymap.overlayPlaceholder": "choose an app",
+  "instance.keymap.mouseAsTouch": "mouse as touch",
+  "instance.keymap.mouseHint": "The host mouse acts as one absolute touch inside the window.",
+  "instance.keymap.remove": "Remove profile",
+  "instance.keymap.confirm": "Remove",
+  "instance.keymap.remove.title": "Remove profile?",
+  "instance.keymap.remove.bodyDefault": "The default keymap of {name} will be deleted.",
+  "instance.keymap.remove.bodyPkg": "The keymap of {pkg} on {name} will be deleted.",
+  "instance.keymap.created": "Profile created.",
+  "instance.keymap.imported": "Profile imported.",
+  "instance.keymap.removed": "Profile removed.",
   "instance.apps.failed": "Could not list packages.",
   "instance.apps.uninstall": "Uninstall",
   "instance.apps.uninstall.title": "Uninstall {pkg}?",
@@ -453,6 +475,28 @@ const ru: Record<MessageKey, string> = {
   "instance.apps.hint": "сторонние пакеты",
   "instance.apps.refresh": "Обновить",
   "instance.apps.empty": "Сторонние пакеты не установлены.",
+  "instance.keymap.title": "Клавиатура и мышь",
+  "instance.keymap.hint": "применяются на лету",
+  "instance.keymap.default": "Основной",
+  "instance.keymap.bindings.one": "{n} назначение",
+  "instance.keymap.bindings.few": "{n} назначения",
+  "instance.keymap.bindings.many": "{n} назначений",
+  "instance.keymap.bindings.other": "{n} назначений",
+  "instance.keymap.empty": "Профилей пока нет — создайте пустой или импортируйте JSON из scrcpy-mask.",
+  "instance.keymap.create": "Создать пустой",
+  "instance.keymap.import": "Импортировать…",
+  "instance.keymap.overlay": "Профиль приложения:",
+  "instance.keymap.overlayPlaceholder": "выберите приложение",
+  "instance.keymap.mouseAsTouch": "мышь как касание",
+  "instance.keymap.mouseHint": "Мышь работает как один абсолютный касательный ввод в окне.",
+  "instance.keymap.remove": "Удалить профиль",
+  "instance.keymap.confirm": "Удалить",
+  "instance.keymap.remove.title": "Удалить профиль?",
+  "instance.keymap.remove.bodyDefault": "Основной профиль клавиш {name} будет удалён.",
+  "instance.keymap.remove.bodyPkg": "Профиль клавиш {pkg} в {name} будет удалён.",
+  "instance.keymap.created": "Профиль создан.",
+  "instance.keymap.imported": "Профиль импортирован.",
+  "instance.keymap.removed": "Профиль удалён.",
   "instance.apps.failed": "Не удалось получить список пакетов.",
   "instance.apps.uninstall": "Удалить",
   "instance.apps.uninstall.title": "Удалить {pkg}?",
@@ -656,7 +700,11 @@ export type Locale = keyof typeof dictionaries;
 export type Params = Record<string, string | number>;
 
 /// Base keys that resolve through `key.<plural-category>` when `params.n` is set.
-export type PluralKey = "health.issues" | "runtime.instances" | "doctor.checksFail";
+export type PluralKey =
+  | "health.issues"
+  | "runtime.instances"
+  | "doctor.checksFail"
+  | "instance.keymap.bindings";
 
 const pluralRules: Record<Locale, Intl.PluralRules> = {
   en: new Intl.PluralRules("en"),
