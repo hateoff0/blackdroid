@@ -999,6 +999,8 @@ pub struct TranslatorInstallParams {
     pub name: String,
     pub translator: ArmTranslator,
     pub source: Option<String>,
+    /// Set by the daemon from its own home before forwarding to rootd; clients omit it.
+    #[serde(default)]
     pub source_home: String,
 }
 

@@ -10,6 +10,7 @@ import {
   Check,
   Copy,
   Download,
+  Eraser,
   ExternalLink,
   ListTree,
   Home,
@@ -20,6 +21,7 @@ import {
   RefreshCw,
   RotateCcw,
   Search,
+  ShieldCheck,
   Square,
   Trash2,
   Undo2,
@@ -216,8 +218,65 @@ async function confirmRuntime(): Promise<void> {
   await daemon.refresh();
 }
 
-const pendingRollback = ref(false);
+const translatorBusy = ref(false);
 
+async function applyTranslator(value: unknown): Promise<void> {
+  if (translatorBusy.value) return;
+  translatorBusy.value = true;
+  try {
+    let target = String(value);
+    if (target === "auto") target = (await rpc<{ auto: string }>("translator.list", {})).auto;
+    const result = await rpc<{ translator: string }>("translator.apply", {
+      name: id.value,
+      translator: target,
+      source: null,
+    });
+    toasts.push(settings.t("instance.translator.applied", { translator: result.translator }));
+  } catch (reason) {
+    toasts.push(errorText(reason));
+  } finally {
+    translatorBusy.value = false;
+    await daemon.refresh();
+  }
+}
+
+async function removeTranslator(): Promise<void> {
+  if (translatorBusy.value) return;
+  translatorBusy.value = true;
+  try {
+    await rpc("translator.remove", { name: id.value });
+    toasts.push(settings.t("instance.translator.removed"));
+  } catch (reason) {
+    toasts.push(errorText(reason));
+  } finally {
+    translatorBusy.value = false;
+    await daemon.refresh();
+  }
+}
+
+const verifyBusy = ref(false);
+
+async function verifyTranslator(): Promise<void> {
+  if (verifyBusy.value) return;
+  verifyBusy.value = true;
+  try {
+    const result = await rpc<AdbOutput>("adb.shell", {
+      name: id.value,
+      args: ["getprop", "ro.product.cpu.abilist"],
+      timeout_secs: 10,
+    });
+    const abilist = result.output.trim();
+    const abis = abilist.split(",");
+    const ok = abis.includes("arm64-v8a") && abis.includes("armeabi-v7a");
+    toasts.push(ok ? settings.t("instance.translator.verified") : settings.t("instance.translator.verifyFailed", { abilist }));
+  } catch (reason) {
+    toasts.push(errorText(reason));
+  } finally {
+    verifyBusy.value = false;
+  }
+}
+
+const pendingRollback = ref(false);
 async function confirmRollback(): Promise<void> {
   pendingRollback.value = false;
   try {
@@ -999,7 +1058,49 @@ onMounted(() => {
           </div>
           <div class="flex items-center justify-between gap-3">
             <span class="text-muted-foreground">{{ settings.t("instance.field.translator") }}</span>
-            <span>{{ instance.translator }}</span>
+            <div class="flex min-w-0 items-center gap-1.5">
+              <Button
+                v-if="running"
+                size="icon-sm"
+                variant="ghost"
+                class="shrink-0 text-muted-foreground hover:text-foreground"
+                :disabled="verifyBusy"
+                :title="settings.t('instance.translator.verify')"
+                @click="void verifyTranslator()"
+              >
+                <Loader2 v-if="verifyBusy" class="animate-spin" />
+                <ShieldCheck v-else />
+              </Button>
+              <Button
+                v-if="stoppedOrBroken && instance.translator !== 'none'"
+                size="icon-sm"
+                variant="ghost"
+                class="shrink-0 text-muted-foreground hover:text-foreground"
+                :disabled="translatorBusy"
+                :title="settings.t('instance.translator.remove')"
+                @click="void removeTranslator()"
+              >
+                <Eraser />
+              </Button>
+              <Select
+                v-if="stoppedOrBroken"
+                :key="`t-${instance.translator}-${translatorBusy}`"
+                :model-value="instance.translator"
+                :disabled="translatorBusy"
+                @update:model-value="applyTranslator"
+              >
+                <SelectTrigger class="h-7 w-32 font-mono" :aria-label="settings.t('instance.field.translator')">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="auto">{{ settings.t("common.auto") }}</SelectItem>
+                  <SelectItem value="none">none</SelectItem>
+                  <SelectItem value="libndk">libndk</SelectItem>
+                  <SelectItem value="libhoudini">libhoudini</SelectItem>
+                </SelectContent>
+              </Select>
+              <span v-else>{{ instance.translator }}</span>
+            </div>
           </div>
           <div class="flex items-center justify-between gap-3">
             <span class="text-muted-foreground">{{ settings.t("instance.field.gpu") }}</span>
