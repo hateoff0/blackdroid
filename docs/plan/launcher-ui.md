@@ -191,6 +191,7 @@ them. This also makes direct mode honest instead of leaving a half-dead instance
 | `runtime default` | Runtime page Make default | |
 | `runtime catalog`, `runtime download` | Runtime page catalog section | rows with size/modes; button runs the op, spinner while active, row leaves on success |
 | `image download --official` | Images page Download button | official catalog entries only; op progress in the button, cancel via CLI `op cancel` |
+| `bugreport` | Doctor page Bug report button | CLI bridge writes the bundle into ~/Downloads |
 | `cache list/clean` | Settings Download cache | purge is destructive-confirm |
 | `input key` | detail Controls card | Back/Home/Recents, running only |
 | `adb uninstall`, packages list | detail Apps card | third-party packages, running only |

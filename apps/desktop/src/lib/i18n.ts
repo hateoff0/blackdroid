@@ -255,6 +255,8 @@ const en = {
   "doctor.pid": "PID",
   "doctor.methods": "Methods",
   "doctor.copyReport": "Copy report",
+  "doctor.bugreport": "Bug report",
+  "doctor.bugreportSaved": "Bug report saved to {path}",
 
   "settings.title": "Settings",
   "settings.subtitle": "Looks and language. Host checks live in Doctor.",
@@ -558,6 +560,8 @@ const ru: Record<MessageKey, string> = {
   "doctor.pid": "PID",
   "doctor.methods": "Методы",
   "doctor.copyReport": "Скопировать отчёт",
+  "doctor.bugreport": "Баг-репорт",
+  "doctor.bugreportSaved": "Баг-репорт сохранён: {path}",
 
   "settings.title": "Настройки",
   "settings.subtitle": "Внешний вид и язык. Проверки хоста — в диагностике.",

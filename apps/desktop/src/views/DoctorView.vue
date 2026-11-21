@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref } from "vue";
-import { isTauri } from "@tauri-apps/api/core";
-import { Check, Copy, RefreshCw, X } from "@lucide/vue";
+import { invoke, isTauri } from "@tauri-apps/api/core";
+import { Check, Copy, FileArchive, Loader2, RefreshCw, X } from "@lucide/vue";
 import ErrorBanner from "@/components/ErrorBanner.vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -12,11 +12,27 @@ import type { LogTailResult } from "@/api/generated";
 import { useDaemonStore } from "@/stores/daemon";
 import { useHostStore } from "@/stores/host";
 import { useSettingsStore } from "@/stores/settings";
+import { useToastStore } from "@/stores/toasts";
 
 const daemon = useDaemonStore();
 const host = useHostStore();
 const settings = useSettingsStore();
+const toasts = useToastStore();
 const copied = ref(false);
+const reportBusy = ref(false);
+
+async function buildBugreport(): Promise<void> {
+  if (reportBusy.value) return;
+  reportBusy.value = true;
+  try {
+    const path = await invoke<string>("bugreport");
+    toasts.push(settings.t("doctor.bugreportSaved", { path }));
+  } catch (reason) {
+    toasts.push(errorText(reason));
+  } finally {
+    reportBusy.value = false;
+  }
+}
 
 const failed = computed(() => host.issues.length);
 
@@ -76,6 +92,11 @@ onMounted(() => {
         <Button variant="outline" size="sm" @click="copy">
           <Copy />
           {{ copied ? settings.t("common.copied") : settings.t("doctor.copyReport") }}
+        </Button>
+        <Button v-if="isTauri()" variant="outline" size="sm" :disabled="reportBusy" @click="void buildBugreport()">
+          <Loader2 v-if="reportBusy" class="animate-spin" />
+          <FileArchive v-else />
+          {{ settings.t("doctor.bugreport") }}
         </Button>
       </div>
     </header>

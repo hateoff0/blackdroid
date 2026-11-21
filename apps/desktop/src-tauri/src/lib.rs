@@ -17,6 +17,28 @@ fn rpc(method: String, params: Option<Value>) -> Result<Value, String> {
         .map_err(|error| error.to_string())
 }
 
+/// Collects a bug report bundle with the CLI straight into Downloads; the stamp keeps the
+/// directory unique, which is what the CLI's no-clobber guard needs.
+#[tauri::command(async)]
+fn bugreport(app: tauri::AppHandle) -> Result<String, String> {
+    use tauri::Manager;
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    let dir = app.path().download_dir().map_err(|error| error.to_string())?;
+    std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+    let out = dir.join(format!("bdroid-bugreport-{stamp}"));
+    let output = std::process::Command::new("bdroid")
+        .args(["bugreport", "--out", &out.display().to_string()])
+        .output()
+        .map_err(|error| format!("cannot run bdroid bugreport: {error}"))?;
+    if !output.status.success() {
+        return Err(String::from_utf8_lossy(&output.stderr).trim().to_owned());
+    }
+    Ok(out.display().to_string())
+}
+
 /// Temporary doctor bridge: the daemon has no doctor RPC yet, so the launcher runs
 /// the CLI and reads its JSON. Remove when `doctor` becomes a daemon method.
 #[tauri::command(async)]
@@ -218,7 +240,8 @@ pub fn run() -> tauri::Result<()> {
             window_state_save,
             window_state_reset,
             save_upload_b64,
-            save_pulled
+            save_pulled,
+            bugreport
         ])
         .setup(|app| {
             // The main window has `"create": false`: geometry from the previous
