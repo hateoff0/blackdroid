@@ -50,9 +50,9 @@ const knownIds = computed(() => new Set(host.runtimes.map((runtime) => runtime.i
 const downloadable = computed(() => (catalog.value ?? []).filter((entry) => !knownIds.value.has(entry.id)));
 
 watch(
-  () => daemon.ops[downloadOp.value ?? ""],
-  (op) => {
-    if (downloadOp.value && op === undefined) {
+  () => daemon.opsDone,
+  () => {
+    if (downloadOp.value && !(downloadOp.value in daemon.ops)) {
       downloadOp.value = null;
       void host.load(true);
     }

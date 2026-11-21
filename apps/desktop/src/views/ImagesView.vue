@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted } from "vue";
-import { AlertTriangle, RefreshCw } from "@lucide/vue";
+import { computed, onMounted, ref, watch } from "vue";
+import { invoke } from "@tauri-apps/api/core";
+import { AlertTriangle, Download, Loader2, RefreshCw } from "@lucide/vue";
 import ErrorBanner from "@/components/ErrorBanner.vue";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -8,11 +9,48 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatBytes } from "@/lib/format";
+import { useDaemonStore } from "@/stores/daemon";
 import { useHostStore } from "@/stores/host";
 import { useSettingsStore } from "@/stores/settings";
 
 const host = useHostStore();
+const daemon = useDaemonStore();
 const settings = useSettingsStore();
+
+const downloadOp = ref<string | null>(null);
+const downloadId = ref<string | null>(null);
+
+watch(
+  () => daemon.opsDone,
+  () => {
+    if (downloadOp.value && !(downloadOp.value in daemon.ops)) {
+      downloadOp.value = null;
+      downloadId.value = null;
+      void host.load(true);
+    }
+  },
+);
+
+async function download(id: string): Promise<void> {
+  if (downloadOp.value) return;
+  try {
+    const started = await invoke<{ op_id: string }>("rpc", {
+      method: "image.download_official",
+      params: { id },
+    });
+    downloadOp.value = started.op_id;
+    downloadId.value = id;
+  } catch {
+    // The toast store already surfaces the daemon error.
+  }
+}
+
+function opLabel(): string {
+  const op = daemon.ops[downloadOp.value ?? ""];
+  if (!op) return settings.t("images.download");
+  if (op.total) return `${Math.round((op.done / op.total) * 100)}%`;
+  return op.phase;
+}
 
 const images = computed(() => host.images?.images ?? []);
 const channels = computed(() => {
@@ -94,6 +132,18 @@ onMounted(() => host.load());
               <AlertTriangle class="mt-0.5 size-3 shrink-0" />
               {{ image.broken }}
             </p>
+            <Button
+              v-if="image.available && !image.cached && !image.installed && !image.broken"
+              size="sm"
+              variant="outline"
+              class="w-full"
+              :disabled="downloadOp !== null"
+              @click="void download(image.id)"
+            >
+              <Loader2 v-if="downloadId === image.id" class="animate-spin" />
+              <Download v-else />
+              {{ downloadId === image.id ? opLabel() : settings.t("images.download") }}
+            </Button>
           </CardContent>
         </Card>
       </div>

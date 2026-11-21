@@ -25,6 +25,7 @@ export const useDaemonStore = defineStore("daemon", () => {
   const error = ref<string | null>(null);
   const busy = ref<Partial<Record<string, InstanceAction>>>({});
   const ops = ref<Record<string, { phase: string; done: number; total: number }>>({});
+  const opsDone = ref(0);
   const live = ref(false);
   const toasts = useToastStore();
   let connecting = false;
@@ -80,6 +81,7 @@ export const useDaemonStore = defineStore("daemon", () => {
         ops.value[event.op_id] = { phase: event.phase, done: event.done, total: event.total };
       } else if (event.kind === "op.done") {
         delete ops.value[event.op_id];
+        opsDone.value += 1;
         if (event.error) toasts.push(event.error.message);
       } else {
         apply(event);
@@ -150,6 +152,7 @@ export const useDaemonStore = defineStore("daemon", () => {
     error,
     busy,
     ops,
+    opsDone,
     live,
     refresh,
     connectEvents,
