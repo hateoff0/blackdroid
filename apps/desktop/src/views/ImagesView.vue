@@ -1,12 +1,21 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
-import { AlertTriangle, Download, Loader2, PackagePlus, RefreshCw, X } from "@lucide/vue";
+import { AlertTriangle, Download, Globe, Loader2, PackagePlus, RefreshCw, X } from "@lucide/vue";
 import ErrorBanner from "@/components/ErrorBanner.vue";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { errorText } from "@/api/daemon";
 import { formatBytes } from "@/lib/format";
@@ -22,6 +31,28 @@ const toasts = useToastStore();
 
 const downloadOp = ref<string | null>(null);
 const downloadId = ref<string | null>(null);
+
+const urlOpen = ref(false);
+const urlValue = ref("");
+const urlBusy = ref(false);
+
+async function downloadFromUrl(): Promise<void> {
+  if (!urlValue.value.trim() || urlBusy.value) return;
+  urlBusy.value = true;
+  try {
+    const started = await invoke<{ op_id: string }>("rpc", {
+      method: "image.download",
+      params: { url: urlValue.value.trim() },
+    });
+    downloadOp.value = started.op_id;
+    urlOpen.value = false;
+    urlValue.value = "";
+  } catch {
+    // The toast store already surfaces the daemon error.
+  } finally {
+    urlBusy.value = false;
+  }
+}
 
 watch(
   () => daemon.opsDone,
@@ -92,10 +123,22 @@ onMounted(() => host.load());
         <h1 class="text-2xl font-semibold tracking-tight">{{ settings.t("images.title") }}</h1>
         <p class="mt-1 text-sm text-muted-foreground">{{ settings.t("images.subtitle") }}</p>
       </div>
-      <Button variant="outline" size="sm" :disabled="host.loading" @click="host.load(true)">
-        <RefreshCw :class="{ 'animate-spin': host.loading }" />
-        {{ settings.t("common.refresh") }}
-      </Button>
+      <div class="flex gap-2">
+        <Button
+          variant="outline"
+          size="sm"
+          :disabled="downloadOp !== null && downloadId !== null"
+          @click="downloadOp && !downloadId ? daemon.cancelOp(downloadOp) : (urlOpen = true)"
+        >
+          <X v-if="downloadOp && !downloadId" />
+          <Globe v-else class="size-4" />
+          {{ downloadOp && !downloadId ? settings.t("common.cancel") : settings.t("images.downloadUrl") }}
+        </Button>
+        <Button variant="outline" size="sm" :disabled="host.loading" @click="host.load(true)">
+          <RefreshCw :class="{ 'animate-spin': host.loading }" />
+          {{ settings.t("common.refresh") }}
+        </Button>
+      </div>
     </header>
 
     <ErrorBanner v-if="host.error" :message="host.error" />
@@ -180,5 +223,32 @@ onMounted(() => host.load());
         </Card>
       </div>
     </section>
+
+    <Dialog :open="urlOpen" @update:open="urlOpen = $event">
+      <DialogContent class="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>{{ settings.t("images.downloadUrl") }}</DialogTitle>
+          <DialogDescription>{{ settings.t("images.url.hint") }}</DialogDescription>
+        </DialogHeader>
+        <div class="space-y-4">
+                    <Input
+            v-model="urlValue"
+            type="url"
+            :placeholder="settings.t('images.url.placeholder')"
+            autofocus
+            @keydown.enter="void downloadFromUrl()"
+          />
+          <DialogFooter>
+            <Button type="button" variant="ghost" @click="urlOpen = false">
+              {{ settings.t("common.cancel") }}
+            </Button>
+            <Button :disabled="!urlValue.trim() || urlBusy" @click="void downloadFromUrl()">
+              <Loader2 v-if="urlBusy" class="animate-spin" />
+              {{ settings.t("images.download") }}
+            </Button>
+          </DialogFooter>
+        </div>
+      </DialogContent>
+    </Dialog>
   </section>
 </template>
