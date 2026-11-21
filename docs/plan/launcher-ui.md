@@ -209,4 +209,5 @@ them. This also makes direct mode honest instead of leaving a half-dead instance
 | `doctor` | Doctor page | host bridge until a daemon RPC lands |
 | `adb screenshot` | detail Screen card | 30 s live preview via the host temp file bridge |
 | `create --dry-run`, `plan` | detail Preview card | read-only what-if view |
-| `session`, `image install`, `adb shell`, `wait`, `setup`, `uninstall` | stay in CLI | privileged install bridge or host-level scope |
+| `session`, `image install`, `wait`, `setup`, `uninstall` | stay in CLI | privileged install bridge or host-level scope |
+| `adb shell` | detail Controls console | history with arrows, 15 s timeout marker, last 50 entries |

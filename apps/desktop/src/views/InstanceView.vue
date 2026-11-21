@@ -23,6 +23,7 @@ import {
   Search,
   ShieldCheck,
   Square,
+  Terminal,
   Trash2,
   Undo2,
   Upload,
@@ -422,6 +423,48 @@ async function saveTree(): Promise<void> {
 function onTreeOpen(open: boolean): void {
   treeOpen.value = open;
   if (open && !treeNodes.value.length) void loadTree();
+}
+
+type ShellEntry = { cmd: string; out: string; timeout: boolean };
+
+const shellCmd = ref("");
+const shellBusy = ref(false);
+const shellLog = ref<ShellEntry[]>([]);
+const shellHistory: string[] = [];
+let shellHistoryAt = -1;
+
+async function runShell(): Promise<void> {
+  const cmd = shellCmd.value.trim();
+  if (!cmd || shellBusy.value) return;
+  shellBusy.value = true;
+  shellHistory.push(cmd);
+  shellHistoryAt = shellHistory.length;
+  shellCmd.value = "";
+  try {
+    const args = cmd.match(/(?:"[^"]*"|\S+)/g)!.map((word) => word.replace(/^"|"$/g, ""));
+    const result = await rpc<AdbOutput>("adb.shell", { name: id.value, args, timeout_secs: 15 });
+    shellLog.value = [...shellLog.value, { cmd, out: result.output.trim(), timeout: result.timed_out }].slice(-50);
+  } catch (reason) {
+    shellLog.value = [...shellLog.value, { cmd, out: errorText(reason), timeout: false }].slice(-50);
+  } finally {
+    shellBusy.value = false;
+    await nextTick();
+    document.getElementById("bdroid-shell-log")?.scrollTo({ top: 1e9 });
+  }
+}
+
+function shellHistoryNav(event: KeyboardEvent): void {
+  if (!shellHistory.length) return;
+  if (event.key === "ArrowUp") {
+    event.preventDefault();
+    if (shellHistoryAt > 0) shellHistoryAt -= 1;
+    shellCmd.value = shellHistory[shellHistoryAt] ?? "";
+  } else if (event.key === "ArrowDown") {
+    event.preventDefault();
+    if (shellHistoryAt < shellHistory.length - 1) shellHistoryAt += 1;
+    else shellHistoryAt = shellHistory.length;
+    shellCmd.value = shellHistory[shellHistoryAt] ?? "";
+  }
 }
 
 const apps = ref<string[] | null>(null);
@@ -919,6 +962,33 @@ onMounted(() => {
               {{ settings.t("instance.controls.push") }}
             </Button>
             <input ref="pushInput" type="file" class="hidden" @change="onPushPicked" />
+          </div>
+          <div class="mt-3 space-y-1.5">
+            <div class="flex gap-2">
+              <Terminal class="mt-1.5 size-4 shrink-0 text-muted-foreground" />
+              <Input
+                v-model="shellCmd"
+                :placeholder="settings.t('instance.controls.shellPlaceholder')"
+                class="h-8 flex-1 font-mono text-xs"
+                @keydown.enter="void runShell()"
+                @keydown.arrow-up="shellHistoryNav"
+                @keydown.arrow-down="shellHistoryNav"
+              />
+              <Button size="sm" variant="outline" :disabled="shellBusy || !shellCmd.trim()" @click="void runShell()">
+                <Loader2 v-if="shellBusy" class="animate-spin" />
+                {{ settings.t("instance.controls.shellRun") }}
+              </Button>
+              <Button v-if="shellLog.length" size="icon-sm" variant="ghost" class="shrink-0 text-muted-foreground hover:text-foreground" :title="settings.t('instance.controls.shellClear')" @click="shellLog = []">
+                <Eraser />
+              </Button>
+            </div>
+            <div v-if="shellLog.length" id="bdroid-shell-log" class="max-h-48 space-y-2 overflow-y-auto rounded-md border bg-muted/40 p-2.5 font-mono text-xs">
+              <div v-for="(entry, index) in shellLog" :key="index" class="whitespace-pre-wrap break-all">
+                <span class="text-muted-foreground">$ </span>{{ entry.cmd }}
+                <span v-if="entry.out" class="block">{{ entry.out }}</span>
+                <span v-if="entry.timeout" class="block text-destructive">⏱ timeout</span>
+              </div>
+            </div>
           </div>
         </CardContent>
       </Card>
