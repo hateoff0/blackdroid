@@ -193,6 +193,7 @@ them. This also makes direct mode honest instead of leaving a half-dead instance
 | `image download --official` | Images page Download button | official catalog entries only; op progress in the button, cancel via CLI `op cancel` |
 | `bugreport` | Doctor page Bug report button | CLI bridge writes the bundle into ~/Downloads |
 | `adb ui_dump` | detail Controls "UI tree" dialog | filter, click copies tap coordinates, Save XML to Downloads |
+| `translator list`, `translator download` | Runtime page ARM translators card | auto resolution in the header, cached badge, Download runs the op |
 | `cache list/clean` | Settings Download cache | purge is destructive-confirm |
 | `input key` | detail Controls card | Back/Home/Recents, running only |
 | `adb uninstall`, packages list | detail Apps card | third-party packages, running only |

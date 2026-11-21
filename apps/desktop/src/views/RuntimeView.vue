@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import type { RuntimeCatalogEntry, RuntimeInfo } from "@/api/generated";
+import type { RuntimeCatalogEntry, RuntimeInfo, TranslatorInfo, TranslatorList } from "@/api/generated";
 import { formatBytes } from "@/lib/format";
 import type { MessageKey } from "@/lib/i18n";
 import { useDaemonStore } from "@/stores/daemon";
@@ -56,6 +56,10 @@ watch(
       downloadOp.value = null;
       void host.load(true);
     }
+    if (translatorOp.value && !(translatorOp.value in daemon.ops)) {
+      translatorOp.value = null;
+      void loadTranslators();
+    }
   },
 );
 
@@ -67,6 +71,30 @@ async function download(id: string): Promise<void> {
       params: { id },
     });
     downloadOp.value = started.op_id;
+  } catch {
+    // The toast store already surfaces the daemon error.
+  }
+}
+
+const translators = ref<TranslatorList | null>(null);
+const translatorOp = ref<string | null>(null);
+
+async function loadTranslators(): Promise<void> {
+  try {
+    translators.value = await invoke<TranslatorList>("rpc", { method: "translator.list", params: {} });
+  } catch {
+    translators.value = null;
+  }
+}
+
+async function downloadTranslator(name: string): Promise<void> {
+  if (translatorOp.value) return;
+  try {
+    const started = await invoke<{ op_id: string }>("rpc", {
+      method: "translator.download",
+      params: { translator: name },
+    });
+    translatorOp.value = started.op_id;
   } catch {
     // The toast store already surfaces the daemon error.
   }
@@ -102,6 +130,7 @@ function familyLabel(family: string): string {
 onMounted(() => {
   void host.load();
   void loadCatalog();
+  void loadTranslators();
 });
 </script>
 
@@ -210,6 +239,39 @@ onMounted(() => {
             <Loader2 v-if="downloadOp" class="animate-spin" />
             <Download v-else />
             {{ percent(entry.id) ?? settings.t("runtime.catalog.download") }}
+          </Button>
+        </div>
+      </div>
+    </section>
+    <section v-if="translators" class="space-y-3">
+      <h2 class="text-sm font-medium text-muted-foreground">
+        {{ settings.t("runtime.translators.title") }}
+        <span class="font-normal">· {{ settings.t("runtime.translators.autoLabel") }}: {{ translators.auto }} — {{ translators.auto_reason }}</span>
+      </h2>
+      <div class="space-y-1.5">
+        <div
+          v-for="translator in translators.translators"
+          :key="translator.name"
+          class="flex items-center gap-3 rounded-xl border bg-card px-4 py-2.5"
+        >
+          <div class="min-w-0 flex-1">
+            <p class="truncate font-mono text-sm">{{ translator.name }}</p>
+            <p class="truncate text-xs text-muted-foreground">
+              {{ translator.pin }} · {{ formatBytes(translator.cached ? translator.cached_bytes : translator.bytes) }}
+              <span v-if="translator.instances.length"> · {{ settings.t("runtime.translators.usedBy", { names: translator.instances.join(", ") }) }}</span>
+            </p>
+          </div>
+          <Badge v-if="translator.cached" variant="secondary">{{ settings.t("runtime.translators.cached") }}</Badge>
+          <Button
+            v-else
+            size="sm"
+            variant="outline"
+            :disabled="translatorOp !== null || downloadOp !== null"
+            @click="void downloadTranslator(translator.translator)"
+          >
+            <Loader2 v-if="translatorOp" class="animate-spin" />
+            <Download v-else />
+            {{ settings.t("runtime.catalog.download") }}
           </Button>
         </div>
       </div>
