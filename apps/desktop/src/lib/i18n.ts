@@ -238,6 +238,10 @@ const en = {
   "runtime.instances.other": "{n} instances",
   "runtime.modes": "Modes",
   "runtime.makeDefault": "Make default",
+  "runtime.install": "Install",
+  "runtime.installed": "{id} installed.",
+  "images.install": "Install",
+  "images.installed": "{id} installed.",
 
   "images.title": "Images",
   "images.subtitle": "Installed, cached and catalog system/vendor pairs. Read-only for now.",
@@ -561,6 +565,10 @@ const ru: Record<MessageKey, string> = {
   "runtime.instances.other": "Инстансов: {n}",
   "runtime.modes": "Режимы",
   "runtime.makeDefault": "Сделать по умолчанию",
+  "runtime.install": "Установить",
+  "runtime.installed": "{id} установлен.",
+  "images.install": "Установить",
+  "images.installed": "{id} установлен.",
 
   "images.title": "Образы",
   "images.subtitle": "Установленные, кэшированные и каталожные пары system/vendor. Пока только чтение.",

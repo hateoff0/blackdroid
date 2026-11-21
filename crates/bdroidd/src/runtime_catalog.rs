@@ -51,7 +51,7 @@ struct CatalogIndex {
     runtimes: Vec<RuntimeCatalogEntry>,
 }
 
-fn valid_id(id: &str) -> bool {
+pub(crate) fn valid_id(id: &str) -> bool {
     !id.is_empty()
         && id != "."
         && id != ".."

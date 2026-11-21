@@ -1,21 +1,24 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
-import { AlertTriangle, Download, Loader2, RefreshCw, X } from "@lucide/vue";
+import { AlertTriangle, Download, Loader2, PackagePlus, RefreshCw, X } from "@lucide/vue";
 import ErrorBanner from "@/components/ErrorBanner.vue";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { errorText } from "@/api/daemon";
 import { formatBytes } from "@/lib/format";
 import { useDaemonStore } from "@/stores/daemon";
 import { useHostStore } from "@/stores/host";
 import { useSettingsStore } from "@/stores/settings";
+import { useToastStore } from "@/stores/toasts";
 
 const host = useHostStore();
 const daemon = useDaemonStore();
 const settings = useSettingsStore();
+const toasts = useToastStore();
 
 const downloadOp = ref<string | null>(null);
 const downloadId = ref<string | null>(null);
@@ -50,6 +53,22 @@ function opLabel(): string {
   if (!op) return settings.t("images.download");
   if (op.total) return `${Math.round((op.done / op.total) * 100)}%`;
   return op.phase;
+}
+
+const installBusy = ref<string | null>(null);
+
+async function install(id: string): Promise<void> {
+  if (installBusy.value) return;
+  installBusy.value = id;
+  try {
+    await invoke("rpc", { method: "image.install", params: { id } });
+    toasts.push(settings.t("images.installed", { id }));
+    await host.load(true);
+  } catch (reason) {
+    toasts.push(errorText(reason));
+  } finally {
+    installBusy.value = null;
+  }
 }
 
 const images = computed(() => host.images?.images ?? []);
@@ -132,6 +151,18 @@ onMounted(() => host.load());
               <AlertTriangle class="mt-0.5 size-3 shrink-0" />
               {{ image.broken }}
             </p>
+            <Button
+              v-if="image.cached && !image.installed && !image.broken"
+              size="sm"
+              variant="outline"
+              class="w-full"
+              :disabled="installBusy !== null"
+              @click="void install(image.id)"
+            >
+              <Loader2 v-if="installBusy === image.id" class="animate-spin" />
+              <PackagePlus v-else />
+              {{ settings.t("images.install") }}
+            </Button>
             <Button
               v-if="image.available && !image.cached && !image.installed && !image.broken"
               size="sm"

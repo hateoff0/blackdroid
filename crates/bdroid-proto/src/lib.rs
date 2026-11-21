@@ -792,6 +792,31 @@ pub struct RuntimeUseParams {
     pub runtime_id: String,
 }
 
+/// Promote a cached runtime or image bundle to the system-wide installed set.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct ArtifactInstallParams {
+    pub id: String,
+}
+
+/// Resolved at the daemon: the id alone identifies the bundle inside its cache.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct ArtifactInstallPathParams {
+    pub path: String,
+}
+
+/// The daemon answers with the id it received and the cache path it installed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct ArtifactInstallResult {
+    pub id: String,
+    pub path: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct RuntimeRollbackParams {
@@ -1444,6 +1469,9 @@ mod tests {
         RuntimeSection,
         AdbSection,
         RuntimeUseParams,
+        ArtifactInstallParams,
+        ArtifactInstallPathParams,
+        ArtifactInstallResult,
         RuntimeRollbackParams,
         RuntimeDefaultParams,
         RuntimeDefaultResult,

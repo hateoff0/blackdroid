@@ -5,14 +5,14 @@ use bdroid_core::InstanceName;
 use bdroid_core::ensure_private_dir;
 use bdroid_proto::{
     AdbInstallParams, AdbOpParams, AdbPackageParams, AdbPullParams, AdbPushParams,
-    AdbScreenshotParams, AdbShellParams, AdbUiDumpParams, CacheCleanParams, DaemonStatus,
-    ErrorKind, Event, HelloParams, HelloResult, ImageDownloadOfficialParams, ImageDownloadParams,
-    ImageUseParams, ImageViewParams, InstanceOpParams, InstancePlanParams, InstanceState,
-    JSONRPC_VERSION, LogTailParams, LogTailResult, MAX_MESSAGE_BYTES, OpCancelParams,
-    OpCancelResult, OpStarted, PROTOCOL_VERSION, PrepareInstanceParams, Request, Response,
-    RpcError, RuntimeCatalogParams, RuntimeDefaultParams, RuntimeDownloadParams,
-    RuntimeRollbackParams, RuntimeUseParams, TranslatorDownloadParams, TranslatorInstallParams,
-    TranslatorRemoveParams,
+    AdbScreenshotParams, AdbShellParams, AdbUiDumpParams, ArtifactInstallParams,
+    ArtifactInstallResult, CacheCleanParams, DaemonStatus, ErrorKind, Event, HelloParams,
+    HelloResult, ImageDownloadOfficialParams, ImageDownloadParams, ImageUseParams, ImageViewParams,
+    InstanceOpParams, InstancePlanParams, InstanceState, JSONRPC_VERSION, LogTailParams,
+    LogTailResult, MAX_MESSAGE_BYTES, OpCancelParams, OpCancelResult, OpStarted, PROTOCOL_VERSION,
+    PrepareInstanceParams, Request, Response, RpcError, RuntimeCatalogParams, RuntimeDefaultParams,
+    RuntimeDownloadParams, RuntimeRollbackParams, RuntimeUseParams, TranslatorDownloadParams,
+    TranslatorInstallParams, TranslatorRemoveParams,
 };
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -340,6 +340,55 @@ impl Server {
                     crate::ops::value(result)
                 });
                 ok(id, OpStarted { op_id })
+            }
+            "runtime.install" | "image.install" => {
+                let params: ArtifactInstallParams = match request.params() {
+                    Ok(params) => params,
+                    Err(e) => return Response::error(id, e),
+                };
+                if !crate::runtime_catalog::valid_id(&params.id) {
+                    return Response::error(
+                        id,
+                        RpcError::new(ErrorKind::InvalidParams, "invalid artifact id"),
+                    );
+                }
+                let image = request.method == "image.install";
+                let cache = if image {
+                    bdroid_core::image_cache_dir(&self.home)
+                } else {
+                    bdroid_core::runtime_cache_dir(&self.home)
+                };
+                let path = cache.join(&params.id);
+                if !path.is_dir() {
+                    return Response::error(
+                        id,
+                        RpcError::new(
+                            ErrorKind::NotFound,
+                            format!("{} is not in the download cache", params.id),
+                        )
+                        .with_hint("download it first"),
+                    );
+                }
+                let path_text = path.display().to_string();
+                let install = match self.rootd() {
+                    Ok(mut client) => (if image {
+                        client.image_install(&path_text)
+                    } else {
+                        client.runtime_install(&path_text)
+                    })
+                    .map_err(|e| RpcError::new(ErrorKind::Precondition, e.to_string())),
+                    Err(e) => Err(e),
+                };
+                match install {
+                    Ok(()) => ok(
+                        id,
+                        ArtifactInstallResult {
+                            id: params.id,
+                            path: path_text,
+                        },
+                    ),
+                    Err(e) => Response::error(id, e),
+                }
             }
             "runtime.default.set" => {
                 let params: RuntimeDefaultParams = match request.params() {
@@ -762,6 +811,24 @@ mod tests {
         assert_eq!(result.protocol, PROTOCOL_VERSION);
         assert!(result.features.contains(&"instance.list".to_owned()));
         assert!(result.features.contains(&"instance.status".to_owned()));
+    }
+
+    /// The launcher's Install button sends an id; the daemon resolves it to its own
+    /// download cache, so an id that was never downloaded must not reach rootd.
+    #[test]
+    fn install_requires_a_cached_bundle() {
+        let (server, _dir) = server();
+        let mut seen = false;
+        hello(&server, &mut seen);
+        let response = server.handle(
+            &Request::new(
+                2,
+                "image.install",
+                Some(serde_json::json!({ "id": "missing" })),
+            ),
+            &mut seen,
+        );
+        assert_eq!(response.error.unwrap().data.kind, ErrorKind::NotFound);
     }
 
     #[test]

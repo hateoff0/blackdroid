@@ -1,22 +1,25 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
-import { AlertTriangle, Download, Loader2, RefreshCw, X } from "@lucide/vue";
+import { AlertTriangle, Download, Loader2, PackagePlus, RefreshCw, X } from "@lucide/vue";
 import ErrorBanner from "@/components/ErrorBanner.vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { RuntimeCatalogEntry, RuntimeInfo, TranslatorInfo, TranslatorList } from "@/api/generated";
+import { errorText } from "@/api/daemon";
 import { formatBytes } from "@/lib/format";
 import type { MessageKey } from "@/lib/i18n";
 import { useDaemonStore } from "@/stores/daemon";
 import { useHostStore } from "@/stores/host";
 import { useSettingsStore } from "@/stores/settings";
+import { useToastStore } from "@/stores/toasts";
 
 const host = useHostStore();
 const daemon = useDaemonStore();
 const settings = useSettingsStore();
+const toasts = useToastStore();
 const busyRuntime = ref<string | null>(null);
 
 async function makeDefault(runtimeId: string): Promise<void> {
@@ -103,6 +106,22 @@ async function downloadTranslator(name: string): Promise<void> {
     translatorName.value = name;
   } catch {
     // The toast store already surfaces the daemon error.
+  }
+}
+
+const installBusy = ref<string | null>(null);
+
+async function install(kind: string, id: string): Promise<void> {
+  if (installBusy.value) return;
+  installBusy.value = id;
+  try {
+    await invoke("rpc", { method: kind, params: { id } });
+    toasts.push(settings.t("runtime.installed", { id }));
+    await host.load(true);
+  } catch (reason) {
+    toasts.push(errorText(reason));
+  } finally {
+    installBusy.value = null;
   }
 }
 
@@ -196,6 +215,18 @@ onMounted(() => {
               <AlertTriangle class="mt-0.5 size-3 shrink-0" />
               {{ runtime.broken }}
             </p>
+            <Button
+              v-if="runtime.cached && !runtime.installed"
+              size="sm"
+              variant="outline"
+              class="w-full"
+              :disabled="installBusy !== null"
+              @click="void install('runtime.install', runtime.id)"
+            >
+              <Loader2 v-if="installBusy === runtime.id" class="animate-spin" />
+              <PackagePlus v-else />
+              {{ settings.t("runtime.install") }}
+            </Button>
             <Button
               v-if="runtime.installed && !runtime.default"
               size="sm"

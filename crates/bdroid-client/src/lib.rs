@@ -23,13 +23,13 @@ use serde::de::DeserializeOwned;
 use bdroid_proto::{
     AdbInstallParams, AdbOpParams, AdbOutput, AdbPackageParams, AdbPullParams, AdbPullResult,
     AdbPushParams, AdbPushResult, AdbResult, AdbScreenshotParams, AdbScreenshotResult,
-    AdbShellParams, AdbUiDumpParams, AdbUiDumpResult, ArmTranslator, CacheCleanParams,
-    CacheCleanResult, CacheList, DaemonStatus, EnsureResult, ErrorKind, Event, GpuReport,
-    HelloParams, HelloResult, ImageBindingResult, ImageDownloadOfficialParams, ImageDownloadParams,
-    ImageDownloadResult, ImageUseParams, ImageView, ImageViewParams, InstanceList,
-    InstanceLiveStatus, InstanceNetwork, InstanceOpParams, InstanceOpResult, InstancePlan,
-    InstancePlanParams, InstanceResetResult, InstanceStatus, LogTailParams, LogTailResult,
-    MAX_MESSAGE_BYTES, OpCancelParams, OpCancelResult, OpStarted, PROTOCOL_VERSION,
+    AdbShellParams, AdbUiDumpParams, AdbUiDumpResult, ArmTranslator, ArtifactInstallPathParams,
+    CacheCleanParams, CacheCleanResult, CacheList, DaemonStatus, EnsureResult, ErrorKind, Event,
+    GpuReport, HelloParams, HelloResult, ImageBindingResult, ImageDownloadOfficialParams,
+    ImageDownloadParams, ImageDownloadResult, ImageUseParams, ImageView, ImageViewParams,
+    InstanceList, InstanceLiveStatus, InstanceNetwork, InstanceOpParams, InstanceOpResult,
+    InstancePlan, InstancePlanParams, InstanceResetResult, InstanceStatus, LogTailParams,
+    LogTailResult, MAX_MESSAGE_BYTES, OpCancelParams, OpCancelResult, OpStarted, PROTOCOL_VERSION,
     PrepareInstanceParams, PrepareInstanceResult, Request, Response, RpcError,
     RuntimeBindingResult, RuntimeCatalog, RuntimeCatalogParams, RuntimeDefaultParams,
     RuntimeDefaultResult, RuntimeDownloadParams, RuntimeDownloadResult, RuntimeList,
@@ -586,6 +586,24 @@ impl Client {
         };
         let value = serde_json::to_value(params).map_err(ClientError::Json)?;
         let response = self.call("op.cancel", Some(value))?;
+        response.into_result().map_err(ClientError::Rpc)
+    }
+
+    pub fn runtime_install(&mut self, path: &str) -> Result<(), ClientError> {
+        let params = ArtifactInstallPathParams {
+            path: path.to_owned(),
+        };
+        let value = serde_json::to_value(params).map_err(ClientError::Json)?;
+        let response = self.call("runtime.install", Some(value))?;
+        response.into_result().map_err(ClientError::Rpc)
+    }
+
+    pub fn image_install(&mut self, path: &str) -> Result<(), ClientError> {
+        let params = ArtifactInstallPathParams {
+            path: path.to_owned(),
+        };
+        let value = serde_json::to_value(params).map_err(ClientError::Json)?;
+        let response = self.call("image.install", Some(value))?;
         response.into_result().map_err(ClientError::Rpc)
     }
 

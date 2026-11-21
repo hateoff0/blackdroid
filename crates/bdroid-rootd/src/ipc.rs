@@ -3,10 +3,10 @@
 
 use bdroid_core::list_instances;
 use bdroid_proto::{
-    DaemonStatus, ErrorKind, HelloParams, HelloResult, ImageUseParams, InstanceDeleteParams,
-    InstanceList, InstanceOpParams, InstanceResetParams, JSONRPC_VERSION, MAX_MESSAGE_BYTES,
-    PROTOCOL_VERSION, PrepareInstanceParams, Request, Response, RpcError, RuntimeRollbackParams,
-    RuntimeUseParams, TranslatorInstallParams, TranslatorRemoveParams,
+    ArtifactInstallPathParams, DaemonStatus, ErrorKind, HelloParams, HelloResult, ImageUseParams,
+    InstanceDeleteParams, InstanceList, InstanceOpParams, InstanceResetParams, JSONRPC_VERSION,
+    MAX_MESSAGE_BYTES, PROTOCOL_VERSION, PrepareInstanceParams, Request, Response, RpcError,
+    RuntimeRollbackParams, RuntimeUseParams, TranslatorInstallParams, TranslatorRemoveParams,
 };
 use nix::sys::socket::{getsockopt, sockopt::PeerCredentials};
 use std::fs;
@@ -23,12 +23,14 @@ pub const FEATURES: &[&str] = &[
     "container.status",
     "container.stop",
     "daemon.status",
+    "image.install",
     "image.use",
     "instance.delete",
     "instance.list",
     "instance.network",
     "instance.prepare",
     "instance.reset",
+    "runtime.install",
     "runtime.rollback",
     "runtime.use",
     "translator.apply",
@@ -296,6 +298,24 @@ impl RootdServer {
                     }
                 }
             }
+            "runtime.install" | "image.install" => {
+                let params: ArtifactInstallPathParams = match request.params() {
+                    Ok(params) => params,
+                    Err(e) => return Response::error(id, e),
+                };
+                let bundle = std::path::Path::new(&params.path);
+                let installed = if request.method.as_str() == "image.install" {
+                    crate::install::install_image(bundle, &self.images_dir)
+                } else {
+                    crate::install::install_runtime(bundle, &self.runtimes_dir)
+                };
+                match installed {
+                    Ok(()) => ok(id, serde_json::Value::Null),
+                    Err(e) => {
+                        Response::error(id, RpcError::new(ErrorKind::Precondition, e.to_string()))
+                    }
+                }
+            }
             "container.status" => {
                 let params: InstanceOpParams = match request.params() {
                     Ok(params) => params,
@@ -398,5 +418,32 @@ mod tests {
         let (server, _dir) = server();
         let response = server.handle(&Request::new(1, "instance.list", None), 1001, &mut false);
         assert_eq!(response.error.unwrap().data.kind, ErrorKind::AuthDenied);
+    }
+
+    /// The launcher's Install button reaches rootd through this dispatch; the daemon
+    /// has already resolved the cache id into a bundle path.
+    #[test]
+    fn runtime_install_over_the_socket_lands_the_bundle() {
+        let (mut server, dir) = server();
+        server.runtimes_dir = dir.path().join("runtimes");
+        let bundle = write_bundle(dir.path(), "test-runtime", false);
+        let mut seen = false;
+        hello(&server, &mut seen);
+        let response = server.handle(
+            &Request::new(
+                2,
+                "runtime.install",
+                Some(serde_json::json!({ "path": bundle.display().to_string() })),
+            ),
+            1000,
+            &mut seen,
+        );
+        assert!(response.error.is_none(), "{:?}", response.error);
+        assert!(
+            server
+                .runtimes_dir
+                .join("test-runtime/waydroid/waydroid.py")
+                .is_file()
+        );
     }
 }
