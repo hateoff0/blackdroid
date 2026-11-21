@@ -189,8 +189,8 @@ them. This also makes direct mode honest instead of leaving a half-dead instance
 | `logs` | detail Logs card, Doctor Daemon log | session/shell/rootd tails |
 | `image use` | detail Bindings picker | stopped only, confirm dialog |
 | `runtime default` | Runtime page Make default | |
-| `runtime catalog`, `runtime download` | Runtime page catalog section | rows with size/modes; button runs the op, spinner while active, row leaves on success |
-| `image download --official` | Images page Download button | official catalog entries only; op progress in the button, cancel via CLI `op cancel` |
+| `runtime catalog`, `runtime download`, `op cancel` | Runtime page catalog section | rows with size/modes; Download runs the op and turns into Cancel while active, row leaves on success |
+| `image download --official` | Images page Download button | official catalog entries only; op progress in the button, which turns into Cancel while active |
 | `bugreport` | Doctor page Bug report button | CLI bridge writes the bundle into ~/Downloads |
 | `adb ui_dump` | detail Controls "UI tree" dialog | filter, click copies tap coordinates, Save XML to Downloads |
 | `translator list`, `translator download` | Runtime page ARM translators card | auto resolution in the header, cached badge, Download runs the op |

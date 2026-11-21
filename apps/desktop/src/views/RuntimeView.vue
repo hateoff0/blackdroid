@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
-import { AlertTriangle, Download, Loader2, RefreshCw } from "@lucide/vue";
+import { AlertTriangle, Download, Loader2, RefreshCw, X } from "@lucide/vue";
 import ErrorBanner from "@/components/ErrorBanner.vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -29,6 +29,7 @@ const catalog = ref<RuntimeCatalogEntry[] | null>(null);
 const catalogLoading = ref(false);
 const catalogSource = ref("");
 const downloadOp = ref<string | null>(null);
+const downloadId = ref<string | null>(null);
 
 async function loadCatalog(): Promise<void> {
   catalogLoading.value = true;
@@ -54,10 +55,12 @@ watch(
   () => {
     if (downloadOp.value && !(downloadOp.value in daemon.ops)) {
       downloadOp.value = null;
+      downloadId.value = null;
       void host.load(true);
     }
     if (translatorOp.value && !(translatorOp.value in daemon.ops)) {
       translatorOp.value = null;
+      translatorName.value = null;
       void loadTranslators();
     }
   },
@@ -71,6 +74,7 @@ async function download(id: string): Promise<void> {
       params: { id },
     });
     downloadOp.value = started.op_id;
+    downloadId.value = id;
   } catch {
     // The toast store already surfaces the daemon error.
   }
@@ -78,6 +82,7 @@ async function download(id: string): Promise<void> {
 
 const translators = ref<TranslatorList | null>(null);
 const translatorOp = ref<string | null>(null);
+const translatorName = ref<string | null>(null);
 
 async function loadTranslators(): Promise<void> {
   try {
@@ -95,15 +100,10 @@ async function downloadTranslator(name: string): Promise<void> {
       params: { translator: name },
     });
     translatorOp.value = started.op_id;
+    translatorName.value = name;
   } catch {
     // The toast store already surfaces the daemon error.
   }
-}
-
-function percent(id: string): string | null {
-  const op = downloadOp.value === id ? daemon.ops[downloadOp.value ?? ""] : undefined;
-  if (!op || !op.total) return null;
-  return `${Math.round((op.done / op.total) * 100)}%`;
 }
 
 const groups = computed(() => {
@@ -232,13 +232,14 @@ onMounted(() => {
           </div>
           <Button
             size="sm"
-            variant="outline"
-            :disabled="downloadOp !== null"
-            @click="void download(entry.id)"
+            :variant="downloadId === entry.id ? 'secondary' : 'outline'"
+            :disabled="downloadOp !== null && downloadId !== entry.id"
+            @click="downloadId === entry.id && downloadOp ? daemon.cancelOp(downloadOp) : void download(entry.id)"
           >
-            <Loader2 v-if="downloadOp" class="animate-spin" />
+            <X v-if="downloadId === entry.id && downloadOp" />
+            <Loader2 v-else-if="downloadId === entry.id" class="animate-spin" />
             <Download v-else />
-            {{ percent(entry.id) ?? settings.t("runtime.catalog.download") }}
+            {{ downloadId === entry.id && downloadOp ? settings.t("common.cancel") : settings.t("runtime.catalog.download") }}
           </Button>
         </div>
       </div>
@@ -265,13 +266,14 @@ onMounted(() => {
           <Button
             v-else
             size="sm"
-            variant="outline"
-            :disabled="translatorOp !== null || downloadOp !== null"
-            @click="void downloadTranslator(translator.translator)"
+            :variant="translatorName === translator.name ? 'secondary' : 'outline'"
+            :disabled="translatorOp !== null && translatorName !== translator.name"
+            @click="translatorName === translator.name && translatorOp ? daemon.cancelOp(translatorOp) : void downloadTranslator(translator.translator)"
           >
-            <Loader2 v-if="translatorOp" class="animate-spin" />
+            <X v-if="translatorName === translator.name && translatorOp" />
+            <Loader2 v-else-if="translatorName === translator.name" class="animate-spin" />
             <Download v-else />
-            {{ settings.t("runtime.catalog.download") }}
+            {{ translatorName === translator.name && translatorOp ? settings.t("common.cancel") : settings.t("runtime.catalog.download") }}
           </Button>
         </div>
       </div>

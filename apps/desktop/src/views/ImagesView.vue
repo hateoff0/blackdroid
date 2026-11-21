@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
-import { AlertTriangle, Download, Loader2, RefreshCw } from "@lucide/vue";
+import { AlertTriangle, Download, Loader2, RefreshCw, X } from "@lucide/vue";
 import ErrorBanner from "@/components/ErrorBanner.vue";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -135,14 +135,15 @@ onMounted(() => host.load());
             <Button
               v-if="image.available && !image.cached && !image.installed && !image.broken"
               size="sm"
-              variant="outline"
+              :variant="downloadId === image.id ? 'secondary' : 'outline'"
               class="w-full"
-              :disabled="downloadOp !== null"
-              @click="void download(image.id)"
+              :disabled="downloadOp !== null && downloadId !== image.id"
+              @click="downloadId === image.id && downloadOp ? daemon.cancelOp(downloadOp) : void download(image.id)"
             >
-              <Loader2 v-if="downloadId === image.id" class="animate-spin" />
+              <X v-if="downloadId === image.id && downloadOp" />
+              <Loader2 v-else-if="downloadId === image.id" class="animate-spin" />
               <Download v-else />
-              {{ downloadId === image.id ? opLabel() : settings.t("images.download") }}
+              {{ downloadId === image.id && downloadOp ? settings.t("common.cancel") : downloadId === image.id ? opLabel() : settings.t("images.download") }}
             </Button>
           </CardContent>
         </Card>
