@@ -11,6 +11,7 @@ import {
   Copy,
   Download,
   ExternalLink,
+  ListTree,
   Home,
   Layers,
   Loader2,
@@ -18,6 +19,7 @@ import {
   Play,
   RefreshCw,
   RotateCcw,
+  Search,
   Square,
   Trash2,
   Undo2,
@@ -28,6 +30,14 @@ import ErrorBanner from "@/components/ErrorBanner.vue";
 import StateBadge from "@/components/StateBadge.vue";
 import WindowBadge from "@/components/WindowBadge.vue";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Select,
@@ -274,6 +284,85 @@ async function sendKey(code: string): Promise<void> {
   } finally {
     keyBusy.value = null;
   }
+}
+
+type UITreeNode = { depth: number; cls: string; label: string; key: string; bounds: string; cx: number; cy: number };
+
+const treeOpen = ref(false);
+const treeBusy = ref(false);
+const treeError = ref<string | null>(null);
+const treeNodes = ref<UITreeNode[]>([]);
+const treeRaw = ref("");
+const treeQuery = ref("");
+const treeCopied = ref(-1);
+
+function parseUiTree(xml: string): UITreeNode[] {
+  const doc = new DOMParser().parseFromString(xml, "application/xml");
+  const out: UITreeNode[] = [];
+  for (const node of doc.getElementsByTagName("node")) {
+    let depth = 0;
+    for (let p = node.parentElement; p && p.tagName !== "hierarchy"; p = p.parentElement) depth += 1;
+    const m = /(\d+),(\d+)\]\[(\d+),(\d+)/.exec(node.getAttribute("bounds") ?? "");
+    out.push({
+      depth,
+      cls: (node.getAttribute("class") ?? "").split(".").pop() ?? "?",
+      label: node.getAttribute("text") || node.getAttribute("content-desc") || "",
+      key: (node.getAttribute("resource-id") ?? "").split("/").pop() ?? "",
+      bounds: node.getAttribute("bounds") ?? "",
+      cx: m ? (+m[1] + +m[3]) / 2 : NaN,
+      cy: m ? (+m[2] + +m[4]) / 2 : NaN,
+    });
+  }
+  return out;
+}
+
+const treeFiltered = computed(() => {
+  const q = treeQuery.value.trim().toLowerCase();
+  if (!q) return treeNodes.value;
+  return treeNodes.value.filter((n) => `${n.cls} ${n.label} ${n.key}`.toLowerCase().includes(q));
+});
+
+async function loadTree(): Promise<void> {
+  if (treeBusy.value) return;
+  treeBusy.value = true;
+  try {
+    const path = `${await tempDir()}/bdroid-ui-${id.value}-${Date.now()}.xml`;
+    await rpc("adb.ui_dump", { name: id.value, out: path });
+    const bytes = Uint8Array.from(atob(await invoke<string>("read_file_b64", { path })), (c) => c.charCodeAt(0));
+    treeRaw.value = new TextDecoder().decode(bytes);
+    treeNodes.value = parseUiTree(treeRaw.value);
+    treeError.value = null;
+  } catch (reason) {
+    treeError.value = errorText(reason);
+  } finally {
+    treeBusy.value = false;
+  }
+}
+
+async function copyTap(node: UITreeNode, index: number): Promise<void> {
+  await navigator.clipboard.writeText(Number.isFinite(node.cx) ? `${node.cx} ${node.cy}` : node.label);
+  treeCopied.value = index;
+  setTimeout(() => (treeCopied.value = -1), 1200);
+}
+
+async function saveTree(): Promise<void> {
+  if (!treeRaw.value) return;
+  try {
+    const bytes = new TextEncoder().encode(treeRaw.value);
+    let bin = "";
+    for (const b of bytes) bin += String.fromCharCode(b);
+    const name = `ui-${id.value}.xml`;
+    const staged = await invoke<string>("save_upload_b64", { name, data: btoa(bin) });
+    const saved = await invoke<string>("save_pulled", { path: staged, name });
+    toasts.push(settings.t("instance.controls.pulled", { path: saved }));
+  } catch (reason) {
+    toasts.push(errorText(reason));
+  }
+}
+
+function onTreeOpen(open: boolean): void {
+  treeOpen.value = open;
+  if (open && !treeNodes.value.length) void loadTree();
 }
 
 const apps = ref<string[] | null>(null);
@@ -731,6 +820,10 @@ onMounted(() => {
               <component :is="key.icon" v-else />
               {{ settings.t(key.label) }}
             </Button>
+            <Button size="sm" variant="outline" @click="onTreeOpen(true)">
+              <ListTree />
+              {{ settings.t("instance.controls.tree") }}
+            </Button>
           </div>
           <div class="mt-3 flex gap-2">
             <Input
@@ -1173,6 +1266,59 @@ onMounted(() => {
         @update:open="pendingReset = null"
         @confirm="confirmReset"
       />
+      <Dialog :open="treeOpen" @update:open="onTreeOpen">
+        <DialogContent class="max-w-3xl">
+          <DialogHeader>
+            <DialogTitle>{{ settings.t("instance.controls.tree") }}</DialogTitle>
+            <DialogDescription>{{ settings.t("instance.controls.treeHint") }}</DialogDescription>
+          </DialogHeader>
+          <ErrorBanner v-if="treeError" :message="treeError" />
+          <div class="flex items-center gap-2">
+            <div class="relative min-w-0 flex-1">
+              <Search class="absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                v-model="treeQuery"
+                :placeholder="settings.t('instance.controls.treeFilter')"
+                class="h-8 pl-8 font-mono text-xs"
+              />
+            </div>
+            <span class="shrink-0 text-xs text-muted-foreground">
+              {{ treeFiltered.length }} / {{ treeNodes.length }}
+            </span>
+            <Button size="sm" variant="outline" :disabled="treeBusy || !treeNodes.length" @click="void loadTree()">
+              <Loader2 v-if="treeBusy" class="animate-spin" />
+              <RefreshCw v-else />
+            </Button>
+            <Button size="sm" variant="outline" :disabled="!treeRaw" @click="void saveTree()">
+              <Download />
+              {{ settings.t("instance.controls.treeSave") }}
+            </Button>
+          </div>
+          <div v-if="!treeError && (treeBusy || !treeNodes.length)" class="flex h-64 items-center justify-center">
+            <Loader2 v-if="treeBusy" class="size-5 animate-spin text-muted-foreground" />
+            <span v-else class="text-sm text-muted-foreground">{{ settings.t("instance.controls.treeEmpty") }}</span>
+          </div>
+          <div v-else class="max-h-[50vh] overflow-y-auto rounded-md border">
+            <button
+              v-for="(node, index) in treeFiltered"
+              :key="index"
+              class="flex w-full items-baseline gap-2 border-b border-dashed px-1 py-1 text-left font-mono text-xs last:border-b-0 hover:bg-accent"
+              :style="{ paddingLeft: `${node.depth * 14 + 6}px` }"
+              @click="void copyTap(node, index)"
+            >
+              <span class="shrink-0 text-muted-foreground">&lt;{{ node.cls }}&gt;</span>
+              <span class="min-w-0 flex-1 truncate">{{ node.label || node.key }}</span>
+              <Check v-if="treeCopied === index" class="size-3.5 shrink-0 text-emerald-500" />
+              <span v-else class="shrink-0 text-[10px] text-muted-foreground/70">{{ node.bounds }}</span>
+            </button>
+          </div>
+          <DialogFooter>
+            <DialogClose as-child>
+              <Button variant="outline">{{ settings.t("common.close") }}</Button>
+            </DialogClose>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </template>
   </section>
 </template>

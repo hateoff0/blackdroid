@@ -192,6 +192,7 @@ them. This also makes direct mode honest instead of leaving a half-dead instance
 | `runtime catalog`, `runtime download` | Runtime page catalog section | rows with size/modes; button runs the op, spinner while active, row leaves on success |
 | `image download --official` | Images page Download button | official catalog entries only; op progress in the button, cancel via CLI `op cancel` |
 | `bugreport` | Doctor page Bug report button | CLI bridge writes the bundle into ~/Downloads |
+| `adb ui_dump` | detail Controls "UI tree" dialog | filter, click copies tap coordinates, Save XML to Downloads |
 | `cache list/clean` | Settings Download cache | purge is destructive-confirm |
 | `input key` | detail Controls card | Back/Home/Recents, running only |
 | `adb uninstall`, packages list | detail Apps card | third-party packages, running only |
@@ -206,4 +207,4 @@ them. This also makes direct mode honest instead of leaving a half-dead instance
 | `doctor` | Doctor page | host bridge until a daemon RPC lands |
 | `adb screenshot` | detail Screen card | 30 s live preview via the host temp file bridge |
 | `create --dry-run`, `plan` | detail Preview card | read-only what-if view |
-| `session`, `image install`, `adb shell/ui_dump`, `wait`, `setup`, `uninstall` | stay in CLI | privileged install bridge or host-level scope |
+| `session`, `image install`, `adb shell`, `wait`, `setup`, `uninstall` | stay in CLI | privileged install bridge or host-level scope |
