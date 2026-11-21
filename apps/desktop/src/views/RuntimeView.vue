@@ -1,17 +1,21 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
-import { AlertTriangle, RefreshCw } from "@lucide/vue";
+import { computed, onMounted, ref, watch } from "vue";
+import { invoke } from "@tauri-apps/api/core";
+import { AlertTriangle, Download, Loader2, RefreshCw } from "@lucide/vue";
 import ErrorBanner from "@/components/ErrorBanner.vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import type { RuntimeInfo } from "@/api/generated";
+import type { RuntimeCatalogEntry, RuntimeInfo } from "@/api/generated";
+import { formatBytes } from "@/lib/format";
 import type { MessageKey } from "@/lib/i18n";
+import { useDaemonStore } from "@/stores/daemon";
 import { useHostStore } from "@/stores/host";
 import { useSettingsStore } from "@/stores/settings";
 
 const host = useHostStore();
+const daemon = useDaemonStore();
 const settings = useSettingsStore();
 const busyRuntime = ref<string | null>(null);
 
@@ -19,6 +23,59 @@ async function makeDefault(runtimeId: string): Promise<void> {
   busyRuntime.value = runtimeId;
   await host.setDefaultRuntime(runtimeId);
   busyRuntime.value = null;
+}
+
+const catalog = ref<RuntimeCatalogEntry[] | null>(null);
+const catalogLoading = ref(false);
+const catalogSource = ref("");
+const downloadOp = ref<string | null>(null);
+
+async function loadCatalog(): Promise<void> {
+  catalogLoading.value = true;
+  try {
+    const result = await invoke<{ source: string; runtimes: RuntimeCatalogEntry[] }>("rpc", {
+      method: "runtime.catalog",
+      params: {},
+    });
+    catalogSource.value = result.source;
+    catalog.value = result.runtimes;
+  } catch {
+    catalog.value = null;
+  } finally {
+    catalogLoading.value = false;
+  }
+}
+
+const knownIds = computed(() => new Set(host.runtimes.map((runtime) => runtime.id)));
+const downloadable = computed(() => (catalog.value ?? []).filter((entry) => !knownIds.value.has(entry.id)));
+
+watch(
+  () => daemon.ops[downloadOp.value ?? ""],
+  (op) => {
+    if (downloadOp.value && op === undefined) {
+      downloadOp.value = null;
+      void host.load(true);
+    }
+  },
+);
+
+async function download(id: string): Promise<void> {
+  if (downloadOp.value) return;
+  try {
+    const started = await invoke<{ op_id: string }>("rpc", {
+      method: "runtime.download",
+      params: { id },
+    });
+    downloadOp.value = started.op_id;
+  } catch {
+    // The toast store already surfaces the daemon error.
+  }
+}
+
+function percent(id: string): string | null {
+  const op = downloadOp.value === id ? daemon.ops[downloadOp.value ?? ""] : undefined;
+  if (!op || !op.total) return null;
+  return `${Math.round((op.done / op.total) * 100)}%`;
 }
 
 const groups = computed(() => {
@@ -42,7 +99,10 @@ function familyLabel(family: string): string {
   }
 }
 
-onMounted(() => host.load());
+onMounted(() => {
+  void host.load();
+  void loadCatalog();
+});
 </script>
 
 <template>
@@ -119,6 +179,39 @@ onMounted(() => host.load());
             </Button>
           </CardContent>
         </Card>
+      </div>
+    </section>
+
+    <section v-if="catalog && downloadable.length" class="space-y-3">
+      <h2 class="text-sm font-medium text-muted-foreground">
+        {{ settings.t("runtime.catalog.title") }}
+        <span class="font-normal">· {{ catalogSource }}</span>
+      </h2>
+      <div class="space-y-1.5">
+        <div
+          v-for="entry in downloadable"
+          :key="entry.id"
+          class="flex items-center gap-3 rounded-xl border bg-card px-4 py-2.5"
+        >
+          <div class="min-w-0 flex-1">
+            <p class="truncate font-mono text-sm">{{ entry.id }}</p>
+            <p class="text-xs text-muted-foreground">
+              {{ settings.t("runtime.meta", { version: entry.waydroid_version, patches: entry.patches }) }}
+              · {{ formatBytes(entry.size) }}
+              <span v-for="mode in entry.modes" :key="mode"> · {{ mode }}</span>
+            </p>
+          </div>
+          <Button
+            size="sm"
+            variant="outline"
+            :disabled="downloadOp !== null"
+            @click="void download(entry.id)"
+          >
+            <Loader2 v-if="downloadOp" class="animate-spin" />
+            <Download v-else />
+            {{ percent(entry.id) ?? settings.t("runtime.catalog.download") }}
+          </Button>
+        </div>
       </div>
     </section>
   </section>
