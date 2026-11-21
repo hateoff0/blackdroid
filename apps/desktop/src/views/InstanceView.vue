@@ -58,6 +58,7 @@ import { errorText, rpc } from "@/api/daemon";
 import { formatBytes } from "@/lib/format";
 import type {
   AdbOutput,
+  AdbResult,
   ImageBindingResult,
   InstanceLiveStatus,
   InstanceOpParams,
@@ -876,6 +877,24 @@ async function loadStatus(): Promise<void> {
   }
 }
 
+const adbBusy = ref(false);
+
+async function connectAdb(): Promise<void> {
+  if (adbBusy.value) return;
+  adbBusy.value = true;
+  try {
+    // Same repair as the CLI: bring the instance's ADB server up, then attach.
+    await rpc<AdbResult>("adb.start", { name: id.value });
+    const result = await rpc<AdbResult>("adb.connect", { name: id.value });
+    toasts.push(settings.t("instance.adb.connected", { state: result.state }));
+  } catch (reason) {
+    toasts.push(errorText(reason));
+  } finally {
+    adbBusy.value = false;
+    await loadStatus();
+  }
+}
+
 useIntervalFn(loadStatus, 5000);
 
 function confirmDelete(): void {
@@ -999,7 +1018,18 @@ onMounted(() => {
           <CardContent class="space-y-2.5">
             <div class="flex items-center justify-between gap-3">
               <span class="text-muted-foreground">{{ settings.t("instance.field.adbPort") }}</span>
-              <span class="font-mono text-xs">{{ status?.adb_port || "—" }}</span>
+              <Button
+                v-if="running && !status?.adb_port"
+                size="sm"
+                variant="outline"
+                class="h-6 px-2 text-xs"
+                :disabled="adbBusy"
+                @click="void connectAdb()"
+              >
+                <Loader2 v-if="adbBusy" class="size-3 animate-spin" />
+                {{ settings.t("instance.adb.connect") }}
+              </Button>
+              <span v-else class="font-mono text-xs">{{ status?.adb_port || "—" }}</span>
             </div>
             <div class="flex items-center justify-between gap-3">
               <span class="text-muted-foreground">{{ settings.t("instance.field.adbIp") }}</span>
