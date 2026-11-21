@@ -21,6 +21,7 @@ import {
   Play,
   RefreshCw,
   RotateCcw,
+  Save,
   Search,
   ShieldCheck,
   Square,
@@ -670,6 +671,7 @@ const screen = ref<string | null>(null);
 const screenLoading = ref(false);
 const screenError = ref<string | null>(null);
 const screenOpen = ref(false);
+const shotSaving = ref(false);
 let shotSeq = 0;
 
 async function capture(): Promise<void> {
@@ -688,6 +690,23 @@ async function capture(): Promise<void> {
     if (seq === shotSeq) screenError.value = errorText(reason);
   } finally {
     screenLoading.value = false;
+  }
+}
+
+async function saveShot(): Promise<void> {
+  if (!screen.value || shotSaving.value) return;
+  shotSaving.value = true;
+  try {
+    // read_file_b64 deletes the preview temp file, so the save path travels
+    // through the upload bridge instead.
+    const name = `bdroid-${instance.value?.name ?? "shot"}-${new Date().toISOString().slice(0, 19).replaceAll(/[:T]/g, "-")}.png`;
+    const staged = await invoke<string>("save_upload_b64", { name, data: screen.value.split(",")[1] });
+    const dest = await invoke<string>("save_pulled", { path: staged, name });
+    toasts.push(settings.t("instance.screen.saved", { path: dest }));
+  } catch (reason) {
+    toasts.push(errorText(reason));
+  } finally {
+    shotSaving.value = false;
   }
 }
 
@@ -1111,6 +1130,18 @@ onMounted(() => {
             class="mx-auto max-h-[28rem] rounded-lg border bg-background"
           />
           <Skeleton v-else class="mx-auto h-64 w-36 rounded-lg" />
+          <div v-if="screen" class="flex justify-center">
+            <Button
+              size="sm"
+              variant="outline"
+              class="h-7 px-2 text-xs"
+              :disabled="shotSaving"
+              @click="void saveShot()"
+            >
+              <Save class="size-3.5" />
+              {{ settings.t("instance.screen.save") }}
+            </Button>
+          </div>
         </div>
       </details>
 
