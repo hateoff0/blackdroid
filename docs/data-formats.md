@@ -157,7 +157,7 @@ Schema version 3.
       "type": "object"
     },
     "GpuMode": {
-      "description": "How the guest renders. This is a renderer, not a runtime family: `mesa` belongs to the\nstock runtime, while the NVIDIA modes need an `nvidia` runtime and its host assets.\n\n`native_gl` is a separate flag (`WaydroidOptions::native_gl`), not a mode: it selects the\nmode's own GLES instead of ANGLE. Only `nvidia-prolapse` and `glibc-shim` have one; `venus`\nand `mesa` refuse it.",
+      "description": "How the guest renders. This is a renderer, not a runtime family: `mesa` belongs to the\n`mesa` runtime, while the NVIDIA modes need an `nvidia` runtime and its host assets.\n\n`native_gl` is a separate flag (`WaydroidOptions::native_gl`), not a mode: it selects the\nmode's own GLES instead of ANGLE. Only `nvidia-prolapse` and `glibc-shim` have one; `venus`\nand `mesa` refuse it.",
       "oneOf": [
         {
           "const": "mesa",
@@ -244,7 +244,7 @@ Schema version 3.
               "type": "null"
             }
           ],
-          "description": "Per-instance renderer. Absent leaves the runtime's own default (the NVIDIA runtime\nwrites `nvidia-prolapse`; a stock runtime stays on Mesa)."
+          "description": "Per-instance renderer. Absent leaves the runtime's own default (the NVIDIA runtime\nwrites `nvidia-prolapse`; a mesa runtime stays on Mesa)."
         },
         "height": {
           "format": "uint32",
@@ -416,14 +416,14 @@ Schema version 3.
 
 ## `runtime.toml`
 
-Schema version 1.
+Schema version 2.
 
 ```json
 {
   "$defs": {
     "RuntimeFamily": {
       "enum": [
-        "stock",
+        "mesa",
         "nvidia"
       ],
       "type": "string"
@@ -431,33 +431,26 @@ Schema version 1.
     "RuntimePatchSet": {
       "properties": {
         "features": {
-          "default": [],
-          "description": "Stable feature IDs declared by the set. Older bundles have no list and are checked by\nthe legacy markers below.",
-          "items": {
-            "type": "string"
+          "additionalProperties": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
           },
-          "type": "array"
+          "description": "Feature IDs with the minimum version the runtime advertises.",
+          "type": "object"
         },
         "name": {
           "type": "string"
         },
-        "patches": {
-          "format": "uint32",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "sha256": {
-          "type": "string"
-        },
         "tree": {
+          "description": "Git tree of the applied series; the content identity of the set.",
           "type": "string"
         }
       },
       "required": [
         "name",
-        "patches",
         "tree",
-        "sha256"
+        "features"
       ],
       "type": "object"
     },

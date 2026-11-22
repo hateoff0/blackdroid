@@ -27,8 +27,8 @@ Ship two hash-verified runtime families, selected by host capability and overrid
 
 | Family | Base | GPU |
 |---|---|---|
-| `stock-multi` | Waydroid + multi-instance patch set, no WDN | Mesa native GL/Vulkan on AMD/Intel |
-| `nvidia-multi` | the WDN precondition + multi-instance set | NVIDIA prolapse / glibc-shim / venus |
+| `mesa` | Waydroid + multi-instance patch set, no WDN | Mesa native GL/Vulkan on AMD/Intel |
+| `nvidia` | the WDN precondition + multi-instance set | NVIDIA prolapse / glibc-shim / venus |
 
 A bundle manifest declares its Waydroid version, patch hashes, capabilities, required
 images and whether WDN is present. Instances record `runtime_id`; the manager can install,
@@ -81,7 +81,7 @@ guest channel. Shell/desktop precedes neither.
 - C–G simultaneous and mixed C–G farms are unrun.
 - Per-instance `images_path` and image binding exist in the daemon; live Waydroid validation
   and mixed A/B + C–G are unrun.
-- AMD/Intel `stock-multi` has not been run on an NVIDIA-only test host.
+- AMD/Intel `mesa` has not been run on an NVIDIA-only test host.
 
 ## Alternatives
 

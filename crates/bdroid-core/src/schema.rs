@@ -32,7 +32,7 @@ mod tests {
         for (name, version) in [
             ("instance.toml", 3),
             ("config.toml", 1),
-            ("runtime.toml", 1),
+            ("runtime.toml", 2),
             ("image.toml", 1),
         ] {
             assert_eq!(schemas[name]["version"], version, "{name}");

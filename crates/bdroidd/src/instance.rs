@@ -1127,7 +1127,7 @@ mod tests {
             id: id.to_owned(),
             family: RuntimeFamily::Nvidia,
             waydroid_version: "1.6.3".to_owned(),
-            patches: 27,
+            features: std::collections::BTreeMap::from([("instance-images".to_owned(), 1)]),
             tree: "cec29ae".to_owned(),
             wdn: None,
             modes: vec!["A".to_owned()],

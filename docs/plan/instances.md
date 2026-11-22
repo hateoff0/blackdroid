@@ -6,7 +6,7 @@
 schema_version = 3
 instance.name = "gaming"
 
-runtime_id = "nvidia-multi-1.6.3-mi27"
+runtime_id = "blackdroid-nvidia-0.0.0"
 image_system = "official-a13"
 image_vendor = "nvidia-a13"
 

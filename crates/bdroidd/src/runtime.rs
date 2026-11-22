@@ -8,6 +8,7 @@ use bdroid_proto::{
     ErrorKind, RpcError, RuntimeBindingResult, RuntimeDefaultResult, RuntimeFamily, RuntimeInfo,
     RuntimeList,
 };
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use crate::server::Server;
@@ -144,7 +145,7 @@ fn installed_runtimes(
                     id: manifest.id,
                     family: manifest.family,
                     waydroid_version: manifest.waydroid_version,
-                    patches: manifest.patch_set.patches,
+                    features: manifest.patch_set.features,
                     tree: manifest.patch_set.tree,
                     wdn: manifest.wdn.map(|wdn| wdn.version),
                     modes: mode_names(&manifest.modes),
@@ -158,9 +159,9 @@ fn installed_runtimes(
             }
             Err(e) => runtimes.push(RuntimeInfo {
                 id,
-                family: RuntimeFamily::Stock,
+                family: RuntimeFamily::Mesa,
                 waydroid_version: String::new(),
-                patches: 0,
+                features: BTreeMap::new(),
                 tree: String::new(),
                 wdn: None,
                 modes: Vec::new(),
@@ -199,7 +200,7 @@ fn cached_runtimes(cache: &Path, list: &mut RuntimeList) {
                 id: manifest.id,
                 family: manifest.family,
                 waydroid_version: manifest.waydroid_version,
-                patches: manifest.patch_set.patches,
+                features: manifest.patch_set.features,
                 tree: manifest.patch_set.tree,
                 wdn: manifest.wdn.map(|wdn| wdn.version),
                 modes: mode_names(&manifest.modes),
@@ -212,9 +213,9 @@ fn cached_runtimes(cache: &Path, list: &mut RuntimeList) {
             }),
             Err(broken) => list.runtimes.push(RuntimeInfo {
                 id,
-                family: RuntimeFamily::Stock,
+                family: RuntimeFamily::Mesa,
                 waydroid_version: String::new(),
-                patches: 0,
+                features: BTreeMap::new(),
                 tree: String::new(),
                 wdn: None,
                 modes: Vec::new(),
@@ -240,13 +241,14 @@ fn mark_default(list: &mut RuntimeList, default: Option<&str>) {
 mod tests {
     use super::{mark_default, mode_names};
     use bdroid_proto::{RuntimeFamily, RuntimeInfo, RuntimeList};
+    use std::collections::BTreeMap;
 
     fn runtime(id: &str) -> RuntimeInfo {
         RuntimeInfo {
             id: id.to_owned(),
             family: RuntimeFamily::Nvidia,
             waydroid_version: "1.6.3".to_owned(),
-            patches: 27,
+            features: BTreeMap::from([("instance-images".to_owned(), 1)]),
             tree: "cec29ae".to_owned(),
             wdn: None,
             modes: vec!["A".to_owned()],

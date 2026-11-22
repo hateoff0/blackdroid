@@ -83,7 +83,7 @@ pub(crate) struct RuntimeListOptions {
 struct RuntimeRow {
     family: Option<RuntimeFamily>,
     version: String,
-    patches: u32,
+    features: BTreeMap<String, u32>,
     tree: String,
     modes: Vec<String>,
     size: u64,
@@ -99,7 +99,7 @@ impl RuntimeRow {
     fn absorb_local(&mut self, runtime: &RuntimeInfo) {
         self.family = Some(runtime.family);
         self.version = runtime.waydroid_version.clone();
-        self.patches = runtime.patches;
+        self.features = runtime.features.clone();
         self.tree = runtime.tree.clone();
         self.modes = runtime.modes.clone();
         self.size = runtime.size;
@@ -117,8 +117,8 @@ impl RuntimeRow {
         if self.version.is_empty() {
             self.version = entry.waydroid_version.clone();
         }
-        if self.patches == 0 {
-            self.patches = entry.patches;
+        if self.features.is_empty() {
+            self.features = entry.features.clone();
         }
         if self.tree.is_empty() {
             self.tree = entry.tree.clone();
@@ -159,7 +159,7 @@ impl RuntimeRow {
 
 fn family_name(family: Option<RuntimeFamily>) -> &'static str {
     match family {
-        Some(RuntimeFamily::Stock) => "stock",
+        Some(RuntimeFamily::Mesa) => "mesa",
         Some(RuntimeFamily::Nvidia) => "nvidia",
         None => "-",
     }
@@ -208,7 +208,7 @@ pub(crate) fn list_runtimes(
                     "id": id,
                     "family": family_name(row.family),
                     "waydroid_version": row.version,
-                    "patches": row.patches,
+                    "features": row.features,
                     "tree": row.tree,
                     "modes": row.modes,
                     "size": row.size,
@@ -253,7 +253,7 @@ pub(crate) fn list_runtimes(
     }
     println!(
         "{:<34} {:<7} {:<8} {:<8} {:<9} STATE",
-        "ID", "FAMILY", "VERSION", "PATCHES", "SIZE"
+        "ID", "FAMILY", "VERSION", "FEATURES", "SIZE"
     );
     let mut downloadable = false;
     for (id, row) in &rows {
@@ -263,7 +263,7 @@ pub(crate) fn list_runtimes(
             id,
             family_name(row.family),
             row.version,
-            row.patches,
+            row.features.len(),
             crate::cache::human_size(row.size),
             row.state()
         );

@@ -128,11 +128,11 @@ fn probe(
             },
             native_gl: "-".to_owned(),
             detail: if renderers.is_empty() {
-                format!("{renderer}; no stock renderer")
+                format!("{renderer}; no mesa renderer")
             } else if nvidia {
-                format!("{renderer}; stock runtime only; NVIDIA default is nvidia-prolapse")
+                format!("{renderer}; mesa runtime only; NVIDIA default is nvidia-prolapse")
             } else {
-                format!("{renderer}; stock Waydroid; default on AMD/Intel")
+                format!("{renderer}; mesa runtime; default on AMD/Intel")
             },
         },
         GpuModeStatus {

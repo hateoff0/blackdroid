@@ -9,14 +9,15 @@ This refines ADR-0021. The ADR is the decision; this page is the implementation 
   runtime.toml
   SHA256SUMS
   waydroid/…            # entry + Python tree, no symlinks
+  waydroid/patches.json # set, tree, waydroid_version, features
 ```
 
-`runtime.toml` schema 1:
+`runtime.toml` schema 2:
 
 ```toml
-schema_version = 1
-id = "nvidia-multi-1.6.3-mi27"
-family = "nvidia"                 # stock | nvidia
+schema_version = 2
+id = "blackdroid-nvidia-0.0.0"
+family = "nvidia"                 # mesa | nvidia
 waydroid_version = "1.6.3"
 base = "a33a5c0…"
 entry = "waydroid/waydroid.py"
@@ -27,11 +28,9 @@ modes = ["nvidia-prolapse", "nvidia-prolapse+native-gl", "glibc-shim", "venus"]
 images = { system = "official-a13", vendor = "nvidia-a13|official-a13" }
 
 [patch_set]
-name = "s1-on-wdn-v3"
-patches = 27
-tree = "cec29ae…"
-sha256 = "…"
-features = ["instance-cli", "…"]   # optional; stable IDs the set declares
+name = "blackdroid-patches-0.0.0"
+tree = "3e15dde…"                  # content identity
+features = { "instance-cli" = 1, "data-image" = 2, … }
 
 [wdn]                             # nvidia only
 version = "0.2.0"
@@ -53,8 +52,8 @@ shown by the product.
 1. admin one-shot `bdroid-rootd admin runtime.install <bundle>` (no socket path);
 2. parse manifest and validate family/modes/WDN/entry;
 3. verify `SHA256SUMS`, bundle hash, every file, entry presence; require the tree's
-   `tools/config/__init__.py` version to equal `waydroid_version` and the `instance-images`
-   and `private-root` features (or their tree markers, for bundles without a feature list);
+   `tools/config/__init__.py` version to equal `waydroid_version`, `patches.json` to agree
+   with the manifest, and `instance-images >= 1`, `private-root >= 1`, `data-image >= 2`;
 4. copy to `runtimes/.staging/<id>-<pid>`, fsync, atomic rename to `runtimes/<id>`;
 5. same id + same hash → `E_EXISTS`; same id + other hash → refused; failure removes staging.
 
@@ -73,15 +72,15 @@ works without repeating the flag:
 schema_version = 1
 
 [[runtimes]]
-id = "nvidia-multi-1.6.3-mi27"
+id = "blackdroid-nvidia-0.0.0"
 family = "nvidia"
 waydroid_version = "1.6.3"
-patches = 27
-tree = "cec29ae"
+features = { "instance-images" = 1, "data-image" = 2, … }
+tree = "3e15dde…"
 modes = ["nvidia-prolapse", "nvidia-prolapse+native-gl"]
 size = 12345678
 bundle_sha256 = "…"                 # sha256 of the bundle's SHA256SUMS
-url = "nvidia-multi-1.6.3-mi27"     # relative to the base, or an absolute https/file URL
+url = "blackdroid-nvidia-0.0.0"     # relative to the base, or an absolute https/file URL
 ```
 
 `runtime download <id>` resolves the catalog, fetches `runtime.toml` and `SHA256SUMS`, then
@@ -156,7 +155,7 @@ software, no NVIDIA vendor image for `glibc-shim`/`venus`, no silent image subst
 - `nvidia-prolapse`: NVIDIA vendor image, ANGLE or the driver's native GL.
 - `glibc-shim`: glibc-shim staged root, ANGLE or the native GL front; official vendor image.
 - `venus`: official vendor + venus socket; host `wd-venus`.
-- `mesa`: stock runtime + official image.
+- `mesa`: mesa runtime + official image.
 - C/D (source NVK + Rust RM) are harness-only and are not product renderers.
 - Matrix same-renderer pairs first; mixed renderers only with one official image;
   vendor-image variants after C4.
@@ -164,8 +163,8 @@ software, no NVIDIA vendor image for `glibc-shim`/`venus`, no silent image subst
 
 ## Release/build plan
 
-- Build `stock-multi` and `nvidia-multi` from pinned bases and patch sets; produce manifest and
-  `SHA256SUMS`; CI verifies tree and loads `waydroid --version`.
+- Build `blackdroid-mesa` and `blackdroid-nvidia` bundles from pinned bases and patch sets;
+  produce manifest and `SHA256SUMS`; CI verifies tree and loads `waydroid --version`.
 - Bundles are release assets; runtime install is admin-only; no in-place patch.
 - Upstream rebase produces a new runtime id; rebase checks are CI gates.
 - Build provenance and size limits are recorded; no untrusted source at runtime.

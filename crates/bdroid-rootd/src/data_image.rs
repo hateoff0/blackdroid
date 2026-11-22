@@ -46,42 +46,6 @@ fn mounts_from_image(
         .collect()
 }
 
-/// Is the filesystem at least one block short of the file? 64 KiB is the largest ext4
-/// block, so a smaller gap is alignment slack, not a resize that never happened.
-fn needs_resize(have: u64, fs_bytes: Option<u64>) -> bool {
-    fs_bytes.is_none_or(|bytes| have.saturating_sub(bytes) > 65_536)
-}
-
-/// The ext4 size in bytes reported by `dumpe2fs -h`, or `None` if it cannot be read.
-fn parse_dumpe2fs(text: &str) -> Option<u64> {
-    let mut blocks = None;
-    let mut size = None;
-    for line in text.lines() {
-        let Some((key, value)) = line.split_once(':') else {
-            continue;
-        };
-        match key.trim() {
-            "Block count" => blocks = value.trim().parse::<u64>().ok(),
-            "Block size" => size = value.trim().parse::<u64>().ok(),
-            _ => {}
-        }
-    }
-    Some(blocks? * size?)
-}
-
-/// The filesystem's own size; a failed resize leaves the file larger than the filesystem.
-fn filesystem_bytes(image: &std::path::Path) -> Option<u64> {
-    let output = Command::new("dumpe2fs")
-        .arg("-h")
-        .arg(image)
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    parse_dumpe2fs(&String::from_utf8_lossy(&output.stdout))
-}
-
 impl RootdServer {
     /// Clear loop mounts served from the instance's data image. A host crash leaves the
     /// mount but not the guest, and the next start must not fail on it.
@@ -112,94 +76,6 @@ impl RootdServer {
                 )));
             }
         }
-        Ok(())
-    }
-
-    /// `e2fsck -p`; 0 is clean and 1 means the check corrected errors.
-    fn fsck_data_image(&self, image: &std::path::Path) -> Result<(), bdroid_core::CoreError> {
-        let status = Command::new("e2fsck")
-            .arg("-p")
-            .arg(image)
-            .status()
-            .map_err(bdroid_core::CoreError::Io)?;
-        if matches!(status.code(), Some(0) | Some(1)) {
-            return Ok(());
-        }
-        Err(bdroid_core::CoreError::Config(format!(
-            "e2fsck failed for {} (exit {:?}); back up the image or remove it to start fresh",
-            image.display(),
-            status.code()
-        )))
-    }
-
-    /// Force a check before a resize: `resize2fs` refuses a filesystem that was mounted
-    /// after its last check, and a preen check does not refresh that timestamp. 1 means
-    /// errors were corrected.
-    fn force_fsck_data_image(&self, image: &std::path::Path) -> Result<(), bdroid_core::CoreError> {
-        let status = Command::new("e2fsck")
-            .args(["-f", "-p"])
-            .arg(image)
-            .status()
-            .map_err(bdroid_core::CoreError::Io)?;
-        if matches!(status.code(), Some(0) | Some(1)) {
-            return Ok(());
-        }
-        Err(bdroid_core::CoreError::Config(format!(
-            "e2fsck -f failed for {} (exit {:?}); back up the image or remove it to start fresh",
-            image.display(),
-            status.code()
-        )))
-    }
-
-    /// Grow the image and its filesystem. ext4 cannot shrink online, so a smaller
-    /// `data_size` only warns; truncating the file would corrupt the filesystem. The
-    /// filesystem is measured rather than assumed to fill the file, because a failed
-    /// resize leaves the file at the new size with the old filesystem.
-    fn grow_data_image(
-        &self,
-        image: &std::path::Path,
-        size_mb: u32,
-    ) -> Result<(), bdroid_core::CoreError> {
-        let want = u64::from(size_mb) * 1024 * 1024;
-        let mut have = fs::metadata(image)?.len();
-        if have < want {
-            fs::OpenOptions::new()
-                .write(true)
-                .open(image)?
-                .set_len(want)?;
-            have = want;
-        } else if have > want {
-            self.log(
-                "container",
-                &format!(
-                    "data image {} is {} MiB, larger than data_size {size_mb} MiB; keeping it",
-                    image.display(),
-                    have / (1024 * 1024)
-                ),
-            );
-        }
-        if !needs_resize(have, filesystem_bytes(image)) {
-            return Ok(());
-        }
-        self.force_fsck_data_image(image)?;
-        let status = Command::new("resize2fs")
-            .arg(image)
-            .status()
-            .map_err(bdroid_core::CoreError::Io)?;
-        if !status.success() {
-            return Err(bdroid_core::CoreError::Config(format!(
-                "resize2fs failed for {}",
-                image.display()
-            )));
-        }
-        self.log(
-            "container",
-            &format!(
-                "grew data image {} to {} MiB",
-                image.display(),
-                have / (1024 * 1024)
-            ),
-        );
         Ok(())
     }
 
@@ -244,13 +120,17 @@ impl RootdServer {
     /// Create the fixed-size data image and put the ADB key inside it before the runtime
     /// starts: the runtime mounts the image over the data dir, so a key written to the dir
     /// first would be hidden. A pre-existing non-empty data dir is not hidden silently
-    /// (only this product's own ADB key staging is replaced). A crash-time mount is cleared
-    /// first, and an existing image is checked and grown to `data_size`.
+    /// (only this product's own ADB key staging is replaced). An existing image is left to
+    /// the runtime, which checks, grows and mounts it.
     pub(crate) fn prepare_data_image(
         &self,
         name: &str,
         size_mb: u32,
     ) -> Result<(), bdroid_core::CoreError> {
+        let image = bdroid_core::runtime_instance_dir(&self.home, name).join("data.img");
+        if image.exists() {
+            return Ok(());
+        }
         let Some(uid) = self.allow.iter().copied().find(|uid| *uid != 0) else {
             return Ok(());
         };
@@ -262,41 +142,29 @@ impl RootdServer {
             .join(".local/share")
             .join(format!("waydroid-{name}"))
             .join("data");
-        let image = bdroid_core::runtime_instance_dir(&self.home, name).join("data.img");
-        self.unmount_data_image(name)?;
-        if image.is_file() && fs::metadata(&image)?.len() == 0 {
-            // A crash during creation leaves an empty file; there is no filesystem to check.
-            let _ = fs::remove_file(&image);
+        if data.is_dir() && !data_dir_only_has_adb_staging(&data) {
+            return Err(bdroid_core::CoreError::Config(format!(
+                "refusing to mount a fresh data image over non-empty {}; \
+                 move the data or unset data_size",
+                data.display()
+            )));
         }
-        if image.is_file() {
-            self.fsck_data_image(&image)?;
-            self.grow_data_image(&image, size_mb)?;
-        } else {
-            if data.is_dir() && !data_dir_only_has_adb_staging(&data) {
-                return Err(bdroid_core::CoreError::Config(format!(
-                    "refusing to mount a fresh data image over non-empty {}; \
-                     move the data or unset data_size",
-                    data.display()
-                )));
-            }
-            let _ = fs::remove_dir_all(&data);
-            fs::create_dir_all(&data)?;
-            let file = fs::File::create(&image)?;
-            file.set_len(u64::from(size_mb) * 1024 * 1024)?;
-            let status = Command::new("mkfs.ext4")
-                .args(["-q", "-F"])
-                .arg(&image)
-                .status()
-                .map_err(bdroid_core::CoreError::Io)?;
-            if !status.success() {
-                let _ = fs::remove_file(&image);
-                return Err(bdroid_core::CoreError::Config(format!(
-                    "mkfs.ext4 failed for {}",
-                    image.display()
-                )));
-            }
-        }
+        let _ = fs::remove_dir_all(&data);
         fs::create_dir_all(&data)?;
+        let file = fs::File::create(&image)?;
+        file.set_len(u64::from(size_mb) * 1024 * 1024)?;
+        let status = Command::new("mkfs.ext4")
+            .args(["-q", "-F"])
+            .arg(&image)
+            .status()
+            .map_err(bdroid_core::CoreError::Io)?;
+        if !status.success() {
+            let _ = fs::remove_file(&image);
+            return Err(bdroid_core::CoreError::Config(format!(
+                "mkfs.ext4 failed for {}",
+                image.display()
+            )));
+        }
         let status = Command::new("mount")
             .arg("-o")
             .arg("loop")
@@ -364,8 +232,6 @@ fn data_dir_only_has_adb_staging(data: &std::path::Path) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use crate::test_support::server;
-
     #[test]
     fn reset_removes_the_data_image_and_keeps_the_instance() {
         use bdroid_proto::{InstanceResetResult, Request};
@@ -447,43 +313,5 @@ mod tests {
             super::mounts_from_image(image, table, backing),
             vec!["/home/alice/My Data".to_owned()]
         );
-    }
-
-    #[test]
-    fn a_larger_data_image_is_not_truncated() {
-        let (server, dir) = server();
-        let image = dir.path().join("data.img");
-        std::fs::write(&image, vec![0u8; 2 * 1024 * 1024]).unwrap();
-        let made = std::process::Command::new("mkfs.ext4")
-            .args(["-q", "-F"])
-            .arg(&image)
-            .status()
-            .is_ok_and(|status| status.success());
-        if !made {
-            return;
-        }
-        server.grow_data_image(&image, 1).unwrap();
-        assert_eq!(std::fs::metadata(&image).unwrap().len(), 2 * 1024 * 1024);
-    }
-
-    #[test]
-    fn the_filesystem_size_is_read_from_dumpe2fs() {
-        let text = "Filesystem features: has_journal ext_attr\n\
-                    Block count:              32768\n\
-                    Reserved block count:     1638\n\
-                    Block size:               1024\n";
-        assert_eq!(super::parse_dumpe2fs(text), Some(32768 * 1024));
-        assert_eq!(super::parse_dumpe2fs("Block count: 10\n"), None);
-        assert_eq!(super::parse_dumpe2fs("not a superblock"), None);
-    }
-
-    #[test]
-    fn a_short_filesystem_needs_a_resize() {
-        let mib = 1024 * 1024;
-        assert!(!super::needs_resize(2 * mib, Some(2 * mib)));
-        assert!(super::needs_resize(2 * mib, Some(mib)));
-        assert!(!super::needs_resize(2 * mib, Some(2 * mib - 65_536)));
-        assert!(super::needs_resize(2 * mib, Some(2 * mib - 65_537)));
-        assert!(super::needs_resize(2 * mib, None));
     }
 }

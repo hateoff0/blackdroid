@@ -10,8 +10,8 @@
 
 A runtime is not a GPU mode. blackdroid ships two Waydroid runtime families:
 
-- `stock-multi`: upstream Waydroid + the multi-instance patch set, Mesa on AMD/Intel;
-- `nvidia-multi`: the WDN precondition + the multi-instance set, NVIDIA A–G.
+- `mesa`: upstream Waydroid + the multi-instance patch set, Mesa on AMD/Intel;
+- `nvidia`: the WDN precondition + the multi-instance set, NVIDIA A–G.
 
 The runtime is now an installed, versioned, hash-verified artifact. The remaining product
 gaps are mixed images, capability resolution, and desktop UX. C2–C3 live evidence
@@ -26,33 +26,33 @@ This ADR fixes the domain model, storage, API, failure semantics, CLI and deskto
 | Term | Meaning |
 |---|---|
 | **Runtime bundle** | Immutable installed Waydroid tree + `runtime.toml` + `SHA256SUMS`. The code that `rootd` executes. |
-| **Runtime family** | `stock` or `nvidia`; selects the patch-set shape and GPU capability set. |
-| **Patch set** | Provenance metadata inside a bundle: base commit, ordered patches, patch-set hash, resulting tree. Never applied at runtime. |
+| **Runtime family** | `mesa` or `nvidia`; selects the patch-set shape and GPU capability set. |
+| **Patch set** | Provenance metadata inside a bundle: release label, ordered patches, feature versions, resulting tree. The tree hash is the only content identity. Never applied at runtime. |
 | **Image set** | `system` + `vendor` image IDs an instance boots. A/B use an NVIDIA vendor image; C–G use the official one. |
 | **Instance binding** | `instance.toml` records `runtime_id`, `image_system`, `image_vendor`. |
 | **Default runtime** | User preference in `~/.config/bdroid/config.toml`; not a mutable root symlink. |
 
-`runtime_id` is a stable human-readable slug. Identity is also the bundle's `bundle_sha256`;
-the same ID with another hash is refused, never silently replaced.
+`runtime_id` is `blackdroid-<family>-<release>` (for example `blackdroid-nvidia-0.0.0`).
+The patch tree hash is the content identity; the release label and bundle ID are human-facing.
+The same ID with another `bundle_sha256` is refused, never silently replaced.
 
 ### 2. Manifest
 
 Every bundle contains `runtime.toml`:
 
 ```toml
-schema_version = 1
-id = "nvidia-multi-1.6.3-mi27"
-family = "nvidia"                       # stock | nvidia
+schema_version = 2
+id = "blackdroid-nvidia-0.0.0"
+family = "nvidia"                       # mesa | nvidia
 waydroid_version = "1.6.3"
 base = "a33a5c0b31d89d6ce687381104b30aff4dd2d330"
 entry = "waydroid/waydroid.py"
 python = "/usr/bin/python3"             # package-provided interpreter, not user input
 
 [patch_set]
-name = "s1-on-wdn-v3"
-patches = 27
-tree = "cec29ae698e8a3650154bd765baa2bec6ac7d079"
-sha256 = "…SHA256SUMS…"
+name = "blackdroid-patches-0.0.0"
+tree = "3e15dde6cc1c20aa19a5fcad58286185dd55d008"
+features = { "instance-images" = 1, "data-image" = 2, … }
 
 [wdn]                                    # optional; nvidia family only
 version = "0.2.0"
@@ -65,17 +65,24 @@ images = { system = "official-a13", vendor = "official-a13" }
 bundle_sha256 = "…"                       # over the complete bundle tree
 ```
 
+The payload also contains `patches.json` with the same `set`, `tree`, `waydroid_version` and
+`features`; install refuses a manifest and runtime that disagree.
+
 Rules:
 
 - `schema_version` is mandatory; unknown versions are refused.
-- `stock` must not carry `wdn` or NVIDIA capabilities.
+- `mesa` must not carry `wdn` or NVIDIA capabilities.
 - `nvidia` must carry a WDN version and at least one NVIDIA GPU capability.
 - `modes` must be a subset of the family's capability set.
 - `images` may name a set or a choice (`any`); the resolver must produce a concrete image.
 - `entry` is a relative path; `..`, absolute paths and symlinks are refused.
-- `SHA256SUMS` covers every payload file except itself and `runtime.toml`;
-  `bundle_sha256` is the hash of `SHA256SUMS`. The manifest is the trusted description, not
-  self-hashed; release signatures cover it. A mismatch in any payload file aborts atomically.
+- `SHA256SUMS` covers every payload file except itself and `runtime.toml`, including
+  `patches.json`; `bundle_sha256` is the hash of `SHA256SUMS`. The manifest is the trusted
+  description, not self-hashed; release signatures cover it. A mismatch in any payload file
+  aborts atomically.
+- `tree` is the git tree of the applied series and the only content identity. `features`
+  maps stable feature IDs to the version that provides them; the daemon requires minimum
+  versions (`instance-images ≥ 1`, `private-root ≥ 1`, `data-image ≥ 2`).
 
 ### 3. Storage
 
@@ -106,7 +113,7 @@ Rules:
 ```toml
 schema_version = 2
 instance.name = "gaming"
-runtime_id = "nvidia-multi-1.6.3-mi27"
+runtime_id = "blackdroid-nvidia-0.0.0"
 image_system = "official-a13"
 image_vendor = "nvidia-a13"
 display.mode = "shell"
@@ -130,7 +137,7 @@ Resolution is explicit and ordered:
 
 1. requested `runtime_id` (CLI/instance), else default runtime, else host recommendation;
 2. family must match the host GPU: `nvidia` requires an NVIDIA render node and WDN state;
-   `stock` is the default for AMD/Intel and is allowed on NVIDIA only with Mesa/software;
+   `mesa` is the default for AMD/Intel and is allowed on NVIDIA only with Mesa/software;
 3. `mode` must be in `runtime.toml.modes`;
 4. image set must satisfy `images`; A/B require an NVIDIA vendor image; C–G require official;
 5. WDN host assets (roots/venus) and package prerequisites are checked before start.
@@ -144,9 +151,9 @@ No fallback from NVIDIA to software without an explicit user choice. Every refus
 
 | Method | Behaviour |
 |---|---|
-| `runtime.list` | installed bundles with family, version, patches, modes, validity, usage, default |
+| `runtime.list` | installed bundles with family, version, features, modes, validity, usage, default |
 | `runtime.status` | manifest + host validation + referencing instances |
-| `runtime.patches` | base, patch-set name/count/tree/hash (read-only) |
+| `runtime.patches` | base, patch-set name/tree/features (read-only) |
 | `runtime.default.set` | user preference; no root |
 | `instance.runtime.set` | requires stopped instance; validates and records previous binding |
 | `instance.runtime.rollback` | previous binding only if still installed |
@@ -161,33 +168,33 @@ hashes and writes atomically. No network. `runtime` paths never come from the so
 
 ```
 $ bdroid runtime list
-ID                              FAMILY   VERSION  PATCHES  MODES  STATUS
-nvidia-multi-1.6.3-mi27         nvidia   1.6.3    27       A–G    installed, default
-stock-multi-1.6.3-mi27          stock    1.6.3    27       M      in use by 2
+ID                              FAMILY   VERSION  FEATURES  MODES  STATUS
+blackdroid-nvidia-0.0.0         nvidia   1.6.3    31        A–G    installed, default
+blackdroid-mesa-0.0.0           mesa     1.6.3    31        M      in use by 2
 
-$ bdroid runtime status nvidia-multi-1.6.3-mi27
+$ bdroid runtime status blackdroid-nvidia-0.0.0
 family:      nvidia
 waydroid:    1.6.3
-patch set:   s1-on-wdn-v3, 27 patches, tree cec29ae…
+patch set:   blackdroid-patches-0.0.0, tree 3e15dde…, 31 features
 wdn:         0.2.0
 modes:       A B C D E F G
 images:      system official-a13, vendor nvidia-a13|official-a13
 validation:  PASS, host NVIDIA render node present
 instances:   gaming, work
 
-$ bdroid runtime install ./nvidia-multi-1.6.3-mi27.tar.zst
+$ bdroid runtime install ./blackdroid-nvidia-0.0.0.tar.zst
 verify manifest… verify tree… check host… install
 admin authorization required (pkexec)
-installed nvidia-multi-1.6.3-mi27
+installed blackdroid-nvidia-0.0.0
 
-$ bdroid runtime remove stock-multi-1.6.3-mi27
+$ bdroid runtime remove blackdroid-mesa-0.0.0
 refused: in use by 2 instances; stop and rebind them first
 
-$ bdroid runtime use gaming nvidia-multi-1.6.3-mi27
+$ bdroid runtime use gaming blackdroid-nvidia-0.0.0
 refused: gaming is running; stop it first
 $ bdroid stop gaming
-$ bdroid runtime use gaming nvidia-multi-1.6.3-mi27
-updated gaming: runtime nvidia-multi-1.6.3-mi27 (previous kept for rollback)
+$ bdroid runtime use gaming blackdroid-nvidia-0.0.0
+updated gaming: runtime blackdroid-nvidia-0.0.0 (previous kept for rollback)
 ```
 
 Readers accept `--json`. Errors use stable kinds plus a one-line hint. Install shows phases:
@@ -219,7 +226,7 @@ Readers accept `--json`. Errors use stable kinds plus a one-line hint. Install s
 - Bundles are root-owned and installed only through the admin one-shot; no socket client can
   supply a path.
 - Validation: schema, family, hashes, entry path, no symlinks, ownership, Python entry exists,
-  `waydroid --version`, patch markers, mode/GPU prerequisites.
+  `waydroid --version`, `patches.json` set/tree/feature versions, mode/GPU prerequisites.
 - `rootd` executes the bundle's entry with the manifest's interpreter only; no arbitrary exec.
 - `runtime.remove` refuses referenced bundles and the default if it is the only runtime.
 - Images are root-owned; `image.install` is admin. Downloads happen in `bdroidd`; rootd never
@@ -255,8 +262,9 @@ CLI pkexec, schema 2 `runtime_id`/previous, per-instance runtime resolution and 
 use/rollback. C4 image registry/catalog/download, local/URL install/remove, per-instance
 `image_system`/view/cfg and requirement checks landed; live image `use` + create/start passed.
 Install preflight landed: the bundle tree's `tools/config/__init__.py` version must match
-`runtime.toml`, and the 0021 shared-images / 0027 private-root markers are required; a second
-bundle with the same id is refused unless its `SHA256SUMS` hash matches.
+`runtime.toml`, and `patches.json` must agree with the manifest and carry minimum feature
+versions (instance-images, private-root, data-image); a second bundle with the same id is
+refused unless its `SHA256SUMS` hash matches.
 Setup and uninstall landed (plain uninstall live; `--purge` open).
 Default preference landed: `runtime.default.set` writes `~/.config/bdroid/config.toml` after
 checking the runtime is installed and healthy; creation resolves requested → default → rootd

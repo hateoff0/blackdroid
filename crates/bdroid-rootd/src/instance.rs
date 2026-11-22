@@ -183,16 +183,16 @@ impl RootdServer {
         match (mode, family) {
             (GpuMode::Mesa, Some(RuntimeFamily::Nvidia)) => {
                 return Err(bdroid_core::CoreError::Config(
-                    "mesa needs a stock runtime, but the bound runtime is an nvidia one; choose --gpu-mode nvidia-prolapse, glibc-shim or venus, or bind a stock runtime"
+                    "mesa needs a mesa runtime, but the bound runtime is an nvidia one; choose --gpu-mode nvidia-prolapse, glibc-shim or venus, or bind a mesa runtime"
                         .to_owned(),
                 ));
             }
             (
                 GpuMode::NvidiaProlapse | GpuMode::GlibcShim | GpuMode::Venus,
-                Some(RuntimeFamily::Stock),
+                Some(RuntimeFamily::Mesa),
             ) => {
                 return Err(bdroid_core::CoreError::Config(format!(
-                    "{} needs an nvidia runtime, but the bound runtime is stock; choose --gpu-mode mesa or bind an nvidia runtime",
+                    "{} needs an nvidia runtime, but the bound runtime is mesa; choose --gpu-mode mesa or bind an nvidia runtime",
                     mode.as_str()
                 )));
             }
@@ -945,12 +945,12 @@ mod tests {
                 Some(bdroid_proto::RuntimeFamily::Nvidia),
             )
             .unwrap_err();
-        assert!(error.to_string().contains("stock runtime"), "{error}");
+        assert!(error.to_string().contains("mesa runtime"), "{error}");
         let error = server
             .check_gpu_assets(
                 bdroid_proto::GpuMode::NvidiaProlapse,
                 false,
-                Some(bdroid_proto::RuntimeFamily::Stock),
+                Some(bdroid_proto::RuntimeFamily::Mesa),
             )
             .unwrap_err();
         assert!(error.to_string().contains("nvidia runtime"), "{error}");
@@ -958,7 +958,7 @@ mod tests {
             .check_gpu_assets(
                 bdroid_proto::GpuMode::Mesa,
                 false,
-                Some(bdroid_proto::RuntimeFamily::Stock),
+                Some(bdroid_proto::RuntimeFamily::Mesa),
             )
             .unwrap();
     }

@@ -36,7 +36,7 @@ data_size_mib?: number | null,
 user_data?: string | null, 
 /**
  * Per-instance renderer. Absent leaves the runtime's own default (the NVIDIA runtime
- * writes `nvidia-prolapse`; a stock runtime stays on Mesa).
+ * writes `nvidia-prolapse`; a mesa runtime stays on Mesa).
  */
 gpu_mode?: GpuMode | null, 
 /**

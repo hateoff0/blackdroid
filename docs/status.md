@@ -1,6 +1,6 @@
 # Implementation status
 
-> Snapshot: 2026-11-20 · `main`. This page is the only implementation-status claim. Target
+> Snapshot: 2026-11-21 · `main`. This page is the only implementation-status claim. Target
 > contract: [`architecture.md`](architecture.md); plan: [`roadmap.md`](roadmap.md); budgets:
 > [`development.md`](development.md). Decisions: [`adr/`](adr/).
 
@@ -10,7 +10,7 @@
 |---|---|---|
 | CLI | `doctor`, `gpu`, `library`, `daemon status`, `config`, `create [--dry-run|--yes|--offline]`, `start`, `up`/`ensure`, `session`, `stop`, `ls [--wide]`, `info`, `logs [--shell|--rootd]`, `adb …` (including `pull`/`screenshot`), `translator list/download/use/remove/verify`, `runtime list/download/install/remove/use/default/rollback`, `image list/download/install/remove/use`, `cache list/clean`, `keymap path/show/validate/init`, `setup`, `uninstall [--purge] [--yes]`; `--json` failures carry `message`/`hint`/`kind`/`exit_code`, and exit codes follow plan/ux.md (0/1/2/3/130) | `crates/bdroid-cli` |
 | Daemon | JSON-RPC/NDJSON over UDS, hello-first, instance list/plan/create/status/up, live state and live ADB port, server-pushed state and window events (`events.subscribe`, bounded queues + `daemon.lagged`, `instance.state`/`window.state`), `ui.detached` window-state reporting, downloads as cancelable operations (`op.progress`/`op.done`/`op.cancel`), `gpu.status` inventory, bounded `logs.tail`, runtime catalog and image/translator listing and selection, unprivileged artifact cache, per-instance runtime resolution, ADB serial selection, structured ADB shell results | `crates/bdroidd` |
-| Root service | uid allowlist (`SO_PEERCRED`), instance prepare/reset, container start/stop/status, guest network (DHCP first, a waited static fallback that also fills the guest interface table, per-bridge DHCP/DNS/forward firewall rules with UFW/direct backend selection), runtime/image binding and use, install preflight (tree version + required feature IDs or legacy markers, duplicate-id policy), DBus policy, translator apply/remove, ADB key staging, relative-pointer helper lifecycle, stale-process cleanup | `crates/bdroid-rootd` + `bdroid-pointer` |
+| Root service | uid allowlist (`SO_PEERCRED`), instance prepare/reset, container start/stop/status, guest network (DHCP first, a waited static fallback that also fills the guest interface table, per-bridge DHCP/DNS/forward firewall rules with UFW/direct backend selection), runtime/image binding and use, install preflight (tree version + `patches.json` feature versions, duplicate-id policy), DBus policy, translator apply/remove, ADB key staging, relative-pointer helper lifecycle, stale-process cleanup | `crates/bdroid-rootd` + `bdroid-pointer` |
 | Protocol | JSON-RPC envelope, stable error kinds, instance/runtime/image/translator/ADB/cache DTOs, create-time plan, `AdbOutput` with `exit_code`/`stderr`/`timed_out`/`truncated` | `crates/bdroid-proto` |
 | Core | paths, instance names, `instance.toml` schema 3, registry, runtime/image manifests, scrcpy-mask keymap profiles and bindings | `crates/bdroid-core` |
 | GPU | product renderer names (`mesa`, `nvidia-prolapse`, `glibc-shim`, `venus`) with `native_gl` split out, `--gpu-mode auto`, legacy letter-name migration, host asset report | proto + core + rootd + CLI |
@@ -27,6 +27,26 @@
 
 Host: 2026-11-04, NVIDIA example-gpu, LXC 7, WDN 0.2.0-1 (`nvidia-prolapse` vendor image
 v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
+
+### 2026-11-21
+
+- Patch sets are schema 3 and named `blackdroid-patches-<release>`; the git tree is the
+  only content identity. `patches.json` (set, tree, Waydroid version, feature versions) is
+  installed with the runtime and covered by `SHA256SUMS`; the patch count, patch-set hash,
+  `BASE`, `SERIES` and schema 1/2 support are gone.
+- Runtime bundles are schema 2 and named `blackdroid-<family>-<release>`; family `stock` is
+  now `mesa`, and `[patch_set] features` is a map of feature ID to version. Install
+  preflight reads `patches.json`, requires it to match the manifest, and requires
+  `instance-images >= 1`, `private-root >= 1`, `data-image >= 2`; the source-needle checks
+  are gone.
+- `bdh bundle build` writes `runtime.toml` + `SHA256SUMS` from an installed harness runtime.
+  The curated set has 31 patches: `suspend-policy` is dropped (the harness and product set
+  `suspend_action` directly), `bus_suffix` is `instance_suffix`, the guest MAC uses 40 bits,
+  and data-image v2 records a clean-stop marker (size, mtime, filesystem bytes) so the next
+  start skips `e2fsck`/`dumpe2fs`; the product creates only a missing image and leaves
+  fsck/grow/mount of an existing one to the runtime.
+- `uv run pytest`, `uv run bdh patch check --apply`, `cargo test --workspace` pass. No GPU
+  matrix cell was rerun; the applied tree changed, so a live boot is still owed.
 
 ### 2026-11-20
 

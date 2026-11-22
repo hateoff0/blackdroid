@@ -15,6 +15,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::BTreeMap;
 
 pub const PROTOCOL_VERSION: u32 = 1;
 pub const JSONRPC_VERSION: &str = "2.0";
@@ -587,7 +588,7 @@ impl ArmTranslator {
 }
 
 /// How the guest renders. This is a renderer, not a runtime family: `mesa` belongs to the
-/// stock runtime, while the NVIDIA modes need an `nvidia` runtime and its host assets.
+/// `mesa` runtime, while the NVIDIA modes need an `nvidia` runtime and its host assets.
 ///
 /// `native_gl` is a separate flag (`WaydroidOptions::native_gl`), not a mode: it selects the
 /// mode's own GLES instead of ANGLE. Only `nvidia-prolapse` and `glibc-shim` have one; `venus`
@@ -694,7 +695,7 @@ pub struct WaydroidOptions {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub user_data: Option<String>,
     /// Per-instance renderer. Absent leaves the runtime's own default (the NVIDIA runtime
-    /// writes `nvidia-prolapse`; a stock runtime stays on Mesa).
+    /// writes `nvidia-prolapse`; a mesa runtime stays on Mesa).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gpu_mode: Option<GpuMode>,
     /// Use the renderer's own GLES instead of ANGLE. Only valid with `nvidia-prolapse`
@@ -1101,7 +1102,7 @@ pub struct TranslatorCacheResult {
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum RuntimeFamily {
-    Stock,
+    Mesa,
     Nvidia,
 }
 
@@ -1111,7 +1112,7 @@ pub struct RuntimeInfo {
     pub id: String,
     pub family: RuntimeFamily,
     pub waydroid_version: String,
-    pub patches: u32,
+    pub features: BTreeMap<String, u32>,
     pub tree: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wdn: Option<String>,
@@ -1156,7 +1157,7 @@ pub struct RuntimeCatalogEntry {
     pub id: String,
     pub family: RuntimeFamily,
     pub waydroid_version: String,
-    pub patches: u32,
+    pub features: BTreeMap<String, u32>,
     pub tree: String,
     pub modes: Vec<String>,
     /// Size of the bundle payload in the cache.

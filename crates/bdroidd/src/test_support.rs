@@ -198,9 +198,9 @@ pub(crate) fn write_runtime(root: &Path, id: &str) {
     std::fs::write(
         dir.join("runtime.toml"),
         format!(
-            r#"schema_version = 1
+            r#"schema_version = 2
 id = "{id}"
-family = "stock"
+family = "mesa"
 waydroid_version = "1.6.3"
 base = "a33a5c0"
 entry = "waydroid/waydroid.py"
@@ -209,9 +209,8 @@ bundle_sha256 = "deadbeef"
 modes = ["M"]
 [patch_set]
 name = "test"
-patches = 27
 tree = "cec29ae"
-sha256 = "abc"
+features = {{ "instance-images" = 1 }}
 "#
         ),
     )

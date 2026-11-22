@@ -318,64 +318,84 @@ mod tests {
         assert!(!runtimes.join("test-runtime").exists());
     }
 
-    #[test]
-    fn refuses_a_runtime_without_the_patch_markers() {
-        let dir = tempfile::tempdir().unwrap();
-        for (id, config, images, marker) in [
-            (
-                "no-private-root",
-                "version = \"1.6.3\"\n",
-                TEST_IMAGES,
-                "private-root",
-            ),
-            ("no-shared-images", TEST_CONFIG, "pass\n", "instance-images"),
-        ] {
-            let source = dir.path().join(id);
-            std::fs::create_dir_all(&source).unwrap();
-            let bundle =
-                write_bundle_with(&source, "test-runtime", "print('ok')\n", config, images);
-            let error = install_runtime(&bundle, &dir.path().join("runtimes")).unwrap_err();
-            assert!(
-                error.to_string().contains(marker),
-                "unexpected error: {error}"
-            );
-        }
+    /// Preflight the bundle in place; the install path's hash checks are tested separately.
+    fn preflight(bundle: &Path) -> bdroid_core::CoreError {
+        let manifest =
+            bdroid_core::load_runtime_manifest(bundle.parent().unwrap(), "test-runtime").unwrap();
+        bdroid_core::preflight_runtime(bundle, &manifest).unwrap_err()
     }
 
-    fn declare_features(bundle: &Path, features: &str) {
+    #[test]
+    fn refuses_a_runtime_without_a_patch_set() {
+        let dir = tempfile::tempdir().unwrap();
+        let bundle = write_bundle(dir.path(), "test-runtime", false);
+        std::fs::remove_file(bundle.join("waydroid/patches.json")).unwrap();
+        let error = preflight(&bundle);
+        assert!(error.to_string().contains("patches.json"), "{error}");
+    }
+
+    fn set_features(bundle: &Path, features: &[(&str, u32)]) {
+        let toml = features
+            .iter()
+            .map(|(name, version)| format!("\"{name}\" = {version}"))
+            .collect::<Vec<_>>()
+            .join(", ");
         let manifest = std::fs::read_to_string(bundle.join("runtime.toml")).unwrap();
+        let start = manifest.find("features = {").unwrap();
+        let end = start + manifest[start..].find('}').unwrap() + 1;
+        let manifest = format!(
+            "{}features = {{ {toml} }}{}",
+            &manifest[..start],
+            &manifest[end..]
+        );
+        std::fs::write(bundle.join("runtime.toml"), manifest).unwrap();
+        let json = features
+            .iter()
+            .map(|(name, version)| format!("\"{name}\":{version}"))
+            .collect::<Vec<_>>()
+            .join(",");
         std::fs::write(
-            bundle.join("runtime.toml"),
-            manifest.replace(
-                "sha256 = \"abc\"\n",
-                &format!("sha256 = \"abc\"\nfeatures = {features}\n"),
+            bundle.join("waydroid/patches.json"),
+            format!(
+                r#"{{"schema_version":1,"set":"test","base":"a33a5c0","tree":"cec29ae","waydroid_version":"1.6.3","features":{{{json}}}}}"#
             ),
         )
         .unwrap();
     }
 
     #[test]
-    fn refuses_a_declared_set_without_a_required_feature() {
+    fn refuses_a_feature_older_than_the_daemon_needs() {
         let dir = tempfile::tempdir().unwrap();
         let bundle = write_bundle(dir.path(), "test-runtime", false);
-        declare_features(&bundle, "[\"private-root\"]");
-        let error = install_runtime(&bundle, &dir.path().join("runtimes")).unwrap_err();
+        set_features(
+            &bundle,
+            &[
+                ("instance-images", 1),
+                ("private-root", 1),
+                ("data-image", 1),
+            ],
+        );
+        let error = preflight(&bundle);
         assert!(
-            error
-                .to_string()
-                .contains("does not declare the instance-images feature"),
+            error.to_string().contains("data-image v1"),
             "unexpected error: {error}"
         );
-        assert!(!dir.path().join("runtimes/test-runtime").exists());
     }
 
     #[test]
-    fn accepts_a_declared_set_with_the_required_features() {
+    fn refuses_a_runtime_that_disagrees_with_its_manifest() {
         let dir = tempfile::tempdir().unwrap();
         let bundle = write_bundle(dir.path(), "test-runtime", false);
-        declare_features(&bundle, "[\"instance-images\", \"private-root\"]");
-        install_runtime(&bundle, &dir.path().join("runtimes")).unwrap();
-        assert!(dir.path().join("runtimes/test-runtime").exists());
+        let patches = bundle.join("waydroid/patches.json");
+        let text = std::fs::read_to_string(&patches)
+            .unwrap()
+            .replace("\"data-image\":2", "\"data-image\":1");
+        std::fs::write(&patches, text).unwrap();
+        let error = preflight(&bundle);
+        assert!(
+            error.to_string().contains("features do not match"),
+            "unexpected error: {error}"
+        );
     }
 
     #[test]

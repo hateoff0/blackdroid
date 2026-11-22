@@ -154,7 +154,7 @@ are not product modes. Mixed renderer roots across one farm remain open.
 
 Work:
 
-- `mesa`: stock runtime on the host render node;
+- `mesa`: mesa runtime on the host render node;
 - `nvidia-prolapse`: NVIDIA vendor image, ANGLE or the driver's native GL;
 - `glibc-shim`: glibc-shim root, ANGLE or its native GL front;
 - `venus`: official vendor + `wd-venus` socket;
@@ -289,7 +289,7 @@ consume their own clicks, and do not regress frame pacing; S4a/S4b are measured 
 | Milestone | Must have | Explicitly not required |
 |---|---|---|
 | 0.1 NVIDIA | setup, runtime C2/C3, image C4, create/start/session, ADB, translators on `nvidia-prolapse` | glibc-shim/venus, mixed, shell, desktop |
-| 0.2 stock | stock-multi + Mesa on AMD/Intel; image catalog | non-mesa renderers |
+| 0.2 mesa | mesa runtime on AMD/Intel; image catalog | non-mesa renderers |
 | 0.3 modes | G, then C–F where assets exist; per-instance vendor images/mixed | shell polish |
 | 0.4 shell | Smithay window, keymaps and FPS mouse-look | desktop |
 | 1.0 | desktop, install/uninstall polish, soak/doc gates | out-of-scope features |

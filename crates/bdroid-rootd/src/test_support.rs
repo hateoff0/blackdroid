@@ -48,10 +48,12 @@ pub(crate) fn write_bundle_with(
 ) -> PathBuf {
     use sha2::Digest;
     let bundle = root.join(id);
+    let patches = r#"{"schema_version":1,"set":"test","base":"a33a5c0","tree":"cec29ae","waydroid_version":"1.6.3","features":{"instance-images":1,"private-root":1,"data-image":2}}"#;
     let files = [
         ("waydroid/waydroid.py", waydroid_py),
         ("waydroid/tools/config/__init__.py", config_py),
         ("waydroid/tools/helpers/images.py", images_py),
+        ("waydroid/patches.json", patches),
     ];
     let mut sums = String::new();
     for (relative, body) in files {
@@ -65,7 +67,7 @@ pub(crate) fn write_bundle_with(
     let sums = std::fs::read(bundle.join("SHA256SUMS")).unwrap();
     let bundle_hash = format!("{:x}", sha2::Sha256::digest(&sums));
     let manifest = format!(
-        r#"schema_version = 1
+        r#"schema_version = 2
 id = "{id}"
 family = "nvidia"
 waydroid_version = "1.6.3"
@@ -77,9 +79,8 @@ capabilities = ["multi-instance"]
 modes = ["A"]
 [patch_set]
 name = "test"
-patches = 27
 tree = "cec29ae"
-sha256 = "abc"
+features = {{ "instance-images" = 1, "private-root" = 1, "data-image" = 2 }}
 [wdn]
 version = "0.2.0"
 precondition_sha256 = "def"

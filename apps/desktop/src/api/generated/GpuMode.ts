@@ -2,7 +2,7 @@
 
 /**
  * How the guest renders. This is a renderer, not a runtime family: `mesa` belongs to the
- * stock runtime, while the NVIDIA modes need an `nvidia` runtime and its host assets.
+ * `mesa` runtime, while the NVIDIA modes need an `nvidia` runtime and its host assets.
  *
  * `native_gl` is a separate flag (`WaydroidOptions::native_gl`), not a mode: it selects the
  * mode's own GLES instead of ANGLE. Only `nvidia-prolapse` and `glibc-shim` have one; `venus`

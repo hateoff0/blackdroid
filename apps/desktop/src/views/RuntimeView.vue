@@ -202,7 +202,7 @@ onMounted(() => {
           </CardHeader>
           <CardContent class="space-y-2 text-sm">
             <p class="text-muted-foreground">
-              {{ settings.t("runtime.meta", { version: runtime.waydroid_version, patches: runtime.patches }) }}
+              {{ settings.t("runtime.meta", { version: runtime.waydroid_version, features: Object.keys(runtime.features).length }) }}
             </p>
             <p class="text-xs text-muted-foreground">{{ runtime.wdn ?? settings.t("common.none") }}</p>
             <div class="flex flex-wrap gap-1">
@@ -256,7 +256,7 @@ onMounted(() => {
           <div class="min-w-0 flex-1">
             <p class="truncate font-mono text-sm">{{ entry.id }}</p>
             <p class="text-xs text-muted-foreground">
-              {{ settings.t("runtime.meta", { version: entry.waydroid_version, patches: entry.patches }) }}
+              {{ settings.t("runtime.meta", { version: entry.waydroid_version, features: Object.keys(entry.features).length }) }}
               · {{ formatBytes(entry.size) }}
               <span v-for="mode in entry.modes" :key="mode"> · {{ mode }}</span>
             </p>

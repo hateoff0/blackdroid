@@ -90,9 +90,9 @@ Rules:
 ### Runtime list
 
 ```
-ID                              FAMILY   VERSION  PATCHES  MODES                        STATUS
-nvidia-multi-1.6.3-mi27         nvidia   1.6.3    27       nvidia-prolapse, glibc-shim… installed, default
-stock-multi-1.6.3-mi27          stock    1.6.3    27       mesa                         in use by 2, update available
+ID                              FAMILY   VERSION  FEATURES  MODES                        STATUS
+blackdroid-nvidia-0.0.0         nvidia   1.6.3    31        nvidia-prolapse, glibc-shim… installed, default
+blackdroid-mesa-0.0.0           mesa     1.6.3    31        mesa                         in use by 2, update available
 ```
 
 Current `runtime list` shows family/version/modes, installed state, per-instance usage and
@@ -106,7 +106,7 @@ verify manifest… ok
 verify files… ok
 check host… ok
 activate… ok
-installed nvidia-multi-1.6.3-mi27
+installed blackdroid-nvidia-0.0.0
 ```
 
 Failures name the phase and leave no partial runtime. Admin operations may be cancelled only
@@ -115,7 +115,7 @@ before the atomic activate; after that they are complete.
 ### Create summary
 
 ```
-runtime:  nvidia-multi-1.6.3-mi27 (auto, NVIDIA detected)
+runtime:  blackdroid-nvidia-0.0.0 (auto, NVIDIA detected)
 mode:     A (ANGLE over native Vulkan)
 images:   system official-a13, vendor nvidia-a13
 adb:      port 5555

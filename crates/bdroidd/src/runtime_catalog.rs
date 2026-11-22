@@ -11,6 +11,7 @@ use bdroid_proto::{
     ErrorKind, RpcError, RuntimeCatalog, RuntimeCatalogEntry, RuntimeCatalogParams,
     RuntimeDownloadParams, RuntimeDownloadResult, RuntimeFamily,
 };
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use crate::download::{curl_text, download_to, hash_file};
@@ -33,7 +34,8 @@ struct CatalogRuntime {
     id: String,
     family: RuntimeFamily,
     waydroid_version: String,
-    patches: u32,
+    #[serde(default)]
+    features: BTreeMap<String, u32>,
     tree: String,
     #[serde(default)]
     modes: Vec<String>,
@@ -208,7 +210,7 @@ fn parse_catalog(base: &str, text: &str) -> Result<RuntimeCatalog, RpcError> {
             id: entry.id,
             family: entry.family,
             waydroid_version: entry.waydroid_version,
-            patches: entry.patches,
+            features: entry.features,
             tree: entry.tree,
             modes: crate::runtime::mode_names(&entry.modes),
             size: entry.size,
@@ -436,9 +438,9 @@ mod tests {
         std::fs::write(
             dir.join("runtime.toml"),
             format!(
-                r#"schema_version = 1
+                r#"schema_version = 2
 id = "{id}"
-family = "stock"
+family = "mesa"
 waydroid_version = "1.6.3"
 base = "a33a5c0"
 entry = "waydroid/waydroid.py"
@@ -447,9 +449,8 @@ bundle_sha256 = "{bundle}"
 modes = ["M"]
 [patch_set]
 name = "test"
-patches = 27
 tree = "cec29ae"
-sha256 = "abc"
+features = {{ "instance-images" = 1 }}
 "#
             ),
         )
@@ -480,9 +481,9 @@ sha256 = "abc"
 
 [[runtimes]]
 id = "runtime-a"
-family = "stock"
+family = "mesa"
 waydroid_version = "1.6.3"
-patches = 27
+features = {{ "instance-images" = 1 }}
 tree = "cec29ae"
 modes = ["M"]
 size = 0
@@ -542,7 +543,7 @@ url = "runtime-a"
 id = "runtime-a"
 family = "nvidia"
 waydroid_version = "1.6.3"
-patches = 27
+features = {{ "instance-images" = 1 }}
 tree = "cec29ae"
 modes = ["A", "M"]
 size = 42
@@ -576,7 +577,7 @@ url = "{entry}"
     #[test]
     fn duplicate_ids_are_refused() {
         let text = format!(
-            "{}\n[[runtimes]]\nid = \"runtime-a\"\nfamily = \"stock\"\nwaydroid_version = \"1.6.3\"\npatches = 1\ntree = \"t\"\nbundle_sha256 = \"{SHA_B}\"\nurl = \"b\"\n",
+            "{}\n[[runtimes]]\nid = \"runtime-a\"\nfamily = \"mesa\"\nwaydroid_version = \"1.6.3\"\nfeatures = {{ \"instance-images\" = 1 }}\ntree = \"t\"\nbundle_sha256 = \"{SHA_B}\"\nurl = \"b\"\n",
             catalog("runtime-a")
         );
         let error = parse_catalog("https://example.invalid", &text).unwrap_err();
