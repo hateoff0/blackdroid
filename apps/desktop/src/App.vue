@@ -98,10 +98,10 @@ function startResize(event: PointerEvent): void {
       settings.sidebarCollapsed = false;
     }
     // Dragging the handle to the window edge collapses the sidebar, like the button.
+    // Keep tracking the pointer so the same press can pull it back out.
     if (moveEvent.clientX < SIDEBAR_COLLAPSE_AT) {
+      collapsed = true;
       settings.sidebarCollapsed = true;
-      resizing.value = false;
-      window.removeEventListener("pointermove", move);
       return;
     }
     settings.sidebarWidth = clampSidebarWidth(startWidth + moveEvent.clientX - startX);
