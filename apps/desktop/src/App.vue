@@ -84,12 +84,19 @@ watch(
 );
 
 function startResize(event: PointerEvent): void {
-  if (settings.sidebarCollapsed) return;
   event.preventDefault();
   resizing.value = true;
   const startX = event.clientX;
-  const startWidth = settings.sidebarWidth;
+  const collapsedWidth = 64;
+  let collapsed = settings.sidebarCollapsed;
+  const startWidth = collapsed ? collapsedWidth : settings.sidebarWidth;
   const move = (moveEvent: PointerEvent) => {
+    // Pulling the compact sidebar's handle to the right expands it again.
+    if (collapsed) {
+      if (moveEvent.clientX < collapsedWidth + 32) return;
+      collapsed = false;
+      settings.sidebarCollapsed = false;
+    }
     // Dragging the handle to the window edge collapses the sidebar, like the button.
     if (moveEvent.clientX < SIDEBAR_COLLAPSE_AT) {
       settings.sidebarCollapsed = true;
@@ -212,11 +219,10 @@ const daemonLabel = computed(() => {
       </div>
 
       <div
-        v-if="!settings.sidebarCollapsed"
         class="absolute inset-y-0 -right-1 z-10 w-2 cursor-col-resize hover:bg-border/60"
         role="separator"
         aria-orientation="vertical"
-        :aria-label="settings.t('sidebar.collapse')"
+        :aria-label="settings.sidebarCollapsed ? settings.t('sidebar.expand') : settings.t('sidebar.collapse')"
         @pointerdown="startResize"
       />
     </aside>
