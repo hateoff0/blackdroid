@@ -147,11 +147,13 @@ impl RootdServer {
         ) {
             self.check_runtime_images(Some(runtime_id), system, vendor)?;
         }
+        // An incompatible or broken bundle is not a rollback target.
         let previous = record
             .config
             .runtime_id
             .clone()
-            .or_else(|| self.legacy_runtime_id(&record.config));
+            .or_else(|| self.legacy_runtime_id(&record.config))
+            .filter(|id| bdroid_core::load_runtime_manifest(&self.runtimes_dir, id).is_ok());
         record.config.schema_version = bdroid_core::SCHEMA_VERSION;
         record.config.previous_runtime_id = previous.clone();
         record.config.runtime_id = Some(runtime_id.to_owned());
@@ -272,6 +274,45 @@ mod tests {
         assert!(response.error.is_none(), "{response:?}");
         let record = bdroid_core::load_instance(&home, "gaming").unwrap();
         assert_eq!(record.config.runtime_id.as_deref(), Some("runtime-a"));
+    }
+
+    #[test]
+    fn a_broken_previous_runtime_is_not_a_rollback_target() {
+        let dir = tempfile::tempdir().unwrap();
+        let runtimes = dir.path().join("runtimes");
+        let home = dir.path().join("home");
+        for id in ["runtime-a", "runtime-b"] {
+            let bundle = write_bundle(dir.path(), id, false);
+            install_runtime(&bundle, &runtimes).unwrap();
+        }
+        std::fs::remove_file(runtimes.join("runtime-a/runtime.toml")).unwrap();
+        let instance = home.join("instances/gaming");
+        std::fs::create_dir_all(&instance).unwrap();
+        let mut cfg =
+            bdroid_core::default_config(&bdroid_core::InstanceName::new("gaming").unwrap());
+        cfg.runtime_id = Some("runtime-a".to_owned());
+        std::fs::write(
+            instance.join("instance.toml"),
+            toml::to_string(&cfg).unwrap(),
+        )
+        .unwrap();
+        let server = RootdServer::new(home.clone(), dir.path().join("run/rootd.sock"), vec![1000])
+            .with_runtimes_dir(runtimes);
+        let mut seen = false;
+        hello(&server, &mut seen);
+        let response = server.handle(
+            &Request::new(
+                2,
+                "runtime.use",
+                Some(serde_json::json!({"name": "gaming", "runtime_id": "runtime-b"})),
+            ),
+            1000,
+            &mut seen,
+        );
+        assert!(response.error.is_none(), "{response:?}");
+        let record = bdroid_core::load_instance(&home, "gaming").unwrap();
+        assert_eq!(record.config.runtime_id.as_deref(), Some("runtime-b"));
+        assert_eq!(record.config.previous_runtime_id, None);
     }
 
     #[test]
