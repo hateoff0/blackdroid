@@ -367,7 +367,17 @@ fn subscribe(events: tauri::ipc::Channel<Value>) {
 }
 
 pub fn run() -> tauri::Result<()> {
-    let builder = tauri::Builder::default();
+    // Must be the first plugin: a second launch hands its arguments to the running
+    // instance and exits before it creates another window.
+    let builder =
+        tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            use tauri::Manager;
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+        }));
     // Debug-only bridge for agent-driven UI checks; it is not part of a release build.
     #[cfg(feature = "mcp")]
     let builder = builder.plugin(tauri_plugin_mcp_bridge::init_with_config(
