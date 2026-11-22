@@ -69,6 +69,19 @@ pub fn run(args: &[String]) -> TaskResult {
             &["install", "--frozen-lockfile"],
         )?;
         sh::run_in(Path::new("apps/desktop"), "bun", &["run", "build"])?;
+        // Tauri embeds ../dist at compile time and cargo does not track it; drop the
+        // launcher so a frontend-only change is re-embedded instead of reused.
+        sh::run_in(
+            Path::new("apps/desktop"),
+            "cargo",
+            &[
+                "clean",
+                "-p",
+                "bdroid-desktop",
+                "--manifest-path",
+                "src-tauri/Cargo.toml",
+            ],
+        )?;
         sh::run_in(
             Path::new("apps/desktop"),
             "cargo",
@@ -76,6 +89,8 @@ pub fn run(args: &[String]) -> TaskResult {
                 "build",
                 "--release",
                 "--locked",
+                "--features",
+                "custom-protocol",
                 "--manifest-path",
                 "src-tauri/Cargo.toml",
             ],
