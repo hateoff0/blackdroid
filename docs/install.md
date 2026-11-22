@@ -112,7 +112,8 @@ installer owns only the `/usr` layout.
 
 ```sh
 cargo build -p bdroid-rootd -p bdroidd -p bdroid-cli -p bdroid-shell
-cargo build --manifest-path apps/desktop/src-tauri/Cargo.toml  # launcher
+cargo build --release --features custom-protocol \
+  --manifest-path apps/desktop/src-tauri/Cargo.toml  # launcher
 cargo xtask ci
 ```
 
