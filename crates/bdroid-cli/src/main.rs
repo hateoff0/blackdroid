@@ -858,6 +858,16 @@ fn main() -> ExitCode {
     }
 }
 
+/// Desktop environments keep a per-user application-menu cache; a new desktop entry stays invisible
+/// until it is rebuilt. Other desktops read `/usr/share/applications` directly.
+fn refresh_menu_cache() {
+    let _ = std::process::Command::new("kbuildsycoca6")
+        .arg("--noincremental")
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status();
+}
+
 fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
     let socket = cli.socket.unwrap_or_else(bdroid_core::socket_path);
     match cli.command {
@@ -878,7 +888,9 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
             } else if dry_run {
                 admin_args(&["setup", "--dry-run"], AdminOutput::from_json(cli.json))
             } else {
-                admin_args(&["setup"], AdminOutput::from_json(cli.json))
+                let status = admin_args(&["setup"], AdminOutput::from_json(cli.json))?;
+                refresh_menu_cache();
+                Ok(status)
             }
         }
         CliCommand::Uninstall { purge, yes } => {
@@ -894,11 +906,13 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
                     }
                 }
             }
-            if purge {
-                admin_args(&["uninstall", "--purge"], AdminOutput::from_json(cli.json))
+            let status = if purge {
+                admin_args(&["uninstall", "--purge"], AdminOutput::from_json(cli.json))?
             } else {
-                admin_args(&["uninstall"], AdminOutput::from_json(cli.json))
-            }
+                admin_args(&["uninstall"], AdminOutput::from_json(cli.json))?
+            };
+            refresh_menu_cache();
+            Ok(status)
         }
         CliCommand::Daemon {
             command: DaemonCommand::Status,

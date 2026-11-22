@@ -37,10 +37,11 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
   launcher without failing and refreshes the desktop/icon caches; `uninstall` removes the
   package-owned entries, icons and binary. The window sets the GTK app id
   `dev.bdroid.desktop`, and the shell sets the Wayland app id `bdroid-shell`, so the desktop matches
-  the entries and shows the icons. Fixture tests cover the setup note and uninstall; the
-  artifact passed `install.sh --check`, a live `/usr` install succeeded, and the packaged
-  launcher loaded the embedded Vue UI on Wayland (Instances showed `shell1` running with
-  ADB 5555). The first packaged build loaded the Vite dev URL and showed
+  the entries and shows the icons. `setup` and `uninstall` also rebuild the invoking user's
+  desktop menu cache, so the entry appears without a relogin. Fixture tests cover the setup note
+  and uninstall; the artifact passed `install.sh --check`, a live `/usr` install succeeded,
+  The menu lists the packaged entry under System, and launching it starts the embedded Vue UI on
+  Wayland (Instances showed `shell1` running with ADB 5555). The first packaged build loaded the Vite dev URL and showed
   `Could not connect to localhost`; `cargo xtask package` now builds with
   `custom-protocol` and drops the launcher before rebuilding so `../dist` is embedded.
 - Live packaged boot on the NVIDIA host: runtime `blackdroid-nvidia-0.0.0` (tree
