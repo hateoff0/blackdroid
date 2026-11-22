@@ -26,6 +26,7 @@ const settings = useSettingsStore();
 const paletteOpen = ref(false);
 const resizing = ref(false);
 const WINDOW_KEY = "bdroid.window";
+const SIDEBAR_COLLAPSE_AT = 80;
 
 onMounted(() => {
   void daemon.refresh();
@@ -89,6 +90,13 @@ function startResize(event: PointerEvent): void {
   const startX = event.clientX;
   const startWidth = settings.sidebarWidth;
   const move = (moveEvent: PointerEvent) => {
+    // Dragging the handle to the window edge collapses the sidebar, like the button.
+    if (moveEvent.clientX < SIDEBAR_COLLAPSE_AT) {
+      settings.sidebarCollapsed = true;
+      resizing.value = false;
+      window.removeEventListener("pointermove", move);
+      return;
+    }
     settings.sidebarWidth = clampSidebarWidth(startWidth + moveEvent.clientX - startX);
   };
   const stop = () => {

@@ -127,16 +127,24 @@ const pendingPrepare = ref(false);
 const preparing = ref(false);
 
 const gpuModeOptions = ["mesa", "nvidia-prolapse", "glibc-shim", "venus"] as const;
-const resolutionPresets = [
+const landscapePresets = [
   [2560, 1440],
   [1920, 1080],
   [1600, 900],
   [1280, 720],
-  [1024, 768],
+  [1024, 576],
   [854, 480],
 ] as const;
-const densityPresets = [120, 160, 240, 320, 480] as const;
-const refreshPresets = [60, 90, 120, 144] as const;
+const portraitPresets = [
+  [1440, 2560],
+  [1080, 1920],
+  [900, 1600],
+  [720, 1280],
+  [576, 1024],
+  [480, 854],
+] as const;
+const densityPresets = [120, 160, 240, 320, 480, 720] as const;
+const refreshPresets = [60, 90, 120, 144, 240, 360] as const;
 const memoryMin = 512;
 const memoryMax = 32768;
 const memoryStep = 256;
@@ -190,6 +198,27 @@ function resolutionActive(width: number, height: number): boolean {
   return Number(adv.width) === width && Number(adv.height) === height;
 }
 
+const portrait = computed(() => {
+  const width = advValue("width");
+  const height = advValue("height");
+  return width != null && height != null && height > width;
+});
+const resolutionPresets = computed(() => (portrait.value ? portraitPresets : landscapePresets));
+
+function setPortrait(value: boolean): void {
+  if (value === portrait.value) return;
+  const width = advValue("width");
+  const height = advValue("height");
+  if (width != null && height != null) {
+    adv.width = String(height);
+    adv.height = String(width);
+  } else {
+    adv.width = value ? "1080" : "1920";
+    adv.height = value ? "1920" : "1080";
+  }
+  advMark();
+}
+
 function setMemoryLimit(value: number): void {
   const limit = Math.min(memoryMax, Math.max(memoryMin, value));
   adv.memory_limit_mib = String(limit);
@@ -227,16 +256,20 @@ watch(status, () => {
 
 async function confirmAdvanced(): Promise<void> {
   pendingAdvanced.value = false;
-  if (applying.value) return;
+  if (applying.value || !status.value) return;
   const w = mergeWaydroidOptions(
-    status.value?.waydroid ?? {},
+    status.value.waydroid ?? {},
     adv,
     advGpu.value,
     advNativeGl.value,
     advAdb.value,
   );
+  const restart = running.value;
   applying.value = true;
   try {
+    if (restart) {
+      await rpc("container.stop", { name: id.value, pointer: false });
+    }
     await rpc("instance.prepare", {
       name: id.value,
       mode: null,
@@ -252,7 +285,10 @@ async function confirmAdvanced(): Promise<void> {
     if (status.value) {
       status.value = { ...status.value, waydroid: w };
     }
-    toasts.push(settings.t("instance.adv.applied"));
+    if (restart) {
+      await rpc("instance.up", { name: id.value, pointer: false });
+    }
+    toasts.push(settings.t(restart ? "instance.adv.appliedRestart" : "instance.adv.applied"));
     await daemon.refresh();
     advInit();
   } catch (reason) {
@@ -923,6 +959,7 @@ const detached = computed(() => running.value && instance.value?.window === "det
 const stoppedOrBroken = computed(
   () => instance.value?.state === "stopped" || instance.value?.state === "broken",
 );
+const canEditAdvanced = computed(() => stoppedOrBroken.value || running.value);
 const busyLabel = computed(() => {
   if (busy.value === "stop") return settings.t("instance.action.stopping");
   if (busy.value === "open") return settings.t("instance.action.opening");
@@ -1571,7 +1608,7 @@ onMounted(() => {
           <div class="flex items-center gap-2">
             <span v-if="advDirty" class="text-xs text-warning">{{ settings.t("instance.adv.dirty") }}</span>
             <Button
-              v-if="stoppedOrBroken && advDirty"
+              v-if="canEditAdvanced && advDirty"
               size="sm"
               variant="ghost"
               :disabled="applying"
@@ -1581,8 +1618,8 @@ onMounted(() => {
             </Button>
             <Button
               size="sm"
-              :disabled="!stoppedOrBroken || !advDirty || applying"
-              :title="stoppedOrBroken ? undefined : settings.t('instance.adv.runningHint')"
+              :disabled="!canEditAdvanced || !advDirty || applying"
+              :title="canEditAdvanced ? undefined : settings.t('instance.adv.startingHint')"
               @click="pendingAdvanced = true"
             >
               <Loader2 v-if="applying" class="animate-spin" />
@@ -1592,30 +1629,54 @@ onMounted(() => {
         </CardHeader>
         <CardContent class="space-y-5">
           <p class="text-xs text-muted-foreground">
-            {{ stoppedOrBroken ? settings.t("instance.adv.hint") : settings.t("instance.adv.runningHint") }}
+            {{ canEditAdvanced ? (stoppedOrBroken ? settings.t("instance.adv.hint") : settings.t("instance.adv.runningHint")) : settings.t("instance.adv.startingHint") }}
           </p>
 
-          <fieldset class="m-0 min-w-0 space-y-6 border-0 p-0" :disabled="!stoppedOrBroken">
+          <fieldset class="m-0 min-w-0 space-y-6 border-0 p-0" :disabled="!canEditAdvanced">
             <div class="space-y-2">
-              <div class="flex items-baseline justify-between gap-3">
+              <div class="flex flex-wrap items-center justify-between gap-3">
                 <span class="text-sm font-medium">{{ settings.t("instance.adv.resolution") }}</span>
+                <div class="flex items-center gap-0.5 rounded-md border p-0.5" role="group" :aria-label="settings.t('instance.adv.aspect')">
+                  <Button
+                    type="button"
+                    size="sm"
+                    class="h-7 px-2.5 text-xs"
+                    :variant="portrait ? 'ghost' : 'secondary'"
+                    :aria-pressed="!portrait"
+                    @click="setPortrait(false)"
+                  >
+                    16:9
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    class="h-7 px-2.5 text-xs"
+                    :variant="portrait ? 'secondary' : 'ghost'"
+                    :aria-pressed="portrait"
+                    @click="setPortrait(true)"
+                  >
+                    9:16
+                  </Button>
+                </div>
+              </div>
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex flex-wrap gap-1.5">
+                  <Button
+                    v-for="[width, height] in resolutionPresets"
+                    :key="`${width}x${height}`"
+                    type="button"
+                    size="sm"
+                    :variant="resolutionActive(width, height) ? 'default' : 'outline'"
+                    :aria-pressed="resolutionActive(width, height)"
+                    class="h-7 px-2.5 text-xs"
+                    @click="setResolution(width, height)"
+                  >
+                    {{ width }} × {{ height }}
+                  </Button>
+                </div>
                 <span class="font-mono text-xs text-muted-foreground">
                   {{ adv.width || "?" }} × {{ adv.height || "?" }} px
                 </span>
-              </div>
-              <div class="flex flex-wrap gap-1.5">
-                <Button
-                  v-for="[width, height] in resolutionPresets"
-                  :key="`${width}x${height}`"
-                  type="button"
-                  size="sm"
-                  :variant="resolutionActive(width, height) ? 'default' : 'outline'"
-                  :aria-pressed="resolutionActive(width, height)"
-                  class="h-7 px-2.5 text-xs"
-                  @click="setResolution(width, height)"
-                >
-                  {{ width }} × {{ height }}
-                </Button>
               </div>
               <div class="flex items-center gap-2 pt-1">
                 <Input
@@ -1705,6 +1766,34 @@ onMounted(() => {
             <div class="space-y-4 rounded-lg border bg-muted/20 p-3">
               <div class="space-y-2">
                 <div class="flex items-center justify-between gap-3">
+                  <span class="text-sm font-medium">{{ settings.t("instance.adv.cpu") }}</span>
+                  <Input
+                    v-model="adv.cpu_limit"
+                    type="number"
+                    :aria-label="settings.t('instance.adv.cpu')"
+                    min="1"
+                    :placeholder="settings.t('common.auto')"
+                    class="h-8 w-24 text-right font-mono text-xs"
+                    @input="advMark"
+                  />
+                </div>
+                <input
+                  type="range"
+                  min="1"
+                  :max="cpuMax"
+                  step="1"
+                  :value="cpuSlider"
+                  :aria-label="settings.t('instance.adv.cpu')"
+                  class="w-full cursor-pointer accent-primary disabled:cursor-not-allowed disabled:opacity-50"
+                  @input="onRangeInput($event, setCpu)"
+                />
+                <div class="flex justify-between text-[11px] text-muted-foreground">
+                  <span>1</span>
+                  <span>{{ cpuMax }}</span>
+                </div>
+              </div>
+              <div class="space-y-2">
+                <div class="flex items-center justify-between gap-3">
                   <span class="text-sm font-medium">{{ settings.t("instance.adv.mem") }}</span>
                   <div class="flex items-center gap-2">
                     <span class="text-xs text-muted-foreground">{{ memoryGiB(adv.memory_limit_mib) }}</span>
@@ -1769,35 +1858,6 @@ onMounted(() => {
               </div>
             </div>
 
-            <div class="space-y-2">
-              <div class="flex items-center justify-between gap-3">
-                <span class="text-sm font-medium">{{ settings.t("instance.adv.cpu") }}</span>
-                <Input
-                  v-model="adv.cpu_limit"
-                  type="number"
-                  :aria-label="settings.t('instance.adv.cpu')"
-                  min="1"
-                  :placeholder="settings.t('common.auto')"
-                  class="h-8 w-24 text-right font-mono text-xs"
-                  @input="advMark"
-                />
-              </div>
-              <input
-                type="range"
-                min="1"
-                :max="cpuMax"
-                step="1"
-                :value="cpuSlider"
-                :aria-label="settings.t('instance.adv.cpu')"
-                class="w-full cursor-pointer accent-primary disabled:cursor-not-allowed disabled:opacity-50"
-                @input="onRangeInput($event, setCpu)"
-              />
-              <div class="flex justify-between text-[11px] text-muted-foreground">
-                <span>1</span>
-                <span>{{ cpuMax }}</span>
-              </div>
-            </div>
-
             <details class="rounded-lg border px-3 py-2">
               <summary class="cursor-pointer text-sm font-medium">{{ settings.t("instance.adv.advanced") }}</summary>
               <div class="grid gap-3 pt-3 sm:grid-cols-3">
@@ -1842,11 +1902,11 @@ onMounted(() => {
             </details>
 
             <div class="grid gap-3 sm:grid-cols-2">
-              <div class="flex items-center justify-between gap-3" :title="stoppedOrBroken ? undefined : settings.t('instance.adv.runningHint')">
+              <div class="flex items-center justify-between gap-3" :title="canEditAdvanced ? undefined : settings.t('instance.adv.startingHint')">
                 <span class="text-sm font-medium">{{ settings.t("instance.adv.gpu") }}</span>
                 <Select
                   :model-value="advGpu"
-                  :disabled="!stoppedOrBroken"
+                  :disabled="!canEditAdvanced"
                   @update:model-value="advGpu = String($event); advMark()"
                 >
                   <SelectTrigger class="h-8 w-44" :aria-label="settings.t('instance.adv.gpu')">
@@ -1860,13 +1920,55 @@ onMounted(() => {
                   </SelectContent>
                 </Select>
               </div>
-              <div class="flex items-center justify-between gap-3" :title="stoppedOrBroken ? undefined : settings.t('instance.adv.runningHint')">
+              <div class="flex items-center justify-between gap-3" :title="canEditAdvanced ? undefined : settings.t('instance.adv.startingHint')">
                 <span class="text-sm font-medium">{{ settings.t("instance.adv.nativeGl") }}</span>
-                <Switch :model-value="advNativeGl" :disabled="!stoppedOrBroken" @update:model-value="advNativeGl = Boolean($event); advMark()" />
+                <div class="flex items-center gap-0.5 rounded-md border p-0.5">
+                  <Button
+                    type="button"
+                    size="sm"
+                    class="h-7 px-2.5 text-xs"
+                    :variant="advNativeGl ? 'ghost' : 'secondary'"
+                    :aria-pressed="!advNativeGl"
+                    @click="advNativeGl = false; advMark()"
+                  >
+                    {{ settings.t("common.off") }}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    class="h-7 px-2.5 text-xs"
+                    :variant="advNativeGl ? 'secondary' : 'ghost'"
+                    :aria-pressed="advNativeGl"
+                    @click="advNativeGl = true; advMark()"
+                  >
+                    {{ settings.t("common.on") }}
+                  </Button>
+                </div>
               </div>
-              <div class="flex items-center justify-between gap-3" :title="stoppedOrBroken ? undefined : settings.t('instance.adv.runningHint')">
+              <div class="flex items-center justify-between gap-3" :title="canEditAdvanced ? undefined : settings.t('instance.adv.startingHint')">
                 <span class="text-sm font-medium">{{ settings.t("instance.adv.adb") }}</span>
-                <Switch :model-value="advAdb" :disabled="!stoppedOrBroken" @update:model-value="advAdb = Boolean($event); advMark()" />
+                <div class="flex items-center gap-0.5 rounded-md border p-0.5">
+                  <Button
+                    type="button"
+                    size="sm"
+                    class="h-7 px-2.5 text-xs"
+                    :variant="advAdb ? 'ghost' : 'secondary'"
+                    :aria-pressed="!advAdb"
+                    @click="advAdb = false; advMark()"
+                  >
+                    {{ settings.t("common.off") }}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    class="h-7 px-2.5 text-xs"
+                    :variant="advAdb ? 'secondary' : 'ghost'"
+                    :aria-pressed="advAdb"
+                    @click="advAdb = true; advMark()"
+                  >
+                    {{ settings.t("common.on") }}
+                  </Button>
+                </div>
               </div>
             </div>
           </fieldset>
@@ -2010,9 +2112,9 @@ onMounted(() => {
       />
       <ConfirmDialog
         :open="pendingAdvanced"
-        :title="settings.t('instance.adv.title', { name: instance.name })"
-        :description="settings.t('instance.adv.body')"
-        :confirm-label="settings.t('instance.adv.apply')"
+        :title="running ? settings.t('instance.adv.restartTitle') : settings.t('instance.adv.title')"
+        :description="running ? settings.t('instance.adv.restartBody') : settings.t('instance.adv.body')"
+        :confirm-label="running ? settings.t('instance.adv.restartConfirm') : settings.t('instance.adv.apply')"
         @update:open="pendingAdvanced = false"
         @confirm="confirmAdvanced"
       />

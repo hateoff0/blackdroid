@@ -10,7 +10,6 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Switch } from "@/components/ui/switch";
 import { errorText, rpc } from "@/api/daemon";
 import type { CacheCleanResult, CacheList } from "@/api/generated";
 import { formatBytes } from "@/lib/format";
@@ -139,33 +138,37 @@ onMounted(async () => {
       <CardContent class="space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <Label>{{ settings.t("settings.theme") }}</Label>
-          <div class="flex items-center gap-0.5 rounded-md bg-muted p-0.5">
-            <button
+          <div class="flex items-center gap-0.5 rounded-md border p-0.5" role="group" :aria-label="settings.t('settings.theme')">
+            <Button
               v-for="value in themes"
               :key="value"
               type="button"
-              class="rounded px-2.5 py-1 text-sm"
-              :class="settings.theme === value ? 'bg-background shadow-xs' : 'text-muted-foreground hover:text-foreground'"
+              size="sm"
+              class="h-7 px-2.5 text-xs"
+              :variant="settings.theme === value ? 'secondary' : 'ghost'"
+              :aria-pressed="settings.theme === value"
               @click="settings.theme = value"
             >
               {{ themeLabel(value) }}
-            </button>
+            </Button>
           </div>
         </div>
 
         <div class="flex flex-wrap items-center justify-between gap-3">
           <Label>{{ settings.t("settings.language") }}</Label>
-          <div class="flex items-center gap-0.5 rounded-md bg-muted p-0.5">
-            <button
+          <div class="flex items-center gap-0.5 rounded-md border p-0.5" role="group" :aria-label="settings.t('settings.language')">
+            <Button
               v-for="value in languages"
               :key="value"
               type="button"
-              class="rounded px-2.5 py-1 text-sm"
-              :class="settings.language === value ? 'bg-background shadow-xs' : 'text-muted-foreground hover:text-foreground'"
+              size="sm"
+              class="h-7 px-2.5 text-xs"
+              :variant="settings.language === value ? 'secondary' : 'ghost'"
+              :aria-pressed="settings.language === value"
               @click="settings.language = value"
             >
               {{ languageLabel(value) }}
-            </button>
+            </Button>
           </div>
         </div>
       </CardContent>
@@ -178,10 +181,31 @@ onMounted(async () => {
       <CardContent>
         <div class="flex items-start justify-between gap-4">
           <div>
-            <Label for="remember-window">{{ settings.t("settings.remember") }}</Label>
+            <Label>{{ settings.t("settings.remember") }}</Label>
             <p class="mt-1 text-xs text-muted-foreground">{{ settings.t("settings.rememberHint") }}</p>
           </div>
-          <Switch id="remember-window" v-model="settings.rememberWindow" />
+          <div class="flex items-center gap-0.5 rounded-md border p-0.5" role="group" :aria-label="settings.t('settings.remember')">
+            <Button
+              type="button"
+              size="sm"
+              class="h-7 px-2.5 text-xs"
+              :variant="settings.rememberWindow ? 'ghost' : 'secondary'"
+              :aria-pressed="!settings.rememberWindow"
+              @click="settings.rememberWindow = false"
+            >
+              {{ settings.t("common.off") }}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              class="h-7 px-2.5 text-xs"
+              :variant="settings.rememberWindow ? 'secondary' : 'ghost'"
+              :aria-pressed="settings.rememberWindow"
+              @click="settings.rememberWindow = true"
+            >
+              {{ settings.t("common.on") }}
+            </Button>
+          </div>
         </div>
       </CardContent>
     </Card>
