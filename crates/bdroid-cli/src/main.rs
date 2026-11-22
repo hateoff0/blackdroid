@@ -859,7 +859,7 @@ fn main() -> ExitCode {
 }
 
 /// Desktop environments keep a per-user application-menu cache; a new desktop entry stays invisible
-/// until it is rebuilt. Other desktops read `/usr/share/applications` directly.
+/// until it is rebuilt. Others read `/usr/share/applications` directly.
 fn refresh_menu_cache() {
     let _ = std::process::Command::new("kbuildsycoca6")
         .arg("--noincremental")

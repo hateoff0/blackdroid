@@ -26,8 +26,8 @@
 
 ## Live evidence
 
-Host: 2026-11-04, NVIDIA example-gpu, LXC 7, WDN 0.2.0-1 (`nvidia-prolapse` vendor image
-v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
+Host: 2026-11-04, example-gpu, LXC 7, WDN 0.2.0-1 (`nvidia-prolapse` vendor image
+v0.2.0), one Waydroid runtime bundle + image set.
 
 ### 2026-11-22
 
@@ -36,11 +36,11 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
   `install.sh` installs them under `/usr/bin` and `/usr/share`; `setup` reports a missing
   launcher without failing and refreshes the desktop/icon caches; `uninstall` removes the
   package-owned entries, icons and binary. The window sets the GTK app id
-  `dev.bdroid.desktop`, and the shell sets the Wayland app id `bdroid-shell`, so the desktop matches
-  the entries and shows the icons. `setup` and `uninstall` also rebuild the invoking user's
-  desktop menu cache, so the entry appears without a relogin. Fixture tests cover the setup note
+  `dev.bdroid.desktop`, and the shell sets the Wayland app id `bdroid-shell`, so the desktop
+  matches the entries and shows the icons. `setup` and `uninstall` also rebuild the invoking
+  user's menu cache, so the entry appears without a relogin. Fixture tests cover the setup note
   and uninstall; the artifact passed `install.sh --check`, a live `/usr` install succeeded,
-  The menu lists the packaged entry under System, and launching it starts the embedded Vue UI on
+  the menu lists the packaged entry under System, and launching it starts the embedded Vue UI on
   Wayland (Instances showed `shell1` running with ADB 5555). A second launch focuses the
   running window instead of opening another copy. The first packaged build loaded the Vite
   dev URL and showed
@@ -359,7 +359,7 @@ v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
 - Phase G shell v0 is live on the NVIDIA glibc-shim cell. `session start` spawns
   `bdroid-shell` for `display.mode=shell`, waits for `$XDG_RUNTIME_DIR/bdroid-<id>`, and the
   Waydroid session joins that socket; `container.stop` and `instance.delete` stop the shell.
-  A 1280×720 guest at the host refresh presented real frames in the host window (`AB24`, NVIDIA
+  A 1280×720 guest presented real frames in the host window (`AB24`, NVIDIA
   block-linear dmabuf imported by GLES), with the title `blackdroid (<id>)`.
 - Shell mode now prepares the guest with `waydroid.active_apps=Waydroid` in
   `waydroid.cfg [properties]` (and therefore `waydroid_base.prop`). Without it hwcomposer

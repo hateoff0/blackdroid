@@ -18,7 +18,7 @@ works through the same backend. Smithay 0.7.0's `WinitEventLoopApp` does not imp
 `ApplicationHandler::device_event`, so it silently drops those deltas. The cursor could
 be locked, but the shell never saw the motion; this was the FPS blocker.
 
-A spike patched the backend in place and ran the real `bdroid-shell` against the compositor:
+A spike patched the backend in place and ran the real `bdroid-shell` against the host compositor:
 the pointer locked, relative deltas arrived, and a `Fps` profile dragged Android's
 Settings list. The patch is 23 added lines in one file and needs no `unsafe`.
 

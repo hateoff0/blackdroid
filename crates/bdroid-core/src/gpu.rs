@@ -388,9 +388,9 @@ mod tests {
     fn nvidia_versions_are_read_from_the_kernel_module_line() {
         assert_eq!(
             nvidia_version_from(
-                "NVRM version: NVIDIA UNIX Open Kernel Module for x86_64  615.71.09  Mon Jan 5\n"
+                "NVRM version: NVIDIA UNIX Open Kernel Module for x86_64  999.99.99  Mon Jan 5\n"
             ),
-            Some("615.71.09".to_owned())
+            Some("999.99.99".to_owned())
         );
         assert_eq!(nvidia_version_from("nothing here\n"), None);
     }

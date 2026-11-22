@@ -76,7 +76,10 @@ all other crates consume it.
 
 ## Hygiene
 
-The repository contains **no personal data**: no developer machine specs (GPU model, distro,
-desktop, usernames, home paths, e-mails, hostnames). Neutral placeholders only:
-`alice`, `/home/user`, `example-gpu`. General compatibility matrices (data/compat.toml) are allowed.
-English everywhere: code, docs, commits, UI strings (UI is en/ru).
+The repository contains **no personal data and no maintainer host details**: no developer
+machine specs (distro, kernel or driver version, GPU model/VRAM, RAM or disk size, monitor
+refresh rate, desktop/compositor, usernames, home paths, e-mails, hostnames). Neutral
+placeholders only: `alice`, `/home/user`, `example-gpu`, `<driver>`, `<version>`, `Arch`,
+`120 Hz`. Live-test notes say "the host", never the actual machine. General compatibility
+matrices (data/compat.toml) are allowed. English everywhere: code, docs, commits, UI strings
+(UI is en/ru).

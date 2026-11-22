@@ -56,7 +56,7 @@ Reopening a detached window is not part of this step. A detached instance is sto
 ## Proof
 
 - Live on 2026-11-17: a real `shell1` window was closed through the compositor's scripting API
-  (`closeWindow`, the same `xdg_toplevel.close` as the titlebar button). the compositor's window list
+  (`closeWindow`, the same `xdg_toplevel.close` as the titlebar button). The compositor's window list
   went from one `blackdroid (shell1)` entry to zero; the shell process stayed alive and
   `bdroid ls` reported `running`; the Wayland socket stayed; ADB connected and `screencap`
   returned a 1280×720 PNG. The log had
@@ -90,6 +90,6 @@ Reopening a detached window is not part of this step. A detached instance is sto
   callbacks and its buffer flow would stall; smithay releases replaced buffers only on commit.
 - **Minimize the window and keep it in the taskbar.** Rejected live: the user wants the
   window gone, not minimized. Wayland has no unmap, so the toplevel has to be destroyed.
-- **the compositor `skipTaskbar` window rules.** Rejected: compositor-specific, not portable.
+- **Compositor `skipTaskbar` window rules.** Rejected: compositor-specific, not portable.
 - **Leave the container running without a display.** Rejected: hwcomposer destroys the
   toplevel and the guest loses its output.

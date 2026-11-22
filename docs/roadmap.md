@@ -255,7 +255,7 @@ real hardware, not fake.
 
 **Status:** shell v0 live: per-instance Smithay compositor, fixed Android output,
 `stretch|fit|native`, resize, F11, pointer/keyboard input, daemon handoff; two concurrent
-instances at the host refresh presented frames. Keymap engine and `bdroid keymap` CLI landed; S5 passed
+instances presented frames. Keymap engine and `bdroid keymap` CLI landed; S5 passed
 live on 2026-11-15 (a bound key opened Android's notification shade). FPS mouse-look passed live
 the same day on the scoped Smithay fork (ADR-0025): pointer lock, relative motion and recenter.
 Dual-touch recentering landed and is unit-tested. Per-mapping touch `acceleration`/`knee` and

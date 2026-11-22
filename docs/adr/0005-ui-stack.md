@@ -19,7 +19,7 @@ The original decision put all three on Tauri 2 + Vue 3 and made S4 "Tauri client
 bdroid-shell on NVIDIA". That conflates two risks. WebKitGTK on the proprietary NVIDIA
 driver can show blank windows, flicker or crash; `webkit2gtk-nvidia-quirk` (MIT, no
 dependencies) mitigates that by setting `WEBKIT_DISABLE_DMABUF_RENDERER=1` on X11 and
-Hyprland, `__NV_DISABLE_EXPLICIT_SYNC=1` on strict-sync Wayland such as compositors, and no
+Hyprland, `__NV_DISABLE_EXPLICIT_SYNC=1` on strict-sync Wayland compositors, and no
 change on other Wayland sessions when `egl-wayland2` is active. That is a launcher risk,
 not an embedding risk.
 

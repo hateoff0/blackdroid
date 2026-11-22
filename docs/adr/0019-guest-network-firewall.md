@@ -27,8 +27,8 @@ Control run on the stock stack, one instance, no patch set:
 - inserting two non-persistent ACCEPT rules for BOOTP on the bridge interface yields a lease, a
   `/24` address, and 0 % packet loss to the gateway, `1.1.1.1` and `8.8.8.8`;
 - removing them makes the failure return in the same boot (no address, drop counter moves again).
-- the same three rules on the **patch-set** install (S2.1 gate, 2026-10-22, example-gpu + driver
-  <driver>, host with ufw) yield `1792690397 00:16:3e:f9:d3:03 192.168.240.112
+- the same three rules on the **patch-set** install (S2.1 gate, 2026-10-22, example-gpu, host
+  with ufw) yield `1792690397 00:16:3e:f9:d3:03 192.168.240.112
   WayDroid-x86-64-Device` in `dnsmasq.waydroid0.leases`, guest `2: eth0 inet 192.168.240.112/24`,
   a default route via `192.168.240.1`, and `ping 1.1.1.1` 3/3 at 0 % loss:
   the S2.1 network log. So the per-instance bridge naming in the patch set is **not** a

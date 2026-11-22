@@ -191,7 +191,7 @@ are gated on per-instance vendor image sets, not on the multi-instance patch (AD
 **Required**
 
 - Linux, kernel with `binder`/`binderfs` (Arch and Debian/Ubuntu kernels ship it)
-- Wayland session (KDE, GNOME, Hyprland)
+- Wayland session (any compositor)
 - LXC + networking primitives (distro packages; `bdroid setup` configures the product and
   `doctor` checks the host)
 
