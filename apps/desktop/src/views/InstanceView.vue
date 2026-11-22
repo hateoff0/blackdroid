@@ -56,6 +56,7 @@ import { Switch } from "@/components/ui/switch";
 import { Skeleton } from "@/components/ui/skeleton";
 import { errorText, rpc } from "@/api/daemon";
 import { formatBytes } from "@/lib/format";
+import { instanceNumberFields as advFields, mergeWaydroidOptions } from "@/lib/instance-settings";
 import type {
   AdbOutput,
   AdbResult,
@@ -125,25 +126,28 @@ const runtimeKey = ref(0);
 const pendingPrepare = ref(false);
 const preparing = ref(false);
 
-const advFields = [
-  ["width", "instance.adv.width"],
-  ["height", "instance.adv.height"],
-  ["lcd_density", "instance.adv.density"],
-  ["refresh_hz", "instance.adv.refresh"],
-  ["memory_limit_mib", "instance.adv.mem"],
-  ["memory_high_mib", "instance.adv.memHigh"],
-  ["cpu_limit", "instance.adv.cpu"],
-  ["pids_limit", "instance.adv.pids"],
-  ["io_limit_mib", "instance.adv.io"],
-  ["data_size_mib", "instance.adv.data"],
-] as const;
 const gpuModeOptions = ["mesa", "nvidia-prolapse", "glibc-shim", "venus"] as const;
+const resolutionPresets = [
+  [2560, 1440],
+  [1920, 1080],
+  [1600, 900],
+  [1280, 720],
+  [1024, 768],
+  [854, 480],
+] as const;
+const densityPresets = [120, 160, 240, 320, 480] as const;
+const refreshPresets = [60, 90, 120, 144] as const;
+const memoryMin = 512;
+const memoryMax = 32768;
+const memoryStep = 256;
+const cpuMax = Math.max(2, Math.min(32, navigator.hardwareConcurrency || 8));
 
 const adv = reactive<Record<string, string>>({});
 const advGpu = ref("__auto__");
 const advNativeGl = ref(false);
 const advAdb = ref(true);
 const advDirty = ref(false);
+const applying = ref(false);
 const pendingAdvanced = ref(false);
 
 function advInit(): void {
@@ -159,24 +163,79 @@ function advMark(): void {
   advDirty.value = true;
 }
 
+function advValue(key: string): number | null {
+  const raw = adv[key]?.trim();
+  if (!raw) return null;
+  const value = Number(raw);
+  return Number.isFinite(value) && value > 0 ? value : null;
+}
+
+function sliderValue(key: string, fallback: number): number {
+  const value = advValue(key);
+  return value == null ? fallback : value;
+}
+
+function setAdvNumber(key: string, value: number): void {
+  adv[key] = String(value);
+  advMark();
+}
+
+function setResolution(width: number, height: number): void {
+  adv.width = String(width);
+  adv.height = String(height);
+  advMark();
+}
+
+function resolutionActive(width: number, height: number): boolean {
+  return Number(adv.width) === width && Number(adv.height) === height;
+}
+
+function setMemoryLimit(value: number): void {
+  const limit = Math.min(memoryMax, Math.max(memoryMin, value));
+  adv.memory_limit_mib = String(limit);
+  const high = advValue("memory_high_mib");
+  if (high != null && high > limit) adv.memory_high_mib = String(limit);
+  advMark();
+}
+
+function setMemoryHigh(value: number): void {
+  const limit = advValue("memory_limit_mib") ?? memoryMax;
+  setAdvNumber("memory_high_mib", Math.min(limit, Math.max(memoryMin, value)));
+}
+
+function setCpu(value: number): void {
+  setAdvNumber("cpu_limit", Math.max(1, Math.min(cpuMax, value)));
+}
+
+function onRangeInput(event: Event, setter: (value: number) => void): void {
+  setter(Number((event.target as HTMLInputElement).value));
+}
+
+function memoryGiB(value: string): string {
+  const mib = Number(value);
+  if (!Number.isFinite(mib) || mib <= 0) return "";
+  return `${(mib / 1024).toFixed(mib % 1024 === 0 ? 0 : 1)} GiB`;
+}
+
+const memoryLimitSlider = computed(() => Math.min(memoryMax, sliderValue("memory_limit_mib", memoryMin)));
+const memoryHighSlider = computed(() => Math.min(memoryMax, sliderValue("memory_high_mib", memoryMin)));
+const cpuSlider = computed(() => Math.min(cpuMax, sliderValue("cpu_limit", 1)));
+
 watch(status, () => {
   if (!advDirty.value) advInit();
 }, { immediate: true });
 
 async function confirmAdvanced(): Promise<void> {
   pendingAdvanced.value = false;
-  const w = { ...(status.value?.waydroid ?? {}) } as Record<string, unknown>;
-  for (const [key] of advFields) {
-    const raw = adv[key]?.trim();
-    if (raw) w[key] = Number(raw);
-    else delete w[key];
-  }
-  if (advGpu.value === "__auto__") delete w.gpu_mode;
-  else w.gpu_mode = advGpu.value;
-  if (advNativeGl.value) w.native_gl = true;
-  else delete w.native_gl;
-  if (advAdb.value) delete w.adb;
-  else w.adb = false;
+  if (applying.value) return;
+  const w = mergeWaydroidOptions(
+    status.value?.waydroid ?? {},
+    adv,
+    advGpu.value,
+    advNativeGl.value,
+    advAdb.value,
+  );
+  applying.value = true;
   try {
     await rpc("instance.prepare", {
       name: id.value,
@@ -188,12 +247,19 @@ async function confirmAdvanced(): Promise<void> {
       image_vendor: null,
       waydroid: w,
     });
+    // The polled status still holds the old values; show the saved ones instead of
+    // snapping the form back until the next poll.
+    if (status.value) {
+      status.value = { ...status.value, waydroid: w };
+    }
     toasts.push(settings.t("instance.adv.applied"));
     await daemon.refresh();
+    advInit();
   } catch (reason) {
     toasts.push(errorText(reason));
+  } finally {
+    applying.value = false;
   }
-  advInit();
 }
 
 function pickRuntime(value: unknown): void {
@@ -1508,63 +1574,302 @@ onMounted(() => {
               v-if="stoppedOrBroken && advDirty"
               size="sm"
               variant="ghost"
+              :disabled="applying"
               @click="advInit"
             >
               {{ settings.t("common.cancel") }}
             </Button>
             <Button
-              v-if="stoppedOrBroken && advDirty"
               size="sm"
+              :disabled="!stoppedOrBroken || !advDirty || applying"
+              :title="stoppedOrBroken ? undefined : settings.t('instance.adv.runningHint')"
               @click="pendingAdvanced = true"
             >
-              {{ settings.t("instance.adv.apply") }}
+              <Loader2 v-if="applying" class="animate-spin" />
+              {{ applying ? settings.t("instance.adv.applying") : settings.t("instance.adv.apply") }}
             </Button>
           </div>
         </CardHeader>
-        <CardContent>
-          <p class="pb-3 text-xs text-muted-foreground">
+        <CardContent class="space-y-5">
+          <p class="text-xs text-muted-foreground">
             {{ stoppedOrBroken ? settings.t("instance.adv.hint") : settings.t("instance.adv.runningHint") }}
           </p>
-          <div class="grid gap-x-6 gap-y-3 sm:grid-cols-2">
-            <label v-for="[key, labelKey] in advFields" :key="key" class="flex items-center justify-between gap-3" :title="stoppedOrBroken ? undefined : settings.t('instance.adv.runningHint')">
-              <span class="text-muted-foreground">{{ settings.t(labelKey) }}</span>
-              <Input
-                v-model="adv[key]"
-                type="number"
-                min="0"
-                :placeholder="settings.t('common.auto')"
-                :disabled="!stoppedOrBroken"
-                class="h-8 w-28 text-right font-mono text-xs"
-                @input="advMark"
+
+          <fieldset class="m-0 min-w-0 space-y-6 border-0 p-0" :disabled="!stoppedOrBroken">
+            <div class="space-y-2">
+              <div class="flex items-baseline justify-between gap-3">
+                <span class="text-sm font-medium">{{ settings.t("instance.adv.resolution") }}</span>
+                <span class="font-mono text-xs text-muted-foreground">
+                  {{ adv.width || "?" }} × {{ adv.height || "?" }} px
+                </span>
+              </div>
+              <div class="flex flex-wrap gap-1.5">
+                <Button
+                  v-for="[width, height] in resolutionPresets"
+                  :key="`${width}x${height}`"
+                  type="button"
+                  size="sm"
+                  :variant="resolutionActive(width, height) ? 'default' : 'outline'"
+                  :aria-pressed="resolutionActive(width, height)"
+                  class="h-7 px-2.5 text-xs"
+                  @click="setResolution(width, height)"
+                >
+                  {{ width }} × {{ height }}
+                </Button>
+              </div>
+              <div class="flex items-center gap-2 pt-1">
+                <Input
+                  v-model="adv.width"
+                  type="number"
+                  min="1"
+                  :aria-label="settings.t('instance.adv.width')"
+                  :placeholder="settings.t('common.auto')"
+                  class="h-8 w-24 text-right font-mono text-xs"
+                  @input="advMark"
+                />
+                <span class="text-muted-foreground">×</span>
+                <Input
+                  v-model="adv.height"
+                  type="number"
+                  min="1"
+                  :aria-label="settings.t('instance.adv.height')"
+                  :placeholder="settings.t('common.auto')"
+                  class="h-8 w-24 text-right font-mono text-xs"
+                  @input="advMark"
+                />
+                <span class="text-xs text-muted-foreground">px</span>
+              </div>
+            </div>
+
+            <div class="grid gap-4 sm:grid-cols-2">
+              <div class="space-y-2">
+                <div class="flex items-baseline justify-between gap-3">
+                  <span class="text-sm font-medium">{{ settings.t("instance.adv.density") }}</span>
+                  <span class="text-xs text-muted-foreground">DPI</span>
+                </div>
+                <div class="flex flex-wrap gap-1.5">
+                  <Button
+                    v-for="dpi in densityPresets"
+                    :key="dpi"
+                    type="button"
+                    size="sm"
+                    :variant="Number(adv.lcd_density) === dpi ? 'default' : 'outline'"
+                    :aria-pressed="Number(adv.lcd_density) === dpi"
+                    class="h-7 px-2.5 text-xs"
+                    @click="setAdvNumber('lcd_density', dpi)"
+                  >
+                    {{ dpi }}
+                  </Button>
+                </div>
+                <Input
+                  v-model="adv.lcd_density"
+                  type="number"
+                  min="72"
+                  :aria-label="settings.t('instance.adv.density')"
+                  :placeholder="settings.t('common.auto')"
+                  class="h-8 w-24 text-right font-mono text-xs"
+                  @input="advMark"
+                />
+              </div>
+              <div class="space-y-2">
+                <div class="flex items-baseline justify-between gap-3">
+                  <span class="text-sm font-medium">{{ settings.t("instance.adv.refresh") }}</span>
+                  <span class="text-xs text-muted-foreground">Hz</span>
+                </div>
+                <div class="flex flex-wrap gap-1.5">
+                  <Button
+                    v-for="hz in refreshPresets"
+                    :key="hz"
+                    type="button"
+                    size="sm"
+                    :variant="Number(adv.refresh_hz) === hz ? 'default' : 'outline'"
+                    :aria-pressed="Number(adv.refresh_hz) === hz"
+                    class="h-7 px-2.5 text-xs"
+                    @click="setAdvNumber('refresh_hz', hz)"
+                  >
+                    {{ hz }}
+                  </Button>
+                </div>
+                <Input
+                  v-model="adv.refresh_hz"
+                  type="number"
+                  min="1"
+                  :aria-label="settings.t('instance.adv.refresh')"
+                  :placeholder="settings.t('common.auto')"
+                  class="h-8 w-24 text-right font-mono text-xs"
+                  @input="advMark"
+                />
+              </div>
+            </div>
+
+            <div class="space-y-4 rounded-lg border bg-muted/20 p-3">
+              <div class="space-y-2">
+                <div class="flex items-center justify-between gap-3">
+                  <span class="text-sm font-medium">{{ settings.t("instance.adv.mem") }}</span>
+                  <div class="flex items-center gap-2">
+                    <span class="text-xs text-muted-foreground">{{ memoryGiB(adv.memory_limit_mib) }}</span>
+                    <Input
+                      v-model="adv.memory_limit_mib"
+                      type="number"
+                      :aria-label="settings.t('instance.adv.mem')"
+                      :min="memoryMin"
+                      :step="memoryStep"
+                      :placeholder="settings.t('common.auto')"
+                      class="h-8 w-24 text-right font-mono text-xs"
+                      @input="advMark"
+                    />
+                  </div>
+                </div>
+                <input
+                  type="range"
+                  :min="memoryMin"
+                  :max="memoryMax"
+                  :step="memoryStep"
+                  :value="memoryLimitSlider"
+                  :aria-label="settings.t('instance.adv.mem')"
+                  class="w-full cursor-pointer accent-primary disabled:cursor-not-allowed disabled:opacity-50"
+                  @input="onRangeInput($event, setMemoryLimit)"
+                />
+                <div class="flex justify-between text-[11px] text-muted-foreground">
+                  <span>{{ memoryMin }} MiB</span>
+                  <span>{{ memoryMax / 1024 }} GiB</span>
+                </div>
+              </div>
+              <div class="space-y-2">
+                <div class="flex items-center justify-between gap-3">
+                  <span class="text-sm font-medium">{{ settings.t("instance.adv.memHigh") }}</span>
+                  <div class="flex items-center gap-2">
+                    <span class="text-xs text-muted-foreground">{{ memoryGiB(adv.memory_high_mib) }}</span>
+                    <Input
+                      v-model="adv.memory_high_mib"
+                      type="number"
+                      :aria-label="settings.t('instance.adv.memHigh')"
+                      :min="memoryMin"
+                      :step="memoryStep"
+                      :placeholder="settings.t('common.auto')"
+                      class="h-8 w-24 text-right font-mono text-xs"
+                      @input="advMark"
+                    />
+                  </div>
+                </div>
+                <input
+                  type="range"
+                  :min="memoryMin"
+                  :max="memoryMax"
+                  :step="memoryStep"
+                  :value="memoryHighSlider"
+                  :aria-label="settings.t('instance.adv.memHigh')"
+                  class="w-full cursor-pointer accent-primary disabled:cursor-not-allowed disabled:opacity-50"
+                  @input="onRangeInput($event, setMemoryHigh)"
+                />
+                <div class="flex justify-between text-[11px] text-muted-foreground">
+                  <span>{{ memoryMin }} MiB</span>
+                  <span>{{ memoryMax / 1024 }} GiB</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="space-y-2">
+              <div class="flex items-center justify-between gap-3">
+                <span class="text-sm font-medium">{{ settings.t("instance.adv.cpu") }}</span>
+                <Input
+                  v-model="adv.cpu_limit"
+                  type="number"
+                  :aria-label="settings.t('instance.adv.cpu')"
+                  min="1"
+                  :placeholder="settings.t('common.auto')"
+                  class="h-8 w-24 text-right font-mono text-xs"
+                  @input="advMark"
+                />
+              </div>
+              <input
+                type="range"
+                min="1"
+                :max="cpuMax"
+                step="1"
+                :value="cpuSlider"
+                :aria-label="settings.t('instance.adv.cpu')"
+                class="w-full cursor-pointer accent-primary disabled:cursor-not-allowed disabled:opacity-50"
+                @input="onRangeInput($event, setCpu)"
               />
-            </label>
-            <div class="flex items-center justify-between gap-3" :title="stoppedOrBroken ? undefined : settings.t('instance.adv.runningHint')">
-              <span class="text-muted-foreground">{{ settings.t("instance.adv.gpu") }}</span>
-              <Select
-                :model-value="advGpu"
-                :disabled="!stoppedOrBroken"
-                @update:model-value="advGpu = String($event); advMark()"
-              >
-                <SelectTrigger class="h-8 w-44" :aria-label="settings.t('instance.adv.gpu')">
-                  <SelectValue :placeholder="settings.t('common.auto')" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="__auto__">{{ settings.t("instance.adv.gpuAuto") }}</SelectItem>
-                  <SelectItem v-for="mode in gpuModeOptions" :key="mode" :value="mode">
-                    {{ settings.t(`instance.gpu.${mode}`) }}
-                  </SelectItem>
-                </SelectContent>
-              </Select>
+              <div class="flex justify-between text-[11px] text-muted-foreground">
+                <span>1</span>
+                <span>{{ cpuMax }}</span>
+              </div>
             </div>
-            <div class="flex items-center justify-between gap-3" :title="stoppedOrBroken ? undefined : settings.t('instance.adv.runningHint')">
-              <span class="text-muted-foreground">{{ settings.t("instance.adv.nativeGl") }}</span>
-              <Switch :model-value="advNativeGl" :disabled="!stoppedOrBroken" @update:model-value="advNativeGl = Boolean($event); advMark()" />
+
+            <details class="rounded-lg border px-3 py-2">
+              <summary class="cursor-pointer text-sm font-medium">{{ settings.t("instance.adv.advanced") }}</summary>
+              <div class="grid gap-3 pt-3 sm:grid-cols-3">
+                <label class="space-y-1.5">
+                  <span class="text-xs text-muted-foreground">{{ settings.t("instance.adv.pids") }}</span>
+                  <Input
+                    v-model="adv.pids_limit"
+                    type="number"
+                    :aria-label="settings.t('instance.adv.pids')"
+                    min="1"
+                    :placeholder="settings.t('common.auto')"
+                    class="h-8 w-full text-right font-mono text-xs"
+                    @input="advMark"
+                  />
+                </label>
+                <label class="space-y-1.5">
+                  <span class="text-xs text-muted-foreground">{{ settings.t("instance.adv.io") }}</span>
+                  <Input
+                    v-model="adv.io_limit_mib"
+                    type="number"
+                    :aria-label="settings.t('instance.adv.io')"
+                    min="1"
+                    :placeholder="settings.t('common.auto')"
+                    class="h-8 w-full text-right font-mono text-xs"
+                    @input="advMark"
+                  />
+                </label>
+                <label class="space-y-1.5">
+                  <span class="text-xs text-muted-foreground">{{ settings.t("instance.adv.data") }}</span>
+                  <Input
+                    v-model="adv.data_size_mib"
+                    type="number"
+                    :aria-label="settings.t('instance.adv.data')"
+                    min="1"
+                    :placeholder="settings.t('common.auto')"
+                    class="h-8 w-full text-right font-mono text-xs"
+                    @input="advMark"
+                  />
+                </label>
+              </div>
+              <p class="pt-2 text-[11px] text-muted-foreground">{{ settings.t("instance.adv.dataHint") }}</p>
+            </details>
+
+            <div class="grid gap-3 sm:grid-cols-2">
+              <div class="flex items-center justify-between gap-3" :title="stoppedOrBroken ? undefined : settings.t('instance.adv.runningHint')">
+                <span class="text-sm font-medium">{{ settings.t("instance.adv.gpu") }}</span>
+                <Select
+                  :model-value="advGpu"
+                  :disabled="!stoppedOrBroken"
+                  @update:model-value="advGpu = String($event); advMark()"
+                >
+                  <SelectTrigger class="h-8 w-44" :aria-label="settings.t('instance.adv.gpu')">
+                    <SelectValue :placeholder="settings.t('common.auto')" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__auto__">{{ settings.t("instance.adv.gpuAuto") }}</SelectItem>
+                    <SelectItem v-for="mode in gpuModeOptions" :key="mode" :value="mode">
+                      {{ settings.t(`instance.gpu.${mode}`) }}
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div class="flex items-center justify-between gap-3" :title="stoppedOrBroken ? undefined : settings.t('instance.adv.runningHint')">
+                <span class="text-sm font-medium">{{ settings.t("instance.adv.nativeGl") }}</span>
+                <Switch :model-value="advNativeGl" :disabled="!stoppedOrBroken" @update:model-value="advNativeGl = Boolean($event); advMark()" />
+              </div>
+              <div class="flex items-center justify-between gap-3" :title="stoppedOrBroken ? undefined : settings.t('instance.adv.runningHint')">
+                <span class="text-sm font-medium">{{ settings.t("instance.adv.adb") }}</span>
+                <Switch :model-value="advAdb" :disabled="!stoppedOrBroken" @update:model-value="advAdb = Boolean($event); advMark()" />
+              </div>
             </div>
-            <div class="flex items-center justify-between gap-3" :title="stoppedOrBroken ? undefined : settings.t('instance.adv.runningHint')">
-              <span class="text-muted-foreground">{{ settings.t("instance.adv.adb") }}</span>
-              <Switch :model-value="advAdb" :disabled="!stoppedOrBroken" @update:model-value="advAdb = Boolean($event); advMark()" />
-            </div>
-          </div>
+          </fieldset>
         </CardContent>
       </Card>
 
