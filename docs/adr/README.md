@@ -37,6 +37,9 @@
 | 0042 | One `image.view` inventory RPC | accepted | a second client needs a different merge, or the catalog moves out of the daemon |
 | 0043 | Server-pushed events | accepted | a client needs several subscriptions over one connection, or log streaming |
 | 0044 | Downloads as cancellable operations | accepted | operation state survives a daemon restart, or `instance.up` adopts the same shape |
+| 0045 | Window state is visible | accepted | a launcher needs a state the current `window` field cannot express |
+| 0046 | A detached window can be reopened | accepted | the patched Smithay rev is published and reachable from CI |
+| 0047 | Raise the `src-tauri` LOC budget for the launcher bridge | accepted | a launcher command that needs its own crate, or a generated command layer |
 
 Planned as phases land: 0008 JSON-RPC transport (D10) · 0009 files-as-database (D11) · 0010 data layout (D12) ·
 0011 install method (D13) · 0012 v1.0 boundary (D14/D15) · 0013 Conventional Commits +

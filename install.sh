@@ -65,9 +65,11 @@ target=$(cat "$here/TARGET")
 [ -n "$version" ] || die "artifact has an empty VERSION"
 [ -n "$target" ] || die "artifact has an empty TARGET"
 
-for name in bdroid bdroidd bdroid-rootd bdroid-shell bdroid-pointer; do
+for name in bdroid bdroidd bdroid-rootd bdroid-shell bdroid-pointer bdroid-desktop; do
     [ -x "$here/bin/$name" ] || die "artifact is incomplete: $here/bin/$name is missing or not executable"
 done
+[ -d "$here/share/applications" ] || die "artifact is incomplete: share/applications is missing"
+[ -d "$here/share/icons/hicolor" ] || die "artifact is incomplete: share/icons/hicolor is missing"
 
 command -v sha256sum >/dev/null 2>&1 || die "sha256sum is required (coreutils)"
 (cd "$here" && sha256sum -c --quiet SHA256SUMS) || die "artifact checksum verification failed"
@@ -102,14 +104,19 @@ fi
 
 bin_dir=$prefix/bin
 lib_dir=$prefix/lib/bdroid
-doc_dir=$prefix/share/doc/bdroid
-install -d -m 0755 "$bin_dir" "$lib_dir" "$doc_dir"
+share_dir=$prefix/share
+doc_dir=$share_dir/doc/bdroid
+install -d -m 0755 "$bin_dir" "$lib_dir" "$doc_dir" \
+    "$share_dir/applications" "$share_dir/icons/hicolor"
 
-for name in bdroid bdroidd bdroid-rootd bdroid-shell bdroid-pointer; do
+for name in bdroid bdroidd bdroid-rootd bdroid-shell bdroid-pointer bdroid-desktop; do
     temporary=$bin_dir/.$name.new.$$
     install -m 0755 "$here/bin/$name" "$temporary"
     mv -f "$temporary" "$bin_dir/$name"
 done
+
+cp -R "$here/share/applications/." "$share_dir/applications/"
+cp -R "$here/share/icons/hicolor/." "$share_dir/icons/hicolor/"
 
 if [ -f "$here/share/doc/install.md" ]; then
     install -m 0644 "$here/share/doc/install.md" "$doc_dir/install.md"
@@ -128,7 +135,7 @@ sha256() {
     echo "target = \"$target\""
     echo
     echo "[binaries]"
-    for name in bdroid bdroidd bdroid-rootd bdroid-shell bdroid-pointer; do
+    for name in bdroid bdroidd bdroid-rootd bdroid-shell bdroid-pointer bdroid-desktop; do
         echo "$name = \"$(sha256 "$bin_dir/$name")\""
     done
 } >"$lib_dir/manifest.toml.tmp"
@@ -139,6 +146,9 @@ echo "  $bin_dir/bdroid"
 echo "  $bin_dir/bdroidd"
 echo "  $bin_dir/bdroid-rootd"
 echo "  $bin_dir/bdroid-shell"
+echo "  $bin_dir/bdroid-desktop"
+echo "  $share_dir/applications/dev.bdroid.desktop.desktop"
+echo "  $share_dir/applications/bdroid-shell.desktop"
 echo "  $lib_dir/manifest.toml"
 if [ "$prefix" = "/usr" ]; then
     echo "next: bdroid setup --check"

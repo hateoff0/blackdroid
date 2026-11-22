@@ -9,6 +9,7 @@ use bdroid_core::CoreError;
 use crate::config::DEFAULT_HOME;
 
 mod deploy;
+mod desktop;
 mod result;
 mod transaction;
 
@@ -34,6 +35,8 @@ pub struct SetupPaths {
     pub lib_dir: PathBuf,
     /// Package documentation, written by `install.sh`.
     pub docs_dir: PathBuf,
+    /// Desktop entries and icons, written by `install.sh`.
+    pub share_dir: PathBuf,
     pub udev_rules: PathBuf,
     pub user_enable: PathBuf,
     /// Stock Waydroid deployment the private root is seeded from; may not exist.
@@ -55,6 +58,7 @@ impl Default for SetupPaths {
             install_dir: PathBuf::from("/usr/bin"),
             lib_dir: PathBuf::from("/usr/lib/bdroid"),
             docs_dir: PathBuf::from("/usr/share/doc/bdroid"),
+            share_dir: PathBuf::from("/usr/share"),
             udev_rules: PathBuf::from("/etc/udev/rules.d"),
             user_enable: PathBuf::from("/etc/systemd/user/default.target.wants/bdroidd.service"),
             stock: PathBuf::from(bdroid_core::STOCK_ROOT),
@@ -89,8 +93,11 @@ fn run(uid: u32, paths: &SetupPaths, dry_run: bool) -> Result<Vec<String>, CoreE
     match apply(uid, paths, &mut tx) {
         Ok(()) => {
             let mut actions = tx.commit();
-            if !dry_run && let Err(error) = write_journal(&paths.data, "ok", &actions, None) {
-                actions.push(format!("journal: {error}"));
+            if !dry_run {
+                actions.extend(desktop::refresh(&paths.share_dir));
+                if let Err(error) = write_journal(&paths.data, "ok", &actions, None) {
+                    actions.push(format!("journal: {error}"));
+                }
             }
             Ok(actions)
         }
@@ -158,6 +165,7 @@ fn apply(uid: u32, paths: &SetupPaths, tx: &mut Transaction) -> Result<(), CoreE
     if let Some(source) = &paths.cli_source {
         deploy::install_binary(tx, source, &paths.cli_target)?;
     }
+    desktop::check(tx, &paths.install_dir, &paths.share_dir);
     let rootd_unit = include_str!("../../../packaging/systemd/bdroid-rootd.service")
         .replace("/usr/bin/bdroid-rootd", &rootd_binary.display().to_string());
     let user_unit = include_str!("../../../packaging/systemd/bdroidd.service")
@@ -279,13 +287,20 @@ pub fn uninstall(paths: &SetupPaths, purge: bool) -> Result<Vec<String>, CoreErr
         actions.push(format!("removed {}", config.display()));
     }
     let _ = fs::remove_file(paths.run.join("rootd.sock"));
-    for name in ["bdroid-rootd", "bdroidd", "bdroid-shell"] {
+    for name in [
+        "bdroid-rootd",
+        "bdroidd",
+        "bdroid-shell",
+        "bdroid-pointer",
+        "bdroid-desktop",
+    ] {
         let binary = paths.install_dir.join(name);
         if binary.exists() {
             fs::remove_file(&binary)?;
             actions.push(format!("removed {}", binary.display()));
         }
     }
+    actions.extend(desktop::remove(&paths.share_dir)?);
     if paths.cli_target.exists() {
         fs::remove_file(&paths.cli_target)?;
         actions.push(format!("removed {}", paths.cli_target.display()));
@@ -311,6 +326,7 @@ pub fn uninstall(paths: &SetupPaths, purge: bool) -> Result<Vec<String>, CoreErr
         fs::remove_dir_all(&paths.data)?;
         actions.push(format!("purged {}", paths.data.display()));
     }
+    actions.extend(desktop::refresh(&paths.share_dir));
     Ok(actions)
 }
 
@@ -331,6 +347,7 @@ mod tests {
             install_dir: dir.join("usr/bin"),
             lib_dir: dir.join("usr/lib/bdroid"),
             docs_dir: dir.join("usr/share/doc/bdroid"),
+            share_dir: dir.join("usr/share"),
             udev_rules: dir.join("etc/udev/rules.d"),
             user_enable: dir.join("etc/systemd/user/default.target.wants/bdroidd.service"),
             stock: dir.join("stock"),
@@ -344,6 +361,13 @@ mod tests {
         fs::write(&paths.rootd_binary, b"rootd").unwrap();
         fs::write(&paths.daemon_binary, b"daemon").unwrap();
         fs::write(paths.cli_source.as_ref().unwrap(), b"cli").unwrap();
+        for path in desktop::assets(&paths.share_dir) {
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, b"asset").unwrap();
+        }
+        fs::create_dir_all(&paths.install_dir).unwrap();
+        fs::write(paths.install_dir.join("bdroid-desktop"), b"desktop").unwrap();
+        fs::write(paths.install_dir.join("bdroid-pointer"), b"pointer").unwrap();
     }
 
     fn read_journal(paths: &SetupPaths) -> serde_json::Value {
@@ -420,9 +444,30 @@ mod tests {
         assert!(!paths.etc.join("rootd.toml").exists());
         assert!(!paths.lib_dir.exists());
         assert!(!paths.docs_dir.exists());
+        assert!(
+            !paths
+                .share_dir
+                .join("applications/dev.bdroid.desktop.desktop")
+                .exists()
+        );
+        assert!(!paths.install_dir.join("bdroid-desktop").exists());
+        assert!(!paths.install_dir.join("bdroid-pointer").exists());
         assert!(paths.data.join("images/keep").is_file());
         uninstall(&paths, true).unwrap();
         assert!(!paths.data.exists());
+    }
+
+    #[test]
+    fn setup_notes_a_missing_launcher_without_failing() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = test_paths(dir.path());
+        write_sources(&paths);
+        fs::remove_file(paths.install_dir.join("bdroid-desktop")).unwrap();
+        let actions = setup(1000, &paths).unwrap();
+        assert!(
+            actions.iter().any(|action| action.starts_with("desktop:")),
+            "{actions:?}"
+        );
     }
 
     #[test]
@@ -441,7 +486,7 @@ mod tests {
         assert!(!paths.etc.exists());
         assert!(!paths.data.exists());
         assert!(!paths.run.exists());
-        assert!(!paths.install_dir.exists());
+        assert!(!paths.install_dir.join("bdroid-rootd").exists());
         assert!(!paths.system_unit.exists());
         assert!(!paths.cli_target.exists());
     }

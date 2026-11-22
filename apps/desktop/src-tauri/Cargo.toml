@@ -18,6 +18,7 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 bdroid-client = { path = "../../../crates/bdroid-client" }
+glib = "0.18"
 bdroid-core = { path = "../../../crates/bdroid-core" }
 base64 = "0.22"
 serde = { version = "1", features = ["derive"] }

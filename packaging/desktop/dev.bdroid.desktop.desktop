@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=blackdroid
+GenericName=Android instance manager
+Comment=Run Android instances on the host
+Exec=bdroid-desktop
+Icon=dev.bdroid.desktop
+Terminal=false
+StartupNotify=true
+StartupWMClass=dev.bdroid.desktop
+Categories=System;Emulator;

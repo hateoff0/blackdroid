@@ -26,7 +26,7 @@ C4 images/binding ─ live; mixed renderer roots pending
 D  nvidia-prolapse/glibc-shim/venus live; C/D harness-only; mixed open
 E  setup, install, uninstall ─ core live; preflight+firewall+packaging landed
 F  real CLI acceptance ─ core lifecycle/ADB/translator live; soak open
-G  shell v0 live; keymaps and FPS mouse-look live; desktop open
+G  shell v0 live; keymaps, FPS mouse-look and launcher live; egui panels open
 ```
 
 ## 2. Done
@@ -262,16 +262,17 @@ Dual-touch recentering landed and is unit-tested. Per-mapping touch `acceleratio
 a one-recenter frame cap landed and are unit-tested; the live feel in a touch-only game is
 still untuned. Relative FPS look is an opt-in path through Waydroid's native pointer FIFO
 (ADR-0026); app-level delivery is proven, but a real pointer-capture game is still the
-acceptance check. Touch remains the default. Open: the real-game feel check, then the Tauri
-launcher and egui in-shell sidebar/overlay, Mesa and `angle`/`native` cells. Input depth
-comes before the desktop UI.
+acceptance check. Touch remains the default. The Tauri launcher is live and packaged
+(`bdroid-desktop` with desktop entries/icons); open: the real-game feel check, the egui
+in-shell sidebar/overlay, and the Mesa and `angle`/`native` cells. Input depth comes before
+the in-shell panels.
 
 - `bdroid-shell`: Smithay, fixed Android resolution, `stretch|fit|native`, F11, scrcpy-mask
   controllers injected as `wl_touch`, in-process egui sidebar/overlay (ADR-0004, ADR-0005,
   ADR-0006);
 - `bdroid-core`: shared scrcpy-mask JSON parser and binding names (ADR-0017);
 - Tauri launcher: runtime manager cards, wizard, instance details, error remedies; applies
-  `webkit2gtk-nvidia-quirk` before WebKit init (ADR-0005);
+  `webkit2gtk-nvidia-quirk` before WebKit init (ADR-0005) — **live and packaged**;
 - egui in-shell sidebar/overlay: quick instance actions, keymap/FPS/notifications in the
   shell frame, not separate webview windows (ADR-0005);
 - shell/desktop consume the API; they do not own state.

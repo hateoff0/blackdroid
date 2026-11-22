@@ -44,20 +44,20 @@ excluded (ADR-0022). CI fails only above **150 %** of a crate budget. Raw files 
 lines** are soft warnings. `cargo xtask deps` counts transitive dependencies and also fails
 above 150 %. Raising a budget requires an ADR.
 
-Current (`2026-11-20`; re-run `cargo xtask loc` before refreshing this table):
+Current (`2026-11-22`; re-run `cargo xtask loc` before refreshing this table):
 
 | Crate | LOC | Budget | Used | Status |
 |---|---:|---:|---:|---|
-| bdroid-proto | 1377 | 1400 | 98% | TS derives; budget raised by ADR-0041 |
-| bdroid-core | 3885 | 3000 | 129% | over budget, under the 150% gate |
-| bdroid-client | 795 | 800 | 99% | budget raised by ADR-0044 |
-| bdroidd | 6524 | 6600 | 98% | budget raised by ADR-0043 |
-| bdroid-rootd | 4839 | 5000 | 96% | ok |
+| bdroid-proto | 1408 | 1400 | 100% | TS derives; budget raised by ADR-0041 |
+| bdroid-core | 3929 | 3000 | 130% | over budget, under the 150% gate |
+| bdroid-client | 818 | 800 | 102% | budget raised by ADR-0044 |
+| bdroidd | 6765 | 6600 | 102% | budget raised by ADR-0043 |
+| bdroid-rootd | 4834 | 5000 | 96% | ok |
 | bdroid-cli | 5538 | 5700 | 97% | budget raised by ADR-0039 |
-| bdroid-shell | 6045 | 5500 | 109% | over budget, under the 150% gate |
+| bdroid-shell | 6249 | 5500 | 113% | over budget, under the 150% gate |
 | bdroid-pointer | 357 | 1200 | 29% | ok |
-| src-tauri | 49 | 300 | 16% | launcher bridge; not in the root workspace |
-| xtask | 1097 | 1100 | 99% | budget raised by ADR-0040 |
+| src-tauri | 451 | 600 | 75% | launcher bridge; budget raised by ADR-0047 |
+| xtask | 1206 | 1100 | 109% | over budget, under the 150% gate; budget raised by ADR-0040 |
 
 Dependencies are within budget: proto 11, core 25/40, client 12/30, daemon 34/120,
 rootd 34/60, cli 53/100, xtask 5. The optional `ts` feature adds `ts-rs` only to the
@@ -137,36 +137,29 @@ sudo ./target/debug/bdroid-rootd admin runtime.remove <id>
 It validates `runtime.toml` and `SHA256SUMS`, stages atomically and refuses a referenced
 bundle. CLI install/use/rollback and image install/download/use are implemented.
 
-A bundle is the harness runtime tree plus a manifest. For example,
-`bdroid-nvidia-1.6.3-v1` (set `bdroid-v1`, 32 patches, tree `81e7582f`) is assembled from an
-installed `blackdroid-harness` runtime:
+A bundle is the harness runtime tree plus a manifest, both written by the harness:
 
 ```sh
-b=/tmp/opencode/bdroid-nvidia-1.6.3-v1
-mkdir -p "$b/waydroid"
-cp -a ../blackdroid-harness/runtime/waydroid/. "$b/waydroid/"
-rm -rf "$b/waydroid/.git"
-find "$b/waydroid" -type d -name __pycache__ -prune -exec rm -rf {} +
-find "$b/waydroid" -name '*.pyc' -delete
-(cd "$b" && find waydroid -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS)
+cd ../blackdroid-harness
+uv run bdh patch install
+uv run bdh bundle build --family nvidia --out /tmp/bundles
 ```
 
-Then write `runtime.toml` and install it. `bundle_sha256` is the sha256 of `SHA256SUMS`, not
-of the tree; `precondition_sha256` is the raw waydroid-nvidia precondition; `patch_set`
-comes from `waydroid/.bdh-runtime.json`, including its stable feature IDs:
+`bdh bundle build` copies `runtime/waydroid`, writes `SHA256SUMS` (which covers
+`patches.json`) and writes `runtime.toml` from the installed patch set. The bundle ID is
+`blackdroid-<family>-<release>`; the patch-set tree is the content identity:
 
 ```toml
 [patch_set]
-name = "bdroid-v1"
-patches = 32
-tree = "81e7582fc3768199777a0683e0925dfa9af9a917"
-sha256 = "…harness SHA256SUMS…"
-features = ["instance-cli", "…", "guest-hostname"]
+name = "blackdroid-patches-0.0.0"
+tree = "3e15dde6cc1c20aa19a5fcad58286185dd55d008"
+features = { "instance-images" = 1, "private-root" = 1, "data-image" = 2, … }
 ```
 
-`runtime.toml` itself is not covered by `SHA256SUMS`. Install preflight requires the
-`instance-images` and `private-root` features when the list is present; a bundle without
-`features` (the pre-`bdroid-v1` shape) is still checked by the legacy tree markers.
+`runtime.toml` itself is not covered by `SHA256SUMS`; `bundle_sha256` is the sha256 of
+`SHA256SUMS`. Install preflight reads `patches.json` from the tree, requires it to agree
+with the manifest, and requires minimum feature versions: `instance-images >= 1`,
+`private-root >= 1`, `data-image >= 2`.
 
 ## Tests
 

@@ -46,6 +46,7 @@ use smithay::{
         wayland_server::{Display, DisplayHandle, backend::ClientData},
         winit::{
             dpi::LogicalSize,
+            platform::wayland::WindowAttributesExtWayland,
             window::{Fullscreen, Icon, WindowAttributes},
         },
     },
@@ -499,6 +500,7 @@ impl Shell {
         }
         let attributes = WindowAttributes::default()
             .with_title(self.title.clone())
+            .with_name("bdroid-shell", "bdroid-shell")
             .with_window_icon(window_icon())
             .with_inner_size(LogicalSize::new(
                 f64::from(self.guest_size.w),
@@ -614,6 +616,7 @@ pub fn run(args: Args) -> anyhow::Result<()> {
     } else {
         let attributes = WindowAttributes::default()
             .with_title(args.title.clone())
+            .with_name("bdroid-shell", "bdroid-shell")
             .with_window_icon(window_icon())
             .with_inner_size(LogicalSize::new(
                 f64::from(args.width),

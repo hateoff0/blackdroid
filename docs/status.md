@@ -1,6 +1,6 @@
 # Implementation status
 
-> Snapshot: 2026-11-21 · `main`. This page is the only implementation-status claim. Target
+> Snapshot: 2026-11-22 · `main`. This page is the only implementation-status claim. Target
 > contract: [`architecture.md`](architecture.md); plan: [`roadmap.md`](roadmap.md); budgets:
 > [`development.md`](development.md). Decisions: [`adr/`](adr/).
 
@@ -21,12 +21,27 @@
 | Runtime registry | static `runtimes.toml` catalog (`--base-url` mirror or `file://`, `BDROID_CATALOG_DIR`), cached index, `runtime download` into the user cache, admin install/remove with hashes/atomic staging, local-first list with installed/cached/available states, per-instance `use`/`rollback` | rootd + daemon + CLI |
 | Images | official OTA catalog, one `image.view` inventory (installed/cached/available + `used_by`), download split from install, `--base-url` mirror or `file://` offline tree, local/URL bundle install, remove, per-instance view/`images_path`, runtime-requirement checks | rootd + daemon + CLI |
 | Shell | per-instance Smithay compositor (`display.mode=shell`), fixed guest output, `stretch|fit|native`, resize, F11, pointer/keyboard input, scrcpy-mask controllers injected as `wl_touch`, per-app profiles selected by the foreground package, opt-in mouse-as-touch, mouse and pad cast spells, FPS mouse-look with pointer lock (touch with per-mapping acceleration and a per-frame delta cap, or opt-in native relative pointer), gamepad input through evdev (`G-*`, `JoyStick`, hotplug, no grab), socket handoff and daemon supervision (an unrequested shell exit stops the instance), window close detaches and keeps rendering offscreen (ADR-0033); title `blackdroid (<name>)`; `display.mode=headless` runs the same compositor without a window, renders to an offscreen EGL target and exposes no host input (ADB-only, ADR-0032) | `bdroid-shell` + `bdroidd` |
+| Launcher | Tauri 2 + Vue 3 window with Instances, Runtime, Images, Doctor and Settings screens; one generic RPC bridge over `bdroid-client`, live event subscription and window state; packaged as `bdroid-desktop` with desktop entries and hicolor icons | `apps/desktop` |
 | Logging | rootd phase log, per-instance `init.log`, daemon/session log rotation at 8 MiB | rootd + daemon |
 
 ## Live evidence
 
 Host: 2026-11-04, NVIDIA example-gpu, LXC 7, WDN 0.2.0-1 (`nvidia-prolapse` vendor image
 v0.2.0, kernel module <driver>), one Waydroid runtime bundle + image set.
+
+### 2026-11-22
+
+- The launcher is packaged. `cargo xtask package` builds `bdroid-desktop` from its separate
+  Cargo workspace and stages the binary, two desktop entries and hicolor icons;
+  `install.sh` installs them under `/usr/bin` and `/usr/share`; `setup` reports a missing
+  launcher without failing and refreshes the desktop/icon caches; `uninstall` removes the
+  package-owned entries, icons and binary. The window sets the GTK app id
+  `dev.bdroid.desktop`, and the shell sets the Wayland app id `bdroid-shell`, so the desktop matches
+  the entries and shows the icons. Fixture tests cover the setup note and uninstall; the
+  package artifact passed `install.sh --check` and staged under a temporary prefix, while a
+  live `/usr` install and window launch are still owed.
+- The `src-tauri` LOC budget is 600 (ADR-0047) for the launcher command bridge; the
+  production metric and the 150 % gate are unchanged.
 
 ### 2026-11-21
 
@@ -766,10 +781,9 @@ Fake-boundary evidence still covers runtime/image hash failures, tamper refusal,
 ## Not implemented
 
 - C/D GPU modes, mixed A/B + C–G, GPU capability resolution.
-- Shell v1: keymap overlays, egui in-shell sidebar/overlay and the Tauri launcher;
-  desktop UI. The launcher is a separate `bdroid-desktop` process (Tauri 2 + Vue 3,
-  ADR-0005); the sidebar/overlay are egui panels rendered by `bdroid-shell`, not separate
-  webview windows.
+- Shell v1: keymap overlays and the egui in-shell sidebar/overlay. The launcher is a
+  separate live `bdroid-desktop` process (Tauri 2 + Vue 3, ADR-0005); the sidebar/overlay
+  are egui panels rendered by `bdroid-shell`, not separate webview windows.
 - Remaining clean-host matrix cells: no Waydroid, no NVIDIA, iptables-legacy first install.
 - `logs.subscribe` streaming.
 - Product soak runner (the harness soak is the executable spec).

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=blackdroid shell
+Comment=Host window for a blackdroid instance
+Exec=bdroid-shell
+Icon=bdroid-shell
+Terminal=false
+NoDisplay=true
+StartupWMClass=bdroid-shell

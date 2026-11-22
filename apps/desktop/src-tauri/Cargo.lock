@@ -127,6 +127,7 @@ dependencies = [
  "base64 0.22.1",
  "bdroid-client",
  "bdroid-core",
+ "glib",
  "serde",
  "serde_json",
  "tauri",

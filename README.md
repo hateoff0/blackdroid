@@ -24,8 +24,9 @@ and a BlueStacks-style window — no bloatware, no VM, real kernel speed.
 > **Status: P1 core runs live.** `bdroidd`, `bdroid-rootd` and `bdroid` cover doctor,
 > lifecycle, per-instance ADB (authorized, static IP), ARM translators, runtime
 > install/use/rollback, official image catalog/download, per-instance images, setup and
-> uninstall. Ten instances ran concurrently on hardware. The shell is live; the desktop UI and
-> mixed renderer roots are still planned; C/D (source NVK) stay harness-only. The exact map is [`docs/status.md`](docs/status.md);
+> uninstall. Ten instances ran concurrently on hardware. The shell and the packaged Tauri
+> launcher are live; egui in-shell panels and mixed renderer roots are still planned; C/D
+> (source NVK) stay harness-only. The exact map is [`docs/status.md`](docs/status.md);
 > the plan is [`docs/roadmap.md`](docs/roadmap.md); code budgets are in
 > [`docs/development.md`](docs/development.md).
 
@@ -84,15 +85,15 @@ bdroid bugreport --out /tmp/bdroid-report  # local evidence; review before shari
 bdroid stop gaming
 ```
 
-Planned: `bdroid create --quick` presets, mixed renderer roots and the desktop UI.
+Planned: `bdroid create --quick` presets, mixed renderer roots and egui in-shell panels.
 
 ## 🚀 Quick Start
 
 The packaged path is `cargo xtask package` on a build host, then `./install.sh` from the
 unpacked artifact on the target. The installer verifies `SHA256SUMS`, installs
-`/usr/bin/{bdroid,bdroidd,bdroid-rootd,bdroid-shell,bdroid-pointer}`,
-`/usr/lib/bdroid/manifest.toml` and the install doc/license under `/usr/share/doc/bdroid`,
-and needs no Rust toolchain. Host setup stays a separate, explicit step:
+`/usr/bin/{bdroid,bdroidd,bdroid-rootd,bdroid-shell,bdroid-pointer,bdroid-desktop}`,
+`/usr/lib/bdroid/manifest.toml`, the desktop entries/icons under `/usr/share` and the
+install doc/license under `/usr/share/doc/bdroid`, and needs no Rust or Bun toolchain. Host setup stays a separate, explicit step:
 `bdroid setup --check`, then `bdroid setup` (the CLI re-execs through `pkexec`;
 `sudo bdroid setup` also works). Setup seeds
 the images/vendor, writes the units/allowlist/udev, enables and starts the rootd, and
@@ -171,14 +172,14 @@ images = "/var/lib/bdroid/images"
 - **Image catalog** (D3): official A13 system/vendor channels, resumable downloads, sha256 verification. **Implemented; older-build selection is open.**
 - **ARM translators** (D7/WS pins): per-instance Houdini/NDK, default off, downloaded on request or local bundle, applied by rootd, `abilist` verified through ADB. **libndk and libhoudini live.**
 - **GPU modes** (D18): `mesa` on AMD/Intel; NVIDIA via a wrapped upstream setup — `nvidia-prolapse`, `glibc-shim` and `venus` are live, each with its own GLES where it has one (`--native-gl`); `--gpu-mode auto` resolves from the host renderer. C/D (source NVK) stay harness-only. **`bdroid gpu` reports the assets each renderer needs.**
-- **Window & keymaps** (D4/D6): compositor-drawn window, `stretch`/`fit`/`native` scaling, F11, keymap profiles — **shell v0 and keymaps live; Tauri launcher and egui in-shell panels planned (ADR-0005).**
+- **Window & keymaps** (D4/D6): compositor-drawn window, `stretch`/`fit`/`native` scaling, F11, keymap profiles — **shell v0, keymaps and the packaged Tauri launcher live; egui in-shell panels planned (ADR-0005).**
 
 ### Delivery order
 
 1. Runtime + patch manager and container lifecycle. **Done; runtime install/use/rollback live.**
 2. Per-instance ADB. **Done; live hardware passed.**
 3. ARM translators. **libndk and libhoudini live.**
-4. Image catalog and setup; then the desktop UI. **Images/setup live; the shell is live; the desktop UI is next; clean-host bootstrap open.**
+4. Image catalog and setup; then the desktop UI. **Images/setup, the shell and the packaged launcher are live; egui in-shell panels and the clean-host bootstrap remain open.**
 
 The shell and desktop do not block ADB or translator work. Mixed renderer roots on one farm
 are gated on per-instance vendor image sets, not on the multi-instance patch (ADR-0020).

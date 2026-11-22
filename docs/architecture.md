@@ -2,8 +2,9 @@
 
 Target contract: changes here require an ADR. Decisions referenced as D-nn; ADRs in `docs/adr/`.
 What is actually implemented — and with which fixtures — is tracked in
-[`status.md`](status.md). The desktop scaffold (Tauri window and one generic RPC bridge)
-and the shell v0 are live; the desktop flows and C–G/mixed GPU modes below are target
+[`status.md`](status.md). The desktop launcher (Tauri window, generic RPC bridge and
+packaged desktop entry) and the shell v0 are live; the egui in-shell panels and C–G/mixed
+GPU modes below are target
 architecture, not shipped code.
 
 ## 1. Shape
@@ -53,7 +54,7 @@ single API surface (D10).
 | `bdroid-rootd` | root (system unit) | always | narrow privileged operations (§7) |
 | `bdroid-rootd admin …` | root, one-shot via `pkexec` | per command | image/runtime install, setup/uninstall |
 | `bdroid-shell` | user, child of bdroidd | while instance session lives | Wayland server for Waydroid, window, scale, input, keymapper, in-process egui sidebar/overlay (ADR-0004, ADR-0005) |
-| `bdroid-desktop` | user | planned (G) | Tauri 2 + Vue 3 launcher; two commands over `bdroid-client` (ADR-0005) |
+| `bdroid-desktop` | user | live (G) | Tauri 2 + Vue 3 launcher; Tauri commands over `bdroid-client`, `bdroid-core` and the CLI (ADR-0005) |
 | container manager (patched Waydroid, python) | root, child of rootd | while instance lives | LXC, mounts, network, binder per instance (ADR-0001) |
 | session (patched Waydroid, python) | user, child of bdroidd | while instance lives | Waydroid session + binder services to Android |
 | `adb server` | user | per instance | dedicated `-P` port per instance |
@@ -74,7 +75,7 @@ bdroid-pointer ─ root-side native pointer-FIFO broker (opt-in)                
 bdroid-cli   ─ clap, wizard, formatting                                         ≤5.7k
 bdroid-shell ─ smithay compositor + keymap engine + egui panels                 ≤5.5k
 xtask        ─ dev tasks (zero deps)                                           ≤1.1k
-apps/desktop ─ Vue launcher + src-tauri (2 commands: rpc, subscribe)          ≤0.3k Rust
+apps/desktop ─ Vue launcher + src-tauri command bridge (rpc, events, files)  ≤0.6k Rust
 ```
 
 Arrows point down only: `proto ← core ← everything else`. `core` does no network and spawns no
