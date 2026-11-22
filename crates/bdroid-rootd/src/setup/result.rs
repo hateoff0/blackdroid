@@ -83,16 +83,13 @@ pub fn user_daemon_steps(user: &str) -> [String; 2] {
 
 /// The remaining first-run commands for this host.
 ///
-/// An existing instance already implies a runtime and image were chosen, so only the start
-/// and session commands are printed for it. Otherwise the runtime, image and instance steps
-/// are printed in order, using the installed ids when they exist and a placeholder when the
-/// user still has to choose the bundle or image.
+/// An existing instance already implies a runtime and image were chosen, so only the launch
+/// command is printed for it. Otherwise the runtime, image and instance steps are printed in
+/// order, using the installed ids when they exist and a placeholder when the user still has to
+/// choose the bundle or image.
 pub fn next_steps(home: &Path, runtimes: &Path, images: &Path) -> Vec<String> {
     if let Some(name) = first_instance(home) {
-        return vec![
-            format!("bdroid start {name}"),
-            format!("bdroid session {name}"),
-        ];
+        return vec![format!("bdroid up {name}")];
     }
     let runtime = first_manifest(bdroid_core::list_runtime_manifests(runtimes).unwrap_or_default());
     let image = first_manifest(bdroid_core::list_image_manifests(images).unwrap_or_default());
@@ -107,8 +104,7 @@ pub fn next_steps(home: &Path, runtimes: &Path, images: &Path) -> Vec<String> {
     steps.push(format!("bdroid create android --runtime {runtime}"));
     let image = image.unwrap_or_else(|| "<image-id>".to_owned());
     steps.push(format!("bdroid image use android {image}"));
-    steps.push("bdroid start android".to_owned());
-    steps.push("bdroid session android".to_owned());
+    steps.push("bdroid up android".to_owned());
     steps
 }
 
@@ -240,8 +236,7 @@ mod tests {
                 "bdroid image download --android-version 13",
                 "bdroid create android --runtime <runtime-id>",
                 "bdroid image use android <image-id>",
-                "bdroid start android",
-                "bdroid session android",
+                "bdroid up android",
             ]
         );
     }
@@ -260,19 +255,18 @@ mod tests {
             [
                 "bdroid create android --runtime runtime-a",
                 "bdroid image use android image-a",
-                "bdroid start android",
-                "bdroid session android",
+                "bdroid up android",
             ]
         );
     }
 
     #[test]
-    fn an_existing_instance_only_needs_start_and_session() {
+    fn an_existing_instance_only_needs_up() {
         let dir = tempfile::tempdir().unwrap();
         let home = dir.path().join("home");
         write_instance(&home, "gaming");
         let steps = next_steps(&home, &home.join("runtimes"), &home.join("images"));
-        assert_eq!(steps, ["bdroid start gaming", "bdroid session gaming"]);
+        assert_eq!(steps, ["bdroid up gaming"]);
         std::fs::create_dir_all(home.join("instances/broken")).unwrap();
         std::fs::write(
             home.join("instances/broken/instance.toml"),
@@ -280,6 +274,6 @@ mod tests {
         )
         .unwrap();
         let steps = next_steps(&home, &home.join("runtimes"), &home.join("images"));
-        assert_eq!(steps, ["bdroid start gaming", "bdroid session gaming"]);
+        assert_eq!(steps, ["bdroid up gaming"]);
     }
 }

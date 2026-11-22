@@ -296,12 +296,12 @@ enum CliCommand {
         #[arg(long)]
         yes: bool,
     },
-    /// Start the root container supervisor for an instance.
+    /// Start only the container supervisor; it does not boot Android or connect ADB. Use `up`.
     Start { name: String },
-    /// Boot if needed and connect ADB; safe to repeat on a running instance.
+    /// Boot the instance if needed, start its desktop session and connect ADB. The normal launch.
     #[command(alias = "ensure")]
     Up { name: String },
-    /// Wait until the foreground package matches.
+    /// Wait until a package is in the foreground.
     Wait {
         name: String,
         #[arg(long, value_name = "PACKAGE")]
@@ -314,11 +314,11 @@ enum CliCommand {
         #[command(subcommand)]
         command: input::InputAction,
     },
-    /// Stop the instance container.
+    /// Stop the container and close the instance window.
     Stop { name: String },
-    /// Start the desktop-user Waydroid session.
+    /// Start or restart the desktop Waydroid session. Use `up` for the normal launch.
     Session { name: String },
-    /// Per-instance ADB server.
+    /// Per-instance ADB server and device commands; `up` connects it for you.
     Adb {
         #[command(subcommand)]
         command: AdbCommand,
@@ -448,15 +448,13 @@ impl From<ScaleArg> for WindowScale {
 
 #[derive(Debug, Subcommand)]
 enum AdbCommand {
-    Start {
-        name: String,
-    },
-    Stop {
-        name: String,
-    },
-    Connect {
-        name: String,
-    },
+    /// Start the per-instance ADB server on its host port.
+    Start { name: String },
+    /// Stop the per-instance ADB server.
+    Stop { name: String },
+    /// Connect the per-instance server to the guest.
+    Connect { name: String },
+    /// Install an APK into the guest.
     Install {
         name: String,
         apk: String,
@@ -464,6 +462,7 @@ enum AdbCommand {
         #[arg(long)]
         exit_code: bool,
     },
+    /// Uninstall a package from the guest.
     Uninstall {
         name: String,
         package: String,
@@ -497,6 +496,7 @@ enum AdbCommand {
         #[arg(long)]
         out: Option<PathBuf>,
     },
+    /// Run a shell command in the guest.
     Shell {
         name: String,
         /// Exit with the guest command's status instead of 0 on a successful call.

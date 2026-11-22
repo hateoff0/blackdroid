@@ -66,10 +66,7 @@ bdroid create gaming --scale fit
 bdroid image use gaming <image>
 bdroid runtime install <bundle>
 bdroid runtime use gaming <runtime>
-bdroid start gaming
-bdroid session gaming         # waits for sys.boot_completed=1
-bdroid adb start gaming
-bdroid adb connect gaming
+bdroid up gaming              # boot + desktop session + ADB; the normal launch
 bdroid adb shell gaming getprop sys.boot_completed
 bdroid adb install gaming app.apk
 bdroid translator install gaming --translator libndk
@@ -84,6 +81,11 @@ bdroid logs gaming --lines 20  # local tail of the session log
 bdroid bugreport --out /tmp/bdroid-report  # local evidence; review before sharing
 bdroid stop gaming
 ```
+
+`bdroid up <name>` is the normal launch: it starts the container if needed, waits for Android,
+starts the desktop session and connects the per-instance ADB. It is safe to repeat. `bdroid start`
+is the low-level container-only step; `bdroid session` opens or restarts the window. Neither one
+boots Android or connects ADB on its own.
 
 Planned: `bdroid create --quick` presets, mixed renderer roots and egui in-shell panels.
 

@@ -217,7 +217,7 @@ Erase Android user data; the instance and its bindings stay
 
 ## `bdroid start`
 
-Start the root container supervisor for an instance
+Start only the container supervisor; it does not boot Android or connect ADB. Use `up`
 
 | Argument | Kind | Required | Values | Default | Help |
 | --- | --- | --- | --- | --- | --- |
@@ -225,7 +225,7 @@ Start the root container supervisor for an instance
 
 ## `bdroid up`
 
-Boot if needed and connect ADB; safe to repeat on a running instance
+Boot the instance if needed, start its desktop session and connect ADB. The normal launch
 
 Aliases: `ensure`.
 
@@ -235,7 +235,7 @@ Aliases: `ensure`.
 
 ## `bdroid wait`
 
-Wait until the foreground package matches
+Wait until a package is in the foreground
 
 | Argument | Kind | Required | Values | Default | Help |
 | --- | --- | --- | --- | --- | --- |
@@ -290,7 +290,7 @@ Send a key event by `KEYCODE_*` name or numeric code
 
 ## `bdroid stop`
 
-Stop the instance container
+Stop the container and close the instance window
 
 | Argument | Kind | Required | Values | Default | Help |
 | --- | --- | --- | --- | --- | --- |
@@ -298,7 +298,7 @@ Stop the instance container
 
 ## `bdroid session`
 
-Start the desktop-user Waydroid session
+Start or restart the desktop Waydroid session. Use `up` for the normal launch
 
 | Argument | Kind | Required | Values | Default | Help |
 | --- | --- | --- | --- | --- | --- |
@@ -306,9 +306,11 @@ Start the desktop-user Waydroid session
 
 ## `bdroid adb`
 
-Per-instance ADB server
+Per-instance ADB server and device commands; `up` connects it for you
 
 ### `bdroid adb start`
+
+Start the per-instance ADB server on its host port
 
 | Argument | Kind | Required | Values | Default | Help |
 | --- | --- | --- | --- | --- | --- |
@@ -316,17 +318,23 @@ Per-instance ADB server
 
 ### `bdroid adb stop`
 
+Stop the per-instance ADB server
+
 | Argument | Kind | Required | Values | Default | Help |
 | --- | --- | --- | --- | --- | --- |
 | `NAME` | positional | yes | — | — |  |
 
 ### `bdroid adb connect`
 
+Connect the per-instance server to the guest
+
 | Argument | Kind | Required | Values | Default | Help |
 | --- | --- | --- | --- | --- | --- |
 | `NAME` | positional | yes | — | — |  |
 
 ### `bdroid adb install`
+
+Install an APK into the guest
 
 | Argument | Kind | Required | Values | Default | Help |
 | --- | --- | --- | --- | --- | --- |
@@ -335,6 +343,8 @@ Per-instance ADB server
 | `--exit-code` | flag | no | — | — | Exit with the guest status when the install fails |
 
 ### `bdroid adb uninstall`
+
+Uninstall a package from the guest
 
 | Argument | Kind | Required | Values | Default | Help |
 | --- | --- | --- | --- | --- | --- |
@@ -381,6 +391,8 @@ Dump the UI hierarchy to a host XML file
 | `--out <OUT>` | option | no | — | — | Host path; defaults to ./ui-<name>.xml |
 
 ### `bdroid adb shell`
+
+Run a shell command in the guest
 
 | Argument | Kind | Required | Values | Default | Help |
 | --- | --- | --- | --- | --- | --- |
