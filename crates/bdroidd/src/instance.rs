@@ -588,12 +588,17 @@ impl Server {
         loop {
             let status = self.container_status(name)?;
             match status.state {
-                InstanceState::Running if status.boot_completed => {
+                InstanceState::Running => {
+                    // The guest container is up; Android may still be booting. Publish
+                    // Running now so the launcher stops showing a start spinner while
+                    // the window is already live, and keep waiting for the boot flag.
                     self.set_state(name, InstanceState::Running);
-                    return Ok(InstanceOpResult {
-                        id: name.to_owned(),
-                        state: format!("running pid {pid}"),
-                    });
+                    if status.boot_completed {
+                        return Ok(InstanceOpResult {
+                            id: name.to_owned(),
+                            state: format!("running pid {pid}"),
+                        });
+                    }
                 }
                 InstanceState::Stopped | InstanceState::Frozen | InstanceState::Broken => {
                     if started.elapsed() < Duration::from_secs(15) {

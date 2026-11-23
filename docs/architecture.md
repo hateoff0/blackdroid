@@ -112,14 +112,15 @@ codes map per kind.
 
 States: `Stopped → Starting → Running → Stopping → Stopped`, plus `Frozen` (from Running) and
 `Broken(reason)` — computed at load (bad TOML, dangling image/runtime refs): broken instances
-list, never crash the daemon.
+list, never crash the daemon. `Running` follows the LXC container; `boot_completed` reports
+Android's boot phase independently, because a direct-mode window is live long before boot ends.
 
 Start target: validate `instance.toml` + installed runtime/images + doctor-lite
 (`E_PRECONDITION`) → allocate ADB port, Wayland socket `bdroid-<id>`, runtime dir → start
 shell if `display.mode=shell|headless` → `rootd: instance.prepare` + `container.start`
 (patched container manager; wait D-Bus name) → session start with shell's `WAYLAND_DISPLAY`
-→ wait `sys.boot_completed=1` (120 s default) → ADB connect if enabled →
-`Running`.
+→ `Running` when the container runs → wait `sys.boot_completed=1` (120 s default) →
+ADB connect if enabled.
 
 Current implementation: `session.start` starts `bdroid-shell` for `display.mode=shell` and
 `display.mode=headless`, waits for `$XDG_RUNTIME_DIR/bdroid-<id>`, and passes that directory

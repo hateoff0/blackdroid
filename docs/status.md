@@ -185,7 +185,9 @@ v0.2.0), one Waydroid runtime bundle + image set.
   `Preparing host`/`Container`/`Android boot` substeps or per-instance disk use, which the
   daemon does not report. `show-full-ui` is removed from the product plan because
   `instance.prepare` already selects the guest's full UI with `waydroid.active_apps`; F11 is
-  only the host window action.
+  only the host window action. `Running` follows the LXC container and `boot_completed`
+  reports the Android boot phase, so a live direct-mode window no longer reads `Starting`;
+  `instance.up` still waits for the boot flag before connecting ADB (ADR-0048).
 
 ### 2026-11-18
 

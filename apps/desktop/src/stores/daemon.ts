@@ -119,8 +119,18 @@ export const useDaemonStore = defineStore("daemon", () => {
 
   const op = (id: string): InstanceOpParams => ({ name: id, pointer: false });
 
-  function start(id: string): Promise<EnsureResult | null> {
-    return run(id, "start", () => rpc<EnsureResult>("instance.up", op(id)));
+  /// `instance.up` waits for Android to finish booting. Keep the button on the
+  /// live state instead, so it stops spinning once the guest container runs.
+  function start(id: string): void {
+    const instance = find(id);
+    if (!instance || instance.state === "starting") return;
+    instance.state = "starting";
+    void rpc<EnsureResult>("instance.up", op(id))
+      .then(() => refresh())
+      .catch((reason) => {
+        toasts.push(errorText(reason));
+        return refresh();
+      });
   }
 
   function stop(id: string): Promise<InstanceOpResult | null> {
