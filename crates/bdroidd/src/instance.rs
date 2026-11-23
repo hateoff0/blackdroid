@@ -100,6 +100,19 @@ fn default_from_list(list: &RuntimeList, id: &str) -> Result<Option<String>, Rpc
     }
 }
 
+/// A new instance without an explicit mode takes the user default; `prepare`
+/// without a mode keeps the instance's own.
+fn resolved_mode(
+    create: bool,
+    requested: Option<DisplayMode>,
+    default: impl FnOnce() -> Result<DisplayMode, RpcError>,
+) -> Result<Option<DisplayMode>, RpcError> {
+    match (create, requested) {
+        (true, None) => default().map(Some),
+        (_, mode) => Ok(mode),
+    }
+}
+
 impl Server {
     pub(crate) fn instances(&self) -> Result<InstanceList, RpcError> {
         match self.rootd() {
@@ -119,6 +132,9 @@ impl Server {
         create: bool,
     ) -> Result<PrepareInstanceResult, RpcError> {
         let runtime_id = self.resolve_runtime_id(params.runtime_id.clone())?;
+        let mode = resolved_mode(create, params.mode, || {
+            self.user_config().map(|user| user.default_mode)
+        })?;
         let translator = resolve_translator(params.translator);
         // A missing payload fails before any root work; `create` is then a no-op.
         if let Some(translator) = translator
@@ -134,7 +150,7 @@ impl Server {
         let result = client
             .prepare_instance(PrepareInstanceParams {
                 name: params.name.clone(),
-                mode: params.mode,
+                mode,
                 scale: params.scale,
                 runtime_id,
                 // Bindings are applied by the daemon after `upgrade -o`, through the
@@ -478,13 +494,9 @@ impl Server {
             self.container_op(name.as_str(), false)?;
         }
 
-        // The global switch only changes shell-mode instances; headless and explicit
-        // direct instances keep their configured mode.
-        let user = self.user_config()?;
-        let mode = match record.config.display.mode {
-            DisplayMode::Shell if !user.shell_enabled => DisplayMode::Direct,
-            mode => mode,
-        };
+        // The instance file is the source of truth for its mode; the user default
+        // only picks the mode for new instances.
+        let mode = record.config.display.mode;
 
         // The session is the operation that actually boots Android, so it must
         // also bring up the supervisor, the per-instance bridge rules and the
@@ -863,7 +875,8 @@ mod tests {
     use super::default_from_list;
     use crate::test_support::*;
     use bdroid_proto::{
-        DaemonStatus, InstanceList, InstanceState, Request, RuntimeFamily, RuntimeInfo, RuntimeList,
+        DaemonStatus, DisplayMode, InstanceList, InstanceState, Request, RuntimeFamily,
+        RuntimeInfo, RuntimeList,
     };
     use std::sync::atomic::Ordering;
 
@@ -899,6 +912,25 @@ mod tests {
         assert_eq!(
             super::resolve_translator(Some(TranslatorChoice::None)),
             Some(ArmTranslator::None)
+        );
+    }
+
+    #[test]
+    fn explicit_modes_win_and_create_falls_back_to_the_user_default() {
+        assert_eq!(
+            super::resolved_mode(true, None, || Ok(DisplayMode::Direct)).unwrap(),
+            Some(DisplayMode::Direct)
+        );
+        assert_eq!(
+            super::resolved_mode(true, Some(DisplayMode::Headless), || Ok(
+                DisplayMode::Direct
+            ))
+            .unwrap(),
+            Some(DisplayMode::Headless)
+        );
+        assert_eq!(
+            super::resolved_mode(false, None, || Ok(DisplayMode::Direct)).unwrap(),
+            None
         );
     }
 

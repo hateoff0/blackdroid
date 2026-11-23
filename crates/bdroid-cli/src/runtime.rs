@@ -333,12 +333,13 @@ pub(crate) fn install_runtime(
 mod tests {
     use super::ensure_not_default;
     use bdroid_core::{CONFIG_SCHEMA_VERSION, UserConfig};
+    use bdroid_proto::DisplayMode;
 
     fn config(runtime_default: Option<&str>) -> UserConfig {
         UserConfig {
             schema_version: CONFIG_SCHEMA_VERSION,
             runtime_default: runtime_default.map(str::to_owned),
-            shell_enabled: true,
+            default_mode: DisplayMode::Shell,
             sidebar: true,
             key_fullscreen: "F11".to_owned(),
             key_sidebar: "F10".to_owned(),

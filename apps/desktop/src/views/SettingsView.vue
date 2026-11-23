@@ -43,8 +43,12 @@ const configRows = ref<ConfigRow[] | null>(null);
 const configLoading = ref(false);
 const configSaving = ref(false);
 
+const modeOptions: { value: string; label: MessageKey }[] = [
+  { value: "shell", label: "create.mode.shell" },
+  { value: "direct", label: "create.mode.direct" },
+  { value: "headless", label: "create.mode.headless" },
+];
 const shellToggles: { key: string; label: MessageKey; hint: MessageKey }[] = [
-  { key: "user.shell_enabled", label: "settings.window.shell", hint: "settings.window.shellHint" },
   { key: "user.sidebar", label: "settings.window.sidebar", hint: "settings.window.sidebarHint" },
 ];
 const shortcutRows: { key: string; label: MessageKey }[] = [
@@ -59,7 +63,11 @@ const shortcutDefaults: Record<string, string> = {
   "user.key_palette": "Ctrl+K",
   "user.key_new_instance": "Ctrl+N",
 };
-const managedKeys = new Set([...shellToggles, ...shortcutRows].map((row) => row.key));
+const managedKeys = new Set([
+  "user.default_mode",
+  ...shellToggles.map((row) => row.key),
+  ...shortcutRows.map((row) => row.key),
+]);
 const otherRows = computed(() => (configRows.value ?? []).filter((row) => !managedKeys.has(row.key)));
 const listening = ref<string | null>(null);
 
@@ -69,6 +77,11 @@ function configValue(key: string): unknown {
 
 function configBool(key: string): boolean {
   return configValue(key) !== false;
+}
+
+function defaultMode(): string {
+  const value = configValue("user.default_mode");
+  return typeof value === "string" ? value : "shell";
 }
 
 function shortcutValue(key: string): string {
@@ -120,6 +133,20 @@ async function setConfigBool(key: string, value: boolean): Promise<void> {
   configSaving.value = true;
   try {
     await invoke("config_set", { key, value: String(value) });
+    toasts.push(settings.t("settings.system.updated"));
+  } catch (reason) {
+    toasts.push(errorText(reason));
+  } finally {
+    configSaving.value = false;
+    await loadConfig();
+  }
+}
+
+async function setDefaultMode(value: string): Promise<void> {
+  if (configSaving.value) return;
+  configSaving.value = true;
+  try {
+    await invoke("config_set", { key: "user.default_mode", value });
     toasts.push(settings.t("settings.system.updated"));
   } catch (reason) {
     toasts.push(errorText(reason));
@@ -302,6 +329,32 @@ onUnmounted(stopListening);
               @click="settings.rememberWindow = true"
             >
               {{ settings.t("common.on") }}
+            </Button>
+          </div>
+        </div>
+
+        <div class="flex items-start justify-between gap-4 border-t pt-4">
+          <div>
+            <Label>{{ settings.t("settings.window.defaultMode") }}</Label>
+            <p class="mt-1 text-xs text-muted-foreground">{{ settings.t("settings.window.defaultModeHint") }}</p>
+          </div>
+          <div
+            class="flex shrink-0 items-center gap-0.5 rounded-md border p-0.5"
+            role="group"
+            :aria-label="settings.t('settings.window.defaultMode')"
+          >
+            <Button
+              v-for="mode in modeOptions"
+              :key="mode.value"
+              type="button"
+              size="sm"
+              class="h-7 px-2.5 text-xs"
+              :variant="defaultMode() === mode.value ? 'secondary' : 'ghost'"
+              :aria-pressed="defaultMode() === mode.value"
+              :disabled="configSaving"
+              @click="void setDefaultMode(mode.value)"
+            >
+              {{ settings.t(mode.label) }}
             </Button>
           </div>
         </div>

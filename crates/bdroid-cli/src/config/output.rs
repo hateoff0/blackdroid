@@ -26,7 +26,14 @@ fn format_value(value: &Value) -> String {
 }
 
 fn default_value(spec: &Spec) -> Value {
+    let user = bdroid_core::UserConfig::default();
     match spec.key {
+        "user.default_mode" => Value::String(user.default_mode.as_str().to_owned()),
+        "user.sidebar" => Value::Bool(user.sidebar),
+        "user.key_fullscreen" => Value::String(user.key_fullscreen),
+        "user.key_sidebar" => Value::String(user.key_sidebar),
+        "user.key_palette" => Value::String(user.key_palette),
+        "user.key_new_instance" => Value::String(user.key_new_instance),
         "waydroid.io_budget" => Value::from(0),
         "host.access_uids" => json!([]),
         _ => Value::Null,
@@ -35,7 +42,13 @@ fn default_value(spec: &Spec) -> Value {
 
 fn source(paths: &Paths, spec: &Spec) -> PathBuf {
     match spec.key {
-        "user.runtime_default" => paths.user.clone(),
+        "user.runtime_default"
+        | "user.default_mode"
+        | "user.sidebar"
+        | "user.key_fullscreen"
+        | "user.key_sidebar"
+        | "user.key_palette"
+        | "user.key_new_instance" => paths.user.clone(),
         "waydroid.io_budget" => paths.base_cfg(),
         "host.access_uids" => paths.host.clone(),
         _ => paths.base_cfg(),
@@ -168,5 +181,26 @@ mod tests {
         assert_eq!(format_value(&json!(100)), "100");
         assert_eq!(format_value(&json!([1000, 1001])), "1000, 1001");
         assert_eq!(format_value(&json!([])), "(empty)");
+    }
+
+    #[test]
+    fn user_keys_report_the_user_config_and_typed_defaults() {
+        let paths = Paths {
+            user: PathBuf::from("/home/user/config.toml"),
+            root_home: PathBuf::from("/var/lib/bdroid"),
+            host: PathBuf::from("/etc/bdroid/rootd.toml"),
+        };
+        let spec = SPECS
+            .iter()
+            .find(|spec| spec.key == "user.key_sidebar")
+            .unwrap();
+        assert_eq!(source(&paths, spec), paths.user);
+        assert_eq!(default_value(spec), json!("F10"));
+
+        let shell = SPECS
+            .iter()
+            .find(|spec| spec.key == "user.default_mode")
+            .unwrap();
+        assert_eq!(default_value(shell), json!("shell"));
     }
 }

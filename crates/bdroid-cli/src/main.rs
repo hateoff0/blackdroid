@@ -141,8 +141,9 @@ enum CliCommand {
     /// Create an instance through bdroidd and bdroid-rootd.
     Create {
         name: String,
-        #[arg(long, value_enum, default_value_t = ModeArg::Shell)]
-        mode: ModeArg,
+        /// Display mode: shell, direct or headless; defaults to user.default_mode.
+        #[arg(long, value_enum)]
+        mode: Option<ModeArg>,
         #[arg(long, value_enum, default_value_t = ScaleArg::Stretch)]
         scale: ScaleArg,
         /// Runtime bundle id; defaults to the user default, then rootd's bootstrap.
@@ -949,7 +950,7 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
                 &socket,
                 CreateOptions {
                     name: &name,
-                    mode: mode.into(),
+                    mode: mode.map(Into::into),
                     scale: scale.into(),
                     bindings: Bindings {
                         runtime,

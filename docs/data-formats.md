@@ -12,8 +12,31 @@ Schema version 1.
 
 ```json
 {
+  "$defs": {
+    "DisplayMode": {
+      "oneOf": [
+        {
+          "enum": [
+            "shell",
+            "direct"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "headless",
+          "description": "No host window: the compositor renders offscreen and input is ADB-only.",
+          "type": "string"
+        }
+      ]
+    }
+  },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "properties": {
+    "default_mode": {
+      "$ref": "#/$defs/DisplayMode",
+      "default": "shell",
+      "description": "Display mode for instances created without an explicit mode. Existing\ninstances keep the mode stored in their own file."
+    },
     "key_fullscreen": {
       "default": "F11",
       "description": "Host key that toggles fullscreen in the shell window; one of F1..F12.",
@@ -44,10 +67,6 @@ Schema version 1.
       "format": "uint32",
       "minimum": 0,
       "type": "integer"
-    },
-    "shell_enabled": {
-      "description": "False starts shell-mode instances without `bdroid-shell`, using the guest's\ndirect host window instead.",
-      "type": "boolean"
     },
     "sidebar": {
       "description": "Open the in-window sidebar when a shell window starts. The sidebar key still\ntoggles it.",

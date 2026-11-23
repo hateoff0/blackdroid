@@ -60,6 +60,7 @@ import { instanceNumberFields as advFields, mergeWaydroidOptions } from "@/lib/i
 import type {
   AdbOutput,
   AdbResult,
+  DisplayMode,
   ImageBindingResult,
   InstanceLiveStatus,
   InstanceOpParams,
@@ -125,6 +126,8 @@ const pendingRuntime = ref<string | null>(null);
 const runtimeKey = ref(0);
 const pendingPrepare = ref(false);
 const preparing = ref(false);
+const pendingMode = ref<DisplayMode | null>(null);
+const modeSaving = ref(false);
 
 const gpuModeOptions = ["mesa", "nvidia-prolapse", "glibc-shim", "venus"] as const;
 const landscapePresets = [
@@ -309,6 +312,43 @@ function pickRuntime(value: unknown): void {
 function closeRuntimeDialog(): void {
   pendingRuntime.value = null;
   runtimeKey.value += 1;
+}
+
+function pickMode(value: unknown): void {
+  const target = String(value);
+  if (!target || target === (instance.value?.display_mode ?? "")) return;
+  requestAnimationFrame(() => {
+    pendingMode.value = target as DisplayMode;
+  });
+}
+
+async function confirmMode(): Promise<void> {
+  const target = pendingMode.value;
+  pendingMode.value = null;
+  if (!target || modeSaving.value || !instance.value) return;
+  const restart = running.value;
+  modeSaving.value = true;
+  try {
+    if (restart) await rpc("container.stop", { name: id.value, pointer: false });
+    await rpc("instance.prepare", {
+      name: id.value,
+      mode: target,
+      scale: null,
+      runtime_id: null,
+      translator: null,
+      image_system: null,
+      image_vendor: null,
+      waydroid: {},
+    });
+    if (restart) await rpc("instance.up", { name: id.value, pointer: false });
+    toasts.push(settings.t(restart ? "instance.mode.appliedRestart" : "instance.mode.applied"));
+    await daemon.refresh();
+    await loadStatus();
+  } catch (reason) {
+    toasts.push(errorText(reason));
+  } finally {
+    modeSaving.value = false;
+  }
 }
 
 async function confirmRuntime(): Promise<void> {
@@ -1535,7 +1575,16 @@ onMounted(() => {
           </div>
           <div class="flex items-center justify-between gap-3">
             <span class="text-muted-foreground">{{ settings.t("instance.field.mode") }}</span>
-            <span>{{ instance.display_mode }}</span>
+            <Select :model-value="instance.display_mode" :disabled="modeSaving || !canEditAdvanced" @update:model-value="pickMode">
+              <SelectTrigger class="h-7 w-32" :aria-label="settings.t('instance.field.mode')">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="shell">{{ settings.t("create.mode.shell") }}</SelectItem>
+                <SelectItem value="direct">{{ settings.t("create.mode.direct") }}</SelectItem>
+                <SelectItem value="headless">{{ settings.t("create.mode.headless") }}</SelectItem>
+              </SelectContent>
+            </Select>
           </div>
           <div class="flex items-center justify-between gap-3">
             <span class="text-muted-foreground">{{ settings.t("instance.field.translator") }}</span>
@@ -2125,6 +2174,14 @@ onMounted(() => {
         :confirm-label="settings.t('instance.runtime.switch.confirm')"
         @update:open="closeRuntimeDialog"
         @confirm="confirmRuntime"
+      />
+      <ConfirmDialog
+        :open="!!pendingMode"
+        :title="settings.t('instance.mode.title')"
+        :description="settings.t(running ? 'instance.mode.bodyRestart' : 'instance.mode.body')"
+        :confirm-label="settings.t('instance.mode.confirm')"
+        @update:open="pendingMode = null"
+        @confirm="confirmMode"
       />
       <ConfirmDialog
         :open="pendingPrepare"

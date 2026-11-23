@@ -684,11 +684,13 @@ v0.2.0), one Waydroid runtime bundle + image set.
   oom_kill 0` after boot; stop/delete left no tree, cgroup, mount or bridge. mi48 is
   installed but not the default; existing instances keep their `runtime_id`.
 - `bdroid config` is the typed settings surface (ADR-0024). It lists `user.runtime_default`,
-  `user.shell_enabled`, `user.sidebar`, `user.key_fullscreen`, `user.key_sidebar`,
+  `user.default_mode`, `user.sidebar`, `user.key_fullscreen`, `user.key_sidebar`,
   `user.key_palette`, `user.key_new_instance`, `waydroid.io_budget` and `host.access_uids`
   with value, default, scope, apply point and
   source; `get`/`set`/`unset`/`describe` validate before writing, and host keys need root
-  and print the exact `sudo` command otherwise. `config instance <name>` shows the
+  and print the exact `sudo` command otherwise. `user.default_mode` picks shell, direct or
+  headless for new instances; each instance keeps its own mode, and the launcher exposes
+  the default plus a per-instance selector. `config instance <name>` shows the
   effective per-instance values read-only and points at `prepare` for changes.
   `config --json` exposes the same rows. Live: the user default was switched to mi46 and
   back to mi41; `io_budget` was set to 100 for root and removed; `access_uids` was rewritten

@@ -90,7 +90,8 @@ pub(crate) struct PrepareOptions<'a> {
 
 pub(crate) struct CreateOptions<'a> {
     pub(crate) name: &'a str,
-    pub(crate) mode: DisplayMode,
+    /// None lets the daemon apply `user.default_mode`.
+    pub(crate) mode: Option<DisplayMode>,
     pub(crate) scale: WindowScale,
     pub(crate) bindings: Bindings,
     pub(crate) waydroid: &'a WaydroidOptions,
@@ -311,7 +312,7 @@ pub(crate) fn create_instance(
     }
     let result = client.create_instance(prepare_params(
         options.name,
-        Some(options.mode),
+        options.mode,
         Some(options.scale),
         Bindings {
             runtime: plan.runtime_id,

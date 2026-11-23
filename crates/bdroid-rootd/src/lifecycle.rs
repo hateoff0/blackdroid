@@ -121,11 +121,9 @@ impl RootdServer {
             .is_some_and(|output| String::from_utf8_lossy(&output.stdout).trim() == "1");
         Ok(InstanceStatus {
             id: name.as_str().to_owned(),
-            state: if boot_completed {
-                InstanceState::Running
-            } else {
-                InstanceState::Starting
-            },
+            // `state` follows the container. Android may still be booting, but the
+            // guest is already running; `boot_completed` reports the boot phase.
+            state: InstanceState::Running,
             boot_completed,
         })
     }
@@ -147,8 +145,8 @@ impl RootdServer {
         let action = if start { "start" } else { "stop" };
         if start {
             kill_stale(self, name.as_str(), StaleMode::Start);
-            // The global shell switch can start a shell-mode instance as direct, so the
-            // guest must get this start's effective mode rather than the stored one.
+            // The start may carry an explicit mode, so the guest must get this
+            // start's mode rather than the stored one.
             let cfg =
                 bdroid_core::runtime_instance_dir(&self.home, name.as_str()).join("waydroid.cfg");
             if cfg.is_file() {

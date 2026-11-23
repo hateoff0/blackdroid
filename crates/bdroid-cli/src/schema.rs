@@ -239,6 +239,7 @@ mod tests {
             mode["possible_values"],
             serde_json::json!(["shell", "direct", "headless"])
         );
-        assert_eq!(mode["defaults"], serde_json::json!(["shell"]));
+        // Omitted means `user.default_mode`, resolved by the daemon.
+        assert!(mode.get("defaults").is_none());
     }
 }

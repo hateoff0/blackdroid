@@ -10,6 +10,7 @@ mod instance;
 mod output;
 
 use bdroid_core::{config_path, load_runtime_manifest, load_user_config, save_user_config};
+use bdroid_proto::DisplayMode;
 use clap::Subcommand;
 use serde_json::{Value, json};
 use std::fs;
@@ -74,14 +75,14 @@ const SPECS: &[Spec] = &[
         example: "bdroid config set user.runtime_default nvidia-multi-1.6.3-mi48",
     },
     Spec {
-        key: "user.shell_enabled",
+        key: "user.default_mode",
         scope: "user",
         root: false,
-        applies: "on the next instance start",
-        default: "true",
-        description: "Run shell-mode instances with a bdroid-shell window. Off uses the guest's \
-                      direct host window instead; headless instances are unchanged.",
-        example: "bdroid config set user.shell_enabled false",
+        applies: "to new instances",
+        default: "shell",
+        description: "Display mode for instances created without an explicit mode: shell, \
+                      direct or headless. Existing instances keep their own mode.",
+        example: "bdroid config set user.default_mode direct",
     },
     Spec {
         key: "user.sidebar",
@@ -240,6 +241,17 @@ fn parse_bool(raw: &str) -> Result<bool, Box<dyn std::error::Error>> {
     }
 }
 
+fn parse_mode(raw: &str) -> Result<DisplayMode, Box<dyn std::error::Error>> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "shell" => Ok(DisplayMode::Shell),
+        "direct" => Ok(DisplayMode::Direct),
+        "headless" => Ok(DisplayMode::Headless),
+        other => Err(crate::invalid(format!(
+            "{other:?} is not a display mode; use shell, direct or headless"
+        ))),
+    }
+}
+
 fn parse_uids(raw: &str) -> Result<Vec<u32>, Box<dyn std::error::Error>> {
     let inner = raw.trim().trim_start_matches('[').trim_end_matches(']');
     let mut uids = Vec::new();
@@ -262,7 +274,12 @@ fn read_value(paths: &Paths, spec: &Spec) -> Result<Value, Box<dyn std::error::E
             Some(id) => Value::String(id),
             None => Value::Null,
         }),
-        "user.shell_enabled" => Ok(Value::Bool(load_user_config(&paths.user)?.shell_enabled)),
+        "user.default_mode" => Ok(Value::String(
+            load_user_config(&paths.user)?
+                .default_mode
+                .as_str()
+                .to_owned(),
+        )),
         "user.sidebar" => Ok(Value::Bool(load_user_config(&paths.user)?.sidebar)),
         "user.key_fullscreen" => Ok(Value::String(load_user_config(&paths.user)?.key_fullscreen)),
         "user.key_sidebar" => Ok(Value::String(load_user_config(&paths.user)?.key_sidebar)),
@@ -296,14 +313,17 @@ fn set_value(paths: &Paths, spec: &Spec, raw: &str) -> Result<String, Box<dyn st
             save_user_config(&paths.user, &config)?;
             Ok(id.to_owned())
         }
-        "user.shell_enabled" | "user.sidebar" => {
+        "user.default_mode" => {
+            let value = parse_mode(raw)?;
+            let mut config = load_user_config(&paths.user)?;
+            config.default_mode = value;
+            save_user_config(&paths.user, &config)?;
+            Ok(value.as_str().to_owned())
+        }
+        "user.sidebar" => {
             let value = parse_bool(raw)?;
             let mut config = load_user_config(&paths.user)?;
-            if spec.key == "user.shell_enabled" {
-                config.shell_enabled = value;
-            } else {
-                config.sidebar = value;
-            }
+            config.sidebar = value;
             save_user_config(&paths.user, &config)?;
             Ok(value.to_string())
         }
@@ -415,11 +435,11 @@ fn unset_value(paths: &Paths, spec: &Spec) -> Result<String, Box<dyn std::error:
             save_user_config(&paths.user, &config)?;
             Ok(spec.default.to_owned())
         }
-        "user.shell_enabled" => {
+        "user.default_mode" => {
             let mut config = load_user_config(&paths.user)?;
-            config.shell_enabled = true;
+            config.default_mode = DisplayMode::Shell;
             save_user_config(&paths.user, &config)?;
-            Ok("true".to_owned())
+            Ok("shell".to_owned())
         }
         "user.sidebar" => {
             let mut config = load_user_config(&paths.user)?;
@@ -576,6 +596,22 @@ mod tests {
         assert_eq!(
             read_value(&paths, palette).unwrap(),
             Value::String("Ctrl+K".to_owned())
+        );
+    }
+
+    #[test]
+    fn default_mode_accepts_the_three_modes_and_unsets_to_shell() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = paths(dir.path());
+        let spec = spec("user.default_mode").unwrap();
+
+        assert_eq!(set_value(&paths, spec, "Direct").unwrap(), "direct");
+        assert_eq!(set_value(&paths, spec, "headless").unwrap(), "headless");
+        assert!(set_value(&paths, spec, "window").is_err());
+        assert_eq!(unset_value(&paths, spec).unwrap(), "shell");
+        assert_eq!(
+            read_value(&paths, spec).unwrap(),
+            Value::String("shell".to_owned())
         );
     }
 

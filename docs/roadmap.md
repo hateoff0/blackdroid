@@ -26,7 +26,7 @@ C4 images/binding ─ live; mixed renderer roots pending
 D  nvidia-prolapse/glibc-shim/venus live; C/D harness-only; mixed open
 E  setup, install, uninstall ─ core live; preflight+firewall+packaging landed
 F  real CLI acceptance ─ core lifecycle/ADB/translator live; soak open
-G  shell v0 live; keymaps, FPS mouse-look and launcher live; egui sidebar v1 built, live check + quick actions open
+G  shell v0 live; keymaps, FPS mouse-look and launcher live; default mode, shortcut recorder and egui sidebar built, live check open
 ```
 
 ## 2. Done
@@ -263,9 +263,10 @@ a one-recenter frame cap landed and are unit-tested; the live feel in a touch-on
 still untuned. Relative FPS look is an opt-in path through Waydroid's native pointer FIFO
 (ADR-0026); app-level delivery and a real pointer-capture game are proven. Touch remains the
 default. The Tauri launcher is live and packaged (`bdroid-desktop` with desktop entries and
-icons); its Settings screen toggles the global shell window and sidebar defaults and records
-all four shortcuts. Open: the sidebar quick actions and HUD overlay, the live check of the
-sidebar, the direct-mode global switch and the key recorder, and the Mesa and
+icons); its Settings screen picks the default display mode for new instances, the sidebar
+default and records all four shortcuts, and the instance card changes that instance's mode.
+Open: the sidebar quick actions and HUD overlay, the live check of the
+sidebar, the mode selector/default and the key recorder, and the Mesa and
 `angle`/`native` cells. The input live gates are closed; remaining touch-feel tuning is a
 polish item, not a panel gate.
 

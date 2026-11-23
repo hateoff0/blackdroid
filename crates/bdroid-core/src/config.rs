@@ -7,6 +7,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::error::CoreError;
+use bdroid_proto::DisplayMode;
 
 pub const CONFIG_SCHEMA_VERSION: u32 = 1;
 
@@ -16,10 +17,10 @@ pub struct UserConfig {
     pub schema_version: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub runtime_default: Option<String>,
-    /// False starts shell-mode instances without `bdroid-shell`, using the guest's
-    /// direct host window instead.
-    #[serde(default = "default_true", skip_serializing_if = "is_true")]
-    pub shell_enabled: bool,
+    /// Display mode for instances created without an explicit mode. Existing
+    /// instances keep the mode stored in their own file.
+    #[serde(default)]
+    pub default_mode: DisplayMode,
     /// Open the in-window sidebar when a shell window starts. The sidebar key still
     /// toggles it.
     #[serde(default = "default_true", skip_serializing_if = "is_true")]
@@ -116,20 +117,26 @@ pub fn valid_package(package: &str) -> bool {
 }
 
 /// A missing file is the empty configuration, not an error.
+impl Default for UserConfig {
+    fn default() -> Self {
+        Self {
+            schema_version: CONFIG_SCHEMA_VERSION,
+            runtime_default: None,
+            default_mode: DisplayMode::Shell,
+            sidebar: true,
+            key_fullscreen: default_fullscreen(),
+            key_sidebar: default_sidebar_key(),
+            key_palette: default_palette(),
+            key_new_instance: default_new_instance(),
+        }
+    }
+}
+
 pub fn load_user_config(path: &Path) -> Result<UserConfig, CoreError> {
     let text = match fs::read_to_string(path) {
         Ok(text) => text,
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            return Ok(UserConfig {
-                schema_version: CONFIG_SCHEMA_VERSION,
-                runtime_default: None,
-                shell_enabled: true,
-                sidebar: true,
-                key_fullscreen: default_fullscreen(),
-                key_sidebar: default_sidebar_key(),
-                key_palette: default_palette(),
-                key_new_instance: default_new_instance(),
-            });
+            return Ok(UserConfig::default());
         }
         Err(error) => return Err(error.into()),
     };
@@ -167,7 +174,7 @@ mod tests {
             UserConfig {
                 schema_version: CONFIG_SCHEMA_VERSION,
                 runtime_default: None,
-                shell_enabled: true,
+                default_mode: DisplayMode::Shell,
                 sidebar: true,
                 key_fullscreen: "F11".to_owned(),
                 key_sidebar: "F10".to_owned(),
@@ -178,7 +185,7 @@ mod tests {
         let config = UserConfig {
             schema_version: CONFIG_SCHEMA_VERSION,
             runtime_default: Some("nvidia-multi".to_owned()),
-            shell_enabled: false,
+            default_mode: DisplayMode::Direct,
             sidebar: false,
             key_fullscreen: "F12".to_owned(),
             key_sidebar: "F9".to_owned(),
@@ -188,7 +195,7 @@ mod tests {
         save_user_config(&path, &config).unwrap();
         assert_eq!(load_user_config(&path).unwrap(), config);
         let text = std::fs::read_to_string(&path).unwrap();
-        assert!(text.contains("shell_enabled = false"), "{text}");
+        assert!(text.contains("default_mode = \"direct\""), "{text}");
         assert!(text.contains("sidebar = false"), "{text}");
     }
 

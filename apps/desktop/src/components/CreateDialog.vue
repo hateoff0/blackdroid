@@ -2,6 +2,7 @@
 import { computed, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { useDebounceFn } from "@vueuse/core";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 import { AlertTriangle, Loader2 } from "@lucide/vue";
 import ErrorBanner from "@/components/ErrorBanner.vue";
 import { Button } from "@/components/ui/button";
@@ -100,6 +101,17 @@ const planLine = computed(() => {
   return parts.filter(Boolean).join(" · ");
 });
 
+async function loadDefaultMode(): Promise<void> {
+  if (!isTauri()) return;
+  try {
+    const rows = await invoke<{ key: string; value: unknown }[]>("config_list");
+    const value = rows.find((row) => row.key === "user.default_mode")?.value;
+    if (value === "shell" || value === "direct" || value === "headless") mode.value = value;
+  } catch {
+    // The dialog still works with the shell default.
+  }
+}
+
 watch(
   () => props.open,
   (open) => {
@@ -113,6 +125,7 @@ watch(
     plan.value = null;
     planError.value = null;
     createError.value = null;
+    void loadDefaultMode();
     void host.load();
   },
 );

@@ -11,7 +11,6 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import type { InstanceSummary } from "@/api/generated";
-import type { MessageKey } from "@/lib/i18n";
 import { useDaemonStore } from "@/stores/daemon";
 import { useSettingsStore } from "@/stores/settings";
 
@@ -33,15 +32,14 @@ const stopped = computed(() => props.instance.state === "stopped");
 const broken = computed(() => props.instance.state === "broken");
 
 const busyLabel = computed(() => {
-  switch (busy.value) {
-    case "start":
-      return settings.t("instance.action.starting");
+  const action = busy.value ?? (props.instance.state === "stopping" ? "stop" : "start");
+  switch (action) {
     case "stop":
       return settings.t("instance.action.stopping");
     case "open":
       return settings.t("instance.action.opening");
     default:
-      return settings.t("instance.action.start" as MessageKey);
+      return settings.t("instance.action.starting");
   }
 });
 
