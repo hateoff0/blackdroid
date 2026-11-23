@@ -139,6 +139,7 @@ impl Server {
         } else {
             self.keymap_profiles_dir(name)
         };
+        let user = self.user_config()?;
 
         let mut command = Command::new(&self.shell_bin);
         command
@@ -159,6 +160,14 @@ impl Server {
             .arg("--daemon-socket")
             .arg(&self.socket);
         command.arg("--control-socket").arg(&control);
+        command
+            .arg("--key-sidebar")
+            .arg(&user.key_sidebar)
+            .arg("--key-fullscreen")
+            .arg(&user.key_fullscreen);
+        if !headless && !user.sidebar {
+            command.arg("--no-sidebar");
+        }
         if headless {
             command.arg("--headless");
         } else {

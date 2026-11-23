@@ -20,6 +20,7 @@ mod error;
 mod firewall;
 pub mod gpu;
 mod guest_cfg;
+pub mod hotkey;
 mod image;
 mod instance;
 pub mod keymap;

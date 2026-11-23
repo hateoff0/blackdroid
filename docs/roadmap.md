@@ -263,13 +263,15 @@ a one-recenter frame cap landed and are unit-tested; the live feel in a touch-on
 still untuned. Relative FPS look is an opt-in path through Waydroid's native pointer FIFO
 (ADR-0026); app-level delivery and a real pointer-capture game are proven. Touch remains the
 default. The Tauri launcher is live and packaged (`bdroid-desktop` with desktop entries and
-icons); open: the sidebar quick actions and HUD overlay, the live sidebar check, and the Mesa
-and `angle`/`native` cells. The input live gates are closed; remaining touch-feel tuning is a
+icons); its Settings screen toggles the global shell window and sidebar defaults and records
+all four shortcuts. Open: the sidebar quick actions and HUD overlay, the live check of the
+sidebar, the direct-mode global switch and the key recorder, and the Mesa and
+`angle`/`native` cells. The input live gates are closed; remaining touch-feel tuning is a
 polish item, not a panel gate.
 
-- `bdroid-shell`: Smithay, fixed Android resolution, `stretch|fit|native`, F11, scrcpy-mask
-  controllers injected as `wl_touch`, in-process egui sidebar/overlay (ADR-0004, ADR-0005,
-  ADR-0006);
+- `bdroid-shell`: Smithay, fixed Android resolution, `stretch|fit|native`, configurable
+  fullscreen/sidebar keys (F11/F10 defaults), scrcpy-mask controllers injected as `wl_touch`,
+  in-process egui sidebar/overlay (ADR-0004, ADR-0005, ADR-0006);
 - `bdroid-core`: shared scrcpy-mask JSON parser and binding names (ADR-0017);
 - Tauri launcher: runtime manager cards, wizard, instance details, error remedies; applies
   `webkit2gtk-nvidia-quirk` before WebKit init (ADR-0005) — **live and packaged**;

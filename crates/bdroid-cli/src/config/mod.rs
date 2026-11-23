@@ -74,6 +74,61 @@ const SPECS: &[Spec] = &[
         example: "bdroid config set user.runtime_default nvidia-multi-1.6.3-mi48",
     },
     Spec {
+        key: "user.shell_enabled",
+        scope: "user",
+        root: false,
+        applies: "on the next instance start",
+        default: "true",
+        description: "Run shell-mode instances with a bdroid-shell window. Off uses the guest's \
+                      direct host window instead; headless instances are unchanged.",
+        example: "bdroid config set user.shell_enabled false",
+    },
+    Spec {
+        key: "user.sidebar",
+        scope: "user",
+        root: false,
+        applies: "when a shell window starts",
+        default: "true",
+        description: "Open the in-window sidebar with a shell window. Its key still toggles it.",
+        example: "bdroid config set user.sidebar false",
+    },
+    Spec {
+        key: "user.key_fullscreen",
+        scope: "user",
+        root: false,
+        applies: "the next shell window",
+        default: "F11",
+        description: "Host key that toggles fullscreen in the shell window; F1..F12.",
+        example: "bdroid config set user.key_fullscreen F12",
+    },
+    Spec {
+        key: "user.key_sidebar",
+        scope: "user",
+        root: false,
+        applies: "the next shell window",
+        default: "F10",
+        description: "Host key that toggles the in-window sidebar; F1..F12.",
+        example: "bdroid config set user.key_sidebar F9",
+    },
+    Spec {
+        key: "user.key_palette",
+        scope: "user",
+        root: false,
+        applies: "the launcher immediately",
+        default: "Ctrl+K",
+        description: "Launcher shortcut for the command palette; a modifier plus a key.",
+        example: "bdroid config set user.key_palette Ctrl+Shift+K",
+    },
+    Spec {
+        key: "user.key_new_instance",
+        scope: "user",
+        root: false,
+        applies: "the launcher immediately",
+        default: "Ctrl+N",
+        description: "Launcher shortcut for a new instance; a modifier plus a key.",
+        example: "bdroid config set user.key_new_instance Alt+N",
+    },
+    Spec {
         key: "waydroid.io_budget",
         scope: "host",
         root: true,
@@ -175,6 +230,16 @@ fn read_uids(paths: &Paths) -> Result<Vec<u32>, Box<dyn std::error::Error>> {
     parse_uids(&value)
 }
 
+fn parse_bool(raw: &str) -> Result<bool, Box<dyn std::error::Error>> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "true" | "on" | "1" => Ok(true),
+        "false" | "off" | "0" => Ok(false),
+        other => Err(crate::invalid(format!(
+            "{other:?} is not on/off; use true or false"
+        ))),
+    }
+}
+
 fn parse_uids(raw: &str) -> Result<Vec<u32>, Box<dyn std::error::Error>> {
     let inner = raw.trim().trim_start_matches('[').trim_end_matches(']');
     let mut uids = Vec::new();
@@ -197,6 +262,14 @@ fn read_value(paths: &Paths, spec: &Spec) -> Result<Value, Box<dyn std::error::E
             Some(id) => Value::String(id),
             None => Value::Null,
         }),
+        "user.shell_enabled" => Ok(Value::Bool(load_user_config(&paths.user)?.shell_enabled)),
+        "user.sidebar" => Ok(Value::Bool(load_user_config(&paths.user)?.sidebar)),
+        "user.key_fullscreen" => Ok(Value::String(load_user_config(&paths.user)?.key_fullscreen)),
+        "user.key_sidebar" => Ok(Value::String(load_user_config(&paths.user)?.key_sidebar)),
+        "user.key_palette" => Ok(Value::String(load_user_config(&paths.user)?.key_palette)),
+        "user.key_new_instance" => Ok(Value::String(
+            load_user_config(&paths.user)?.key_new_instance,
+        )),
         "waydroid.io_budget" => Ok(Value::from(read_io_budget(paths)?)),
         "host.access_uids" => Ok(json!(read_uids(paths)?)),
         _ => Err(crate::invalid(format!("unknown setting {}", spec.key))),
@@ -222,6 +295,61 @@ fn set_value(paths: &Paths, spec: &Spec, raw: &str) -> Result<String, Box<dyn st
             config.runtime_default = Some(id.to_owned());
             save_user_config(&paths.user, &config)?;
             Ok(id.to_owned())
+        }
+        "user.shell_enabled" | "user.sidebar" => {
+            let value = parse_bool(raw)?;
+            let mut config = load_user_config(&paths.user)?;
+            if spec.key == "user.shell_enabled" {
+                config.shell_enabled = value;
+            } else {
+                config.sidebar = value;
+            }
+            save_user_config(&paths.user, &config)?;
+            Ok(value.to_string())
+        }
+        "user.key_fullscreen" | "user.key_sidebar" => {
+            let key = raw.trim().to_ascii_uppercase();
+            bdroid_core::hotkey::function_keycode(&key).map_err(crate::invalid)?;
+            let mut config = load_user_config(&paths.user)?;
+            let other = if spec.key == "user.key_fullscreen" {
+                &config.key_sidebar
+            } else {
+                &config.key_fullscreen
+            };
+            if other.eq_ignore_ascii_case(&key) {
+                return Err(crate::invalid(format!(
+                    "{key} is already the other shell shortcut"
+                )));
+            }
+            if spec.key == "user.key_fullscreen" {
+                config.key_fullscreen = key.clone();
+            } else {
+                config.key_sidebar = key.clone();
+            }
+            save_user_config(&paths.user, &config)?;
+            Ok(key)
+        }
+        "user.key_palette" | "user.key_new_instance" => {
+            let key =
+                bdroid_core::hotkey::normalize_launcher_shortcut(raw).map_err(crate::invalid)?;
+            let mut config = load_user_config(&paths.user)?;
+            let other = if spec.key == "user.key_palette" {
+                &config.key_new_instance
+            } else {
+                &config.key_palette
+            };
+            if other.eq_ignore_ascii_case(&key) {
+                return Err(crate::invalid(format!(
+                    "{key} is already the other launcher shortcut"
+                )));
+            }
+            if spec.key == "user.key_palette" {
+                config.key_palette = key.clone();
+            } else {
+                config.key_new_instance = key.clone();
+            }
+            save_user_config(&paths.user, &config)?;
+            Ok(key)
         }
         "waydroid.io_budget" => {
             let value: u32 = raw.trim().parse().map_err(|_| {
@@ -284,6 +412,42 @@ fn unset_value(paths: &Paths, spec: &Spec) -> Result<String, Box<dyn std::error:
         "user.runtime_default" => {
             let mut config = load_user_config(&paths.user)?;
             config.runtime_default = None;
+            save_user_config(&paths.user, &config)?;
+            Ok(spec.default.to_owned())
+        }
+        "user.shell_enabled" => {
+            let mut config = load_user_config(&paths.user)?;
+            config.shell_enabled = true;
+            save_user_config(&paths.user, &config)?;
+            Ok("true".to_owned())
+        }
+        "user.sidebar" => {
+            let mut config = load_user_config(&paths.user)?;
+            config.sidebar = true;
+            save_user_config(&paths.user, &config)?;
+            Ok("true".to_owned())
+        }
+        "user.key_fullscreen" => {
+            let mut config = load_user_config(&paths.user)?;
+            config.key_fullscreen = spec.default.to_owned();
+            save_user_config(&paths.user, &config)?;
+            Ok(spec.default.to_owned())
+        }
+        "user.key_sidebar" => {
+            let mut config = load_user_config(&paths.user)?;
+            config.key_sidebar = spec.default.to_owned();
+            save_user_config(&paths.user, &config)?;
+            Ok(spec.default.to_owned())
+        }
+        "user.key_palette" => {
+            let mut config = load_user_config(&paths.user)?;
+            config.key_palette = spec.default.to_owned();
+            save_user_config(&paths.user, &config)?;
+            Ok(spec.default.to_owned())
+        }
+        "user.key_new_instance" => {
+            let mut config = load_user_config(&paths.user)?;
+            config.key_new_instance = spec.default.to_owned();
             save_user_config(&paths.user, &config)?;
             Ok(spec.default.to_owned())
         }
@@ -387,6 +551,32 @@ mod tests {
         // A manifest is only needed for validation; a fake id still fails.
         assert!(set_value(&paths, spec, "mi47").is_err());
         assert!(unset_value(&paths, spec).is_ok());
+    }
+
+    #[test]
+    fn shell_and_launcher_shortcuts_validate_and_unset() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = paths(dir.path());
+        let fullscreen = spec("user.key_fullscreen").unwrap();
+        let sidebar = spec("user.key_sidebar").unwrap();
+
+        assert_eq!(set_value(&paths, fullscreen, "f12").unwrap(), "F12");
+        assert!(set_value(&paths, sidebar, "F12").is_err());
+        assert_eq!(set_value(&paths, sidebar, "F9").unwrap(), "F9");
+        assert!(set_value(&paths, fullscreen, "Escape").is_err());
+
+        let palette = spec("user.key_palette").unwrap();
+        assert_eq!(
+            set_value(&paths, palette, "ctrl+shift+k").unwrap(),
+            "Ctrl+Shift+K"
+        );
+        assert!(set_value(&paths, palette, "Ctrl+N").is_err());
+        assert!(set_value(&paths, palette, "K").is_err());
+        assert_eq!(unset_value(&paths, palette).unwrap(), "Ctrl+K");
+        assert_eq!(
+            read_value(&paths, palette).unwrap(),
+            Value::String("Ctrl+K".to_owned())
+        );
     }
 
     #[test]

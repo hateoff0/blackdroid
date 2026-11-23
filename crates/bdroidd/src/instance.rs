@@ -478,6 +478,14 @@ impl Server {
             self.container_op(name.as_str(), false)?;
         }
 
+        // The global switch only changes shell-mode instances; headless and explicit
+        // direct instances keep their configured mode.
+        let user = self.user_config()?;
+        let mode = match record.config.display.mode {
+            DisplayMode::Shell if !user.shell_enabled => DisplayMode::Direct,
+            mode => mode,
+        };
+
         // The session is the operation that actually boots Android, so it must
         // also bring up the supervisor, the per-instance bridge rules and the
         // optional pointer helper. Without this, `bdroid session` alone boots a
@@ -485,11 +493,15 @@ impl Server {
         {
             let mut client = self.rootd()?;
             client
-                .start_container_with_pointer(name.as_str(), self.pointer_requested(name.as_str()))
+                .start_container_with_pointer(
+                    name.as_str(),
+                    self.pointer_requested(name.as_str()),
+                    Some(mode),
+                )
                 .map_err(|e| RpcError::new(ErrorKind::StartFailed, e.to_string()))?;
         }
 
-        let shell = match record.config.display.mode {
+        let shell = match mode {
             DisplayMode::Shell | DisplayMode::Headless => {
                 Some(self.start_shell(name.as_str(), &record.config)?)
             }
@@ -630,7 +642,7 @@ impl Server {
         if start {
             let pointer = self.pointer_requested(name);
             let result = client
-                .start_container_with_pointer(name, pointer)
+                .start_container_with_pointer(name, pointer, None)
                 .map_err(|e| RpcError::new(ErrorKind::StartFailed, e.to_string()))?;
             if self.adb_enabled(name)
                 && let Err(e) = self.start_adb(name)

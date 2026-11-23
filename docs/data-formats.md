@@ -14,6 +14,26 @@ Schema version 1.
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "properties": {
+    "key_fullscreen": {
+      "default": "F11",
+      "description": "Host key that toggles fullscreen in the shell window; one of F1..F12.",
+      "type": "string"
+    },
+    "key_new_instance": {
+      "default": "Ctrl+N",
+      "description": "Launcher shortcut for a new instance, e.g. `Ctrl+N`.",
+      "type": "string"
+    },
+    "key_palette": {
+      "default": "Ctrl+K",
+      "description": "Launcher shortcut for the command palette, e.g. `Ctrl+K`.",
+      "type": "string"
+    },
+    "key_sidebar": {
+      "default": "F10",
+      "description": "Host key that toggles the sidebar; one of F1..F12.",
+      "type": "string"
+    },
     "runtime_default": {
       "type": [
         "string",
@@ -24,6 +44,14 @@ Schema version 1.
       "format": "uint32",
       "minimum": 0,
       "type": "integer"
+    },
+    "shell_enabled": {
+      "description": "False starts shell-mode instances without `bdroid-shell`, using the guest's\ndirect host window instead.",
+      "type": "boolean"
+    },
+    "sidebar": {
+      "description": "Open the in-window sidebar when a shell window starts. The sidebar key still\ntoggles it.",
+      "type": "boolean"
     }
   },
   "required": [

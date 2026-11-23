@@ -136,6 +136,9 @@ pub struct Shell {
     /// The panel received the press and must receive the matching release,
     /// even if the pointer leaves the panel before the release.
     panel_pointer_down: bool,
+    /// Host keys reserved for the window and the panel; never sent to the guest.
+    key_sidebar: u32,
+    key_fullscreen: u32,
     fps: Option<f32>,
     fps_frames: u32,
     fps_since: Instant,
@@ -165,6 +168,14 @@ impl Shell {
         mut graphics: Graphics,
     ) -> anyhow::Result<Self> {
         let headless = graphics.is_headless();
+        let key_sidebar = bdroid_core::hotkey::function_keycode(&args.key_sidebar)
+            .map_err(|error| anyhow!("invalid --key-sidebar: {error}"))?;
+        let key_fullscreen = bdroid_core::hotkey::function_keycode(&args.key_fullscreen)
+            .map_err(|error| anyhow!("invalid --key-fullscreen: {error}"))?;
+        if key_sidebar == key_fullscreen {
+            bail!("--key-sidebar and --key-fullscreen must be different keys");
+        }
+        let start_panel = !headless && !args.no_sidebar;
         let name = args.name.clone();
         let keymap_label = args.keymap.as_ref().map(|path| panel::keymap_label(path));
         let daemon_socket = args.daemon_socket.clone();
@@ -334,7 +345,7 @@ impl Shell {
         let mut space = Space::default();
         space.map_output(&guest_output, (0, 0));
 
-        Ok(Self {
+        let mut shell = Self {
             display,
             display_handle,
             start_time: Instant::now(),
@@ -382,6 +393,8 @@ impl Shell {
             panel_egui: panel::egui_state(host_size),
             panel_open: false,
             panel_pointer_down: false,
+            key_sidebar,
+            key_fullscreen,
             fps: None,
             fps_frames: 0,
             fps_since: Instant::now(),
@@ -394,7 +407,11 @@ impl Shell {
             title: args.title.clone(),
             name,
             daemon_socket,
-        })
+        };
+        if start_panel {
+            shell.open_panel();
+        }
+        Ok(shell)
     }
 
     fn create_dmabuf_global(

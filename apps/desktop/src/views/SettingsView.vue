@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from "vue";
+import { computed, onMounted, onUnmounted, ref } from "vue";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { getVersion } from "@tauri-apps/api/app";
 import { Copy, HardDriveDownload, RefreshCw, Trash2 } from "@lucide/vue";
@@ -16,9 +16,13 @@ import { formatBytes } from "@/lib/format";
 import { useDaemonStore } from "@/stores/daemon";
 import { useHostStore } from "@/stores/host";
 import { useSettingsStore, type Language, type Theme } from "@/stores/settings";
+import type { MessageKey } from "@/lib/i18n";
+import { shortcutFromEvent } from "@/lib/shortcut";
+import { useShortcutsStore } from "@/stores/shortcuts";
 import { useToastStore } from "@/stores/toasts";
 
 const settings = useSettingsStore();
+const shortcuts = useShortcutsStore();
 const daemon = useDaemonStore();
 const host = useHostStore();
 const toasts = useToastStore();
@@ -38,6 +42,39 @@ interface ConfigRow {
 const configRows = ref<ConfigRow[] | null>(null);
 const configLoading = ref(false);
 const configSaving = ref(false);
+
+const shellToggles: { key: string; label: MessageKey; hint: MessageKey }[] = [
+  { key: "user.shell_enabled", label: "settings.window.shell", hint: "settings.window.shellHint" },
+  { key: "user.sidebar", label: "settings.window.sidebar", hint: "settings.window.sidebarHint" },
+];
+const shortcutRows: { key: string; label: MessageKey }[] = [
+  { key: "user.key_fullscreen", label: "settings.shortcut.fullscreen" },
+  { key: "user.key_sidebar", label: "settings.shortcut.sidebar" },
+  { key: "user.key_palette", label: "settings.shortcut.palette" },
+  { key: "user.key_new_instance", label: "settings.shortcut.create" },
+];
+const shortcutDefaults: Record<string, string> = {
+  "user.key_fullscreen": "F11",
+  "user.key_sidebar": "F10",
+  "user.key_palette": "Ctrl+K",
+  "user.key_new_instance": "Ctrl+N",
+};
+const managedKeys = new Set([...shellToggles, ...shortcutRows].map((row) => row.key));
+const otherRows = computed(() => (configRows.value ?? []).filter((row) => !managedKeys.has(row.key)));
+const listening = ref<string | null>(null);
+
+function configValue(key: string): unknown {
+  return configRows.value?.find((row) => row.key === key)?.value;
+}
+
+function configBool(key: string): boolean {
+  return configValue(key) !== false;
+}
+
+function shortcutValue(key: string): string {
+  const value = configValue(key);
+  return typeof value === "string" && value ? value : (shortcutDefaults[key] ?? "");
+}
 
 async function loadConfig(): Promise<void> {
   if (!isTauri() || configLoading.value) return;
@@ -76,6 +113,66 @@ async function copySetCommand(row: ConfigRow): Promise<void> {
   const value = Array.isArray(row.value) ? row.value.join(",") : String(row.value ?? row.default ?? "");
   await navigator.clipboard.writeText(`sudo bdroid config set ${row.key} ${value}`);
   toasts.push(settings.t("settings.system.copied"));
+}
+
+async function setConfigBool(key: string, value: boolean): Promise<void> {
+  if (configSaving.value) return;
+  configSaving.value = true;
+  try {
+    await invoke("config_set", { key, value: String(value) });
+    toasts.push(settings.t("settings.system.updated"));
+  } catch (reason) {
+    toasts.push(errorText(reason));
+  } finally {
+    configSaving.value = false;
+    await loadConfig();
+  }
+}
+
+function stopListening(): void {
+  listening.value = null;
+  window.removeEventListener("keydown", onShortcutKey, true);
+}
+
+function startListening(key: string): void {
+  stopListening();
+  listening.value = key;
+  window.addEventListener("keydown", onShortcutKey, true);
+}
+
+function onShortcutKey(event: KeyboardEvent): void {
+  if (!listening.value) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  if (event.key === "Escape") {
+    stopListening();
+    return;
+  }
+  const key = listening.value;
+  const shellOnly = key === "user.key_fullscreen" || key === "user.key_sidebar";
+  const value = shortcutFromEvent(event, shellOnly);
+  if (!value) {
+    const message = shellOnly ? "settings.shortcut.shellKey" : "settings.shortcut.launcherKey";
+    toasts.push(settings.t(message));
+    return;
+  }
+  void saveShortcut(key, value);
+}
+
+async function saveShortcut(key: string, value: string): Promise<void> {
+  stopListening();
+  if (configSaving.value) return;
+  configSaving.value = true;
+  try {
+    await invoke("config_set", { key, value });
+    await shortcuts.load();
+    toasts.push(settings.t("settings.system.updated"));
+  } catch (reason) {
+    toasts.push(errorText(reason));
+  } finally {
+    configSaving.value = false;
+    await loadConfig();
+  }
 }
 
 const cache = ref<CacheList | null>(null);
@@ -122,6 +219,7 @@ onMounted(async () => {
   if (!isTauri()) return;
   version.value = await getVersion();
 });
+onUnmounted(stopListening);
 </script>
 
 <template>
@@ -178,7 +276,7 @@ onMounted(async () => {
       <CardHeader>
         <CardTitle>{{ settings.t("settings.window") }}</CardTitle>
       </CardHeader>
-      <CardContent>
+      <CardContent class="space-y-4">
         <div class="flex items-start justify-between gap-4">
           <div>
             <Label>{{ settings.t("settings.remember") }}</Label>
@@ -207,6 +305,41 @@ onMounted(async () => {
             </Button>
           </div>
         </div>
+
+        <div
+          v-for="toggle in shellToggles"
+          :key="toggle.key"
+          class="flex items-start justify-between gap-4 border-t pt-4"
+        >
+          <div>
+            <Label>{{ settings.t(toggle.label) }}</Label>
+            <p class="mt-1 text-xs text-muted-foreground">{{ settings.t(toggle.hint) }}</p>
+          </div>
+          <div class="flex items-center gap-0.5 rounded-md border p-0.5" role="group" :aria-label="settings.t(toggle.label)">
+            <Button
+              type="button"
+              size="sm"
+              class="h-7 px-2.5 text-xs"
+              :variant="configBool(toggle.key) ? 'ghost' : 'secondary'"
+              :aria-pressed="!configBool(toggle.key)"
+              :disabled="configSaving"
+              @click="void setConfigBool(toggle.key, false)"
+            >
+              {{ settings.t("common.off") }}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              class="h-7 px-2.5 text-xs"
+              :variant="configBool(toggle.key) ? 'secondary' : 'ghost'"
+              :aria-pressed="configBool(toggle.key)"
+              :disabled="configSaving"
+              @click="void setConfigBool(toggle.key, true)"
+            >
+              {{ settings.t("common.on") }}
+            </Button>
+          </div>
+        </div>
       </CardContent>
     </Card>
 
@@ -219,7 +352,7 @@ onMounted(async () => {
         <div v-if="configLoading && !configRows" class="space-y-2">
           <Skeleton v-for="index in 3" :key="index" class="h-10 w-full rounded-lg" />
         </div>
-        <div v-for="row in configRows ?? []" :key="row.key" class="flex items-center gap-3 border-t py-2">
+        <div v-for="row in otherRows" :key="row.key" class="flex items-center gap-3 border-t py-2">
           <div class="min-w-0 flex-1">
             <div class="flex items-center gap-2">
               <span class="font-mono text-xs">{{ row.key }}</span>
@@ -332,13 +465,19 @@ onMounted(async () => {
         <CardTitle>{{ settings.t("settings.shortcuts") }}</CardTitle>
       </CardHeader>
       <CardContent class="space-y-2.5 text-sm">
-        <div class="flex items-center justify-between gap-3">
-          <span class="text-muted-foreground">{{ settings.t("settings.shortcut.palette") }}</span>
-          <kbd class="rounded border bg-muted px-1.5 py-0.5 font-mono text-xs">Ctrl K</kbd>
-        </div>
-        <div class="flex items-center justify-between gap-3">
-          <span class="text-muted-foreground">{{ settings.t("settings.shortcut.create") }}</span>
-          <kbd class="rounded border bg-muted px-1.5 py-0.5 font-mono text-xs">Ctrl N</kbd>
+        <p class="text-xs text-muted-foreground">{{ settings.t("settings.shortcut.hint") }}</p>
+        <div v-for="row in shortcutRows" :key="row.key" class="flex items-center justify-between gap-3">
+          <span class="text-muted-foreground">{{ settings.t(row.label) }}</span>
+          <Button
+            size="sm"
+            variant="outline"
+            class="min-w-28 font-mono text-xs"
+            :disabled="configSaving"
+            :aria-label="settings.t(row.label)"
+            @click="startListening(row.key)"
+          >
+            {{ listening === row.key ? settings.t("settings.shortcut.listening") : shortcutValue(row.key) }}
+          </Button>
         </div>
       </CardContent>
     </Card>

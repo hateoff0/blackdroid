@@ -18,11 +18,14 @@ import Logo from "@/components/Logo.vue";
 import ToastHost from "@/components/ToastHost.vue";
 import { Button } from "@/components/ui/button";
 import { createOpen } from "@/lib/ui";
+import { matchesShortcut } from "@/lib/shortcut";
 import { useDaemonStore } from "@/stores/daemon";
 import { clampSidebarWidth, useSettingsStore } from "@/stores/settings";
+import { useShortcutsStore } from "@/stores/shortcuts";
 
 const daemon = useDaemonStore();
 const settings = useSettingsStore();
+const shortcuts = useShortcutsStore();
 const paletteOpen = ref(false);
 const resizing = ref(false);
 const WINDOW_KEY = "bdroid.window";
@@ -31,6 +34,7 @@ const SIDEBAR_COLLAPSE_AT = 80;
 onMounted(() => {
   void daemon.refresh();
   void daemon.connectEvents();
+  void shortcuts.load();
   window.addEventListener("keydown", onKeydown);
   void trackWindowState();
 });
@@ -42,11 +46,10 @@ useIntervalFn(() => {
 }, 5000);
 
 function onKeydown(event: KeyboardEvent): void {
-  if (!(event.ctrlKey || event.metaKey)) return;
-  if (event.key.toLowerCase() === "k") {
+  if (matchesShortcut(event, shortcuts.palette)) {
     event.preventDefault();
     paletteOpen.value = !paletteOpen.value;
-  } else if (event.key.toLowerCase() === "n") {
+  } else if (matchesShortcut(event, shortcuts.newInstance)) {
     event.preventDefault();
     createOpen.value = true;
   }

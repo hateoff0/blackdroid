@@ -2,7 +2,7 @@
 //! Container status and start/stop through the private runtime root.
 
 use bdroid_core::{InstanceName, instance_dir};
-use bdroid_proto::{InstanceOpResult, InstanceState, InstanceStatus};
+use bdroid_proto::{DisplayMode, InstanceOpResult, InstanceState, InstanceStatus};
 use std::fs;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -136,6 +136,7 @@ impl RootdServer {
         start: bool,
         uid: u32,
         pointer: bool,
+        mode: Option<DisplayMode>,
     ) -> Result<InstanceOpResult, bdroid_core::CoreError> {
         let name = InstanceName::new(name)?;
         let record = bdroid_core::load_instance(&self.home, name.as_str())?;
@@ -146,6 +147,17 @@ impl RootdServer {
         let action = if start { "start" } else { "stop" };
         if start {
             kill_stale(self, name.as_str(), StaleMode::Start);
+            // The global shell switch can start a shell-mode instance as direct, so the
+            // guest must get this start's effective mode rather than the stored one.
+            let cfg =
+                bdroid_core::runtime_instance_dir(&self.home, name.as_str()).join("waydroid.cfg");
+            if cfg.is_file() {
+                self.apply_waydroid_options(
+                    &cfg,
+                    &record.config.waydroid,
+                    mode.unwrap_or(record.config.display.mode),
+                )?;
+            }
             match record.config.waydroid.data_size_mib {
                 Some(size) => self.prepare_data_image(name.as_str(), size)?,
                 None => {

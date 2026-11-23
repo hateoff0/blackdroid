@@ -35,10 +35,6 @@ use super::{
     reload::KeymapChange,
 };
 
-/// Linux evdev code for F10, reserved for the sidebar.
-const KEY_F10: u32 = 68;
-/// Linux evdev code for F11, reserved for the host window.
-const KEY_F11: u32 = 87;
 /// Linux evdev code for Escape, used to leave FPS look or cancel a cast.
 const KEY_ESC: u32 = 1;
 /// Linux evdev code for the left mouse button.
@@ -83,7 +79,7 @@ impl Shell {
         // Smithay hands out XKB keycodes; keymap bindings are evdev codes.
         let evdev = keycode.raw().saturating_sub(8);
 
-        if evdev == KEY_F10 {
+        if evdev == self.key_sidebar {
             if key_state == KeyState::Pressed {
                 self.toggle_panel();
             }
@@ -95,9 +91,9 @@ impl Shell {
             return;
         }
 
-        // F11 is reserved for the host window: swallow press and release so the
-        // guest never sees a key it did not receive a press for.
-        if evdev == KEY_F11 {
+        // The fullscreen key is reserved for the host window: swallow press and
+        // release so the guest never sees a key it did not receive a press for.
+        if evdev == self.key_fullscreen {
             if key_state == KeyState::Pressed {
                 self.toggle_fullscreen();
             }

@@ -338,6 +338,12 @@ mod tests {
         UserConfig {
             schema_version: CONFIG_SCHEMA_VERSION,
             runtime_default: runtime_default.map(str::to_owned),
+            shell_enabled: true,
+            sidebar: true,
+            key_fullscreen: "F11".to_owned(),
+            key_sidebar: "F10".to_owned(),
+            key_palette: "Ctrl+K".to_owned(),
+            key_new_instance: "Ctrl+N".to_owned(),
         }
     }
 

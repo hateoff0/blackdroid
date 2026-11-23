@@ -16,6 +16,50 @@ pub struct UserConfig {
     pub schema_version: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub runtime_default: Option<String>,
+    /// False starts shell-mode instances without `bdroid-shell`, using the guest's
+    /// direct host window instead.
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
+    pub shell_enabled: bool,
+    /// Open the in-window sidebar when a shell window starts. The sidebar key still
+    /// toggles it.
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
+    pub sidebar: bool,
+    /// Host key that toggles fullscreen in the shell window; one of F1..F12.
+    #[serde(default = "default_fullscreen")]
+    pub key_fullscreen: String,
+    /// Host key that toggles the sidebar; one of F1..F12.
+    #[serde(default = "default_sidebar_key")]
+    pub key_sidebar: String,
+    /// Launcher shortcut for the command palette, e.g. `Ctrl+K`.
+    #[serde(default = "default_palette")]
+    pub key_palette: String,
+    /// Launcher shortcut for a new instance, e.g. `Ctrl+N`.
+    #[serde(default = "default_new_instance")]
+    pub key_new_instance: String,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn is_true(value: &bool) -> bool {
+    *value
+}
+
+fn default_fullscreen() -> String {
+    "F11".to_owned()
+}
+
+fn default_sidebar_key() -> String {
+    "F10".to_owned()
+}
+
+fn default_palette() -> String {
+    "Ctrl+K".to_owned()
+}
+
+fn default_new_instance() -> String {
+    "Ctrl+N".to_owned()
 }
 
 pub fn config_path() -> PathBuf {
@@ -79,6 +123,12 @@ pub fn load_user_config(path: &Path) -> Result<UserConfig, CoreError> {
             return Ok(UserConfig {
                 schema_version: CONFIG_SCHEMA_VERSION,
                 runtime_default: None,
+                shell_enabled: true,
+                sidebar: true,
+                key_fullscreen: default_fullscreen(),
+                key_sidebar: default_sidebar_key(),
+                key_palette: default_palette(),
+                key_new_instance: default_new_instance(),
             });
         }
         Err(error) => return Err(error.into()),
@@ -117,14 +167,29 @@ mod tests {
             UserConfig {
                 schema_version: CONFIG_SCHEMA_VERSION,
                 runtime_default: None,
+                shell_enabled: true,
+                sidebar: true,
+                key_fullscreen: "F11".to_owned(),
+                key_sidebar: "F10".to_owned(),
+                key_palette: "Ctrl+K".to_owned(),
+                key_new_instance: "Ctrl+N".to_owned(),
             }
         );
         let config = UserConfig {
             schema_version: CONFIG_SCHEMA_VERSION,
             runtime_default: Some("nvidia-multi".to_owned()),
+            shell_enabled: false,
+            sidebar: false,
+            key_fullscreen: "F12".to_owned(),
+            key_sidebar: "F9".to_owned(),
+            key_palette: "Ctrl+Shift+K".to_owned(),
+            key_new_instance: "Alt+N".to_owned(),
         };
         save_user_config(&path, &config).unwrap();
         assert_eq!(load_user_config(&path).unwrap(), config);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("shell_enabled = false"), "{text}");
+        assert!(text.contains("sidebar = false"), "{text}");
     }
 
     #[test]

@@ -117,6 +117,64 @@ fn with_shell(dir: &Path) -> Server {
 }
 
 #[test]
+fn a_sidebar_default_and_host_keys_come_from_the_user_config() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut user = bdroid_core::load_user_config(&dir.path().join("config.toml")).unwrap();
+    user.sidebar = false;
+    user.key_sidebar = "F9".to_owned();
+    user.key_fullscreen = "F12".to_owned();
+    bdroid_core::save_user_config(&dir.path().join("config.toml"), &user).unwrap();
+
+    let server = with_shell(dir.path());
+    server.start_shell("gaming", &config()).unwrap();
+
+    let args = fs::read_to_string(dir.path().join("capture.args")).unwrap();
+    assert!(args.lines().any(|line| line == "--no-sidebar"), "{args}");
+    assert!(args.contains("--key-sidebar\nF9\n"), "{args}");
+    assert!(args.contains("--key-fullscreen\nF12\n"), "{args}");
+    server.stop_shell("gaming");
+}
+
+#[test]
+fn the_shell_switch_starts_a_shell_instance_direct() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut user = bdroid_core::load_user_config(&dir.path().join("config.toml")).unwrap();
+    user.shell_enabled = false;
+    bdroid_core::save_user_config(&dir.path().join("config.toml"), &user).unwrap();
+    let server = with_shell(dir.path());
+    let capture = dir.path().join("capture");
+    let python = fake_python(dir.path(), &capture);
+
+    let instance = bdroid_core::instance_dir(server.root_home(), "gaming");
+    fs::create_dir_all(&instance).unwrap();
+    let mut cfg = config();
+    cfg.runtime_id = None;
+    cfg.runtime = Some(RuntimeSection {
+        python: python.display().to_string(),
+        waydroid: "/waydroid.py".to_owned(),
+    });
+    fs::write(
+        instance.join(bdroid_core::INSTANCE_FILE),
+        toml::to_string(&cfg).unwrap(),
+    )
+    .unwrap();
+
+    fs::create_dir_all(server.rootd_socket().parent().unwrap()).unwrap();
+    let (stop, handle) = fake_rootd(server.rootd_socket(), server.root_home());
+
+    server.start_session("gaming").unwrap();
+
+    let session = fs::read_to_string(format!("{}.session", capture.display())).unwrap();
+    assert!(
+        !session.contains("WAYLAND_DISPLAY=bdroid-gaming"),
+        "{session}"
+    );
+    assert!(!server.shell_socket_path("gaming").exists());
+    stop.store(true, Ordering::Relaxed);
+    handle.join().unwrap();
+}
+
+#[test]
 fn start_shell_binds_the_socket_and_passes_the_instance_display() {
     let dir = tempfile::tempdir().unwrap();
     let server = with_shell(dir.path());
@@ -137,6 +195,10 @@ fn start_shell_binds_the_socket_and_passes_the_instance_display() {
         "--scale",
         "fit",
         "blackdroid (gaming)",
+        "--key-sidebar",
+        "F10",
+        "--key-fullscreen",
+        "F11",
     ] {
         assert!(
             args.lines().any(|line| line == expected),

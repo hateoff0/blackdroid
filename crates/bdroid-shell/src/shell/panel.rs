@@ -40,7 +40,7 @@ impl Shell {
         }
     }
 
-    fn open_panel(&mut self) {
+    pub(super) fn open_panel(&mut self) {
         if self.graphics.is_detached() || self.graphics.is_headless() {
             return;
         }

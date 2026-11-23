@@ -51,6 +51,15 @@ pub struct Args {
     /// Per-instance relative-pointer socket from bdroid-rootd.
     #[arg(long)]
     pub pointer_socket: Option<PathBuf>,
+    /// Do not open the sidebar when the window starts; its key still toggles it.
+    #[arg(long)]
+    pub no_sidebar: bool,
+    /// Host key that toggles the sidebar, F1..F12.
+    #[arg(long, default_value = "F10")]
+    pub key_sidebar: String,
+    /// Host key that toggles fullscreen, F1..F12.
+    #[arg(long, default_value = "F11")]
+    pub key_fullscreen: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]

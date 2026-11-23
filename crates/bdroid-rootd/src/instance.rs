@@ -259,7 +259,7 @@ impl RootdServer {
 
     /// Write the per-instance keys the patched runtime reads. Empty values unset a key so a
     /// re-prepare with fewer options does not keep the old cap.
-    fn apply_waydroid_options(
+    pub(crate) fn apply_waydroid_options(
         &self,
         cfg: &Path,
         options: &bdroid_proto::WaydroidOptions,
@@ -386,13 +386,13 @@ impl RootdServer {
                     status.state
                 )));
             }
-            let _ = self.container(name.as_str(), false, 0, false);
+            let _ = self.container(name.as_str(), false, 0, false, None);
         }
         let bridge = bdroid_core::instance_bridge(&self.home, name.as_str());
         if status.state == bdroid_proto::InstanceState::Stopped && bridge.is_some() {
             // A stopped instance can still have a bridge and its dnsmasq (for example after
             // an interrupted run). `container stop` runs waydroid-net.sh stop, which kills it.
-            let _ = self.container(name.as_str(), false, 0, false);
+            let _ = self.container(name.as_str(), false, 0, false, None);
         }
         // The container service is long-lived, so a stopped instance can still hold its bus
         // name. Its config is about to disappear, and the binderfs is unmounted below; retire
