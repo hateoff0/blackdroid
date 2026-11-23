@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The output sink of one shell: a host window or an offscreen EGL target (ADR-0032).
 //!
-//! Both variants own a [`GlesRenderer`]. The window variant presents through winit;
+//! Both variants own a [`GlowRenderer`]. The window variant presents through winit;
 //! the headless variant renders the guest frame into a persistent texture and drops
 //! it, which keeps the dmabuf import and buffer-release paths identical. Closing the
 //! window replaces the window backend with the headless one (ADR-0033): Wayland has
@@ -18,6 +18,7 @@ use smithay::{
             Bind, Offscreen as _,
             damage::OutputDamageTracker,
             gles::{GlesRenderer, GlesTexture},
+            glow::GlowRenderer,
         },
         winit::WinitGraphicsBackend,
     },
@@ -25,17 +26,17 @@ use smithay::{
     utils::{Buffer as BufferCoords, Physical, Size, Transform},
 };
 
-use crate::render::ScaledElement;
+use crate::render::FrameElement;
 
 const CLEAR: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
 
 pub(super) enum Graphics {
-    Window(Box<WinitGraphicsBackend<GlesRenderer>>),
+    Window(Box<WinitGraphicsBackend<GlowRenderer>>),
     Headless(Box<Headless>),
 }
 
 pub(super) struct Headless {
-    renderer: GlesRenderer,
+    renderer: GlowRenderer,
     target: GlesTexture,
     size: Size<i32, Physical>,
     /// The offscreen texture keeps its contents between frames, so after the first
@@ -63,12 +64,12 @@ impl Headless {
 }
 
 impl Graphics {
-    pub(super) fn from_backend(backend: WinitGraphicsBackend<GlesRenderer>) -> Self {
+    pub(super) fn from_backend(backend: WinitGraphicsBackend<GlowRenderer>) -> Self {
         Self::Window(Box::new(backend))
     }
 
     /// Return to the host-window sink after a detach (ADR-0046).
-    pub(super) fn attach(&mut self, backend: WinitGraphicsBackend<GlesRenderer>) {
+    pub(super) fn attach(&mut self, backend: WinitGraphicsBackend<GlowRenderer>) {
         *self = Self::Window(Box::new(backend));
     }
 
@@ -107,7 +108,7 @@ impl Graphics {
         }
     }
 
-    pub(super) fn renderer(&mut self) -> &mut GlesRenderer {
+    pub(super) fn renderer(&mut self) -> &mut GlowRenderer {
         match self {
             Self::Window(backend) => backend.renderer(),
             Self::Headless(headless) => &mut headless.renderer,
@@ -132,7 +133,7 @@ impl Graphics {
     pub(super) fn render(
         &mut self,
         damage_tracker: &mut OutputDamageTracker,
-        elements: &[ScaledElement],
+        elements: &[FrameElement],
     ) -> anyhow::Result<()> {
         match self {
             Self::Window(backend) => {
@@ -181,9 +182,10 @@ impl Graphics {
 /// `EGLContext` must not be current on another thread. This function creates the
 /// display and context, makes them current on the calling thread and hands the
 /// context to `GlesRenderer`; the renderer owns it from then on and all later calls
-/// are safe. The shell never shares the context with another thread.
+/// are safe. The shell never shares the context with another thread. The renderer is
+/// wrapped in `GlowRenderer` so the egui panel and the guest share one GL context.
 #[allow(unsafe_code)]
-fn surfaceless_renderer() -> anyhow::Result<GlesRenderer> {
+fn surfaceless_renderer() -> anyhow::Result<GlowRenderer> {
     // SAFETY: the surfaceless display is created and used only on this thread, and no
     // other code in the process creates an EGL display for the same native handle.
     let display = unsafe { EGLDisplay::new(EGLSurfacelessDisplay) }
@@ -191,6 +193,7 @@ fn surfaceless_renderer() -> anyhow::Result<GlesRenderer> {
     let context = EGLContext::new(&display)
         .map_err(|err| anyhow!("cannot create the headless EGL context: {err:?}"))?;
     // SAFETY: the context was just created and is not current on another thread.
-    unsafe { GlesRenderer::new(context) }
-        .map_err(|err| anyhow!("cannot create the headless GLES renderer: {err:?}"))
+    let renderer = unsafe { GlesRenderer::new(context) }
+        .map_err(|err| anyhow!("cannot create the headless GLES renderer: {err:?}"))?;
+    Ok(renderer.into())
 }

@@ -19,12 +19,12 @@ use smithay::{
     },
     desktop::WindowSurfaceType,
     input::{
-        keyboard::FilterResult,
+        keyboard::{FilterResult, Keycode},
         pointer::{AxisFrame, ButtonEvent, MotionEvent as PointerMotionEvent},
         touch::{DownEvent, MotionEvent as TouchMotion, UpEvent},
     },
     reexports::wayland_server::protocol::wl_surface::WlSurface,
-    utils::{Logical, Physical, Point, SERIAL_COUNTER},
+    utils::{Logical, Physical, Point, SERIAL_COUNTER, Serial},
 };
 
 use super::{
@@ -35,6 +35,8 @@ use super::{
     reload::KeymapChange,
 };
 
+/// Linux evdev code for F10, reserved for the sidebar.
+const KEY_F10: u32 = 68;
 /// Linux evdev code for F11, reserved for the host window.
 const KEY_F11: u32 = 87;
 /// Linux evdev code for Escape, used to leave FPS look or cancel a cast.
@@ -81,11 +83,31 @@ impl Shell {
         // Smithay hands out XKB keycodes; keymap bindings are evdev codes.
         let evdev = keycode.raw().saturating_sub(8);
 
+        if evdev == KEY_F10 {
+            if key_state == KeyState::Pressed {
+                self.toggle_panel();
+            }
+            return;
+        }
+        // The panel closes before Escape reaches FPS, casts or the guest.
+        if evdev == KEY_ESC && key_state == KeyState::Pressed && self.panel_open {
+            self.close_panel();
+            return;
+        }
+
         // F11 is reserved for the host window: swallow press and release so the
         // guest never sees a key it did not receive a press for.
         if evdev == KEY_F11 {
             if key_state == KeyState::Pressed {
                 self.toggle_fullscreen();
+            }
+            return;
+        }
+        // The overlay owns the keyboard. Presses never reach Android; releases
+        // still do so a key held when the panel opened cannot stay stuck.
+        if self.panel_open {
+            if key_state == KeyState::Released {
+                self.forward_keyboard(keycode, key_state, serial, time);
             }
             return;
         }
@@ -135,6 +157,16 @@ impl Shell {
             }
         }
 
+        self.forward_keyboard(keycode, key_state, serial, time);
+    }
+
+    fn forward_keyboard(
+        &mut self,
+        keycode: Keycode,
+        key_state: KeyState,
+        serial: Serial,
+        time: u32,
+    ) {
         let Some(keyboard) = self.seat.get_keyboard() else {
             return;
         };
@@ -149,6 +181,10 @@ impl Shell {
             event.x_transformed(host_size.w),
             event.y_transformed(host_size.h),
         ));
+        self.host_pointer = host;
+        if self.panel_pointer_motion(host) {
+            return;
+        }
         let serial = SERIAL_COUNTER.next_serial();
         let time = event.time_msec();
         let Some(pointer) = self.seat.get_pointer() else {
@@ -218,6 +254,10 @@ impl Shell {
         let button_state = event.state();
         let time = event.time_msec();
         let pointer_location = self.pointer_location;
+
+        if self.panel_pointer_button(button, button_state == ButtonState::Pressed) {
+            return;
+        }
 
         if let Some(keymap) = self.keymap.as_mut() {
             let input = InputId::Mouse(button);
@@ -322,6 +362,10 @@ impl Shell {
         let horizontal_discrete = event.amount_v120(Axis::Horizontal);
         let vertical_discrete = event.amount_v120(Axis::Vertical);
 
+        if self.panel_pointer_axis(horizontal, vertical) {
+            return;
+        }
+
         let mut frame = AxisFrame::new(event.time_msec()).source(source);
         if horizontal != 0.0 {
             frame = frame.value(Axis::Horizontal, horizontal);
@@ -367,6 +411,9 @@ impl Shell {
             event.x_transformed(host_size.w),
             event.y_transformed(host_size.h),
         ));
+        if self.panel_open && self.panel_contains(host) {
+            return;
+        }
         let Some(location) = self.viewport.host_to_guest(host, self.guest_size) else {
             return;
         };
@@ -514,7 +561,7 @@ impl Shell {
         };
         let Some((path, profile)) = profile else {
             tracing::info!("keymap unloaded; no profile applies");
-            self.replace_keymap(None);
+            self.replace_keymap(None, None);
             return;
         };
         if profile.uses_mouse_fps() && !self.ensure_pointer() {
@@ -532,7 +579,7 @@ impl Shell {
             path = %path.display(),
             "keymap reloaded"
         );
-        self.replace_keymap(Some(profile));
+        self.replace_keymap(Some(profile), Some(super::panel::keymap_label(&path)));
     }
 
     /// Connect the relative-pointer helper on first use so a profile selected
@@ -560,7 +607,7 @@ impl Shell {
         }
     }
 
-    fn replace_keymap(&mut self, profile: Option<KeymapProfile>) {
+    fn replace_keymap(&mut self, profile: Option<KeymapProfile>, label: Option<String>) {
         let commands = match self.keymap.as_mut() {
             Some(keymap) => {
                 keymap.release_all();
@@ -574,6 +621,7 @@ impl Shell {
         self.pending_motion = (0.0, 0.0);
         self.keymap =
             profile.map(|profile| Keymap::new(profile, (self.guest_size.w, self.guest_size.h)));
+        self.keymap_label = label;
         if let Some(keymap) = self.keymap.as_mut() {
             // Seed mouse-as-touch with the cursor's current guest position so the
             // first click after a reload lands where the user points.
@@ -588,6 +636,9 @@ impl Shell {
             self.gamepad = Some(GamepadSource::start());
         }
         self.sync_pointer_lock();
+        if self.panel_open {
+            self.refresh_panel();
+        }
     }
 
     /// Feed gamepad edges from the background readers. Input is ignored while

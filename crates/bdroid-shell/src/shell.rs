@@ -14,6 +14,7 @@ mod graphics;
 mod handlers;
 mod input;
 mod keymap;
+mod panel;
 mod pointer;
 mod reload;
 mod render;
@@ -35,7 +36,7 @@ use anyhow::{Context, anyhow, bail};
 use bdroid_core::keymap::KeymapProfile;
 use smithay::{
     backend::{
-        renderer::{ImportDma, ImportMemWl, damage::OutputDamageTracker, gles::GlesRenderer},
+        renderer::{ImportDma, ImportMemWl, damage::OutputDamageTracker, glow::GlowRenderer},
         winit::{self, WinitEvent, WinitEventLoop},
     },
     desktop::{PopupManager, Space, Window},
@@ -116,8 +117,12 @@ pub struct Shell {
     seat: Seat<Shell>,
 
     pointer_location: Point<f64, Logical>,
+    /// Last host-window pointer position, kept for panel hit-testing because a
+    /// button event carries no position of its own.
+    host_pointer: Point<f64, Physical>,
     cursor_status: CursorImageStatus,
     keymap: Option<Keymap>,
+    keymap_label: Option<String>,
     keymap_reload: Option<KeymapSource>,
     gamepad: Option<GamepadSource>,
     pointer: Option<PointerClient>,
@@ -125,6 +130,15 @@ pub struct Shell {
     pointer_locked: bool,
     focused: bool,
     pending_motion: (f64, f64),
+    panel: bdroid_panel::Panel,
+    panel_egui: smithay_egui::EguiState,
+    panel_open: bool,
+    /// The panel received the press and must receive the matching release,
+    /// even if the pointer leaves the panel before the release.
+    panel_pointer_down: bool,
+    fps: Option<f32>,
+    fps_frames: u32,
+    fps_since: Instant,
     /// The compositor asked to close the window; the run loop destroys it after
     /// the dispatch returns, because a calloop source cannot remove itself.
     detach_requested: bool,
@@ -152,6 +166,7 @@ impl Shell {
     ) -> anyhow::Result<Self> {
         let headless = graphics.is_headless();
         let name = args.name.clone();
+        let keymap_label = args.keymap.as_ref().map(|path| panel::keymap_label(path));
         let daemon_socket = args.daemon_socket.clone();
         let display_handle = display.borrow().handle();
         let guest_size: Size<i32, Logical> = (args.width, args.height).into();
@@ -344,8 +359,10 @@ impl Shell {
             seat_state,
             seat,
             pointer_location: Point::from((0.0, 0.0)),
+            host_pointer: Point::from((0.0, 0.0)),
             cursor_status: CursorImageStatus::default_named(),
             keymap,
+            keymap_label,
             keymap_reload: (!headless && (args.keymap.is_some() || args.profiles.is_some())).then(
                 || {
                     KeymapSource::new(
@@ -361,6 +378,13 @@ impl Shell {
             pointer_locked: false,
             focused: true,
             pending_motion: (0.0, 0.0),
+            panel: bdroid_panel::Panel::default(),
+            panel_egui: panel::egui_state(host_size),
+            panel_open: false,
+            panel_pointer_down: false,
+            fps: None,
+            fps_frames: 0,
+            fps_since: Instant::now(),
             detach_requested: false,
             attach_requested: false,
             control_reply: None,
@@ -394,6 +418,7 @@ impl Shell {
             WinitEvent::CloseRequested => self.detach_requested = true,
             WinitEvent::Focus(focused) => {
                 self.focused = focused && !self.graphics.is_detached();
+                self.focus_panel(self.focused);
                 if !self.focused {
                     self.release_keymap();
                 }
@@ -509,7 +534,7 @@ impl Shell {
         let window = event_loop
             .create_window(attributes)
             .map_err(|err| anyhow!("cannot create the host window: {err:?}"))?;
-        let backend = match winit::init_from_window::<GlesRenderer>(window) {
+        let backend = match winit::init_from_window::<GlowRenderer>(window) {
             Ok(backend) => backend,
             Err(err) => {
                 // Do not keep an invisible window when the renderer cannot bind it.
@@ -530,6 +555,7 @@ impl Shell {
     /// renders into an offscreen target so the guest keeps its display, and the
     /// daemon only stops the instance on a real shell exit.
     fn detach_window(&mut self) -> anyhow::Result<()> {
+        self.close_panel();
         self.graphics.detach()?;
         self.focused = false;
         self.release_keymap();
@@ -622,7 +648,7 @@ pub fn run(args: Args) -> anyhow::Result<()> {
                 f64::from(args.width),
                 f64::from(args.height),
             ));
-        let (backend, event_loop) = winit::init_from_attributes::<GlesRenderer>(attributes)
+        let (backend, event_loop) = winit::init_from_attributes::<GlowRenderer>(attributes)
             .map_err(|err| anyhow!("cannot create the host window: {err:?}"))?;
         (Graphics::from_backend(backend), Some(event_loop))
     };

@@ -47,6 +47,12 @@ pub const CRATES: &[Crate] = &[
         dep_budget: Some(100),
     },
     Crate {
+        name: "bdroid-panel",
+        path: "crates/bdroid-panel",
+        loc_budget: 1000,
+        dep_budget: None,
+    },
+    Crate {
         name: "bdroid-shell",
         path: "crates/bdroid-shell",
         loc_budget: 5500,

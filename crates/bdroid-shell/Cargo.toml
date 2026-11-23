@@ -15,14 +15,18 @@ path = "src/main.rs"
 anyhow = "1"
 bdroid-client = { version = "0.1.0", path = "../bdroid-client" }
 bdroid-core = { version = "0.1.0", path = "../bdroid-core" }
+bdroid-panel = { version = "0.1.0", path = "../bdroid-panel" }
 clap = { version = "4", features = ["derive"] }
+egui = "0.31"
 evdev = "0.13"
 smithay = { version = "0.7", default-features = false, features = [
     "backend_winit",
     "desktop",
     "renderer_gl",
+    "renderer_glow",
     "wayland_frontend",
 ] }
+smithay-egui = "=0.2.0"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 

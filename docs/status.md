@@ -20,7 +20,7 @@
 | Translators | create-time default `auto` (Intel x86_64 → libhoudini, other x86_64 → libndk, ARM → none) stored as a concrete value; `list` shows the compiled pin table, SHA-256/size, cache state, instance bindings and the host `auto` reason; `download` caches libndk/libhoudini without touching an instance; `use auto|none|…` applies a cached payload or a local source; props in `waydroid.cfg` **and** `waydroid_base.prop`; verify ABI; remove | rootd + daemon + CLI |
 | Runtime registry | static `runtimes.toml` catalog (`--base-url` mirror or `file://`, `BDROID_CATALOG_DIR`), cached index, `runtime download` into the user cache, admin install/remove with hashes/atomic staging, local-first list with installed/cached/available states, per-instance `use`/`rollback` | rootd + daemon + CLI |
 | Images | official OTA catalog, one `image.view` inventory (installed/cached/available + `used_by`), download split from install, `--base-url` mirror or `file://` offline tree, local/URL bundle install, remove, per-instance view/`images_path`, runtime-requirement checks | rootd + daemon + CLI |
-| Shell | per-instance Smithay compositor (`display.mode=shell`), fixed guest output, `stretch|fit|native`, resize, F11, pointer/keyboard input, scrcpy-mask controllers injected as `wl_touch`, per-app profiles selected by the foreground package, opt-in mouse-as-touch, mouse and pad cast spells, FPS mouse-look with pointer lock (touch with per-mapping acceleration and a per-frame delta cap, or opt-in native relative pointer), gamepad input through evdev (`G-*`, `JoyStick`, hotplug, no grab), socket handoff and daemon supervision (an unrequested shell exit stops the instance), window close detaches and keeps rendering offscreen (ADR-0033); title `blackdroid (<name>)`; `display.mode=headless` runs the same compositor without a window, renders to an offscreen EGL target and exposes no host input (ADB-only, ADR-0032) | `bdroid-shell` + `bdroidd` |
+| Shell | per-instance Smithay compositor (`display.mode=shell`), fixed guest output, `stretch|fit|native`, resize, F11, pointer/keyboard input, scrcpy-mask controllers injected as `wl_touch`, per-app profiles selected by the foreground package, opt-in mouse-as-touch, mouse and pad cast spells, FPS mouse-look with pointer lock (touch with per-mapping acceleration and a per-frame delta cap, or opt-in native relative pointer), gamepad input through evdev (`G-*`, `JoyStick`, hotplug, no grab), in-window egui sidebar v1 (F10 toggles, Escape closes, status/keymap/pointer/FPS snapshot; own clicks, wheel and keys are consumed), socket handoff and daemon supervision (an unrequested shell exit stops the instance), window close detaches and keeps rendering offscreen (ADR-0033); title `blackdroid (<name>)`; `display.mode=headless` runs the same compositor without a window, renders to an offscreen EGL target and exposes no host input (ADB-only, ADR-0032) | `bdroid-shell` + `bdroid-panel` + `bdroidd` |
 | Launcher | Tauri 2 + Vue 3 window with Instances, Runtime, Images, Doctor and Settings screens; one generic RPC bridge over `bdroid-client`, live event subscription and window state; packaged as `bdroid-desktop` with desktop entries and hicolor icons | `apps/desktop` |
 | Logging | rootd phase log, per-instance `init.log`, daemon/session log rotation at 8 MiB | rootd + daemon |
 
@@ -799,9 +799,12 @@ Fake-boundary evidence still covers runtime/image hash failures, tamper refusal,
 ## Not implemented
 
 - C/D GPU modes, mixed A/B + C–G, GPU capability resolution.
-- Shell v1: keymap overlays and the egui in-shell sidebar/overlay. The launcher is a
-  separate live `bdroid-desktop` process (Tauri 2 + Vue 3, ADR-0005); the sidebar/overlay
-  are egui panels rendered by `bdroid-shell`, not separate webview windows.
+- Shell v1: sidebar quick actions (start/stop, ADB, profile switching), the HUD overlay and
+  keymap overlays. The sidebar itself renders the status snapshot, FPS, keymap and pointer
+  labels and consumes its own input; unit tests cover the drawing and button mapping, the
+  live check is pending. The launcher is a separate live `bdroid-desktop` process (Tauri 2 +
+  Vue 3, ADR-0005); the sidebar/overlay are egui panels rendered by `bdroid-shell`, not
+  separate webview windows.
 - Remaining clean-host matrix cells: no Waydroid, no NVIDIA, iptables-legacy first install.
 - `logs.subscribe` streaming.
 - Product soak runner (the harness soak is the executable spec).

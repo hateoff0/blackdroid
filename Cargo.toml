@@ -10,6 +10,7 @@ members = [
     "crates/bdroidd",
     "crates/bdroid-cli",
     "crates/bdroid-rootd",
+    "crates/bdroid-panel",
     "crates/bdroid-shell",
     "crates/bdroid-pointer",
 ]

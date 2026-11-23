@@ -54,7 +54,8 @@ Current (`2026-11-22`; re-run `cargo xtask loc` before refreshing this table):
 | bdroidd | 6765 | 6600 | 102% | budget raised by ADR-0043 |
 | bdroid-rootd | 4834 | 5000 | 96% | ok |
 | bdroid-cli | 5538 | 5700 | 97% | budget raised by ADR-0039 |
-| bdroid-shell | 6249 | 5500 | 113% | over budget, under the 150% gate |
+| bdroid-panel | 196 | 1000 | 19% | egui sidebar/overlay, own budget (ADR-0005) |
+| bdroid-shell | 6642 | 5500 | 120% | over budget, under the 150% gate |
 | bdroid-pointer | 357 | 1200 | 29% | ok |
 | src-tauri | 451 | 600 | 75% | launcher bridge; budget raised by ADR-0047 |
 | xtask | 1206 | 1100 | 109% | over budget, under the 150% gate; budget raised by ADR-0040 |
