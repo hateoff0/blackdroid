@@ -3,8 +3,8 @@
 - **Status:** accepted
 - **Date:** 2026-11-16
 - **Decisions:** D6 (input path), ADR-0006, ADR-0017, ADR-0026, ADR-0029
-- **Gate:** a live directional ability whose aim visibly follows the mouse or a stick and
-  whose cancel visibly interrupts it
+- **Gate:** passed live on 2026-11-23: a real game's directional ability followed the mouse
+  or a stick, and cancel interrupted it
 
 ## Context
 
@@ -62,8 +62,9 @@ Implement the three types with scrcpy-mask's field names and semantics.
 - `cargo clippy -p bdroid-core -p bdroid-shell --all-targets -- -D warnings` is clean.
 - The app-level live check passed on 2026-11-18: a `MouseCastSpell` touch visibly followed
   the cursor and clamped at `drag_radius`, `OnRelease` and `OnSecondPress` lifted on the
-  expected edge, and `CancelCast` visibly swiped to its position and lifted. The real-game
-  gate stays open: unit tests and this app prove the touch commands, not a game's reaction.
+  expected edge, and `CancelCast` visibly swiped to its position and lifted.
+- The real-game gate passed live on 2026-11-23 in a user check: a directional ability's aim
+  followed the mouse/stick and cancel interrupted it.
 
 ## Consequences
 

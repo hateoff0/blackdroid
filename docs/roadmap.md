@@ -261,11 +261,10 @@ the same day on the scoped Smithay fork (ADR-0025): pointer lock, relative motio
 Dual-touch recentering landed and is unit-tested. Per-mapping touch `acceleration`/`knee` and
 a one-recenter frame cap landed and are unit-tested; the live feel in a touch-only game is
 still untuned. Relative FPS look is an opt-in path through Waydroid's native pointer FIFO
-(ADR-0026); app-level delivery is proven, but a real pointer-capture game is still the
-acceptance check. Touch remains the default. The Tauri launcher is live and packaged
-(`bdroid-desktop` with desktop entries/icons); open: the real-game feel check, the egui
-in-shell sidebar/overlay, and the Mesa and `angle`/`native` cells. Input depth comes before
-the in-shell panels.
+(ADR-0026); app-level delivery and a real pointer-capture game are proven. Touch remains the
+default. The Tauri launcher is live and packaged (`bdroid-desktop` with desktop entries and
+icons); open: the egui in-shell sidebar/overlay and the Mesa and `angle`/`native` cells. The
+input live gates are closed; remaining touch-feel tuning is a polish item, not a panel gate.
 
 - `bdroid-shell`: Smithay, fixed Android resolution, `stretch|fit|native`, F11, scrcpy-mask
   controllers injected as `wl_touch`, in-process egui sidebar/overlay (ADR-0004, ADR-0005,

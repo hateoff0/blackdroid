@@ -1,6 +1,6 @@
 # Implementation status
 
-> Snapshot: 2026-11-22 · `main`. This page is the only implementation-status claim. Target
+> Snapshot: 2026-11-23 · `main`. This page is the only implementation-status claim. Target
 > contract: [`architecture.md`](architecture.md); plan: [`roadmap.md`](roadmap.md); budgets:
 > [`development.md`](development.md). Decisions: [`adr/`](adr/).
 
@@ -28,6 +28,12 @@
 
 Host: 2026-11-04, example-gpu, LXC 7, WDN 0.2.0-1 (`nvidia-prolapse` vendor image
 v0.2.0), one Waydroid runtime bundle + image set.
+
+### 2026-11-23
+
+- ADR-0026 and ADR-0030 real-game gates closed by a live user check: a real pointer-capture
+  game read the native relative deltas, and a real directional ability's aim and cancel
+  followed the mouse/stick.
 
 ### 2026-11-22
 
@@ -206,8 +212,8 @@ v0.2.0), one Waydroid runtime bundle + image set.
   `dev.bdroid.pointertest` app received `source=0x20004` (`SOURCE_MOUSE_RELATIVE`) deltas
   (`total -87.0 -35.0`) and three left clicks, each as `action=0 buttons=0x1` →
   `action=11` → `action=12` → `action=1 buttons=0x0`. The shell locked the pointer at
-  06:13:44 and released it at 06:13:53. The real-game pointer-capture gate in ADR-0026
-  stays open.
+  06:13:44 and released it at 06:13:53. The real-game pointer-capture gate in ADR-0026 was
+  still open at that point; it closed on 2026-11-23.
 - Mouse-as-touch passed live on `shell1` with the same app and a per-app profile with
   `"mouse_as_touch": true`. A physical mouse produced one absolute finger (`id 0`), no
   pointer events (`events: 0`), and four gestures that each ended in `UP`. Controlled
@@ -220,7 +226,7 @@ v0.2.0), one Waydroid runtime bundle + image set.
   clamped at `drag_radius` 250 px, and lifted on key-up; `OnSecondPress` on `KeyE` ended
   on the second press. `CancelCast` on `KeyX` swiped to its (100,650) position with the
   ten 5 px nudges and lifted at (149.9,649.1). Each run locked and released the pointer.
-  ADR-0030's real-game gate stays open.
+  ADR-0030's real-game gate was still open at that point; it closed on 2026-11-23.
 - Per-app profile switching passed live on `shell1`. With `com.android.settings` in the
   foreground the daemon published the package and the shell reloaded the fallback
   (`mappings=1`, `shell1.json`); `KeyL` toggled the fallback FPS pointer lock and `KeyQ`

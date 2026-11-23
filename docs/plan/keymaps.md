@@ -6,8 +6,9 @@ the same day (relative motion scrolled Android Settings). Gamepad buttons and `J
 implemented through evdev and unit-tested; a real controller is the live gate (ADR-0027).
 Per-app profiles are implemented and unit-tested; a live package switch is the gate
 (ADR-0028). Mouse-as-touch is implemented and unit-tested; a live touch-only app is the gate
-(ADR-0029). Cast spells (`MouseCastSpell`, `PadCastSpell`, `CancelCast`) are implemented and
-unit-tested; a live directional-ability test is the gate (ADR-0030). Evidence is tracked in
+(ADR-0029). Cast spells (`MouseCastSpell`, `PadCastSpell`, `CancelCast`) are implemented,
+unit-tested and passed the live directional-ability check on 2026-11-23 (ADR-0030).
+Evidence is tracked in
 [`../status.md`](../status.md). Decisions: ADR-0004 (shell), ADR-0006 (input path), ADR-0017
 (profile format), ADR-0025 (relative pointer patch), ADR-0028 (per-app profiles), ADR-0029
 (mouse-as-touch), ADR-0030 (cast spells).
@@ -255,7 +256,8 @@ centre, `REL_X/Y` for the frame delta, and `EV_KEY` button changes. The app must
 
 The native test app proved exact delivery (`200/0 → 0/200 → -200/0 → 0/-200`,
 `source=0x20004`) and a physical host mouse produced the same motion and clicks. A real
-pointer-capture game is still the acceptance check. The helper is a privileged FIFO writer;
+pointer-capture game passed the live check on 2026-11-23. The helper is a privileged FIFO
+writer;
 its five-byte datagram protocol and socket ownership need a security review.
 
 Winit events are read through a calloop source, so a click or relative delta does not wait
@@ -413,7 +415,7 @@ ADR-0017).
   with visible movement is still the live acceptance check. A virtual uinput gamepad can
   prove the plumbing before that.
 - Cast spells are implemented and unit-tested (ADR-0030); a real directional ability with a
-  visible aim is still the live acceptance check.
+  visible aim and cancel passed the live check on 2026-11-23.
 - Cast randomization, script hooks and the HTTP/WebSocket API are scrcpy-mask features not
   ported.
 - S5 used SystemUI's notification shade; a real game with visible touch feedback remains the

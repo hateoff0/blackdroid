@@ -3,8 +3,9 @@
 - **Status:** accepted (opt-in `pointer: mouse`; touch stays the default)
 - **Date:** 2026-11-16
 - **Decisions:** D6 (input path), ADR-0006, ADR-0025
-- **Gate:** a real game that requests pointer capture and reads `AXIS_RELATIVE_X/Y`; the
-  native test app and the `Fps` keymap path already proved app-level delivery
+- **Gate:** passed live on 2026-11-23: a real pointer-capture game read
+  `AXIS_RELATIVE_X/Y`; the native test app and the `Fps` keymap path had already proved
+  app-level delivery
 
 ## Context
 
@@ -62,8 +63,8 @@ UHID device, udev ignore rule, LXC mount hook or guest `mknod`.
 - Stopping and restarting the instance removed and recreated the helper pid/socket; the
   square still arrived after boot.
 
-A real game that requests pointer capture has not been tested. The feature is opt-in and does
-not replace touch, so the absence of such a game is a validation gap, not a regression risk.
+A real pointer-capture game passed a live user check on 2026-11-23. The feature remains
+opt-in and does not replace touch.
 
 ## Consequences
 
