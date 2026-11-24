@@ -49,6 +49,9 @@ v0.2.0), one Waydroid runtime bundle + image set.
   property, hwcomposer destroyed its calibration window and the screen stayed empty while
   the instance reported Running. The now-unused display-mode argument was removed from
   `container.start` and the client method.
+- `bdroid setup` now prints a `next:` image command that runs: the printed
+  `bdroid image download --android-version 13` lacked the required `--official` source and
+  failed with `E_INVALID_PARAMS`. The fixture pins the corrected sequence.
 
 ### 2026-11-23
 
