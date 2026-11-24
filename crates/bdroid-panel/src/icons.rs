@@ -20,9 +20,10 @@ const HOUSE: [&str; 2] = [
     "M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8",
     "M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
 ];
-const SQUARE_STACK: [&str; 2] = [
-    "M4 10c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h4c1.1 0 2 .9 2 2",
-    "M10 16c-1.1 0-2-.9-2-2v-4c0-1.1.9-2 2-2h4c1.1 0 2 .9 2 2",
+const LAYERS: [&str; 3] = [
+    "M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z",
+    "M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12",
+    "M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17",
 ];
 const KEYBOARD: [&str; 2] = ["M7 16h10", "M6 12h.01M8 12h.01M10 12h.01M12 12h.01M14 12h.01M16 12h.01M18 12h.01M6 8h.01M10 8h.01M14 8h.01M16 8h.01M18 8h.01"];
 
@@ -41,11 +42,7 @@ pub fn paint(painter: &egui::Painter, rect: Rect, icon: Icon) {
         }
         Icon::Back => paint_paths(painter, &ARROW_LEFT, map, stroke),
         Icon::Home => paint_paths(painter, &HOUSE, map, stroke),
-        Icon::Recents => {
-            paint_paths(painter, &SQUARE_STACK, map, stroke);
-            let rect = Rect::from_min_size(map(Pos2::new(14.0, 14.0)), Vec2::splat(8.0 * scale));
-            painter.rect_stroke(rect, 2.0 * scale, stroke, StrokeKind::Inside);
-        }
+        Icon::Recents => paint_paths(painter, &LAYERS, map, stroke),
         Icon::Overflow => {
             for x in [5.0, 12.0, 19.0] {
                 painter.circle_filled(map(Pos2::new(x, 12.0)), 1.4 * scale, stroke.color);
