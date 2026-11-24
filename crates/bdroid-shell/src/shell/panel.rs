@@ -122,6 +122,9 @@ impl Shell {
     }
 
     /// Redraw the panel texture and return it as the topmost frame element.
+    // SAFETY: resets the framebuffer binding of this shell's private GL context;
+    // no other thread uses it (ADR-0032).
+    #[allow(unsafe_code)]
     pub(super) fn render_panel(&mut self) -> anyhow::Result<Option<FrameElement>> {
         if !self.panel_open || self.graphics.is_detached() {
             return Ok(None);
@@ -140,6 +143,18 @@ impl Shell {
                 1.0,
             )
             .map_err(|error| anyhow::anyhow!("cannot render the panel: {error:?}"))?;
+        // smithay-egui paints into its own texture framebuffer and leaves the
+        // context surfaceless with that framebuffer bound. Without rebinding the
+        // default framebuffer here, the next host frame never reaches the window
+        // back buffer and the window stays transparent. Each frame binds its own
+        // target, so the default one is the neutral state.
+        self.graphics
+            .renderer()
+            .with_context(|gl| unsafe {
+                use smithay::reexports::glow::HasContext as _;
+                gl.bind_framebuffer(smithay::reexports::glow::FRAMEBUFFER, None);
+            })
+            .map_err(|error| anyhow::anyhow!("cannot reset the panel framebuffer: {error:?}"))?;
         if action == Some(bdroid_panel::Action::Close) {
             self.close_panel();
         }
