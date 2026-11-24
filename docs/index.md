@@ -10,7 +10,7 @@ short, written when the feature works).
 | [`roadmap.md`](roadmap.md) | everyone — phases, dependencies, acceptance, release milestones | ✅ current |
 | [`plan/`](plan/README.md) | developers — daemon/instances/runtime/images/keymaps/UX/setup/testing plans | ✅ current |
 | [`architecture.md`](architecture.md) | developers | target contract + current boundary; changes only via ADR |
-| [`adr/`](adr/) | developers — decision records 0001…0048 (`0008`–`0016` were never used, gaps unassigned; template: [adr/template.md](adr/template.md)) | ✅ current |
+| [`adr/`](adr/) | developers — decision records 0001…0049 (`0008`–`0016` were never used, gaps unassigned; template: [adr/template.md](adr/template.md)) | ✅ current |
 | [`development.md`](development.md) | developers — env setup, xtask tasks, dev daemon run, budgets | ✅ current |
 | [`install.md`](install.md) | users — clean-host prerequisites, setup, first guest | ✅ current (setup gaps in [`plan/setup-testing.md`](plan/setup-testing.md)) |
 | [`release.md`](release.md) | maintainers — version policy, artifact contents, publishing to GitHub Releases | ✅ current |

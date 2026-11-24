@@ -13,37 +13,37 @@ pub const CRATES: &[Crate] = &[
     Crate {
         name: "bdroid-proto",
         path: "crates/bdroid-proto",
-        loc_budget: 1400,
+        loc_budget: 1700,
         dep_budget: None,
     },
     Crate {
         name: "bdroid-core",
         path: "crates/bdroid-core",
-        loc_budget: 3000,
+        loc_budget: 4800,
         dep_budget: Some(40),
     },
     Crate {
         name: "bdroid-client",
         path: "crates/bdroid-client",
-        loc_budget: 800,
+        loc_budget: 1000,
         dep_budget: Some(30),
     },
     Crate {
         name: "bdroidd",
         path: "crates/bdroidd",
-        loc_budget: 6600,
+        loc_budget: 7600,
         dep_budget: Some(120),
     },
     Crate {
         name: "bdroid-rootd",
         path: "crates/bdroid-rootd",
-        loc_budget: 5000,
+        loc_budget: 5500,
         dep_budget: Some(60),
     },
     Crate {
         name: "bdroid-cli",
         path: "crates/bdroid-cli",
-        loc_budget: 5700,
+        loc_budget: 6600,
         dep_budget: Some(100),
     },
     Crate {
@@ -55,7 +55,7 @@ pub const CRATES: &[Crate] = &[
     Crate {
         name: "bdroid-shell",
         path: "crates/bdroid-shell",
-        loc_budget: 5500,
+        loc_budget: 6600,
         dep_budget: None,
     },
     Crate {
@@ -73,7 +73,7 @@ pub const CRATES: &[Crate] = &[
     Crate {
         name: "xtask",
         path: "xtask",
-        loc_budget: 1100,
+        loc_budget: 1500,
         dep_budget: None,
     },
 ];

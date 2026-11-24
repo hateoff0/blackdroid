@@ -41,6 +41,7 @@
 | 0046 | A detached window can be reopened | accepted | met: the patched Smithay rev is published and reachable from CI |
 | 0047 | Raise the `src-tauri` LOC budget for the launcher bridge | accepted | a launcher command that needs its own crate, or a generated command layer |
 | 0048 | Instance state follows the container, not the Android boot | accepted | a client needs a boot phase that `boot_completed` cannot express |
+| 0049 | Rebase the LOC budgets on shipped code | accepted | a crate that needs its budget raised again before `0.1.0`, or a split out of `bdroid-core` |
 
 Originally planned but never recorded: 0008 JSON-RPC transport (D10) · 0009 files-as-database (D11) ·
 0010 data layout (D12) · 0011 install method (D13) · 0012 v1.0 boundary (D14/D15) ·

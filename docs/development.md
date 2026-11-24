@@ -40,26 +40,28 @@ aid, not part of the product contract.
 
 ## LOC and dependency budgets
 
-`cargo xtask loc` counts **production** `*.rs` lines per crate: `#[cfg(test)]` items are
-excluded (ADR-0022). CI fails only above **150 %** of a crate budget. Raw files over **500
+`cargo xtask loc` counts **production** `*.rs` lines per crate: `#[cfg(test)]` items and the
+files a `#[cfg(test)] mod name;` declaration reaches are excluded (ADR-0022, ADR-0049). CI
+fails only above **150 %** of a crate budget. Raw files over **500
 lines** are soft warnings. `cargo xtask deps` counts transitive dependencies and also fails
 above 150 %. Raising a budget requires an ADR.
 
-Current (`2026-11-24`; re-run `cargo xtask loc` before refreshing this table):
+Current (`2026-11-25`, rebased by ADR-0049; re-run `cargo xtask loc` before refreshing this
+table):
 
 | Crate | LOC | Budget | Used | Status |
 |---|---:|---:|---:|---|
-| bdroid-proto | 1419 | 1400 | 101% | TS derives; budget raised by ADR-0041 |
-| bdroid-core | 4086 | 3000 | 136% | over budget, under the 150% gate |
-| bdroid-client | 818 | 800 | 102% | budget raised by ADR-0044 |
-| bdroidd | 6831 | 6600 | 103% | budget raised by ADR-0043 |
-| bdroid-rootd | 4834 | 5000 | 96% | ok |
-| bdroid-cli | 5790 | 5700 | 102% | budget raised by ADR-0039 |
-| bdroid-panel | 489 | 1000 | 49% | egui sidebar/overlay, own budget (ADR-0005) |
-| bdroid-shell | 6857 | 5500 | 124% | over budget, under the 150% gate |
+| bdroid-proto | 1419 | 1700 | 83% | TS derives (ADR-0041, rebased by ADR-0049) |
+| bdroid-core | 4068 | 4800 | 84% | rebased by ADR-0049 |
+| bdroid-client | 818 | 1000 | 81% | rebased by ADR-0049 (was ADR-0044) |
+| bdroidd | 6608 | 7600 | 86% | rebased by ADR-0049 (was ADR-0043) |
+| bdroid-rootd | 4739 | 5500 | 86% | rebased by ADR-0049 |
+| bdroid-cli | 5793 | 6600 | 87% | rebased by ADR-0049 (was ADR-0039) |
+| bdroid-panel | 495 | 1000 | 49% | egui sidebar/overlay, own budget (ADR-0005) |
+| bdroid-shell | 5618 | 6600 | 85% | rebased by ADR-0049 |
 | bdroid-pointer | 357 | 1200 | 29% | ok |
-| src-tauri | 461 | 600 | 77% | launcher bridge; budget raised by ADR-0047 |
-| xtask | 1227 | 1100 | 111% | over budget, under the 150% gate; budget raised by ADR-0040 |
+| src-tauri | 461 | 600 | 76% | launcher bridge; budget raised by ADR-0047 |
+| xtask | 1298 | 1500 | 86% | rebased by ADR-0049 (was ADR-0040) |
 
 Dependencies are within budget: proto 11, core 25/40, client 12/30, daemon 34/120,
 rootd 34/60, cli 53/100, pointer 40/50, xtask 5; panel 22, shell 152 and src-tauri 276 have no

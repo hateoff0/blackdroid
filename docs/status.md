@@ -1,6 +1,6 @@
 # Implementation status
 
-> Snapshot: 2026-11-24 · `main`. This page is the only implementation-status claim. Target
+> Snapshot: 2026-11-25 · `main`. This page is the only implementation-status claim. Target
 > contract: [`architecture.md`](architecture.md); plan: [`roadmap.md`](roadmap.md); budgets:
 > [`development.md`](development.md). Decisions: [`adr/`](adr/).
 
@@ -28,6 +28,27 @@
 
 Host: 2026-11-04, example-gpu, LXC 7, WDN 0.2.0-1 (`nvidia-prolapse` vendor image
 v0.2.0), one Waydroid runtime bundle + image set.
+
+### 2026-11-25
+
+- `cargo xtask loc` no longer counts a test module that lives in its own file: `production_lines`
+  skipped `#[cfg(test)]` items, but `tests.rs` reached only through `#[cfg(test)] mod tests;`
+  carried no attribute and was counted as product. Five such files held 3136 counted lines.
+  Unit tests pin the declaration scan.
+- LOC budgets are rebased on the shipped tree (ADR-0049): every crate lands between 81 % and
+  87 % of its budget, so a normal feature no longer trips the 150 % gate. The gate, the
+  production-only metric and the ADR requirement are unchanged; `docs/development.md` and
+  `docs/architecture.md` §4 carry the new numbers. 21 files still exceed the 500-line soft
+  warning, which stays a warning.
+- `bdroidd::shell::tests::session_start_creates_the_socket_before_the_guest_session` was racy
+  inside the harness, not in the product. `executable()` runs each fake script once with
+  `--warm-up` to get past ETXTBSY, and the scripts did not know that flag: the warm-up run
+  wrote the capture file with the test process's own environment (the developer's
+  `WAYLAND_DISPLAY`), and the fake compositor would have bound a socket and slept. The scripts
+  now exit on `--warm-up`. The test also waits up to 5 s for the capture, because
+  `start_session` returns once the container reports `Running` while the session command stays
+  a background child. No product change: `start_shell` already waits for the compositor socket
+  to accept before the guest session spawns.
 
 ### 2026-11-24
 

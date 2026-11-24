@@ -66,23 +66,23 @@ is deliberately v1.1+, not v1.0.
 ## 4. Crates and dependency rules
 
 ```
-bdroid-proto ─ types, error kinds, instance schema (serde, ts-rs); no I/O      ≤1.4k LOC
+bdroid-proto ─ types, error kinds, instance schema (serde, ts-rs); no I/O      ≤1.7k LOC
 bdroid-core  ─ pure logic: Draft/resolver, validation, migrations, catalogs,
-                compat, keymap schema, paths                                    ≤3k
-bdroid-client─ sync JSON-RPC over UDS (CLI + launcher)                         ≤0.8k
-bdroidd      ─ daemon                                                           ≤6.6k
-bdroid-rootd ─ root service + admin                                             ≤5k
+                compat, keymap schema, paths                                   ≤4.8k
+bdroid-client─ sync JSON-RPC over UDS (CLI + launcher)                          ≤1k
+bdroidd      ─ daemon                                                           ≤7.6k
+bdroid-rootd ─ root service + admin                                            ≤5.5k
 bdroid-pointer ─ root-side native pointer-FIFO broker (opt-in)                    ≤1.2k
-bdroid-cli   ─ clap, wizard, formatting                                         ≤5.7k
+bdroid-cli   ─ clap, wizard, formatting                                         ≤6.6k
 bdroid-panel ─ egui sidebar drawn over the guest frame (ADR-0005)                  ≤1k
-bdroid-shell ─ smithay compositor + keymap engine; hosts the panel                ≤5.5k
-xtask        ─ dev tasks (zero deps)                                           ≤1.1k
+bdroid-shell ─ smithay compositor + keymap engine; hosts the panel                ≤6.6k
+xtask        ─ dev tasks (zero deps)                                            ≤1.5k
 apps/desktop ─ Vue launcher + src-tauri command bridge (rpc, events, files)  ≤0.6k Rust
 ```
 
 Arrows point down only: `proto ← core ← everything else`. `core` does no network and spawns no
 processes. HTTP lives only in `bdroidd`; `rootd` has no network. Budgets are machine-checked
-(`cargo xtask loc/deps`); raising them needs an ADR.
+(`cargo xtask loc/deps`); raising them needs an ADR (ADR-0049 rebased them on the shipped tree).
 
 ## 5. Protocol: `bdroidd`
 
