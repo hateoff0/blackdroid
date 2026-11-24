@@ -19,10 +19,9 @@ impl Shell {
     pub(super) fn render_frame(&mut self) -> anyhow::Result<()> {
         let mut elements: Vec<FrameElement> = Vec::new();
         // Smithay expects the element list topmost first. The sidebar is drawn
-        // over the guest even when the guest has fresh damage under it.
-        if let Some(panel) = self.render_panel()? {
-            elements.push(panel);
-        }
+        // over the guest even when the guest has fresh damage under it; the
+        // mini-bar comes back first, so nothing covers it.
+        elements.extend(self.render_panel()?);
         {
             let renderer = self.graphics.renderer();
             for window in self.space.elements().rev() {

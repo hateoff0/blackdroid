@@ -131,6 +131,9 @@ pub struct Shell {
     pending_motion: (f64, f64),
     panel: bdroid_panel::Panel,
     panel_egui: smithay_egui::EguiState,
+    panel_popup_egui: smithay_egui::EguiState,
+    /// The transient mini-bar holding the buttons that did not fit the strip.
+    panel_popup: bool,
     panel_position: crate::config::PanelPositionArg,
     panel_open: bool,
     /// The sidebar state to restore when the window is reopened.
@@ -388,6 +391,8 @@ impl Shell {
             pending_motion: (0.0, 0.0),
             panel: bdroid_panel::Panel,
             panel_egui: panel::egui_state(host_size),
+            panel_popup_egui: panel::egui_state(host_size),
+            panel_popup: false,
             panel_position: args.panel_position,
             panel_open: false,
             panel_on_attach: start_panel,
