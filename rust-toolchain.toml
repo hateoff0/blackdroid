@@ -1,4 +1,4 @@
-# Pin the toolchain (plan 08 §1): bump deliberately, MSRV = stable - 2.
+# Pin the toolchain: bump deliberately, MSRV = stable - 2.
 [toolchain]
 channel = "1.100.0"
 components = ["rustfmt", "clippy"]

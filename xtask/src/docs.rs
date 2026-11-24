@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Generate `docs/cli.md` from the compiled clap command tree (plan 08 §4).
+//! Generate `docs/cli.md` from the compiled clap command tree.
 //!
 //! The CLI owns the schema (`bdroid schema`); this task only renders it. `--check`
 //! fails when the checked-in file drifts, so CI catches a command that was added

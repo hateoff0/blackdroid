@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! LOC table vs per-crate budgets (plan 08 §4, ADR-0022). Counts production lines of
+//! LOC table vs per-crate budgets (ADR-0022). Counts production lines of
 //! `*.rs`: `#[cfg(test)]` items are excluded. CI fails above 150 % of budget; files over
 //! 500 lines get a soft warning.
 
@@ -38,7 +38,7 @@ pub fn run(_args: &[String]) -> TaskResult {
             c.name, total, c.loc_budget, used
         );
         for f in &big {
-            println!("warn: `{f}` is over 500 lines (soft limit, plan 08 §4)");
+            println!("warn: `{f}` is over 500 lines (soft limit)");
         }
         if total > c.loc_budget as usize * 3 / 2 {
             println!("FAIL: {} at {used}% of LOC budget (limit 150%)", c.name);

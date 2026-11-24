@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# blackdroid workspace. Version lives only here (plan 08 §5).
+# blackdroid workspace. Version lives only here: `bdroid --version` and the artifact name read it.
 [workspace]
 resolver = "3"
 members = [
@@ -14,8 +14,8 @@ members = [
     "crates/bdroid-shell",
     "crates/bdroid-pointer",
 ]
-# Crates land with P1 (plan 01 §3); keep the list in sync with xtask's crate table.
-# Still to land: apps/desktop/src-tauri.
+# Keep the list in sync with xtask's crate table. The launcher lives in apps/desktop and is a
+# separate Cargo workspace; `cargo xtask package` builds both.
 
 [workspace.package]
 version = "0.1.0"
@@ -29,7 +29,7 @@ license = "GPL-3.0-or-later"
 unsafe_code = "deny"
 
 [workspace.lints.clippy]
-# "Never crash" (plan 00 §3): enforced in non-test code via cfg_attr in crate roots;
+# "Never crash": enforced in non-test code via cfg_attr in crate roots;
 # these also fire in tests, so keep them at warn here and deny per-crate.
 unwrap_used = "warn"
 expect_used = "warn"

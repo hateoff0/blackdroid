@@ -46,6 +46,18 @@ projects, their licenses, and what changed.
 - This is our patch, not upstream code; drop each entry once a Smithay release contains it.
   The pinned rev is public, so CI fetches it over HTTPS without a key.
 
+## Lucide icons
+
+- Path: `crates/bdroid-panel/src/icons.rs`
+- Purpose: stroked icon outlines in the in-window sidebar strip, so the panel matches the launcher's icon set
+- Upstream: https://lucide.dev (`@lucide/vue`)
+- License: ISC
+
+Change: the path data of the icons the strip uses is copied from the package's icon nodes and
+scaled from the 24x24 viewbox by a subset of the SVG commands those icons use (`M`, `L`, `H`,
+`V`, `C`, `Z`). No dependency on the package at runtime; an icon is added by hand when the
+strip needs it.
+
 ## Rust dependencies
 
 Crate licenses are checked by `cargo deny` (`deny.toml`) in `cargo xtask ci`. The scoped

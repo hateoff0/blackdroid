@@ -1,6 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Personal-data check (plan 00 §9): the word list and the script live OUTSIDE
+# Personal-data check (AGENTS.md hygiene): the word list and the script live OUTSIDE
 # the repository, so the words themselves never land in git. Runs only when
 # the developer has installed their local checker.
 CHECK="$HOME/.config/bdroid-blacklist/check.sh"

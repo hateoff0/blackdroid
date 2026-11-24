@@ -746,13 +746,13 @@ impl Failure {
         }
     }
 
-    /// Exit codes from plan/ux.md: 0 ok, 1 operational, 2 usage, 3 refused, 130 interrupt.
+    /// Exit codes from docs/plan/ux.md: 0 ok, 1 operational, 2 usage, 3 refused, 130 interrupt.
     fn exit_code(&self) -> u8 {
         self.kind.map_or(1, exit_code)
     }
 }
 
-/// The CLI exit code for one stable error kind (plan/ux.md).
+/// The CLI exit code for one stable error kind (docs/plan/ux.md).
 pub(crate) fn exit_code(kind: ErrorKind) -> u8 {
     match kind {
         ErrorKind::InvalidParams => 2,

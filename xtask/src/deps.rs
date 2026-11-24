@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Transitive dependency counts vs budgets (plan 08 §4), via `cargo tree`.
+//! Transitive dependency counts vs budgets, via `cargo tree`.
 //! CI fails above 150 % of budget.
 
 use crate::crates::CRATES;

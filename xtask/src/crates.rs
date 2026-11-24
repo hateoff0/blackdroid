@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Crate map and budgets (plan 08 §4, ADR-0022: production LOC; raising requires an ADR).
+//! Crate map and budgets (ADR-0022: production LOC; raising one requires an ADR).
 
 pub struct Crate {
     pub name: &'static str,
     pub path: &'static str,
     pub loc_budget: u32,
-    /// `None` = no numeric budget ("minimum"/"smithay + minimum" in plan 08 §4).
+    /// `None` = no numeric budget; the task only reports the count.
     pub dep_budget: Option<u32>,
 }
 

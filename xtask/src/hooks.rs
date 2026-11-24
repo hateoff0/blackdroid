@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! `cargo xtask hooks install|uninstall` — points git at `.githooks/` (plan 08 §5).
-//! A repo-local `core.hooksPath` overrides the global one, so the blacklist
-//! check (plan 00 §9) runs through `.githooks/pre-push`, not the global hook.
+//! `cargo xtask hooks install|uninstall` — points git at `.githooks/`.
+//! A repo-local `core.hooksPath` overrides the global one, so the personal-data
+//! check runs through `.githooks/pre-push`, not the developer's global hook.
 
 use crate::sh::{self, TaskResult};
 

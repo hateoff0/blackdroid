@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# cargo-deny: licenses, advisories, bans, sources (plan 08 §3).
+# cargo-deny: licenses, advisories, bans, sources.
 [graph]
 
 [advisories]

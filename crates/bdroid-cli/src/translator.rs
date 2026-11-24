@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Translator install/verify/remove commands and printing.
+//! Translator list/download/use/remove/verify commands and printing.
 
 use crate::emit;
 use bdroid_client::Client;

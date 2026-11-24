@@ -308,7 +308,7 @@ fn local_image_set(images: &Path) -> (bool, String) {
     )
 }
 
-/// The read-only side of S3: rootd publishes one entry per installed bridge, so `doctor` can
+/// The read-only firewall check: rootd publishes one entry per installed bridge, so `doctor` can
 /// name a missing input/forward/mangle rule without netfilter access. Hosts with no running
 /// guest need no rules yet; a running guest without a complete entry fails.
 fn firewall_check(rootd_socket: &str, running: &[String]) -> Check {

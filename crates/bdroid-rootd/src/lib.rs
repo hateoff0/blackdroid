@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! `bdroid-rootd`: the narrow privileged service. Its first closed operation is
-//! `instance.prepare`: validate an instance spec and write the root-owned `instance.toml`.
-//! Container start/stop and image/runtime admin operations land on the same validated surface.
-
-//! Container start/stop and image/runtime admin operations land on the same validated surface.
+//! `bdroid-rootd`: the narrow privileged service. It serves a closed set of validated
+//! operations over its socket — `instance.prepare`, container start/stop/status, guest network,
+//! translator apply, ADB key staging — and the same surface as one-shot `admin` commands for
+//! runtime/image install and setup/uninstall. No network, no arbitrary exec.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 #![cfg_attr(

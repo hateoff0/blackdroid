@@ -8,10 +8,10 @@ use std::path::Path;
 
 /// Delete this instance's desktop entries from a user's applications directory.
 ///
-/// 0029 writes one `<prefix>.<package>.desktop` per package into the shared applications
-/// dir, so deleting an instance used to leave menu entries that started a guest that no
-/// longer exists. The prefix already isolates the instance; the entry body is checked too,
-/// and symlinks are skipped so a crafted link cannot make rootd read or remove a target
+/// Runtime patch 0029 writes one `<prefix>.<package>.desktop` per package into the shared
+/// applications dir, so deleting an instance used to leave menu entries that started a guest
+/// that no longer exists. The prefix already isolates the instance; the entry body is checked
+/// too, and symlinks are skipped so a crafted link cannot make rootd read or remove a target
 /// outside the directory.
 fn remove_in(apps: &Path, name: &str) -> Vec<String> {
     let prefix = format!("waydroid-{name}.");

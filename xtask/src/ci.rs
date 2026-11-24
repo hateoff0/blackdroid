@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! `cargo xtask ci` (plan 08 §3).
+//! `cargo xtask ci`: the same gate as GitHub Actions.
 
 use crate::sh::{self, TaskResult};
 use std::path::Path;

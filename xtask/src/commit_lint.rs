@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Conventional Commits linter (plan 08 §5): `type(scope)!: subject`.
+//! Conventional Commits linter: `type(scope)!: subject`.
 //! Closed type/scope lists; scope is optional.
 
 use crate::sh::{self, TaskResult};
@@ -98,14 +98,14 @@ fn lint_subject(s: &str) -> Option<String> {
     };
     if !TYPES.contains(&ty) {
         return Some(format!(
-            "unknown type {ty:?} (closed list, plan 08 §5): {s:?}"
+            "unknown type {ty:?} (closed list, see CONTRIBUTING.md): {s:?}"
         ));
     }
     if let Some(sc) = scope
         && !SCOPES.contains(&sc)
     {
         return Some(format!(
-            "unknown scope {sc:?} (closed list, plan 08 §5): {s:?}"
+            "unknown scope {sc:?} (closed list, see CONTRIBUTING.md): {s:?}"
         ));
     }
     if subject.is_empty() {

@@ -18,7 +18,7 @@ pub enum InputId {
     Key(u32),
     /// Linux evdev mouse button code (`BTN_LEFT` = 0x110).
     Mouse(u32),
-    /// Mouse wheel direction; accepted but not implemented by the shell yet.
+    /// Mouse wheel direction; parsed and preserved, the shell has no scroll controller.
     ScrollUp,
     ScrollDown,
     /// Gamepad button; delivered by the shell's evdev gamepad source.

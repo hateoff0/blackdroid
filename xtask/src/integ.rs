@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Leak gate for spike acceptance (plan 09 §1.2 S1 row): compares a counter snapshot
+//! Leak gate for spike acceptance: compares a counter snapshot
 //! against a recorded baseline. Any growth beyond `--tolerance` fails the check.
 //! Input format: `name value` lines, `#` comments, blank lines. `value` is a number,
 //! or `na` for a counter the current user cannot read (must stay `na` to pass).

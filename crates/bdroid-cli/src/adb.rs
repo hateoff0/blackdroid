@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! ADB connect/install/uninstall/shell commands.
+//! Per-instance ADB server control and guest device commands.
 
 use crate::emit;
 use bdroid_client::Client;

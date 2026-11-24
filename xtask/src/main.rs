@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Dev tasks: `cargo xtask help`.
 
-// "Never crash" (plan 00 §3): no panics in task code; tests opt out.
+// "Never crash": no panics in task code; tests opt out.
 #![cfg_attr(
     not(test),
     deny(
@@ -64,7 +64,7 @@ fn usage() {
     println!(
         "cargo xtask <task>\n\
          \n  ci           fmt --check, clippy -D warnings, test, cargo-deny, loc, deps\n\
-         \x20 loc          LOC table vs per-crate budgets (plan 08 §4)\n\
+         \x20 loc          LOC table vs per-crate budgets\n\
          \x20 deps         transitive dependency counts vs budgets\n\
          \x20 docs         write docs/cli.md from `bdroid schema`; --check verifies it\n\
          \x20 commit-lint  --commit-msg <path> | --range <a..b> | --title <text>\n\

@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Lucide icon outlines, stroked to match the launcher's icon set
-//! (`@lucide/vue`). Path data is taken verbatim from the icon nodes in
-//! `apps/desktop/node_modules/@lucide/vue`, scaled from the 24x24 viewbox.
-//! Only the SVG commands those icons use are supported.
+//! Lucide icon outlines, stroked to match the launcher's icon set (`@lucide/vue`).
+//! The path data is copied from the package's icon nodes and scaled from the 24x24
+//! viewbox; only the SVG commands those icons actually use are supported.
 
 use egui::{Color32, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};
 
