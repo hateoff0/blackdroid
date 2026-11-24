@@ -3,8 +3,7 @@
 
 use bdroid_core::{InstanceName, default_config, instance_dir};
 use bdroid_proto::{
-    DisplayMode, InstanceDeleteParams, InstanceOpResult, PrepareInstanceParams,
-    PrepareInstanceResult,
+    InstanceDeleteParams, InstanceOpResult, PrepareInstanceParams, PrepareInstanceResult,
 };
 use nix::unistd::{Uid, User};
 use std::fs;
@@ -129,7 +128,7 @@ impl RootdServer {
                 let cfg = bdroid_core::runtime_instance_dir(&self.home, name.as_str())
                     .join("waydroid.cfg");
                 if cfg.is_file() {
-                    self.apply_waydroid_options(&cfg, &config.waydroid, config.display.mode)?;
+                    self.apply_waydroid_options(&cfg, &config.waydroid)?;
                     bdroid_core::set_cfg_value(&cfg, "waydroid", "suspend_action", "none")?;
                 } else {
                     self.log("instance.suspend.no_cfg", name.as_str());
@@ -263,7 +262,6 @@ impl RootdServer {
         &self,
         cfg: &Path,
         options: &bdroid_proto::WaydroidOptions,
-        mode: DisplayMode,
     ) -> Result<(), bdroid_core::CoreError> {
         if let Some(path) = &options.user_data
             && !path.starts_with('/')
@@ -348,19 +346,20 @@ impl RootdServer {
                 }
             }
         }
-        // The shell compositor shows the whole Android display in one window, and the
-        // headless sink still needs hwcomposer's full-ui mode. Without this, hwcomposer
-        // starts in closed mode (active_apps=none), destroys its only window and never
-        // presents a frame. Direct mode leaves the guest's per-app windows alone.
-        if mode != DisplayMode::Direct {
-            bdroid_core::update_cfg_properties(
-                cfg,
-                &[("waydroid.active_apps", "Waydroid".to_owned())],
-                &[],
-            )?;
-        } else {
-            bdroid_core::update_cfg_properties(cfg, &[], &["waydroid.active_apps".to_owned()])?;
-        }
+        // Every mode shows the whole Android display: the shell and headless sink need
+        // hwcomposer's full-ui target, and direct mode needs the same target on the host
+        // compositor. Without this, hwcomposer starts in closed mode (active_apps=none),
+        // destroys its calibration window and never presents a frame.
+        let active_apps = ("waydroid.active_apps", "Waydroid".to_owned());
+        bdroid_core::update_cfg_properties(cfg, std::slice::from_ref(&active_apps), &[])?;
+        // `upgrade -o` regenerates the boot props at prepare, but a plain start applies
+        // the cfg without upgrading. Write the boot prop here so the next container start
+        // sees full-ui even for an instance prepared by an older build.
+        bdroid_core::update_prop_file(
+            &cfg.with_file_name("waydroid_base.prop"),
+            &[active_apps],
+            &[],
+        )?;
         Ok(())
     }
 
@@ -386,13 +385,13 @@ impl RootdServer {
                     status.state
                 )));
             }
-            let _ = self.container(name.as_str(), false, 0, false, None);
+            let _ = self.container(name.as_str(), false, 0, false);
         }
         let bridge = bdroid_core::instance_bridge(&self.home, name.as_str());
         if status.state == bdroid_proto::InstanceState::Stopped && bridge.is_some() {
             // A stopped instance can still have a bridge and its dnsmasq (for example after
             // an interrupted run). `container stop` runs waydroid-net.sh stop, which kills it.
-            let _ = self.container(name.as_str(), false, 0, false, None);
+            let _ = self.container(name.as_str(), false, 0, false);
         }
         // The container service is long-lived, so a stopped instance can still hold its bus
         // name. Its config is about to disappear, and the binderfs is unmounted below; retire
@@ -761,7 +760,9 @@ mod tests {
     fn applies_waydroid_options_to_the_instance_cfg() {
         let dir = tempfile::tempdir().unwrap();
         let cfg = dir.path().join("waydroid.cfg");
+        let prop = dir.path().join("waydroid_base.prop");
         std::fs::write(&cfg, "[waydroid]\nfoo = 1\n").unwrap();
+        std::fs::write(&prop, "ro.hardware.egl=angle\n").unwrap();
         let home = dir.path().join("home");
         std::fs::create_dir_all(&home).unwrap();
         let server = crate::RootdServer::new(home, dir.path().join("run/sock"), vec![1000]);
@@ -784,7 +785,6 @@ mod tests {
                     native_gl: Some(true),
                     adb: None,
                 },
-                DisplayMode::Shell,
             )
             .unwrap();
         let text = std::fs::read_to_string(&cfg).unwrap();
@@ -808,6 +808,14 @@ mod tests {
         }
         assert!(text.contains("user_data ="));
         assert!(text.contains("foo = 1"));
+        // A plain start applies the cfg without `upgrade -o`; the boot prop must already
+        // carry full-ui or direct mode gets no window until the next prepare.
+        let prop_text = std::fs::read_to_string(&prop).unwrap();
+        assert!(
+            prop_text.contains("waydroid.active_apps=Waydroid"),
+            "{prop_text}"
+        );
+        assert!(prop_text.contains("ro.hardware.egl=angle"), "{prop_text}");
         for options in [
             bdroid_proto::WaydroidOptions {
                 memory_limit_mib: Some(0),
@@ -822,22 +830,13 @@ mod tests {
                 ..Default::default()
             },
         ] {
-            assert!(
-                server
-                    .apply_waydroid_options(&cfg, &options, DisplayMode::Shell)
-                    .is_err()
-            );
+            assert!(server.apply_waydroid_options(&cfg, &options).is_err());
         }
         server
-            .apply_waydroid_options(&cfg, &Default::default(), DisplayMode::Headless)
+            .apply_waydroid_options(&cfg, &Default::default())
             .unwrap();
         let text = std::fs::read_to_string(&cfg).unwrap();
         assert!(text.contains("waydroid.active_apps = Waydroid"), "{text}");
-        server
-            .apply_waydroid_options(&cfg, &Default::default(), DisplayMode::Direct)
-            .unwrap();
-        let text = std::fs::read_to_string(&cfg).unwrap();
-        assert!(!text.contains("waydroid.active_apps"), "{text}");
     }
 
     #[test]
@@ -873,7 +872,6 @@ mod tests {
                         native_gl: Some(native_gl),
                         ..Default::default()
                     },
-                    DisplayMode::Shell,
                 )
                 .unwrap();
             let text = std::fs::read_to_string(&cfg).unwrap();
@@ -904,7 +902,6 @@ mod tests {
                     gpu_mode: Some(bdroid_proto::GpuMode::Mesa),
                     ..Default::default()
                 },
-                DisplayMode::Shell,
             )
             .unwrap();
         let text = std::fs::read_to_string(&cfg).unwrap();
@@ -925,7 +922,6 @@ mod tests {
                         native_gl: Some(true),
                         ..Default::default()
                     },
-                    DisplayMode::Shell,
                 )
                 .unwrap_err();
             assert!(error.to_string().contains("native GL"), "{error}");

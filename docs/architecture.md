@@ -134,9 +134,9 @@ and publishes `window.state`; the shell reports the close with `ui.detached` (AD
 reopens a detached window on its live winit loop through `window.open` (ADR-0046).
 `instance.prepare` also writes `waydroid.active_apps=Waydroid` into the instance
 `[properties]` so hwcomposer's full-ui mode presents the whole Android display; `Direct`
-removes it and keeps the inherited host display. A headless shell has no winit window: it
-renders the guest into an offscreen EGL texture, starts no host input and is controlled
-through ADB (ADR-0032). No `show-full-ui`; `instance.prepare` invokes the resolved runtime's
+keeps it and lets that window appear on the inherited host display. A headless shell has no
+winit window: it renders the guest into an offscreen EGL texture, starts no host input and
+is controlled through ADB (ADR-0032). No `show-full-ui`; `instance.prepare` invokes the resolved runtime's
 `init`, `container.start/stop` invoke the per-instance runtime, `session.start` spawns the
 runtime session and polls rootd `container.status` for boot (600 s). ADB start/connect is
 explicit after session; rootd stages the user ADB key and allocates a static guest IP. See

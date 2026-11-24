@@ -24,18 +24,17 @@ use bdroid_proto::{
     AdbInstallParams, AdbOpParams, AdbOutput, AdbPackageParams, AdbPullParams, AdbPullResult,
     AdbPushParams, AdbPushResult, AdbResult, AdbScreenshotParams, AdbScreenshotResult,
     AdbShellParams, AdbUiDumpParams, AdbUiDumpResult, ArmTranslator, ArtifactInstallPathParams,
-    CacheCleanParams, CacheCleanResult, CacheList, DaemonStatus, DisplayMode, EnsureResult,
-    ErrorKind, Event, GpuReport, HelloParams, HelloResult, ImageBindingResult,
-    ImageDownloadOfficialParams, ImageDownloadParams, ImageDownloadResult, ImageUseParams,
-    ImageView, ImageViewParams, InstanceList, InstanceLiveStatus, InstanceNetwork,
-    InstanceOpParams, InstanceOpResult, InstancePlan, InstancePlanParams, InstanceResetResult,
-    InstanceStatus, LogTailParams, LogTailResult, MAX_MESSAGE_BYTES, OpCancelParams,
-    OpCancelResult, OpStarted, PROTOCOL_VERSION, PrepareInstanceParams, PrepareInstanceResult,
-    Request, Response, RpcError, RuntimeBindingResult, RuntimeCatalog, RuntimeCatalogParams,
-    RuntimeDefaultParams, RuntimeDefaultResult, RuntimeDownloadParams, RuntimeDownloadResult,
-    RuntimeList, RuntimeRollbackParams, RuntimeUseParams, TranslatorCacheResult,
-    TranslatorDownloadParams, TranslatorInstallParams, TranslatorList, TranslatorRemoveParams,
-    TranslatorResult,
+    CacheCleanParams, CacheCleanResult, CacheList, DaemonStatus, EnsureResult, ErrorKind, Event,
+    GpuReport, HelloParams, HelloResult, ImageBindingResult, ImageDownloadOfficialParams,
+    ImageDownloadParams, ImageDownloadResult, ImageUseParams, ImageView, ImageViewParams,
+    InstanceList, InstanceLiveStatus, InstanceNetwork, InstanceOpParams, InstanceOpResult,
+    InstancePlan, InstancePlanParams, InstanceResetResult, InstanceStatus, LogTailParams,
+    LogTailResult, MAX_MESSAGE_BYTES, OpCancelParams, OpCancelResult, OpStarted, PROTOCOL_VERSION,
+    PrepareInstanceParams, PrepareInstanceResult, Request, Response, RpcError,
+    RuntimeBindingResult, RuntimeCatalog, RuntimeCatalogParams, RuntimeDefaultParams,
+    RuntimeDefaultResult, RuntimeDownloadParams, RuntimeDownloadResult, RuntimeList,
+    RuntimeRollbackParams, RuntimeUseParams, TranslatorCacheResult, TranslatorDownloadParams,
+    TranslatorInstallParams, TranslatorList, TranslatorRemoveParams, TranslatorResult,
 };
 
 #[derive(Debug)]
@@ -279,7 +278,6 @@ impl Client {
         let params = InstanceOpParams {
             name: name.to_owned(),
             pointer: false,
-            mode: None,
         };
         let value = serde_json::to_value(params).map_err(ClientError::Json)?;
         let response = self.call("instance.status", Some(value))?;
@@ -291,7 +289,6 @@ impl Client {
         let params = InstanceOpParams {
             name: name.to_owned(),
             pointer: false,
-            mode: None,
         };
         let value = serde_json::to_value(params).map_err(ClientError::Json)?;
         let response = self.call("instance.up", Some(value))?;
@@ -349,18 +346,15 @@ impl Client {
         self.instance_op("container.start", name)
     }
 
-    /// Daemon-internal variant that asks rootd for the relative-pointer helper
-    /// and applies an effective display mode that may differ from the instance file.
+    /// Daemon-internal variant that asks rootd for the relative-pointer helper.
     pub fn start_container_with_pointer(
         &mut self,
         name: &str,
         pointer: bool,
-        mode: Option<DisplayMode>,
     ) -> Result<InstanceOpResult, ClientError> {
         let params = InstanceOpParams {
             name: name.to_owned(),
             pointer,
-            mode,
         };
         let value = serde_json::to_value(params).map_err(ClientError::Json)?;
         let response = self.call("container.start", Some(value))?;
@@ -519,7 +513,6 @@ impl Client {
         let params = InstanceOpParams {
             name: name.to_owned(),
             pointer: false,
-            mode: None,
         };
         let value = serde_json::to_value(params).map_err(ClientError::Json)?;
         let response = self.call("container.status", Some(value))?;
@@ -540,7 +533,6 @@ impl Client {
             InstanceOpParams {
                 name: name.to_owned(),
                 pointer: false,
-                mode: None,
             },
         )
     }
@@ -732,7 +724,6 @@ impl Client {
         let params = InstanceOpParams {
             name: name.to_owned(),
             pointer: false,
-            mode: None,
         };
         let value = serde_json::to_value(params).map_err(ClientError::Json)?;
         let response = self.call(method, Some(value))?;

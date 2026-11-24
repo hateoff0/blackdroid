@@ -48,12 +48,14 @@ uses less GPU than `stretch` is measured, not assumed.
 
 ### Full-ui guest mode
 
-A shell instance is prepared with `waydroid.active_apps=Waydroid` in the instance's
-`waydroid.cfg [properties]` (and therefore `waydroid_base.prop`); `display.mode=direct`
-removes it. With Waydroid's default `waydroid.background_start=true`, hwcomposer otherwise
-starts in closed mode (`active_apps=none`), destroys its calibration window and never
-presents a frame. Full-ui mode creates the real window on the first framebuffer target and
-keeps presenting the whole Android display; the guest's own window titles are not used.
+Every instance is prepared with `waydroid.active_apps=Waydroid` in the instance's
+`waydroid.cfg [properties]` (and therefore `waydroid_base.prop`), including
+`display.mode=direct`. With Waydroid's default `waydroid.background_start=true`, hwcomposer
+otherwise starts in closed mode (`active_apps=none`), destroys its calibration window and
+never presents a frame. Full-ui mode creates the real window on the first framebuffer
+target and keeps presenting the whole Android display; the guest's own window titles are
+not used. Direct mode keeps that full-ui target but lets the guest create its window on the
+inherited host compositor instead of the shell.
 
 ### S3 result (2026-11-13)
 

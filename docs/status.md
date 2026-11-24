@@ -29,6 +29,15 @@
 Host: 2026-11-04, example-gpu, LXC 7, WDN 0.2.0-1 (`nvidia-prolapse` vendor image
 v0.2.0), one Waydroid runtime bundle + image set.
 
+### 2026-11-24
+
+- Direct mode now shows the guest. `instance.prepare` and a plain `container.start` write
+  `waydroid.active_apps=Waydroid` to both `waydroid.cfg` and `waydroid_base.prop`, so
+  hwcomposer runs in full-ui mode on the host compositor too; previously direct removed the
+  property, hwcomposer destroyed its calibration window and the screen stayed empty while
+  the instance reported Running. The now-unused display-mode argument was removed from
+  `container.start` and the client method.
+
 ### 2026-11-23
 
 - ADR-0026 and ADR-0030 real-game gates closed by a live user check: a real pointer-capture

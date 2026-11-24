@@ -32,9 +32,10 @@ Add `display.mode = "headless"` (wire value `headless`), selectable with
 - **Input v1 is ADB-only.** Headless mode does not load keymaps, start the gamepad source,
   connect the relative-pointer helper or run the foreground-profile monitor. The daemon does
   not pass those arguments. The seat still exists for clients that require one.
-- **Guest preparation.** `instance.prepare` keeps `waydroid.active_apps=Waydroid` for
-  `shell` and `headless`; only `direct` removes it, because both compositor modes present the
-  whole Android display.
+- **Guest preparation.** `instance.prepare` writes `waydroid.active_apps=Waydroid` for every
+  mode. Shell and headless composite the whole Android display themselves; direct presents
+  the same full-ui target on the inherited host compositor, which is the only way hwcomposer
+  creates a window at all.
 - **Supervision unchanged.** The daemon supervises a headless shell like a window shell; an
   unrequested exit stops the instance (ADR-0031). There is no window-close event in headless
   mode.
@@ -57,7 +58,7 @@ Add `display.mode = "headless"` (wire value `headless`), selectable with
   session or ADB was involved.
 - `bdroidd`: a headless shell is started with `--headless` and without `--keymap`,
   `--profiles`, `--pointer-socket` or `--foreground`, and no foreground monitor is started.
-- `bdroid-rootd`: `active_apps` is kept for `headless` and removed for `direct`.
+- `bdroid-rootd`: `active_apps` is kept for `shell`, `headless` and `direct`.
 - `cargo clippy --workspace --all-targets -- -D warnings` is clean.
 
 The live gate is open: a real headless instance must boot, answer ADB and present a frame

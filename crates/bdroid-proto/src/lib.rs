@@ -397,9 +397,6 @@ pub struct InstanceOpParams {
     /// the instance keymap, never by an unprivileged caller.
     #[serde(default)]
     pub pointer: bool,
-    /// Effective display mode for this start. Absent keeps the instance file's mode.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub mode: Option<DisplayMode>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

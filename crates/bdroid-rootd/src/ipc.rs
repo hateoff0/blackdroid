@@ -225,7 +225,7 @@ impl RootdServer {
                     Ok(params) => params,
                     Err(e) => return Response::error(id, e),
                 };
-                match self.container(&params.name, true, uid, params.pointer, params.mode) {
+                match self.container(&params.name, true, uid, params.pointer) {
                     Ok(result) => ok(id, result),
                     Err(e) => {
                         Response::error(id, RpcError::new(ErrorKind::StartFailed, e.to_string()))
@@ -331,7 +331,7 @@ impl RootdServer {
                     Ok(params) => params,
                     Err(e) => return Response::error(id, e),
                 };
-                match self.container(&params.name, false, uid, false, None) {
+                match self.container(&params.name, false, uid, false) {
                     Ok(result) => ok(id, result),
                     Err(e) => Response::error(id, RpcError::new(ErrorKind::State, e.to_string())),
                 }

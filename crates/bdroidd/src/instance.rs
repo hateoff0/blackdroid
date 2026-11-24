@@ -505,11 +505,7 @@ impl Server {
         {
             let mut client = self.rootd()?;
             client
-                .start_container_with_pointer(
-                    name.as_str(),
-                    self.pointer_requested(name.as_str()),
-                    Some(mode),
-                )
+                .start_container_with_pointer(name.as_str(), self.pointer_requested(name.as_str()))
                 .map_err(|e| RpcError::new(ErrorKind::StartFailed, e.to_string()))?;
         }
 
@@ -659,7 +655,7 @@ impl Server {
         if start {
             let pointer = self.pointer_requested(name);
             let result = client
-                .start_container_with_pointer(name, pointer, None)
+                .start_container_with_pointer(name, pointer)
                 .map_err(|e| RpcError::new(ErrorKind::StartFailed, e.to_string()))?;
             if self.adb_enabled(name)
                 && let Err(e) = self.start_adb(name)
