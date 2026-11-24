@@ -133,6 +133,8 @@ pub struct Shell {
     panel: bdroid_panel::Panel,
     panel_egui: smithay_egui::EguiState,
     panel_open: bool,
+    /// The sidebar state to restore when the window is reopened.
+    panel_on_attach: bool,
     /// The panel received the press and must receive the matching release,
     /// even if the pointer leaves the panel before the release.
     panel_pointer_down: bool,
@@ -392,6 +394,7 @@ impl Shell {
             panel: bdroid_panel::Panel::default(),
             panel_egui: panel::egui_state(host_size),
             panel_open: false,
+            panel_on_attach: start_panel,
             panel_pointer_down: false,
             key_sidebar,
             key_fullscreen,
@@ -563,6 +566,9 @@ impl Shell {
         self.focused = true;
         let size = self.graphics.host_size();
         self.resize(size);
+        if self.panel_on_attach {
+            self.open_panel();
+        }
         self.write_window_state();
         info!("window reopened; the guest session was not restarted");
         Ok(())
@@ -572,6 +578,7 @@ impl Shell {
     /// renders into an offscreen target so the guest keeps its display, and the
     /// daemon only stops the instance on a real shell exit.
     fn detach_window(&mut self) -> anyhow::Result<()> {
+        self.panel_on_attach = self.panel_open;
         self.close_panel();
         self.graphics.detach()?;
         self.focused = false;
