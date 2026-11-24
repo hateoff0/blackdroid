@@ -24,11 +24,12 @@ Settings list. The patch is 23 added lines in one file and needs no `unsafe`.
 
 ## Decision
 
-Carry the patch in a scoped fork, `hateoff0/smithay-relative`, forked from the
+Carry the patch in a scoped fork, `hateoff0/smithay` (branch `v0.7-relative`), forked from the
 Smithay `v0.7.0` tag. The single commit adds
 `WinitEvent::PointerMotionRelative { delta_x, delta_y }` and forwards
 `DeviceEvent::MouseMotion` from `device_event`. The workspace pins it with
-`[patch.crates-io]` at rev `8242fe64498775f6c1e092ff78bb07013f213bbe`, downloads it
+`[patch.crates-io]` at rev `44318411f1239abdc9198275470d6bc6629e55ea` (the same branch also
+carries the ADR-0046 reattach patch), downloads it
 through the system git (`net.git-fetch-with-cli = true`), and allows exactly that
 source in `deny.toml`.
 
@@ -40,8 +41,8 @@ release the pointer and lift the touch.
 ## Consequences
 
 - FPS mouse-look works without reading `/dev/input` and without an in-guest service.
-- Builds need read access to the fork. The repository is private at the time of this
-  ADR; a public mirror or a CI deploy key is required before external CI can build it.
+- Builds need read access to the fork. It is public and the pinned rev is reachable over
+  HTTPS, so CI needs no deploy key.
 - `crates.io` no longer fully describes the dependency graph: `Cargo.lock` pins a git
   source, and `cargo deny` has one allowlisted git source.
 - The fork is maintenance debt: rebase or drop it when a Smithay release contains the

@@ -13,7 +13,7 @@
 | 0018 | Multi-instance = instance-name patch set (S1) | accepted, amended 2026-10-22 (patch set v0 exported; static-address applier withdrawn — superseded by 0019) | S1 acceptance |
 | 0019 | Guest network: DHCP on the bridge, host firewall integration required | accepted | S1 acceptance (two guests) · firewalld/nft hosts |
 | 0020 | Universal runtime families, GPU-mode mixing and delivery order | accepted | S1 A/B · S2 A/B |
-| 0021 | Runtime and patch manager | accepted (C1 implemented; C2–C5 pending) | C1–C5 |
+| 0021 | Runtime and patch manager | accepted (C1–C4 and setup E implemented; C5 pending) | C1–C5 |
 | 0022 | LOC budget metric | accepted | — |
 | 0023 | Per-instance network namespace | proposed (spike complete; deferred) | ADB-over-namespace + rootd veth/NAT policy |
 | 0024 | Settings: typed global registry | accepted | desktop settings surface grows |
@@ -38,14 +38,15 @@
 | 0043 | Server-pushed events | accepted | a client needs several subscriptions over one connection, or log streaming |
 | 0044 | Downloads as cancellable operations | accepted | operation state survives a daemon restart, or `instance.up` adopts the same shape |
 | 0045 | Window state is visible | accepted | a launcher needs a state the current `window` field cannot express |
-| 0046 | A detached window can be reopened | accepted | the patched Smithay rev is published and reachable from CI |
+| 0046 | A detached window can be reopened | accepted | met: the patched Smithay rev is published and reachable from CI |
 | 0047 | Raise the `src-tauri` LOC budget for the launcher bridge | accepted | a launcher command that needs its own crate, or a generated command layer |
 | 0048 | Instance state follows the container, not the Android boot | accepted | a client needs a boot phase that `boot_completed` cannot express |
 
-Planned as phases land: 0008 JSON-RPC transport (D10) · 0009 files-as-database (D11) · 0010 data layout (D12) ·
-0011 install method (D13) · 0012 v1.0 boundary (D14/D15) · 0013 Conventional Commits +
-generated changelog (D16) · 0014 wrap upstream NVIDIA setup (D18) · 0015 trust model and
-catalogs (D19/D20) · 0016 trait rule (principles);
-plus one ADR per experiment result (S1–S5). Use [template.md](template.md).
+Originally planned but never recorded: 0008 JSON-RPC transport (D10) · 0009 files-as-database (D11) ·
+0010 data layout (D12) · 0011 install method (D13) · 0012 v1.0 boundary (D14/D15) ·
+0013 Conventional Commits + generated changelog (D16) · 0014 wrap upstream NVIDIA setup (D18) ·
+0015 trust model and catalogs (D19/D20) · 0016 trait rule (principles). Those numbers stay
+unused so older notes that cite them keep resolving; experiment decisions simply started at
+0017. Use [template.md](template.md).
 
 Experiment-result ADRs number from 0018 (0018 = S1; 0019 = guest network, from T-S1.1; S2 → 0020 …).

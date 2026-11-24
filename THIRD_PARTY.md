@@ -36,12 +36,15 @@ projects, their licenses, and what changed.
 
 - Upstream: <https://github.com/Smithay/smithay>
 - License: MIT
-- Scoped fork: <https://github.com/hateoff0/smithay-relative>, based on tag `v0.7.0`, rev
-  `8242fe64498775f6c1e092ff78bb07013f213bbe`.
-- Change: forward `winit::event::DeviceEvent::MouseMotion` as
-  `WinitEvent::PointerMotionRelative` (23 added lines in
-  `src/backend/winit/mod.rs`). This is our patch, not upstream code; the fork is pinned by
-  ADR-0025 and should be dropped when a release contains the same change.
+- Scoped fork: <https://github.com/hateoff0/smithay>, branch `v0.7-relative`, based on tag
+  `v0.7.0`, pinned rev `44318411f1239abdc9198275470d6bc6629e55ea` (`[patch.crates-io]`).
+- Changes, both ours and small:
+  - forward `winit::event::DeviceEvent::MouseMotion` as
+    `WinitEvent::PointerMotionRelative` (ADR-0025, the relative-pointer path);
+  - `WinitEventLoop::create_window`/`release_window` and `winit::init_from_window`, so one live
+    event loop can destroy a toplevel and build another one later (ADR-0046).
+- This is our patch, not upstream code; drop each entry once a Smithay release contains it.
+  The pinned rev is public, so CI fetches it over HTTPS without a key.
 
 ## Rust dependencies
 

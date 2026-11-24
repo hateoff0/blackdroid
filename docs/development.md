@@ -19,6 +19,7 @@
 | `cargo xtask deps` | transitive dep counts vs budgets |
 | `cargo xtask docs` | write `docs/cli.md` from `bdroid schema`, `docs/protocol.md` from the dispatch tables and `docs/data-formats.md` from the format schemas; `--check` fails when any is stale |
 | `cargo xtask types` | write `apps/desktop/src/api/generated/` from `bdroid-proto`; `--check` fails when it is stale |
+| `cargo xtask package` | release binaries + `bdroid-desktop`, staged as `dist/bdroid-<version>-<target>.tar.gz` with `install.sh` and `SHA256SUMS`; `--skip-build` re-stages the current build ([`release.md`](release.md)) |
 | `cargo xtask integ` | leak gate: baseline vs current counter snapshot |
 | `cargo xtask commit-lint --title …` | Conventional Commits, closed type/scope lists |
 | `cargo xtask hooks install` | `core.hooksPath=.githooks` |
@@ -44,24 +45,25 @@ excluded (ADR-0022). CI fails only above **150 %** of a crate budget. Raw files 
 lines** are soft warnings. `cargo xtask deps` counts transitive dependencies and also fails
 above 150 %. Raising a budget requires an ADR.
 
-Current (`2026-11-22`; re-run `cargo xtask loc` before refreshing this table):
+Current (`2026-11-24`; re-run `cargo xtask loc` before refreshing this table):
 
 | Crate | LOC | Budget | Used | Status |
 |---|---:|---:|---:|---|
-| bdroid-proto | 1408 | 1400 | 100% | TS derives; budget raised by ADR-0041 |
-| bdroid-core | 3929 | 3000 | 130% | over budget, under the 150% gate |
+| bdroid-proto | 1419 | 1400 | 101% | TS derives; budget raised by ADR-0041 |
+| bdroid-core | 4086 | 3000 | 136% | over budget, under the 150% gate |
 | bdroid-client | 818 | 800 | 102% | budget raised by ADR-0044 |
-| bdroidd | 6765 | 6600 | 102% | budget raised by ADR-0043 |
+| bdroidd | 6831 | 6600 | 103% | budget raised by ADR-0043 |
 | bdroid-rootd | 4834 | 5000 | 96% | ok |
-| bdroid-cli | 5538 | 5700 | 97% | budget raised by ADR-0039 |
-| bdroid-panel | 196 | 1000 | 19% | egui sidebar/overlay, own budget (ADR-0005) |
-| bdroid-shell | 6642 | 5500 | 120% | over budget, under the 150% gate |
+| bdroid-cli | 5790 | 5700 | 102% | budget raised by ADR-0039 |
+| bdroid-panel | 489 | 1000 | 49% | egui sidebar/overlay, own budget (ADR-0005) |
+| bdroid-shell | 6857 | 5500 | 124% | over budget, under the 150% gate |
 | bdroid-pointer | 357 | 1200 | 29% | ok |
-| src-tauri | 451 | 600 | 75% | launcher bridge; budget raised by ADR-0047 |
-| xtask | 1206 | 1100 | 109% | over budget, under the 150% gate; budget raised by ADR-0040 |
+| src-tauri | 461 | 600 | 77% | launcher bridge; budget raised by ADR-0047 |
+| xtask | 1227 | 1100 | 111% | over budget, under the 150% gate; budget raised by ADR-0040 |
 
 Dependencies are within budget: proto 11, core 25/40, client 12/30, daemon 34/120,
-rootd 34/60, cli 53/100, xtask 5. The optional `ts` feature adds `ts-rs` only to the
+rootd 34/60, cli 53/100, pointer 40/50, xtask 5; panel 22, shell 152 and src-tauri 276 have no
+dep budget. The optional `ts` feature adds `ts-rs` only to the
 binding generator, not to default builds. Do not raise a budget silently (ADR-0022). Pure on-disk
 helpers live in
 `bdroid-core` (`preflight_runtime`, `legacy_runtime_id`, `ensure_not_last_runtime`,
@@ -77,22 +79,23 @@ to the matching module, keep every file under 500 lines. `bdroidd` (`ipc`, `inst
 ## Workspace
 
 ```
-crates/bdroid-proto    JSON-RPC DTOs, error kinds, instance/runtime schema (no I/O)
+crates/bdroid-proto    JSON-RPC DTOs, error kinds, instance/runtime schema (no I/O, ts-rs)
 crates/bdroid-core     paths, names, instance registry, runtime manifest validation
 crates/bdroid-client   sync NDJSON client over UDS
 crates/bdroidd         user daemon: state, ADB, translator download, runtime list
 crates/bdroid-rootd    root service: allowlist, setup, lifecycle, static IP, ADB key,
                        translator, runtime/image admin, DBus policy
 crates/bdroid-cli      `bdroid` thin CLI
-crates/bdroid-shell    Smithay compositor, keymaps, egui panels
+crates/bdroid-panel    egui sidebar drawn over the guest frame (no windowing of its own)
+crates/bdroid-shell    Smithay compositor, keymaps, hosts the panel
 crates/bdroid-pointer  root-side pointer-FIFO broker
 apps/desktop           Vue 3 launcher + Tauri bridge (src-tauri) + generated API bindings
 xtask/                 std-only dev tasks
 docs/                  contract, status, roadmap, ADRs, this guide
 ```
 
-`apps/desktop` and mixed renderer roots are planned; the shell, runtime/image install and
-per-instance bindings exist. See [`roadmap.md`](roadmap.md); the actual state is
+`bdroid-shell`, `bdroid-panel` and `apps/desktop` are live and ship in the packaged artifact.
+Mixed renderer roots are the open item; see [`roadmap.md`](roadmap.md), the actual state is
 [`status.md`](status.md).
 
 ## Build and run (development)

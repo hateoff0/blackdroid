@@ -80,14 +80,17 @@ explicitly instead.
 
 ### From a packaged artifact (no Rust on the target)
 
-On a build host:
+Download `bdroid-<version>-<target>.tar.gz` from
+[GitHub Releases](https://github.com/hateoff0/blackdroid/releases). Releases start at
+`0.1.0`; before the first one is published, build the same artifact on a build host:
 
 ```sh
 cargo xtask package
 ```
 
-This builds the release binaries and writes
-`dist/bdroid-<version>-<target>.tar.gz`. Copy that archive to the target host, then:
+It writes `dist/bdroid-<version>-<target>.tar.gz` with the same contents and checksums
+([`release.md`](release.md) records what an asset contains). Copy that archive to the target
+host, then:
 
 ```sh
 tar -xzf bdroid-<version>-<target>.tar.gz
@@ -179,7 +182,7 @@ On success, setup prints the remaining first-run commands with a `next:` prefix,
 
 ```text
 next: bdroid runtime install ./runtime-bundle
-next: bdroid image download --android-version 13
+next: bdroid image download --official --android-version 13
 next: bdroid create android --runtime <runtime-id>
 next: bdroid image use android <image-id>
 next: bdroid up android
@@ -221,7 +224,7 @@ Choose a runtime bundle and an image set before creating an instance:
 ```sh
 bdroid runtime install <bundle>
 bdroid runtime use <instance-or-default> <runtime>
-bdroid image download --android-version 13 --variant gapps
+bdroid image download --official --android-version 13 --variant gapps
 bdroid image use <instance> <image>
 ```
 
@@ -238,7 +241,7 @@ To use a mirror or an offline OTA tree, pass `--base-url` with an `https://` mir
 
 ```sh
 bdroid image list --base-url file:///srv/waydroid-ota
-bdroid image download --android-version 13 --variant gapps --base-url https://mirror.example/ota
+bdroid image download --official --android-version 13 --variant gapps --base-url https://mirror.example/ota
 ```
 
 An interrupted download keeps its partial files in the daemon cache and the same command

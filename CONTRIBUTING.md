@@ -5,7 +5,7 @@ Thanks for spending cycles here. This project is a container-based Android runti
 
 ## Dev environment
 
-- `rustup` (toolchain pinned in `rust-toolchain.toml`), `cargo`, `bun` (for `apps/desktop`, P2+).
+- `rustup` (toolchain pinned in `rust-toolchain.toml`), `cargo`, `bun` (for `apps/desktop`).
 - `cargo install cargo-deny` — CI enforces license/advisory checks.
 - Clone, then `cargo xtask hooks install` (installs `commit-msg` + `pre-push` hooks).
 - `cargo xtask ci` must be green.
@@ -42,7 +42,15 @@ PRs are squash-merged; the squashed subject must lint too (CI checks it).
 3. No new single-implementation `trait`; new dependencies justified in the PR description.
 4. Protocol/schema changes: snapshots and migrations updated.
 5. Docs: reference parts regenerated, hand-written parts limited to ADRs and guides.
-6. No personal data in the diff (see `AGENTS.md` hygiene).
+6. User-visible change: one `CHANGELOG.md` line under `Unreleased`, and the two READMEs
+   (`README.md`, `README.ru.md`) updated in the same commit when the change is user-facing.
+7. No personal data in the diff (see `AGENTS.md` hygiene).
+
+## Releases
+
+[`docs/release.md`](docs/release.md) is the whole procedure: version bump, `CHANGELOG.md`,
+`cargo xtask package`, tag `v<version>`, and what goes on the GitHub Release. Do not tag a
+branch whose `docs/status.md` claims more than its evidence supports.
 
 ## Style
 

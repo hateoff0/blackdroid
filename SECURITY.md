@@ -60,11 +60,18 @@ Waydroid does). Consequences, stated honestly:
 
 ## Supported versions
 
+Releases start at `0.1.0` on GitHub. Until the first one is published, `main` is the only build
+to report against. There is no backport line: pre-1.0 fixes land on `main` and ship forward in
+the next release.
+
 | Version | Supported |
 |---|---|
-| latest stable (`1.x`) | ✅ |
-| previous minor | ⚠️ best effort |
-| pre-1.0 (`0.x`) | best effort, `main` only |
+| latest published release (`0.x`) | ✅ |
+| `main` | ✅ for triage; fixes ship forward, never back |
+| older releases | ❌ not supported |
+
+Include `bdroid --version` and, for a packaged install, `/usr/lib/bdroid/manifest.toml` in the
+report.
 
 ## Current live rootd tradeoff
 

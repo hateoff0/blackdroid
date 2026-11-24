@@ -21,7 +21,7 @@ public way to build a backend for a second window.
 
 Keep the winit event loop alive for the whole shell, including while detached.
 
-Patch the pinned `smithay-relative` fork (same scope as ADR-0025):
+Patch the pinned `hateoff0/smithay` fork (branch `v0.7-relative`, same scope as ADR-0025):
 
 - `WinitEventLoop::create_window(attributes)` creates a window on the live loop, stores it,
   and filters window events by its `WindowId`;

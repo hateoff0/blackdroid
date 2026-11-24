@@ -1,0 +1,57 @@
+# Changelog
+
+Notable changes, newest first. The format follows Keep a Changelog; the versions follow
+semver as [`docs/release.md`](docs/release.md) §1 defines it. `bdroid --version` is the ground
+truth for what you run; [`docs/status.md`](docs/status.md) is the ground truth for what a
+version actually does and what is still fixture-only.
+
+## Unreleased
+
+Next tag: `0.1.0`, the first GitHub Release.
+
+### Added
+
+- **Multi-instance Android.** `bdroid create/start/up/session/stop/delete/reset/prepare` drive
+  any number of containers on one host through a parameterized Waydroid patch-set: separate
+  `/data`, binder nodes, bridge, D-Bus name and ADB port per instance.
+- **Runtime bundles.** Pinned Waydroid tree + patch set, hash-verified, installed under
+  `/var/lib/bdroid` with `runtime install/remove/use/default/rollback` per instance.
+- **Official image catalog.** `image list/download/install/use/remove` against the upstream OTA
+  channels, resumable downloads, sha256 checks, `--base-url` for a mirror or an offline tree,
+  per-instance system/vendor binding, disk preflight.
+- **Per-instance ADB.** Own server on an allocated host port (5555–5599) released on stop, DHCP
+  guest address with a waited static fallback, automatic key staging, and
+  `install/uninstall/shell/pull/push/screenshot/ui-dump` with structured exit codes.
+- **ARM translators.** `libndk` and `libhoudini`, cached on demand, applied per instance,
+  verified through the guest `abilist`; `--translator auto` resolves from the host CPU.
+- **GPU renderers.** `mesa`, `nvidia-prolapse`, `glibc-shim` and `venus`, with `native_gl`
+  selectable per mode and `--gpu-mode auto` resolving from the host renderer; `bdroid gpu`
+  reports which host assets each mode needs.
+- **Resource limits.** Per-instance `--memory-limit`, `--memory-high`, `--cpu-limit`,
+  `--pids-limit`, `--io-limit` plus a host-wide dynamic I/O budget; fixed guest
+  `--width/--height/--density/--refresh` and a growable `--data-size` ext4 `/data`.
+- **Window shell.** `bdroid-shell`, a per-instance Smithay compositor: fixed guest output with
+  `stretch`/`fit`/`native` scaling, fullscreen and sidebar hotkeys, an egui icon strip beside
+  the guest, closing the window detaches (the instance keeps running) and reopens without
+  restarting Android, plus a headless mode for ADB-only guests.
+- **Input engine.** scrcpy-mask keymap profiles (`bdroid keymap`) with tap/swipe/dpad/fire
+  controllers injected as `wl_touch`, per-application profiles selected by the foreground
+  package, mouse-as-touch, cast-spell mappings, FPS mouse-look through touch or the native
+  relative-pointer FIFO, and gamepad input.
+- **Launcher.** `bdroid-desktop`, a packaged Tauri 2 + Vue 3 window: instances, runtime,
+  images, doctor and settings; live state and download progress over the daemon's event stream;
+  English and Russian UI.
+- **Setup and removal.** `bdroid setup --check` (read-only preflight), journaled
+  `bdroid setup --dry-run` with rollback, per-bridge firewall rules with UFW/iptables backend
+  selection, udmabuf udev rule, `bdroid doctor` with one remedy per failed check,
+  `bdroid uninstall [--purge]`.
+- **Agent surface.** `bdroid schema` (the whole command tree plus every error kind as JSON),
+  `--json` everywhere with `message`/`hint`/`kind`/`exit_code`, `bdroid bugreport`,
+  `bdroid logs`, `bdroid library`, and server-pushed `events.subscribe` / `op.progress`.
+
+### Known limits in this release
+
+The Android guest is a privileged container and not a security boundary; `bdroid-rootd` runs
+with a 0666 socket, a uid allowlist and no mount namespace pending security review; Mesa on
+AMD/Intel has no live hardware evidence yet; mixed renderer roots on one host are not
+implemented. Full list: [`docs/status.md`](docs/status.md) ("Known limits").

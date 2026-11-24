@@ -290,13 +290,20 @@ consume their own clicks, and do not regress frame pacing; S4a/S4b are measured 
 
 ## 4. Release milestones
 
+The plan moved ahead of itself: the shell and the packaged launcher shipped earlier than this
+table once assumed. It now records what a tag may claim, not the old build order. Publishing a
+tag is mechanical; [`release.md`](release.md) is the procedure.
+
 | Milestone | Must have | Explicitly not required |
 |---|---|---|
-| 0.1 NVIDIA | setup, runtime C2/C3, image C4, create/start/session, ADB, translators on `nvidia-prolapse` | glibc-shim/venus, mixed, shell, desktop |
-| 0.2 mesa | mesa runtime on AMD/Intel; image catalog | non-mesa renderers |
-| 0.3 modes | G, then C–F where assets exist; per-instance vendor images/mixed | shell polish |
-| 0.4 shell | Smithay window, keymaps and FPS mouse-look | desktop |
-| 1.0 | desktop, install/uninstall polish, soak/doc gates | out-of-scope features |
+| 0.1 (first GitHub Release) | setup/`doctor`/uninstall, runtime install/use/rollback, official image catalog and per-instance binding, `create`/`up`/`stop`, per-instance ADB, libndk and libhoudini, `nvidia-prolapse`/`glibc-shim`/`venus`, shell window with keymaps and the sidebar strip, packaged `bdroid-desktop`, checksummed artifact + `install.sh` | mesa on AMD/Intel (no hardware evidence yet), mixed renderer roots, product soak runner, rootd sandbox restoration |
+| 0.2 mesa | mesa runtime on AMD/Intel, live on real hardware | non-mesa renderers |
+| 0.3 mixed | per-instance vendor images and mixed renderer roots on one farm | shell polish |
+| 1.0 | rootd security review closed (`openat2`, 0660 group socket, mount helper), product soak runner, `troubleshooting.md` and `gpu.md` generated | out-of-scope features |
+
+Before any tag: `cargo xtask ci` green, a `CHANGELOG.md` entry under the version, an artifact
+staged by `cargo xtask package`, and `status.md` updated so the release notes cannot claim more
+than the evidence does.
 
 ## 5. Cross-cutting gates
 

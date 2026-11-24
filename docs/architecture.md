@@ -3,8 +3,8 @@
 Target contract: changes here require an ADR. Decisions referenced as D-nn; ADRs in `docs/adr/`.
 What is actually implemented — and with which fixtures — is tracked in
 [`status.md`](status.md). The desktop launcher (Tauri window, generic RPC bridge and
-packaged desktop entry) and the shell v0 are live; the egui in-shell panels and C–G/mixed
-GPU modes below are target
+packaged desktop entry), the shell and its egui sidebar strip are live; the HUD/keymap
+overlay, the C–D renderers and mixed renderer roots below are target
 architecture, not shipped code.
 
 ## 1. Shape
@@ -55,6 +55,7 @@ single API surface (D10).
 | `bdroid-rootd admin …` | root, one-shot via `pkexec` | per command | image/runtime install, setup/uninstall |
 | `bdroid-shell` | user, child of bdroidd | while instance session lives | Wayland server for Waydroid, window, scale, input, keymapper, in-process egui sidebar/overlay (ADR-0004, ADR-0005) |
 | `bdroid-desktop` | user | live (G) | Tauri 2 + Vue 3 launcher; Tauri commands over `bdroid-client`, `bdroid-core` and the CLI (ADR-0005) |
+| `bdroid-pointer` | root, child of rootd | while a `pointer: "mouse"` instance runs | native relative-pointer FIFO broker: writes the guest's `/dev/input/wl_pointer_events` on the shell's behalf (ADR-0026) |
 | container manager (patched Waydroid, python) | root, child of rootd | while instance lives | LXC, mounts, network, binder per instance (ADR-0001) |
 | session (patched Waydroid, python) | user, child of bdroidd | while instance lives | Waydroid session + binder services to Android |
 | `adb server` | user | per instance | dedicated `-P` port per instance |
@@ -73,7 +74,8 @@ bdroidd      ─ daemon                                                         
 bdroid-rootd ─ root service + admin                                             ≤5k
 bdroid-pointer ─ root-side native pointer-FIFO broker (opt-in)                    ≤1.2k
 bdroid-cli   ─ clap, wizard, formatting                                         ≤5.7k
-bdroid-shell ─ smithay compositor + keymap engine + egui panels                 ≤5.5k
+bdroid-panel ─ egui sidebar drawn over the guest frame (ADR-0005)                  ≤1k
+bdroid-shell ─ smithay compositor + keymap engine; hosts the panel                ≤5.5k
 xtask        ─ dev tasks (zero deps)                                           ≤1.1k
 apps/desktop ─ Vue launcher + src-tauri command bridge (rpc, events, files)  ≤0.6k Rust
 ```

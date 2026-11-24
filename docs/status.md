@@ -1,6 +1,6 @@
 # Implementation status
 
-> Snapshot: 2026-11-23 · `main`. This page is the only implementation-status claim. Target
+> Snapshot: 2026-11-24 · `main`. This page is the only implementation-status claim. Target
 > contract: [`architecture.md`](architecture.md); plan: [`roadmap.md`](roadmap.md); budgets:
 > [`development.md`](development.md). Decisions: [`adr/`](adr/).
 
@@ -824,7 +824,7 @@ Fake-boundary evidence still covers runtime/image hash failures, tamper refusal,
 | State | in-memory daemon map + rootd status/lxc | persistence and crash adoption |
 | Logging | phase logs + 8 MiB rotation | JSONL, `bdroid logs`, correlation IDs, argv/exit/duration |
 | Rootd security | allowlist + path checks; no private mount namespace | `openat2`, 0660 group, mount helper, sandbox restoration |
-| Rootd size | 4839 LOC vs 5000 budget (96%); files over 500 lines warn | budget raised by ADR-0026; split by area when a file crosses 500 lines |
+| Rootd size | 4834 LOC vs 5000 budget (96%); files over 500 lines warn | budget raised by ADR-0026; split by area when a file crosses 500 lines |
 
 ## Not implemented
 
@@ -868,8 +868,8 @@ Fake-boundary evidence still covers runtime/image hash failures, tamper refusal,
 - Shell supervision lives in the daemon's process table. After a daemon restart the pid file
   still lets an explicit stop kill the shell, but a spontaneous shell exit is observed only
   by the next lifecycle command.
-- Relative pointer motion needs the scoped Smithay fork (ADR-0025); builds must read
-  `hateoff0/smithay-relative` until the change lands upstream. The fork is private at the time
-  of writing, so CI needs a deploy key or a public mirror.
+- Relative pointer motion and window reattach need the scoped Smithay fork
+  (`hateoff0/smithay`, branch `v0.7-relative`; ADR-0025, ADR-0046). The pinned rev is public,
+  so CI needs no deploy key. Both patches drop once an upstream Smithay release carries them.
 - `waydroid`/LXC output is not fully structured; some failures still require `lxc-attach`.
 - `cargo deny` may fail offline when the advisory DB cannot be fetched.
