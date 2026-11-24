@@ -94,6 +94,15 @@ const SPECS: &[Spec] = &[
         example: "bdroid config set user.sidebar false",
     },
     Spec {
+        key: "user.panel_position",
+        scope: "user",
+        root: false,
+        applies: "the next shell window",
+        default: "right",
+        description: "Side of the shell window the toolbar occupies: left or right.",
+        example: "bdroid config set user.panel_position left",
+    },
+    Spec {
         key: "user.key_fullscreen",
         scope: "user",
         root: false,
@@ -252,6 +261,18 @@ fn parse_mode(raw: &str) -> Result<DisplayMode, Box<dyn std::error::Error>> {
     }
 }
 
+fn parse_panel_position(
+    raw: &str,
+) -> Result<bdroid_core::PanelPosition, Box<dyn std::error::Error>> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "left" => Ok(bdroid_core::PanelPosition::Left),
+        "right" => Ok(bdroid_core::PanelPosition::Right),
+        other => Err(crate::invalid(format!(
+            "{other:?} is not a panel side; use left or right"
+        ))),
+    }
+}
+
 fn parse_uids(raw: &str) -> Result<Vec<u32>, Box<dyn std::error::Error>> {
     let inner = raw.trim().trim_start_matches('[').trim_end_matches(']');
     let mut uids = Vec::new();
@@ -281,6 +302,9 @@ fn read_value(paths: &Paths, spec: &Spec) -> Result<Value, Box<dyn std::error::E
                 .to_owned(),
         )),
         "user.sidebar" => Ok(Value::Bool(load_user_config(&paths.user)?.sidebar)),
+        "user.panel_position" => Ok(Value::String(
+            load_user_config(&paths.user)?.panel_position.as_str().to_owned(),
+        )),
         "user.key_fullscreen" => Ok(Value::String(load_user_config(&paths.user)?.key_fullscreen)),
         "user.key_sidebar" => Ok(Value::String(load_user_config(&paths.user)?.key_sidebar)),
         "user.key_palette" => Ok(Value::String(load_user_config(&paths.user)?.key_palette)),
@@ -326,6 +350,13 @@ fn set_value(paths: &Paths, spec: &Spec, raw: &str) -> Result<String, Box<dyn st
             config.sidebar = value;
             save_user_config(&paths.user, &config)?;
             Ok(value.to_string())
+        }
+        "user.panel_position" => {
+            let value = parse_panel_position(raw)?;
+            let mut config = load_user_config(&paths.user)?;
+            config.panel_position = value;
+            save_user_config(&paths.user, &config)?;
+            Ok(value.as_str().to_owned())
         }
         "user.key_fullscreen" | "user.key_sidebar" => {
             let key = raw.trim().to_ascii_uppercase();
@@ -446,6 +477,12 @@ fn unset_value(paths: &Paths, spec: &Spec) -> Result<String, Box<dyn std::error:
             config.sidebar = true;
             save_user_config(&paths.user, &config)?;
             Ok("true".to_owned())
+        }
+        "user.panel_position" => {
+            let mut config = load_user_config(&paths.user)?;
+            config.panel_position = bdroid_core::PanelPosition::Right;
+            save_user_config(&paths.user, &config)?;
+            Ok("right".to_owned())
         }
         "user.key_fullscreen" => {
             let mut config = load_user_config(&paths.user)?;
@@ -612,6 +649,21 @@ mod tests {
         assert_eq!(
             read_value(&paths, spec).unwrap(),
             Value::String("shell".to_owned())
+        );
+    }
+
+    #[test]
+    fn panel_position_accepts_both_sides_and_unsets_to_right() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = paths(dir.path());
+        let spec = spec("user.panel_position").unwrap();
+
+        assert_eq!(set_value(&paths, spec, "Left").unwrap(), "left");
+        assert!(set_value(&paths, spec, "top").is_err());
+        assert_eq!(unset_value(&paths, spec).unwrap(), "right");
+        assert_eq!(
+            read_value(&paths, spec).unwrap(),
+            Value::String("right".to_owned())
         );
     }
 

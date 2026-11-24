@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The in-window sidebar. It only draws a snapshot and reports the user's intent;
-//! the shell owns the compositor, input routing and every action.
+//! The in-window sidebar strip. It only draws icons and reports the user's
+//! intent; the shell owns the compositor, input routing and every action.
 
 #![cfg_attr(
     not(test),
@@ -16,97 +16,173 @@
 pub mod theme;
 
 use egui::{
-    Align, Area, Button, Context, Frame, Grid, Id, Layout, Margin, Order, Pos2, RichText, Ui, Vec2,
+    Area, Context, Frame, Id, Order, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Ui, Vec2,
 };
 
 pub use theme::WIDTH;
 
-/// Values the shell refreshes when something changes, not on every frame.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Snapshot {
-    pub instance: String,
-    pub window: String,
-    pub display: String,
-    pub keymap: String,
-    pub pointer: String,
-    pub fps: Option<u32>,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
-    Close,
+    Keymap,
+    Back,
+    Home,
+    Recents,
 }
 
-#[derive(Debug, Default)]
-pub struct Panel {
-    snapshot: Snapshot,
+#[derive(Debug, Clone, Copy)]
+enum Icon {
+    Keymap,
+    Back,
+    Home,
+    Recents,
 }
+
+const MARGIN: f32 = 8.0;
+const BUTTON: f32 = 40.0;
+const GAP: f32 = 4.0;
+
+/// The strip has no state, but the shell keeps one value across frames.
+#[derive(Debug, Default)]
+pub struct Panel;
 
 impl Panel {
-    pub fn set_snapshot(&mut self, snapshot: Snapshot) {
-        self.snapshot = snapshot;
-    }
-
     /// Draw the sidebar. The caller decides when it is visible and owns the
-    /// `EguiState`; this function only fills the panel area.
+    /// `EguiState`; this function only fills the strip area.
     pub fn show(&mut self, ctx: &Context) -> Option<Action> {
         apply_visuals(ctx);
-        let height = ctx.screen_rect().height();
+        let screen = ctx.screen_rect();
+        if screen.width() < 1.0 || screen.height() < 1.0 {
+            return None;
+        }
         let mut action = None;
-        let margin = 16.0;
-
         Area::new(Id::new("bdroid.panel"))
             .fixed_pos(Pos2::ZERO)
             .order(Order::Foreground)
             .show(ctx, |ui| {
+                // Fill the whole texture: a frame margin here shows up as a light
+                // edge above and below the strip.
                 Frame::new()
                     .fill(theme::BACKGROUND)
-                    .stroke(theme::stroke())
-                    .inner_margin(Margin::same(16))
                     .show(ui, |ui| {
-                        ui.set_width(WIDTH - 2.0 * margin);
-                        ui.set_min_height((height - 2.0 * margin).max(0.0));
-                        header(ui, &self.snapshot, &mut action);
-                        ui.add_space(18.0);
-                        status(ui, &self.snapshot);
-                        ui.add_space(18.0);
-
-                        section(
-                            ui,
-                            "SESSION",
-                            &[
-                                ("Instance", &self.snapshot.instance),
-                                ("Window", &self.snapshot.window),
-                                ("Display", &self.snapshot.display),
-                            ],
-                        );
-                        ui.add_space(18.0);
-                        let fps = self
-                            .snapshot
-                            .fps
-                            .map_or_else(|| "—".to_owned(), |fps| fps.to_string());
-                        section(
-                            ui,
-                            "INPUT",
-                            &[
-                                ("Keymap", &self.snapshot.keymap),
-                                ("Pointer", &self.snapshot.pointer),
-                                ("FPS", &fps),
-                            ],
-                        );
-
-                        ui.with_layout(Layout::bottom_up(Align::LEFT), |ui| {
-                            ui.add_space(4.0);
-                            ui.label(
-                                RichText::new("F10  Toggle panel")
-                                    .size(11.0)
-                                    .color(theme::MUTED),
-                            );
+                        ui.set_min_size(screen.size());
+                        ui.vertical_centered(|ui| {
+                            // The gaps below are explicit; egui's default item
+                            // spacing would add 8 px to every one of them and
+                            // push the navigation block past the bottom edge.
+                            ui.spacing_mut().item_spacing = Vec2::ZERO;
+                            ui.add_space(MARGIN);
+                            action = button(ui, Icon::Keymap, "Keymapping (soon)");
+                            // Navigation sits at the end of the strip like in
+                            // BlueStacks, not next to the keymap button.
+                            let nav = 3.0 * BUTTON + 2.0 * GAP + MARGIN;
+                            ui.add_space((screen.height() - MARGIN - BUTTON - nav).max(0.0));
+                            for (index, (icon, label)) in [
+                                (Icon::Back, "Back"),
+                                (Icon::Home, "Home"),
+                                (Icon::Recents, "Recent apps"),
+                            ]
+                            .into_iter()
+                            .enumerate()
+                            {
+                                if index > 0 {
+                                    ui.add_space(GAP);
+                                }
+                                let clicked = button(ui, icon, label);
+                                if action.is_none() {
+                                    action = clicked;
+                                }
+                            }
                         });
                     });
             });
-
         action
+    }
+}
+
+fn button(ui: &mut Ui, icon: Icon, label: &str) -> Option<Action> {
+    let (rect, response) =
+        ui.allocate_exact_size(Vec2::new(WIDTH - 2.0 * MARGIN, BUTTON), Sense::click());
+    let response = response.on_hover_text(label);
+    if response.hovered() || response.is_pointer_button_down_on() {
+        ui.painter().rect_filled(rect, 6.0, theme::CARD);
+    }
+    paint_icon(ui, rect, icon);
+    if response.clicked() {
+        Some(match icon {
+            Icon::Keymap => Action::Keymap,
+            Icon::Back => Action::Back,
+            Icon::Home => Action::Home,
+            Icon::Recents => Action::Recents,
+        })
+    } else {
+        None
+    }
+}
+
+fn paint_icon(ui: &Ui, rect: Rect, icon: Icon) {
+    let painter = ui.painter();
+    let center = rect.center();
+    let stroke = Stroke::new(1.8_f32, theme::FOREGROUND);
+    match icon {
+        Icon::Keymap => {
+            let body = Rect::from_center_size(center, Vec2::new(22.0, 16.0));
+            painter.rect_stroke(body, 3.0, stroke, StrokeKind::Inside);
+            for x in [-6.0, 0.0, 6.0] {
+                painter.circle_filled(center + Vec2::new(x, -3.0), 1.3, theme::FOREGROUND);
+            }
+            painter.line_segment(
+                [center + Vec2::new(-6.0, 4.0), center + Vec2::new(6.0, 4.0)],
+                stroke,
+            );
+        }
+        Icon::Back => {
+            painter.line_segment(
+                [
+                    center + Vec2::new(-10.0, 0.0),
+                    center + Vec2::new(9.0, 0.0),
+                ],
+                stroke,
+            );
+            painter.add(Shape::line(
+                vec![
+                    center + Vec2::new(-2.0, -7.0),
+                    center + Vec2::new(-10.0, 0.0),
+                    center + Vec2::new(-2.0, 7.0),
+                ],
+                stroke,
+            ));
+        }
+        Icon::Home => {
+            painter.add(Shape::line(
+                vec![
+                    center + Vec2::new(-10.0, -1.0),
+                    center + Vec2::new(0.0, -10.0),
+                    center + Vec2::new(10.0, -1.0),
+                ],
+                stroke,
+            ));
+            painter.rect_stroke(
+                Rect::from_min_max(
+                    center + Vec2::new(-7.0, 0.0),
+                    center + Vec2::new(7.0, 9.0),
+                ),
+                0.0,
+                stroke,
+                StrokeKind::Inside,
+            );
+        }
+        Icon::Recents => {
+            painter.rect_stroke(
+                Rect::from_min_size(center + Vec2::new(-10.0, -9.0), Vec2::new(13.0, 13.0)),
+                2.0,
+                stroke,
+                StrokeKind::Inside,
+            );
+            let front =
+                Rect::from_min_size(center + Vec2::new(-3.0, -3.0), Vec2::new(13.0, 13.0));
+            painter.rect_filled(front, 2.0, theme::BACKGROUND);
+            painter.rect_stroke(front, 2.0, stroke, StrokeKind::Inside);
+        }
     }
 }
 
@@ -124,80 +200,56 @@ fn apply_visuals(ctx: &Context) {
     ctx.set_visuals(visuals);
 }
 
-fn header(ui: &mut Ui, snapshot: &Snapshot, action: &mut Option<Action>) {
-    ui.horizontal(|ui| {
-        ui.vertical(|ui| {
-            ui.label(RichText::new("BLACKDROID").size(10.0).color(theme::MUTED));
-            let name = if snapshot.instance.is_empty() {
-                "instance"
-            } else {
-                &snapshot.instance
-            };
-            ui.label(RichText::new(name).size(18.0).strong());
-        });
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let close = Button::new(RichText::new("×").size(20.0).color(theme::MUTED))
-                .frame(false)
-                .min_size(Vec2::splat(28.0));
-            if ui.add(close).on_hover_text("Close panel").clicked() {
-                *action = Some(Action::Close);
-            }
-        });
-    });
-}
-
-fn status(ui: &mut Ui, snapshot: &Snapshot) {
-    ui.horizontal(|ui| {
-        let (rect, _) = ui.allocate_exact_size(Vec2::splat(10.0), egui::Sense::hover());
-        ui.painter().circle_filled(rect.center(), 3.5, theme::OK);
-        let text = if snapshot.window.is_empty() {
-            "unknown"
-        } else {
-            &snapshot.window
-        };
-        ui.label(RichText::new(text).size(13.0).color(theme::FOREGROUND));
-    });
-}
-
-fn section(ui: &mut Ui, title: &str, rows: &[(&str, &str)]) {
-    ui.label(RichText::new(title).size(10.0).color(theme::MUTED));
-    ui.add_space(8.0);
-    Grid::new(("bdroid.panel.rows", title))
-        .num_columns(2)
-        .spacing([12.0, 7.0])
-        .show(ui, |ui| {
-            for (label, value) in rows {
-                ui.label(RichText::new(*label).size(12.0).color(theme::MUTED));
-                ui.label(RichText::new(*value).size(12.0).color(theme::FOREGROUND));
-                ui.end_row();
-            }
-        });
-    ui.add_space(2.0);
-    ui.separator();
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn snapshot() -> Snapshot {
-        Snapshot {
-            instance: "demo".into(),
-            window: "open".into(),
-            display: "1280×720 · 240 Hz".into(),
-            keymap: "game.json".into(),
-            pointer: "mouse".into(),
-            fps: Some(240),
+    /// Press and release at `at`, returning whatever the strip reports. egui
+    /// matches clicks against earlier frames' hit maps, so the pointer must
+    /// hover for two rendered frames before the press lands.
+    fn click(ctx: &Context, panel: &mut Panel, at: Pos2) -> Option<Action> {
+        let mut action = None;
+        for pressed in [None, None, Some(true), Some(false)] {
+            let mut input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(WIDTH, 720.0))),
+                events: vec![egui::Event::PointerMoved(at)],
+                ..Default::default()
+            };
+            if let Some(pressed) = pressed {
+                input.events.push(egui::Event::PointerButton {
+                    pos: at,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::default(),
+                });
+            }
+            let _ = ctx.run(input, |ctx| {
+                if let Some(clicked) = panel.show(ctx) {
+                    action = Some(clicked);
+                }
+            });
         }
+        action
     }
 
     #[test]
-    fn renders_a_snapshot_without_actions() {
+    fn the_keymap_is_at_the_top_and_navigation_at_the_bottom() {
         let ctx = Context::default();
-        let mut panel = Panel::default();
-        panel.set_snapshot(snapshot());
+        let mut panel = Panel;
+        let center = WIDTH / 2.0;
+        let bottom = 720.0 - MARGIN - BUTTON / 2.0;
+        assert_eq!(click(&ctx, &mut panel, Pos2::new(center, MARGIN + BUTTON / 2.0)), Some(Action::Keymap));
+        assert_eq!(click(&ctx, &mut panel, Pos2::new(center, bottom)), Some(Action::Recents));
+        assert_eq!(click(&ctx, &mut panel, Pos2::new(center, bottom - BUTTON - GAP)), Some(Action::Home));
+        assert_eq!(click(&ctx, &mut panel, Pos2::new(center, bottom - 2.0 * (BUTTON + GAP))), Some(Action::Back));
+    }
+
+    #[test]
+    fn renders_a_full_strip_without_actions() {
+        let ctx = Context::default();
+        let mut panel = Panel;
         let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
+            screen_rect: Some(Rect::from_min_size(
                 Pos2::ZERO,
                 Vec2::new(WIDTH, 720.0),
             )),

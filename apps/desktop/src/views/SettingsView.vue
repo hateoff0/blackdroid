@@ -51,6 +51,10 @@ const modeOptions: { value: string; label: MessageKey }[] = [
 const shellToggles: { key: string; label: MessageKey; hint: MessageKey }[] = [
   { key: "user.sidebar", label: "settings.window.sidebar", hint: "settings.window.sidebarHint" },
 ];
+const panelSides: { value: string; label: MessageKey }[] = [
+  { value: "left", label: "settings.window.panelLeft" },
+  { value: "right", label: "settings.window.panelRight" },
+];
 const shortcutRows: { key: string; label: MessageKey }[] = [
   { key: "user.key_fullscreen", label: "settings.shortcut.fullscreen" },
   { key: "user.key_sidebar", label: "settings.shortcut.sidebar" },
@@ -65,6 +69,7 @@ const shortcutDefaults: Record<string, string> = {
 };
 const managedKeys = new Set([
   "user.default_mode",
+  "user.panel_position",
   ...shellToggles.map((row) => row.key),
   ...shortcutRows.map((row) => row.key),
 ]);
@@ -82,6 +87,10 @@ function configBool(key: string): boolean {
 function defaultMode(): string {
   const value = configValue("user.default_mode");
   return typeof value === "string" ? value : "shell";
+}
+
+function panelPosition(): string {
+  return configValue("user.panel_position") === "left" ? "left" : "right";
 }
 
 function shortcutValue(key: string): string {
@@ -147,6 +156,20 @@ async function setDefaultMode(value: string): Promise<void> {
   configSaving.value = true;
   try {
     await invoke("config_set", { key: "user.default_mode", value });
+    toasts.push(settings.t("settings.system.updated"));
+  } catch (reason) {
+    toasts.push(errorText(reason));
+  } finally {
+    configSaving.value = false;
+    await loadConfig();
+  }
+}
+
+async function setPanelPosition(value: string): Promise<void> {
+  if (configSaving.value) return;
+  configSaving.value = true;
+  try {
+    await invoke("config_set", { key: "user.panel_position", value });
     toasts.push(settings.t("settings.system.updated"));
   } catch (reason) {
     toasts.push(errorText(reason));
@@ -355,6 +378,32 @@ onUnmounted(stopListening);
               @click="void setDefaultMode(mode.value)"
             >
               {{ settings.t(mode.label) }}
+            </Button>
+          </div>
+        </div>
+
+        <div class="flex items-start justify-between gap-4 border-t pt-4">
+          <div>
+            <Label>{{ settings.t("settings.window.panelPosition") }}</Label>
+            <p class="mt-1 text-xs text-muted-foreground">{{ settings.t("settings.window.panelPositionHint") }}</p>
+          </div>
+          <div
+            class="flex shrink-0 items-center gap-0.5 rounded-md border p-0.5"
+            role="group"
+            :aria-label="settings.t('settings.window.panelPosition')"
+          >
+            <Button
+              v-for="side in panelSides"
+              :key="side.value"
+              type="button"
+              size="sm"
+              class="h-7 px-2.5 text-xs"
+              :variant="panelPosition() === side.value ? 'secondary' : 'ghost'"
+              :aria-pressed="panelPosition() === side.value"
+              :disabled="configSaving"
+              @click="void setPanelPosition(side.value)"
+            >
+              {{ settings.t(side.label) }}
             </Button>
           </div>
         </div>

@@ -164,7 +164,12 @@ impl Server {
             .arg("--key-sidebar")
             .arg(&user.key_sidebar)
             .arg("--key-fullscreen")
-            .arg(&user.key_fullscreen);
+            .arg(&user.key_fullscreen)
+            .arg("--panel-position")
+            .arg(match user.panel_position {
+                bdroid_core::PanelPosition::Left => "left",
+                bdroid_core::PanelPosition::Right => "right",
+            });
         if !headless && !user.sidebar {
             command.arg("--no-sidebar");
         }

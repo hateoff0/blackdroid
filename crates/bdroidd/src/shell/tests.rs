@@ -123,6 +123,7 @@ fn a_sidebar_default_and_host_keys_come_from_the_user_config() {
     user.sidebar = false;
     user.key_sidebar = "F9".to_owned();
     user.key_fullscreen = "F12".to_owned();
+    user.panel_position = bdroid_core::PanelPosition::Left;
     bdroid_core::save_user_config(&dir.path().join("config.toml"), &user).unwrap();
 
     let server = with_shell(dir.path());
@@ -132,6 +133,7 @@ fn a_sidebar_default_and_host_keys_come_from_the_user_config() {
     assert!(args.lines().any(|line| line == "--no-sidebar"), "{args}");
     assert!(args.contains("--key-sidebar\nF9\n"), "{args}");
     assert!(args.contains("--key-fullscreen\nF12\n"), "{args}");
+    assert!(args.contains("--panel-position\nleft\n"), "{args}");
     server.stop_shell("gaming");
 }
 
@@ -160,6 +162,8 @@ fn start_shell_binds_the_socket_and_passes_the_instance_display() {
         "F10",
         "--key-fullscreen",
         "F11",
+        "--panel-position",
+        "right",
     ] {
         assert!(
             args.lines().any(|line| line == expected),

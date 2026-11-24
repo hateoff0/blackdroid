@@ -341,6 +341,7 @@ mod tests {
             runtime_default: runtime_default.map(str::to_owned),
             default_mode: DisplayMode::Shell,
             sidebar: true,
+            panel_position: bdroid_core::PanelPosition::Right,
             key_fullscreen: "F11".to_owned(),
             key_sidebar: "F10".to_owned(),
             key_palette: "Ctrl+K".to_owned(),

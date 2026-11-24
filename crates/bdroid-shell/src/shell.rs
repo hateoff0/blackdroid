@@ -122,7 +122,6 @@ pub struct Shell {
     host_pointer: Point<f64, Physical>,
     cursor_status: CursorImageStatus,
     keymap: Option<Keymap>,
-    keymap_label: Option<String>,
     keymap_reload: Option<KeymapSource>,
     gamepad: Option<GamepadSource>,
     pointer: Option<PointerClient>,
@@ -132,6 +131,7 @@ pub struct Shell {
     pending_motion: (f64, f64),
     panel: bdroid_panel::Panel,
     panel_egui: smithay_egui::EguiState,
+    panel_position: crate::config::PanelPositionArg,
     panel_open: bool,
     /// The sidebar state to restore when the window is reopened.
     panel_on_attach: bool,
@@ -141,9 +141,6 @@ pub struct Shell {
     /// Host keys reserved for the window and the panel; never sent to the guest.
     key_sidebar: u32,
     key_fullscreen: u32,
-    fps: Option<f32>,
-    fps_frames: u32,
-    fps_since: Instant,
     /// The compositor asked to close the window; the run loop destroys it after
     /// the dispatch returns, because a calloop source cannot remove itself.
     detach_requested: bool,
@@ -179,7 +176,6 @@ impl Shell {
         }
         let start_panel = !headless && !args.no_sidebar;
         let name = args.name.clone();
-        let keymap_label = args.keymap.as_ref().map(|path| panel::keymap_label(path));
         let daemon_socket = args.daemon_socket.clone();
         let display_handle = display.borrow().handle();
         let guest_size: Size<i32, Logical> = (args.width, args.height).into();
@@ -375,7 +371,6 @@ impl Shell {
             host_pointer: Point::from((0.0, 0.0)),
             cursor_status: CursorImageStatus::default_named(),
             keymap,
-            keymap_label,
             keymap_reload: (!headless && (args.keymap.is_some() || args.profiles.is_some())).then(
                 || {
                     KeymapSource::new(
@@ -391,16 +386,14 @@ impl Shell {
             pointer_locked: false,
             focused: true,
             pending_motion: (0.0, 0.0),
-            panel: bdroid_panel::Panel::default(),
+            panel: bdroid_panel::Panel,
             panel_egui: panel::egui_state(host_size),
+            panel_position: args.panel_position,
             panel_open: false,
             panel_on_attach: start_panel,
             panel_pointer_down: false,
             key_sidebar,
             key_fullscreen,
-            fps: None,
-            fps_frames: 0,
-            fps_since: Instant::now(),
             detach_requested: false,
             attach_requested: false,
             control_reply: None,
@@ -627,7 +620,7 @@ impl Shell {
         );
         self.host_output.set_preferred(mode);
         self.damage_tracker = OutputDamageTracker::from_output(&self.host_output);
-        self.viewport = Viewport::new(self.scale_mode, size, self.guest_size);
+        self.refresh_viewport();
     }
 
     fn toggle_fullscreen(&mut self) {

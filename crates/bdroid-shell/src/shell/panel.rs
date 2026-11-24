@@ -1,13 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Host glue for the egui sidebar: input precedence, snapshot and one draw call.
+//! Host glue for the egui sidebar strip: input precedence, layout and one draw call.
 
-use std::{
-    path::Path,
-    time::{Duration, Instant},
-};
-
-use bdroid_core::keymap::FpsPointer;
-use bdroid_panel::{Snapshot, WIDTH};
+use bdroid_panel::{Action, WIDTH};
 use smithay::{
     backend::input::MouseButton,
     utils::{Logical, Physical, Point, Rectangle, Size},
@@ -15,20 +9,20 @@ use smithay::{
 use smithay_egui::EguiState;
 
 use super::Shell;
+use crate::config::PanelPositionArg;
 use crate::render::FrameElement;
+use crate::scaling::Viewport;
+
+/// Android `Generic.kl` codes for the guest's navigation keys.
+const KEY_BACK: u32 = 158;
+const KEY_HOME: u32 = 172;
+const KEY_APP_SWITCH: u32 = 580;
 
 pub(super) fn egui_state(host: Size<i32, Physical>) -> EguiState {
     EguiState::new(Rectangle::from_size(Size::from((
         WIDTH as i32,
         host.h.max(1),
     ))))
-}
-
-pub(super) fn keymap_label(path: &Path) -> String {
-    path.file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or("keymap")
-        .to_owned()
 }
 
 impl Shell {
@@ -51,11 +45,12 @@ impl Shell {
         self.panel_open = true;
         self.panel_pointer_down = false;
         self.panel_egui.set_focused(true);
+        let origin = self.panel_rect().loc;
         self.panel_egui.handle_pointer_motion(Point::from((
-            self.host_pointer.x as i32,
-            self.host_pointer.y as i32,
+            self.host_pointer.x as i32 - origin.x,
+            self.host_pointer.y as i32 - origin.y,
         )));
-        self.refresh_panel();
+        self.refresh_viewport();
     }
 
     pub(super) fn close_panel(&mut self) {
@@ -65,6 +60,7 @@ impl Shell {
         self.panel_open = false;
         self.panel_pointer_down = false;
         self.panel_egui.set_focused(false);
+        self.refresh_viewport();
     }
 
     /// The panel stays open across focus loss; only its input state is dropped.
@@ -79,7 +75,11 @@ impl Shell {
         if !self.panel_open {
             return false;
         }
-        let position = Point::<i32, Logical>::from((host.x as i32, host.y as i32));
+        let origin = self.panel_rect().loc;
+        let position = Point::<i32, Logical>::from((
+            host.x as i32 - origin.x,
+            host.y as i32 - origin.y,
+        ));
         self.panel_egui.handle_pointer_motion(position);
         self.panel_contains(host) || self.panel_egui.wants_pointer()
     }
@@ -115,10 +115,48 @@ impl Shell {
     }
 
     pub(super) fn panel_contains(&self, host: Point<f64, Physical>) -> bool {
-        host.x >= 0.0
-            && host.x < f64::from(WIDTH)
+        let strip = self.panel_rect();
+        host.x >= f64::from(strip.loc.x)
+            && host.x < f64::from(strip.loc.x + strip.size.w)
             && host.y >= 0.0
             && host.y < f64::from(self.graphics.host_size().h)
+    }
+
+    /// The host rectangle the strip occupies.
+    pub(super) fn panel_rect(&self) -> Rectangle<i32, Physical> {
+        let host = self.graphics.host_size();
+        let x = match self.panel_position {
+            PanelPositionArg::Left => 0,
+            PanelPositionArg::Right => (host.w - WIDTH as i32).max(0),
+        };
+        Rectangle::new(
+            Point::from((x, 0)),
+            Size::from((WIDTH as i32, host.h.max(1))),
+        )
+    }
+
+    /// The host rectangle the guest is mapped into. The strip takes space
+    /// instead of covering Android, so the guest is rescaled when it toggles.
+    pub(super) fn guest_area(&self) -> Rectangle<i32, Physical> {
+        let host = self.graphics.host_size();
+        let width = host.w.max(1);
+        let height = host.h.max(1);
+        if !self.panel_open {
+            return Rectangle::from_size((width, height).into());
+        }
+        let strip = (WIDTH as i32).min(width.saturating_sub(1));
+        match self.panel_position {
+            PanelPositionArg::Left => {
+                Rectangle::new((strip, 0).into(), ((width - strip).max(1), height).into())
+            }
+            PanelPositionArg::Right => {
+                Rectangle::from_size(((width - strip).max(1), height).into())
+            }
+        }
+    }
+
+    pub(super) fn refresh_viewport(&mut self) {
+        self.viewport = Viewport::in_area(self.scale_mode, self.guest_area(), self.guest_size);
     }
 
     /// Redraw the panel texture and return it as the topmost frame element.
@@ -129,8 +167,11 @@ impl Shell {
         if !self.panel_open || self.graphics.is_detached() {
             return Ok(None);
         }
-        let host = self.graphics.host_size();
-        let area = Rectangle::from_size(Size::from((WIDTH as i32, host.h.max(1))));
+        let strip = self.panel_rect();
+        let area = Rectangle::<i32, Logical>::new(
+            (strip.loc.x, strip.loc.y).into(),
+            (strip.size.w, strip.size.h).into(),
+        );
         let egui = self.panel_egui.clone();
         let panel = &mut self.panel;
         let mut action = None;
@@ -155,66 +196,13 @@ impl Shell {
                 gl.bind_framebuffer(smithay::reexports::glow::FRAMEBUFFER, None);
             })
             .map_err(|error| anyhow::anyhow!("cannot reset the panel framebuffer: {error:?}"))?;
-        if action == Some(bdroid_panel::Action::Close) {
-            self.close_panel();
+        match action {
+            Some(Action::Back) => self.tap_guest_key(KEY_BACK),
+            Some(Action::Home) => self.tap_guest_key(KEY_HOME),
+            Some(Action::Recents) => self.tap_guest_key(KEY_APP_SWITCH),
+            Some(Action::Keymap) | None => {}
         }
         Ok(Some(FrameElement::Panel(element)))
-    }
-
-    pub(super) fn refresh_panel(&mut self) {
-        let instance = self.name.clone().unwrap_or_else(|| self.title.clone());
-        let window = if self.graphics.is_headless() {
-            "headless"
-        } else if self.graphics.is_detached() {
-            "detached"
-        } else {
-            "open"
-        };
-        self.panel.set_snapshot(Snapshot {
-            instance,
-            window: window.to_owned(),
-            display: format!(
-                "{}×{} · {} Hz",
-                self.guest_size.w, self.guest_size.h, self.refresh
-            ),
-            keymap: self
-                .keymap_label
-                .clone()
-                .unwrap_or_else(|| "none".to_owned()),
-            pointer: self.pointer_label().to_owned(),
-            fps: self.fps.map(|fps| fps.round() as u32),
-        });
-    }
-
-    fn pointer_label(&self) -> &'static str {
-        match self.keymap.as_ref() {
-            None => "touch",
-            Some(keymap) if keymap.fps_pointer() == Some(FpsPointer::Mouse) => {
-                if self.pointer_locked {
-                    "mouse · locked"
-                } else {
-                    "mouse"
-                }
-            }
-            Some(keymap) if keymap.mouse_as_touch() => "mouse as touch",
-            Some(keymap) if keymap.has_mouse_fps() => "touch · FPS",
-            Some(_) => "touch",
-        }
-    }
-
-    /// One present per rendered frame; refresh the snapshot at most once a second.
-    pub(super) fn record_frame(&mut self) {
-        self.fps_frames = self.fps_frames.saturating_add(1);
-        let elapsed = self.fps_since.elapsed();
-        if elapsed < Duration::from_secs(1) {
-            return;
-        }
-        self.fps = Some(self.fps_frames as f32 / elapsed.as_secs_f32());
-        self.fps_frames = 0;
-        self.fps_since = Instant::now();
-        if self.panel_open {
-            self.refresh_panel();
-        }
     }
 }
 

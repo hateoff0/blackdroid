@@ -30,6 +30,7 @@ fn default_value(spec: &Spec) -> Value {
     match spec.key {
         "user.default_mode" => Value::String(user.default_mode.as_str().to_owned()),
         "user.sidebar" => Value::Bool(user.sidebar),
+        "user.panel_position" => Value::String(user.panel_position.as_str().to_owned()),
         "user.key_fullscreen" => Value::String(user.key_fullscreen),
         "user.key_sidebar" => Value::String(user.key_sidebar),
         "user.key_palette" => Value::String(user.key_palette),
@@ -45,6 +46,7 @@ fn source(paths: &Paths, spec: &Spec) -> PathBuf {
         "user.runtime_default"
         | "user.default_mode"
         | "user.sidebar"
+        | "user.panel_position"
         | "user.key_fullscreen"
         | "user.key_sidebar"
         | "user.key_palette"

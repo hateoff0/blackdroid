@@ -40,11 +40,13 @@ process per instance would add a WebKit process tree per window.
   `main`, before Tauri initialises WebKit. The launcher owns the complex flows: first run,
   runtime manager, images, settings, instance details, error remedies.
 - **In-window sidebar and overlay:** egui inside `bdroid-shell`, rendered in the shell's
-  render pass and fed from its input path. Keep them small: instance status, start/stop,
-  keymap profile, FPS/notifications and quick actions. Complex configuration stays in the
-  launcher. Use `smithay-egui` if it matches the pinned Smithay fork, otherwise
-  `egui_glow` and a manual render pass. Share design tokens (colours, spacing, font) with
-  the launcher through a generated file; do not try to share Vue components.
+  render pass and fed from its input path. The sidebar is a narrow toolbar strip that takes
+  its own width and leaves the guest the remaining window area; the HUD/overlay may still
+  draw over the guest. Keep them small: instance status, start/stop, keymap profile,
+  FPS/notifications and quick actions. Complex configuration stays in the launcher. Use
+  `smithay-egui` if it matches the pinned Smithay fork, otherwise `egui_glow` and a manual
+  render pass. Share design tokens (colours, spacing, font) with the launcher through a
+  generated file; do not try to share Vue components.
 - **No WebKit in `bdroid-shell`.** The quirk sets process-wide environment variables; using
   it in the shell would also affect the compositor's EGL/explicit-sync path. Keep it in
   `bdroid-desktop`.

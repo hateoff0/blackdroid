@@ -11,6 +11,25 @@ use bdroid_proto::DisplayMode;
 
 pub const CONFIG_SCHEMA_VERSION: u32 = 1;
 
+/// Side of the host window the shell toolbar occupies.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "lowercase")]
+pub enum PanelPosition {
+    Left,
+    #[default]
+    Right,
+}
+
+impl PanelPosition {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Left => "left",
+            Self::Right => "right",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct UserConfig {
@@ -25,6 +44,9 @@ pub struct UserConfig {
     /// toggles it.
     #[serde(default = "default_true", skip_serializing_if = "is_true")]
     pub sidebar: bool,
+    /// Side of the host window the sidebar occupies.
+    #[serde(default)]
+    pub panel_position: PanelPosition,
     /// Host key that toggles fullscreen in the shell window; one of F1..F12.
     #[serde(default = "default_fullscreen")]
     pub key_fullscreen: String,
@@ -124,6 +146,7 @@ impl Default for UserConfig {
             runtime_default: None,
             default_mode: DisplayMode::Shell,
             sidebar: true,
+            panel_position: PanelPosition::Right,
             key_fullscreen: default_fullscreen(),
             key_sidebar: default_sidebar_key(),
             key_palette: default_palette(),
@@ -176,6 +199,7 @@ mod tests {
                 runtime_default: None,
                 default_mode: DisplayMode::Shell,
                 sidebar: true,
+                panel_position: PanelPosition::Right,
                 key_fullscreen: "F11".to_owned(),
                 key_sidebar: "F10".to_owned(),
                 key_palette: "Ctrl+K".to_owned(),
@@ -187,6 +211,7 @@ mod tests {
             runtime_default: Some("nvidia-multi".to_owned()),
             default_mode: DisplayMode::Direct,
             sidebar: false,
+            panel_position: PanelPosition::Left,
             key_fullscreen: "F12".to_owned(),
             key_sidebar: "F9".to_owned(),
             key_palette: "Ctrl+Shift+K".to_owned(),

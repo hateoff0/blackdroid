@@ -61,6 +61,18 @@ impl Viewport {
         }
     }
 
+    /// Map the guest into a sub-rectangle of the host window, such as the area left
+    /// beside the sidebar. The offset is relative to the area origin.
+    pub fn in_area(
+        mode: ScaleMode,
+        area: Rectangle<i32, Physical>,
+        guest: Size<i32, Logical>,
+    ) -> Self {
+        let mut viewport = Self::new(mode, area.size, guest);
+        viewport.offset += area.loc.to_f64();
+        viewport
+    }
+
     /// Map a host-window position to guest logical coordinates. `None` means the
     /// pointer is in a letterbox/pillarbox bar, not over the guest.
     pub fn host_to_guest(
@@ -164,6 +176,20 @@ mod tests {
             Some(Point::from((640.0, 360.0)))
         );
         assert_eq!(vp.host_to_guest(point(10.0, 10.0), guest(1280, 720)), None);
+    }
+
+    #[test]
+    fn a_sidebar_area_shifts_the_guest_and_keeps_its_edges_clickable() {
+        let area = Rectangle::new((56, 0).into(), Size::from((1224, 720)));
+        let vp = Viewport::in_area(ScaleMode::Fit, area, guest(1280, 720));
+        let rect = vp.map_geometry(Rectangle::new((0, 0).into(), (1280, 720).into()));
+        assert_eq!(rect.loc.x, 56);
+        assert_eq!(rect.loc.x + rect.size.w, 56 + 1224);
+        assert_eq!(
+            vp.host_to_guest(point(56.0, 360.0), guest(1280, 720)),
+            Some(Point::from((0.0, 360.0)))
+        );
+        assert_eq!(vp.host_to_guest(point(55.9, 360.0), guest(1280, 720)), None);
     }
 
     #[test]

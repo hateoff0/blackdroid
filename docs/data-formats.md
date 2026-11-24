@@ -28,6 +28,14 @@ Schema version 1.
           "type": "string"
         }
       ]
+    },
+    "PanelPosition": {
+      "description": "Side of the host window the shell toolbar occupies.",
+      "enum": [
+        "left",
+        "right"
+      ],
+      "type": "string"
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -56,6 +64,11 @@ Schema version 1.
       "default": "F10",
       "description": "Host key that toggles the sidebar; one of F1..F12.",
       "type": "string"
+    },
+    "panel_position": {
+      "$ref": "#/$defs/PanelPosition",
+      "default": "right",
+      "description": "Side of the host window the sidebar occupies."
     },
     "runtime_default": {
       "type": [

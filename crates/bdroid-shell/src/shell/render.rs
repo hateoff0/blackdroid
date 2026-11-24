@@ -43,7 +43,6 @@ impl Shell {
         }
 
         self.graphics.render(&mut self.damage_tracker, &elements)?;
-        self.record_frame();
 
         if let Some(window) = self.graphics.window() {
             window.set_cursor_visible(host_cursor_visible(

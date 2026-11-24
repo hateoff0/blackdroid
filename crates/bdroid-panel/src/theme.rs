@@ -3,7 +3,7 @@
 
 use egui::{Color32, Stroke};
 
-pub const WIDTH: f32 = 320.0;
+pub const WIDTH: f32 = 56.0;
 
 pub const BACKGROUND: Color32 = Color32::from_rgb(24, 24, 27);
 pub const CARD: Color32 = Color32::from_rgb(39, 39, 42);

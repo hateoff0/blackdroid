@@ -54,6 +54,9 @@ pub struct Args {
     /// Do not open the sidebar when the window starts; its key still toggles it.
     #[arg(long)]
     pub no_sidebar: bool,
+    /// Side of the host window occupied by the sidebar.
+    #[arg(long, value_enum, default_value_t = PanelPositionArg::Right)]
+    pub panel_position: PanelPositionArg,
     /// Host key that toggles the sidebar, F1..F12.
     #[arg(long, default_value = "F10")]
     pub key_sidebar: String,
@@ -67,4 +70,11 @@ pub enum ScaleArg {
     Stretch,
     Fit,
     Native,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, ValueEnum)]
+pub enum PanelPositionArg {
+    Left,
+    #[default]
+    Right,
 }
