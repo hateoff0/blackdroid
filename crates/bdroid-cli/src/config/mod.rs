@@ -303,7 +303,10 @@ fn read_value(paths: &Paths, spec: &Spec) -> Result<Value, Box<dyn std::error::E
         )),
         "user.sidebar" => Ok(Value::Bool(load_user_config(&paths.user)?.sidebar)),
         "user.panel_position" => Ok(Value::String(
-            load_user_config(&paths.user)?.panel_position.as_str().to_owned(),
+            load_user_config(&paths.user)?
+                .panel_position
+                .as_str()
+                .to_owned(),
         )),
         "user.key_fullscreen" => Ok(Value::String(load_user_config(&paths.user)?.key_fullscreen)),
         "user.key_sidebar" => Ok(Value::String(load_user_config(&paths.user)?.key_sidebar)),

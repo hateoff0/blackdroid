@@ -90,7 +90,8 @@ impl Shell {
     /// The mini-bar is transient, so it closes.
     pub(super) fn focus_panel(&mut self, focused: bool) {
         self.panel_egui.set_focused(focused && self.panel_open);
-        self.panel_popup_egui.set_focused(focused && self.panel_open);
+        self.panel_popup_egui
+            .set_focused(focused && self.panel_open);
         if !focused {
             self.panel_pointer_down = false;
             self.panel_popup = false;
@@ -143,10 +144,8 @@ impl Shell {
             }
         }
         let origin = self.panel_rect().loc;
-        let position = Point::<i32, Logical>::from((
-            host.x as i32 - origin.x,
-            host.y as i32 - origin.y,
-        ));
+        let position =
+            Point::<i32, Logical>::from((host.x as i32 - origin.x, host.y as i32 - origin.y));
         self.panel_egui.handle_pointer_motion(position);
         self.panel_contains(host) || self.panel_egui.wants_pointer()
     }
@@ -160,7 +159,9 @@ impl Shell {
             // the pointer happens to end over the panel.
             return false;
         }
-        if self.panel_popup && (self.popup_contains(self.host_pointer) || self.panel_popup_egui.wants_pointer()) {
+        if self.panel_popup
+            && (self.popup_contains(self.host_pointer) || self.panel_popup_egui.wants_pointer())
+        {
             self.panel_pointer_down = pressed;
             if let Some(button) = mouse_button(code) {
                 self.panel_popup_egui.handle_pointer_button(button, pressed);
@@ -187,7 +188,8 @@ impl Shell {
             return false;
         }
         if self.popup_contains(self.host_pointer) {
-            self.panel_popup_egui.handle_pointer_axis(horizontal, vertical);
+            self.panel_popup_egui
+                .handle_pointer_axis(horizontal, vertical);
             return true;
         }
         if !self.panel_contains(self.host_pointer) && !self.panel_egui.wants_pointer() {
@@ -332,20 +334,14 @@ impl Shell {
                 if let (Some(socket), Some(name)) = (self.daemon_socket.clone(), self.name.clone())
                 {
                     std::thread::spawn(move || {
-                        match bdroid_client::Client::connect(&socket).and_then(
-                            |mut client| {
-                                client.adb_shell(
-                                    &name,
-                                    [
-                                        "input",
-                                        "keyevent",
-                                        "KEYCODE_APP_SWITCH",
-                                    ]
+                        match bdroid_client::Client::connect(&socket).and_then(|mut client| {
+                            client.adb_shell(
+                                &name,
+                                ["input", "keyevent", "KEYCODE_APP_SWITCH"]
                                     .map(String::from)
                                     .to_vec(),
-                                )
-                            },
-                        ) {
+                            )
+                        }) {
                             Ok(_) => tracing::debug!("tapped recents through adb"),
                             Err(error) => {
                                 tracing::warn!(%error, "cannot tap recents through adb")

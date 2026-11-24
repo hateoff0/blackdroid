@@ -24,7 +24,10 @@ const LAYERS: [&str; 3] = [
     "M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12",
     "M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17",
 ];
-const KEYBOARD: [&str; 2] = ["M7 16h10", "M6 12h.01M8 12h.01M10 12h.01M12 12h.01M14 12h.01M16 12h.01M18 12h.01M6 8h.01M10 8h.01M14 8h.01M16 8h.01M18 8h.01"];
+const KEYBOARD: [&str; 2] = [
+    "M7 16h10",
+    "M6 12h.01M8 12h.01M10 12h.01M12 12h.01M14 12h.01M16 12h.01M18 12h.01M6 8h.01M10 8h.01M14 8h.01M16 8h.01M18 8h.01",
+];
 
 pub fn paint(painter: &egui::Painter, rect: Rect, icon: Icon) {
     const VIEWBOX: f32 = 24.0;
@@ -36,7 +39,10 @@ pub fn paint(painter: &egui::Painter, rect: Rect, icon: Icon) {
     match icon {
         Icon::Keymap => {
             paint_paths(painter, &KEYBOARD, map, stroke);
-            let rect = Rect::from_min_size(map(Pos2::new(2.0, 4.0)), Vec2::new(20.0 * scale, 16.0 * scale));
+            let rect = Rect::from_min_size(
+                map(Pos2::new(2.0, 4.0)),
+                Vec2::new(20.0 * scale, 16.0 * scale),
+            );
             painter.rect_stroke(rect, 2.0 * scale, stroke, StrokeKind::Inside);
         }
         Icon::Back => paint_paths(painter, &ARROW_LEFT, map, stroke),
@@ -63,7 +69,10 @@ fn paint_paths(
                 painter.circle_filled(map(subpath[0]), stroke.width * 0.7, stroke.color);
                 continue;
             }
-            painter.add(Shape::line(subpath.iter().map(|p| map(*p)).collect(), stroke));
+            painter.add(Shape::line(
+                subpath.iter().map(|p| map(*p)).collect(),
+                stroke,
+            ));
         }
     }
 }
@@ -292,7 +301,11 @@ mod tests {
         // the ~12 endpoints the straight commands alone would give.
         let house = flatten(HOUSE[1]);
         assert_eq!(house.len(), 1);
-        assert!(house[0].len() >= 16, "arc sampling too short: {}", house[0].len());
+        assert!(
+            house[0].len() >= 16,
+            "arc sampling too short: {}",
+            house[0].len()
+        );
         assert_eq!(house[0][0], house[0][house[0].len() - 1]);
     }
 }

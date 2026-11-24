@@ -152,18 +152,16 @@ impl Panel {
             .show(ctx, |ui| {
                 // Fill the whole texture: a frame margin here shows up as a light
                 // edge above and below the strip.
-                Frame::new()
-                    .fill(theme::BACKGROUND)
-                    .show(ui, |ui| {
-                        ui.set_min_size(screen.size());
-                        ui.vertical_centered(|ui| {
-                            // The gaps are explicit; egui's default item spacing
-                            // would add 8 px to every one of them and push the
-                            // navigation block past the bottom edge.
-                            ui.spacing_mut().item_spacing = Vec2::ZERO;
-                            draw(ui);
-                        });
+                Frame::new().fill(theme::BACKGROUND).show(ui, |ui| {
+                    ui.set_min_size(screen.size());
+                    ui.vertical_centered(|ui| {
+                        // The gaps are explicit; egui's default item spacing
+                        // would add 8 px to every one of them and push the
+                        // navigation block past the bottom edge.
+                        ui.spacing_mut().item_spacing = Vec2::ZERO;
+                        draw(ui);
                     });
+                });
             });
     }
 }
@@ -263,10 +261,22 @@ mod tests {
     fn the_keymap_is_at_the_top_and_navigation_at_the_bottom() {
         let center = WIDTH / 2.0;
         let bottom = 720.0 - MARGIN - BUTTON / 2.0;
-        assert_eq!(strip_click(720.0, Pos2::new(center, MARGIN + BUTTON / 2.0)), Some(Action::Keymap));
-        assert_eq!(strip_click(720.0, Pos2::new(center, bottom)), Some(Action::Recents));
-        assert_eq!(strip_click(720.0, Pos2::new(center, bottom - BUTTON - GAP)), Some(Action::Home));
-        assert_eq!(strip_click(720.0, Pos2::new(center, bottom - 2.0 * (BUTTON + GAP))), Some(Action::Back));
+        assert_eq!(
+            strip_click(720.0, Pos2::new(center, MARGIN + BUTTON / 2.0)),
+            Some(Action::Keymap)
+        );
+        assert_eq!(
+            strip_click(720.0, Pos2::new(center, bottom)),
+            Some(Action::Recents)
+        );
+        assert_eq!(
+            strip_click(720.0, Pos2::new(center, bottom - BUTTON - GAP)),
+            Some(Action::Home)
+        );
+        assert_eq!(
+            strip_click(720.0, Pos2::new(center, bottom - 2.0 * (BUTTON + GAP))),
+            Some(Action::Back)
+        );
     }
 
     #[test]
@@ -285,8 +295,14 @@ mod tests {
         // Bottom block: ellipsis at the very bottom, back above it.
         let center = WIDTH / 2.0;
         let bottom = 190.0 - MARGIN - BUTTON / 2.0;
-        assert_eq!(strip_click(190.0, Pos2::new(center, bottom)), Some(Action::Overflow));
-        assert_eq!(strip_click(190.0, Pos2::new(center, bottom - BUTTON - GAP)), Some(Action::Back));
+        assert_eq!(
+            strip_click(190.0, Pos2::new(center, bottom)),
+            Some(Action::Overflow)
+        );
+        assert_eq!(
+            strip_click(190.0, Pos2::new(center, bottom - BUTTON - GAP)),
+            Some(Action::Back)
+        );
     }
 
     #[test]
@@ -295,8 +311,14 @@ mod tests {
         assert_eq!(h, MARGIN * 2.0 + 2.0 * BUTTON + GAP);
         let center = WIDTH / 2.0;
         let hidden = [Action::Home, Action::Recents];
-        assert_eq!(popup_click(h, Pos2::new(center, h - MARGIN - BUTTON / 2.0), &hidden), Some(Action::Recents));
-        assert_eq!(popup_click(h, Pos2::new(center, MARGIN + BUTTON / 2.0), &hidden), Some(Action::Home));
+        assert_eq!(
+            popup_click(h, Pos2::new(center, h - MARGIN - BUTTON / 2.0), &hidden),
+            Some(Action::Recents)
+        );
+        assert_eq!(
+            popup_click(h, Pos2::new(center, MARGIN + BUTTON / 2.0), &hidden),
+            Some(Action::Home)
+        );
     }
 
     #[test]
@@ -304,10 +326,7 @@ mod tests {
         let ctx = Context::default();
         let mut panel = Panel;
         let input = egui::RawInput {
-            screen_rect: Some(Rect::from_min_size(
-                Pos2::ZERO,
-                Vec2::new(WIDTH, 720.0),
-            )),
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(WIDTH, 720.0))),
             ..Default::default()
         };
         let output = ctx.run(input, |ctx| {
