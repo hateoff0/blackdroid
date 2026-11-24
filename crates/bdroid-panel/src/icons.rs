@@ -20,7 +20,10 @@ const HOUSE: [&str; 2] = [
     "M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8",
     "M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
 ];
-const APP_WINDOW: [&str; 3] = ["M10 4v4", "M2 8h20", "M6 4v4"];
+const SQUARE_STACK: [&str; 2] = [
+    "M4 10c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h4c1.1 0 2 .9 2 2",
+    "M10 16c-1.1 0-2-.9-2-2v-4c0-1.1.9-2 2-2h4c1.1 0 2 .9 2 2",
+];
 const KEYBOARD: [&str; 2] = ["M7 16h10", "M6 12h.01M8 12h.01M10 12h.01M12 12h.01M14 12h.01M16 12h.01M18 12h.01M6 8h.01M10 8h.01M14 8h.01M16 8h.01M18 8h.01"];
 
 pub fn paint(painter: &egui::Painter, rect: Rect, icon: Icon) {
@@ -33,13 +36,15 @@ pub fn paint(painter: &egui::Painter, rect: Rect, icon: Icon) {
     match icon {
         Icon::Keymap => {
             paint_paths(painter, &KEYBOARD, map, stroke);
-            paint_frame(painter, map, scale, stroke);
+            let rect = Rect::from_min_size(map(Pos2::new(2.0, 4.0)), Vec2::new(20.0 * scale, 16.0 * scale));
+            painter.rect_stroke(rect, 2.0 * scale, stroke, StrokeKind::Inside);
         }
         Icon::Back => paint_paths(painter, &ARROW_LEFT, map, stroke),
         Icon::Home => paint_paths(painter, &HOUSE, map, stroke),
         Icon::Recents => {
-            paint_paths(painter, &APP_WINDOW, map, stroke);
-            paint_frame(painter, map, scale, stroke);
+            paint_paths(painter, &SQUARE_STACK, map, stroke);
+            let rect = Rect::from_min_size(map(Pos2::new(14.0, 14.0)), Vec2::splat(8.0 * scale));
+            painter.rect_stroke(rect, 2.0 * scale, stroke, StrokeKind::Inside);
         }
         Icon::Overflow => {
             for x in [5.0, 12.0, 19.0] {
@@ -47,15 +52,6 @@ pub fn paint(painter: &egui::Painter, rect: Rect, icon: Icon) {
             }
         }
     }
-}
-
-/// The lucide rounded body shared by `keyboard` and `app-window`.
-fn paint_frame(painter: &egui::Painter, map: impl Fn(Pos2) -> Pos2, scale: f32, stroke: Stroke) {
-    let rect = Rect::from_min_size(
-        map(Pos2::new(2.0, 4.0)),
-        Vec2::new(20.0 * scale, 16.0 * scale),
-    );
-    painter.rect_stroke(rect, 2.0 * scale, stroke, StrokeKind::Inside);
 }
 
 fn paint_paths(
@@ -147,6 +143,22 @@ fn flatten(path: &str) -> Vec<Vec<Pos2>> {
                 cursor.pos += 1;
                 let to = cursor.point(Some(from), cmd == b'a');
                 arc(&mut current, from, to, (rx, ry, rot, large, sweep));
+            }
+            b'C' | b'c' => {
+                let from = *current.last().unwrap_or(&start);
+                let base = if cmd == b'c' { from } else { Pos2::ZERO };
+                let c1 = base + Vec2::new(cursor.number(), cursor.number());
+                let c2 = base + Vec2::new(cursor.number(), cursor.number());
+                let to = base + Vec2::new(cursor.number(), cursor.number());
+                for i in 1..=8 {
+                    let t = i as f32 / 8.0;
+                    let u = 1.0 - t;
+                    let p = u * u * u * from.to_vec2()
+                        + 3.0 * u * u * t * c1.to_vec2()
+                        + 3.0 * u * t * t * c2.to_vec2()
+                        + t * t * t * to.to_vec2();
+                    current.push(Pos2::new(p.x, p.y));
+                }
             }
             _ => {}
         }

@@ -128,13 +128,19 @@ impl Shell {
         if !self.panel_open {
             return false;
         }
-        if self.popup_contains(host) {
+        if self.panel_popup {
+            // Always feed the mini-bar while it is open, even outside it:
+            // egui only clears a widget's hover flag when it sees a motion
+            // event elsewhere, and a stale hover would keep swallowing the
+            // clicks meant to dismiss it or toggle the ellipsis.
             let origin = self.popup_rect().loc;
             self.panel_popup_egui.handle_pointer_motion(Point::from((
                 host.x as i32 - origin.x,
                 host.y as i32 - origin.y,
             )));
-            return true;
+            if self.popup_contains(host) {
+                return true;
+            }
         }
         let origin = self.panel_rect().loc;
         let position = Point::<i32, Logical>::from((
