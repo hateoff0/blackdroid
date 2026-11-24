@@ -17,6 +17,10 @@ fn config() -> InstanceConfig {
     cfg
 }
 
+/// `executable` runs every script once with `--warm-up` to get past ETXTBSY. The guard makes
+/// that run a no-op, so it cannot write a capture file or bind a socket.
+const WARM_UP: &str = "import sys\nif \"--warm-up\" in sys.argv:\n    sys.exit(0)\n";
+
 fn executable(path: &Path, text: &str) {
     fs::write(path, text).unwrap();
     fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
@@ -43,7 +47,7 @@ fn fake_shell(dir: &Path, capture: &Path) -> PathBuf {
         &path,
         &format!(
             r#"#!/usr/bin/python3
-import os, socket, sys, time
+{WARM_UP}import os, socket, sys, time
 with open("{capture}.args", "w") as out:
     out.write("\n".join(sys.argv[1:]) + "\n")
 with open("{capture}.runtime", "w") as out:
@@ -67,7 +71,7 @@ fn exiting_shell(dir: &Path, delay: f64) -> PathBuf {
         &path,
         &format!(
             r#"#!/usr/bin/python3
-import os, socket, sys, time
+{WARM_UP}import os, socket, sys, time
 args = sys.argv[1:]
 name = args[args.index("--socket") + 1]
 sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -87,7 +91,7 @@ fn fake_python(dir: &Path, capture: &Path) -> PathBuf {
         &path,
         &format!(
             r#"#!/usr/bin/python3
-import os, sys
+{WARM_UP}import os, sys
 runtime = os.environ.get("XDG_RUNTIME_DIR", "")
 name = os.environ.get("WAYLAND_DISPLAY", "")
 path = os.path.join(runtime, name)
@@ -100,6 +104,20 @@ sys.exit(0 if os.path.exists(path) else 9)
         ),
     );
     path
+}
+
+/// The session is a background child: `start_session` returns once the container reports
+/// Running, so its capture file can still be a moment away. Bounded, so a session command
+/// that never runs still fails the test.
+fn read_session_capture(capture: &Path) -> String {
+    let path = format!("{}.session", capture.display());
+    for _ in 0..100 {
+        if let Ok(text) = fs::read_to_string(&path) {
+            return text;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    panic!("no {path} after 5s");
 }
 
 fn with_shell(dir: &Path) -> Server {
@@ -508,7 +526,7 @@ fn session_start_creates_the_socket_before_the_guest_session() {
     let result = server.start_session("gaming").unwrap();
 
     assert_eq!(result.id, "gaming");
-    let session = fs::read_to_string(format!("{}.session", capture.display())).unwrap();
+    let session = read_session_capture(&capture);
     assert!(
         session.contains("WAYLAND_DISPLAY=bdroid-gaming"),
         "{session}"
