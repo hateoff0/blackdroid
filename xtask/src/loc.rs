@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! LOC table vs per-crate budgets (ADR-0022). Counts production lines of
-//! `*.rs`: `#[cfg(test)]` items are excluded. CI fails above 150 % of budget; files over
-//! 500 lines get a soft warning.
+//! `*.rs`: `#[cfg(test)]` items and the files they declare are excluded. CI fails above
+//! 150 % of budget; files over 500 lines get a soft warning.
 
 use crate::crates::CRATES;
 use crate::sh::TaskResult;
 use std::error::Error;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub fn run(_args: &[String]) -> TaskResult {
     println!("crate            loc  budget  used");
@@ -22,9 +22,13 @@ pub fn run(_args: &[String]) -> TaskResult {
         }
         let mut files: Vec<std::path::PathBuf> = Vec::new();
         collect_rs(dir, &mut files)?;
+        let test_only = test_only_files(&files);
         let mut total = 0usize;
         let mut big: Vec<String> = Vec::new();
         for f in &files {
+            if test_only.contains(f) {
+                continue;
+            }
             let text = std::fs::read_to_string(f)?;
             let lines = text.lines().count();
             total += production_lines(&text);
@@ -77,6 +81,73 @@ fn production_lines(text: &str) -> usize {
     kept
 }
 
+/// Files reachable only through a `#[cfg(test)] mod name;` declaration. The file itself
+/// carries no attribute, so `production_lines` alone would count a test module as product.
+fn test_only_files(files: &[PathBuf]) -> std::collections::HashSet<PathBuf> {
+    let mut declared: Vec<(PathBuf, String)> = Vec::new();
+    let mut declared_usually: std::collections::HashSet<(PathBuf, String)> =
+        std::collections::HashSet::new();
+    for file in files {
+        let Ok(text) = std::fs::read_to_string(file) else {
+            continue;
+        };
+        let Some(dir) = file.parent() else {
+            continue;
+        };
+        let (tests, others) = mod_declarations(&text);
+        declared.extend(tests.into_iter().map(|name| (dir.to_path_buf(), name)));
+        declared_usually.extend(others.into_iter().map(|name| (dir.to_path_buf(), name)));
+    }
+    let mut out = std::collections::HashSet::new();
+    for (dir, name) in declared {
+        if declared_usually.contains(&(dir.clone(), name.clone())) {
+            continue;
+        }
+        out.insert(dir.join(format!("{name}.rs")));
+        out.insert(dir.join(&name).join("mod.rs"));
+    }
+    out
+}
+
+/// Module names one file declares, split by whether the declaration is `#[cfg(test)]`.
+fn mod_declarations(text: &str) -> (Vec<String>, Vec<String>) {
+    let mut tests = Vec::new();
+    let mut others = Vec::new();
+    let mut pending = false;
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with("#[cfg(test)]") {
+            if trimmed.ends_with(';') {
+                tests.extend(mod_name(trimmed));
+            } else {
+                pending = true;
+            }
+            continue;
+        }
+        if pending {
+            if trimmed.is_empty() || trimmed.starts_with("//!") || trimmed.starts_with("///") {
+                continue;
+            }
+            if trimmed.ends_with(';') {
+                tests.extend(mod_name(trimmed));
+            }
+            pending = false;
+            continue;
+        }
+        if trimmed.ends_with(';') && !trimmed.starts_with('#') && !trimmed.starts_with('/') {
+            others.extend(mod_name(trimmed));
+        }
+    }
+    (tests, others)
+}
+
+fn mod_name(declaration: &str) -> Option<String> {
+    let words: Vec<&str> = declaration.split_whitespace().collect();
+    let name = *words.iter().skip_while(|w| *w != &"mod").nth(1)?;
+    let name = name.trim_end_matches(';').trim();
+    (!name.is_empty()).then(|| name.to_owned())
+}
+
 fn collect_rs(dir: &Path, out: &mut Vec<std::path::PathBuf>) -> Result<(), Box<dyn Error>> {
     for entry in std::fs::read_dir(dir)? {
         let path = entry?.path();
@@ -97,7 +168,18 @@ fn collect_rs(dir: &Path, out: &mut Vec<std::path::PathBuf>) -> Result<(), Box<d
 
 #[cfg(test)]
 mod tests {
-    use super::production_lines;
+    use super::{mod_declarations, production_lines};
+
+    #[test]
+    fn test_module_declarations_are_split_from_ordinary_ones() {
+        let text = "#[cfg(test)]\nmod tests;\n#[cfg(test)]\n/// docs\npub(crate) mod support;\n\
+                    #[cfg(test)] mod one;\nmod util;\nuse std::fs;\n#[cfg(test)]\nmod inline {\n\
+                    fn b() {}\n}\n";
+        let (tests, others) = mod_declarations(text);
+        // `inline` has no file of its own; production_lines skips that block.
+        assert_eq!(tests, ["tests", "support", "one"]);
+        assert_eq!(others, ["util"]);
+    }
 
     #[test]
     fn test_modules_and_items_are_not_counted() {
