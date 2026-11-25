@@ -271,6 +271,8 @@ pub struct InstanceSummary {
     pub state: InstanceState,
     pub display_mode: DisplayMode,
     #[serde(default)]
+    pub display_scale: WindowScale,
+    #[serde(default)]
     pub adb_port: u16,
     /// Host window state; absent when the instance has no display or is stopped.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -567,11 +569,12 @@ impl DisplayMode {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum WindowScale {
+    #[default]
     Stretch,
     Fit,
     Native,

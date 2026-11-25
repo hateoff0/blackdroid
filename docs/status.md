@@ -20,7 +20,7 @@
 | Translators | create-time default `auto` (Intel x86_64 → libhoudini, other x86_64 → libndk, ARM → none) stored as a concrete value; `list` shows the compiled pin table, SHA-256/size, cache state, instance bindings and the host `auto` reason; `download` caches libndk/libhoudini without touching an instance; `use auto|none|…` applies a cached payload or a local source; props in `waydroid.cfg` **and** `waydroid_base.prop`; verify ABI; remove | rootd + daemon + CLI |
 | Runtime registry | static `runtimes.toml` catalog (`--base-url` mirror or `file://`, `BDROID_CATALOG_DIR`), cached index, `runtime download` into the user cache, admin install/remove with hashes/atomic staging, local-first list with installed/cached/available states, per-instance `use`/`rollback` | rootd + daemon + CLI |
 | Images | official OTA catalog, one `image.view` inventory (installed/cached/available + `used_by`), download split from install, `--base-url` mirror or `file://` offline tree, local/URL bundle install, remove, per-instance view/`images_path`, runtime-requirement checks | rootd + daemon + CLI |
-| Shell | per-instance Smithay compositor (`display.mode=shell`), fixed guest output, `stretch|fit|native`, resize, configurable fullscreen/sidebar keys (F11/F10 defaults), pointer/keyboard input, scrcpy-mask controllers injected as `wl_touch`, per-app profiles selected by the foreground package, opt-in mouse-as-touch, mouse and pad cast spells, FPS mouse-look with pointer lock (touch with per-mapping acceleration and a per-frame delta cap, or opt-in native relative pointer), gamepad input through evdev (`G-*`, `JoyStick`, hotplug, no grab), in-window egui sidebar v1 (a 56 px icon strip on the left or right from `user.panel_position`, lucide icons shared with the launcher, shown by default, configurable key toggles; back/home tap the guest seat, recents taps `KEYCODE_APP_SWITCH` through adb, and a keymap button is a placeholder; buttons that do not fit the strip height collapse into an ellipsis opening a transient mini-bar beside it; the strip takes window space so the guest is rescaled beside it, its clicks and wheel are consumed while the keyboard stays with Android, no close button), socket handoff and daemon supervision (an unrequested shell exit stops the instance), window close detaches and keeps rendering offscreen (ADR-0033); title `blackdroid (<name>)`; `display.mode=headless` runs the same compositor without a window, renders to an offscreen EGL target and exposes no host input (ADB-only, ADR-0032) | `bdroid-shell` + `bdroid-panel` + `bdroidd` |
+| Shell | per-instance Smithay compositor (`display.mode=shell`), fixed guest output, `stretch|fit|native`, resize, configurable fullscreen/sidebar keys (F11/F10 defaults), pointer/keyboard input, scrcpy-mask controllers injected as `wl_touch`, per-app profiles selected by the foreground package, opt-in mouse-as-touch, mouse and pad cast spells, FPS mouse-look with pointer lock (touch with per-mapping acceleration and a per-frame delta cap, or opt-in native relative pointer), gamepad input through evdev (`G-*`, `JoyStick`, hotplug, no grab), in-window egui sidebar v1 (a 56 px icon strip on the left or right from `user.panel_position`, lucide icons shared with the launcher, shown by default, configurable key toggles; back/home tap the guest seat, recents taps `KEYCODE_APP_SWITCH` through adb, and the keymap button opens the modal editor; buttons that do not fit the strip height collapse into an ellipsis opening a transient mini-bar beside it; the strip takes window space so the guest is rescaled beside it, its clicks and wheel are consumed while the keyboard stays with Android, no close button), keymap HUD and editor (ADR-0050): the HUD draws every bound controller over the guest at the profile's `overlay_opacity` and never takes input; the 300 px editor replaces the strip on the same side, reflows the guest, edits all implemented controller types, drags markers, manages default/per-app profiles, preserves unknown JSON fields, saves atomically, and pauses/releases the keymap and cancels touches while open; the UI language follows `user.language` in `config.toml` every 500 ms, socket handoff and daemon supervision (an unrequested shell exit stops the instance), window close detaches and keeps rendering offscreen (ADR-0033); title `blackdroid (<name>)`; `display.mode=headless` runs the same compositor without a window, renders to an offscreen EGL target and exposes no host input (ADB-only, ADR-0032) | `bdroid-shell` + `bdroid-panel` + `bdroidd` |
 | Launcher | Tauri 2 + Vue 3 window with Instances, Runtime, Images, Doctor and Settings screens; one generic RPC bridge over `bdroid-client`, live event subscription and window state; packaged as `bdroid-desktop` with desktop entries and hicolor icons | `apps/desktop` |
 | Logging | rootd phase log, per-instance `init.log`, daemon/session log rotation at 8 MiB | rootd + daemon |
 
@@ -31,6 +31,20 @@ v0.2.0), one Waydroid runtime bundle + image set.
 
 ### 2026-11-25
 
+- The keymap button opens a real editor, and playing shows a HUD (ADR-0050). The editor is a
+  300 px modal inspector that replaces the strip on the same side, reflows the guest and draws
+  markers over a dimmed preview; it covers all eleven implemented controller types, keeps
+  `Unsupported` entries read-only but deletable, captures chords and mouse buttons, manages
+  default/per-app profiles, preserves unknown JSON, and saves atomically with conflict
+  detection. Dragging a palette item onto the guest creates a mapping on the first free touch
+  slot. The keymap engine is released and paused while the editor is open; physical touches
+  are cancelled so no finger stays down in the guest.
+- The HUD is always drawn during play, consumes no input, follows the letterboxed guest area,
+  and reads `overlay_opacity` from the active profile (default `0.5`, `0` hides).
+- `user.language` (`system|en|ru`) is now a shared config key: the launcher reads and writes it
+  through the typed config commands and refreshes on window focus, the shell follows the file
+  every 500 ms, so a CLI change reaches open windows and a launcher change reaches the CLI's
+  next run. `system` is resolved once by `bdroid-core`, not by the webview.
 - `cargo xtask loc` no longer counts a test module that lives in its own file: `production_lines`
   skipped `#[cfg(test)]` items, but `tests.rs` reached only through `#[cfg(test)] mod tests;`
   carried no attribute and was counted as product. Five such files held 3136 counted lines.
@@ -732,7 +746,8 @@ v0.2.0), one Waydroid runtime bundle + image set.
   installed but not the default; existing instances keep their `runtime_id`.
 - `bdroid config` is the typed settings surface (ADR-0024). It lists `user.runtime_default`,
   `user.default_mode`, `user.sidebar`, `user.key_fullscreen`, `user.key_sidebar`,
-  `user.key_palette`, `user.key_new_instance`, `waydroid.io_budget` and `host.access_uids`
+  `user.key_palette`, `user.key_new_instance`, `user.language`, `waydroid.io_budget` and
+  `host.access_uids`
   with value, default, scope, apply point and
   source; `get`/`set`/`unset`/`describe` validate before writing, and host keys need root
   and print the exact `sudo` command otherwise. `user.default_mode` picks shell, direct or
@@ -850,10 +865,10 @@ Fake-boundary evidence still covers runtime/image hash failures, tamper refusal,
 ## Not implemented
 
 - C/D GPU modes, mixed A/B + C–G, GPU capability resolution.
-- Shell v1: the HUD overlay and the keymap overlay. The sidebar is a thin icon strip beside
-  the guest with back/home/recents and a keymap placeholder; start/stop, ADB and profile
-  switching stay in the launcher until they have daemon RPCs. The launcher is a separate
-  live `bdroid-desktop` process (Tauri 2 + Vue 3, ADR-0005); the sidebar/overlay are egui
+- Shell v1: start/stop, ADB and profile switching stay in the launcher until they have
+  daemon RPCs. The sidebar is a thin icon strip beside the guest with back/home/recents; the
+  keymap editor and HUD are in-window (ADR-0050). The launcher is a separate live
+  `bdroid-desktop` process (Tauri 2 + Vue 3, ADR-0005); the sidebar/editor/HUD are egui
   panels rendered by `bdroid-shell`, not separate webview windows.
 - Remaining clean-host matrix cells: no Waydroid, no NVIDIA, iptables-legacy first install.
 - `logs.subscribe` streaming.

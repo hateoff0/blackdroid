@@ -74,7 +74,7 @@ bdroidd      ─ daemon                                                         
 bdroid-rootd ─ root service + admin                                            ≤5.5k
 bdroid-pointer ─ root-side native pointer-FIFO broker (opt-in)                    ≤1.2k
 bdroid-cli   ─ clap, wizard, formatting                                         ≤6.6k
-bdroid-panel ─ egui sidebar drawn over the guest frame (ADR-0005)                  ≤1k
+bdroid-panel ─ egui keymap editor, HUD and sidebar over the guest (ADR-0005)     ≤3.6k
 bdroid-shell ─ smithay compositor + keymap engine; hosts the panel                ≤6.6k
 xtask        ─ dev tasks (zero deps)                                            ≤1.5k
 apps/desktop ─ Vue launcher + src-tauri command bridge (rpc, events, files)  ≤0.6k Rust

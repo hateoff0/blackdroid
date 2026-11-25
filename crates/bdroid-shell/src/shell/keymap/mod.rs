@@ -49,14 +49,8 @@ impl Keymap {
                 Mapping::Fps(m) => extend(&mut bound, &m.bind),
                 Mapping::Observation(m) => extend(&mut bound, &m.bind),
                 Mapping::DirectionPad(m) => {
-                    if let DirectionBinding::Button {
-                        up,
-                        down,
-                        left,
-                        right,
-                    } = &m.bind
-                    {
-                        for binding in [up, down, left, right] {
+                    if let DirectionBinding::Button(bind) = &m.bind {
+                        for binding in bind.buttons() {
                             extend(&mut bound, binding);
                         }
                     }
@@ -67,14 +61,8 @@ impl Keymap {
                 Mapping::MouseCastSpell(m) => extend(&mut bound, &m.bind),
                 Mapping::PadCastSpell(m) => {
                     extend(&mut bound, &m.bind);
-                    if let DirectionBinding::Button {
-                        up,
-                        down,
-                        left,
-                        right,
-                    } = &m.pad_bind
-                    {
-                        for binding in [up, down, left, right] {
+                    if let DirectionBinding::Button(bind) = &m.pad_bind {
+                        for binding in bind.buttons() {
                             extend(&mut bound, binding);
                         }
                     }
@@ -111,6 +99,10 @@ impl Keymap {
                 out: Vec::new(),
             },
         }
+    }
+
+    pub fn profile(&self) -> &KeymapProfile {
+        &self.profile
     }
 
     /// True when the input belongs to any mapping, so the shell must not forward

@@ -82,6 +82,22 @@ impl KeymapSource {
         Some(KeymapChange::Load(path.clone()))
     }
 
+    pub(crate) fn fallback(&self) -> Option<&Path> {
+        self.fallback.as_deref()
+    }
+
+    pub(crate) fn profiles_dir(&self) -> Option<&Path> {
+        self.profiles.as_deref()
+    }
+
+    pub(crate) fn active_path(&self) -> Option<&Path> {
+        self.active.as_deref()
+    }
+
+    pub(crate) fn foreground_package(&self) -> Option<String> {
+        self.foreground.as_deref().and_then(read_package)
+    }
+
     fn resolve(&self) -> Option<PathBuf> {
         if let (Some(dir), Some(foreground)) = (&self.profiles, &self.foreground)
             && let Some(package) = read_package(foreground)
@@ -104,7 +120,7 @@ fn read_package(path: &Path) -> Option<String> {
     valid_package(package).then(|| package.to_owned())
 }
 
-fn metadata(path: &Path) -> (Option<SystemTime>, u64) {
+pub(super) fn metadata(path: &Path) -> (Option<SystemTime>, u64) {
     match fs::metadata(path) {
         Ok(meta) => (meta.modified().ok(), meta.len()),
         Err(_) => (None, 0),

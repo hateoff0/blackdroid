@@ -57,14 +57,14 @@ table):
 | bdroidd | 6608 | 7600 | 86% | rebased by ADR-0049 (was ADR-0043) |
 | bdroid-rootd | 4739 | 5500 | 86% | rebased by ADR-0049 |
 | bdroid-cli | 5793 | 6600 | 87% | rebased by ADR-0049 (was ADR-0039) |
-| bdroid-panel | 495 | 1000 | 49% | egui sidebar/overlay, own budget (ADR-0005) |
-| bdroid-shell | 5618 | 6600 | 85% | rebased by ADR-0049 |
+| bdroid-panel | 3340 | 3600 | 93% | keymap editor, HUD and sidebar (ADR-0050) |
+| bdroid-shell | 6192 | 6600 | 94% | rebased by ADR-0049; editor/HUD glue (ADR-0050) |
 | bdroid-pointer | 357 | 1200 | 29% | ok |
-| src-tauri | 461 | 600 | 76% | launcher bridge; budget raised by ADR-0047 |
+| src-tauri | 474 | 600 | 79% | launcher bridge; budget raised by ADR-0047 |
 | xtask | 1298 | 1500 | 86% | rebased by ADR-0049 (was ADR-0040) |
 
 Dependencies are within budget: proto 11, core 25/40, client 12/30, daemon 34/120,
-rootd 34/60, cli 53/100, pointer 40/50, xtask 5; panel 22, shell 152 and src-tauri 276 have no
+rootd 34/60, cli 53/100, pointer 40/50, xtask 5; panel 45, shell 152 and src-tauri 276 have no
 dep budget. The optional `ts` feature adds `ts-rs` only to the
 binding generator, not to default builds. Do not raise a budget silently (ADR-0022). Pure on-disk
 helpers live in

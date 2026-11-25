@@ -84,3 +84,9 @@ process per instance would add a WebKit process tree per window.
   shared web design system. Rejected in the original decision.
 - **Qt/QML** — heavier and a third design language nobody maintains. Rejected in the
   original decision.
+
+Amended 2026-11-25 (ADR-0050): the keymap button is no longer a placeholder. A modal 300 px
+keymap editor and an input-transparent HUD live in the same egui surface. The editor replaces
+the sidebar while open and is the one exception to "complex configuration stays in the
+launcher", because marker placement needs the live guest viewport. `bdroid-panel` gets its
+own budget of 3600 lines instead of the split suggested in the consequences above.

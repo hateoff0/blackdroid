@@ -26,7 +26,7 @@ C4 images/binding ─ live; mixed renderer roots pending
 D  nvidia-prolapse/glibc-shim/venus live; C/D harness-only; mixed open
 E  setup, install, uninstall ─ core live; preflight+firewall+packaging landed
 F  real CLI acceptance ─ core lifecycle/ADB/translator live; soak open
-G  shell v0 live; keymaps, FPS mouse-look and launcher live; default mode, shortcut recorder and egui sidebar built, live check open
+G  shell v0 live; keymaps, FPS mouse-look and launcher live; default mode, shortcut recorder, egui sidebar and keymap HUD/editor built, live check open
 ```
 
 ## 2. Done
@@ -265,10 +265,9 @@ still untuned. Relative FPS look is an opt-in path through Waydroid's native poi
 default. The Tauri launcher is live and packaged (`bdroid-desktop` with desktop entries and
 icons); its Settings screen picks the default display mode for new instances, the sidebar
 default and records all four shortcuts, and the instance card changes that instance's mode.
-Open: the sidebar quick actions and HUD overlay, the live check of the
-sidebar, the mode selector/default and the key recorder, and the Mesa and
-`angle`/`native` cells. The input live gates are closed; remaining touch-feel tuning is a
-polish item, not a panel gate.
+Open: the live check of the sidebar, the mode selector/default and the key recorder, the
+keymap editor/HUD live check, and the Mesa and `angle`/`native` cells. The input live gates
+are closed; remaining touch-feel tuning is a polish item, not a panel gate.
 
 - `bdroid-shell`: Smithay, fixed Android resolution, `stretch|fit|native`, configurable
   fullscreen/sidebar keys (F11/F10 defaults), scrcpy-mask controllers injected as `wl_touch`,
@@ -276,17 +275,19 @@ polish item, not a panel gate.
 - `bdroid-core`: shared scrcpy-mask JSON parser and binding names (ADR-0017);
 - Tauri launcher: runtime manager cards, wizard, instance details, error remedies; applies
   `webkit2gtk-nvidia-quirk` before WebKit init (ADR-0005) — **live and packaged**;
-- egui in-shell sidebar/overlay: quick instance actions, keymap/FPS/notifications in the
-  shell frame, not separate webview windows (ADR-0005);
+- egui in-shell sidebar/editor/HUD: quick navigation, a full keymap editor and an
+  input-transparent controller overlay in the shell frame, not separate webview windows
+  (ADR-0005, ADR-0050); `user.language` is shared with the launcher through `config.toml`;
 - shell/desktop consume the API; they do not own state.
 
 Acceptance: the guest presents real frames in the host window; pointer and keyboard input
 reach Android; F11 and resize work in all three scale modes; a bound key produces a visible
 touch in a real app (S5); FPS mouse-look rotates the camera with the pointer locked, recenters
-at the screen edge and releases on Escape/focus loss; focus loss leaves no stuck touch;
-the launcher runs as a separate Tauri process; the sidebar/overlay render over the guest,
-consume their own clicks, and do not regress frame pacing; S4a/S4b are measured live;
-`direct` remains a fallback.
+at the screen edge and releases on Escape/focus loss; focus loss leaves no stuck touch; the
+keymap editor saves a profile that the running game reloads, and the HUD draws over the guest
+without taking a click; the launcher runs as a separate Tauri process; the sidebar/editor/HUD
+render over the guest, consume their own clicks, and do not regress frame pacing; S4a/S4b are
+measured live; `direct` remains a fallback.
 
 ## 4. Release milestones
 
@@ -296,7 +297,7 @@ tag is mechanical; [`release.md`](release.md) is the procedure.
 
 | Milestone | Must have | Explicitly not required |
 |---|---|---|
-| 0.1 (first GitHub Release) | setup/`doctor`/uninstall, runtime install/use/rollback, official image catalog and per-instance binding, `create`/`up`/`stop`, per-instance ADB, libndk and libhoudini, `nvidia-prolapse`/`glibc-shim`/`venus`, shell window with keymaps and the sidebar strip, packaged `bdroid-desktop`, checksummed artifact + `install.sh` | mesa on AMD/Intel (no hardware evidence yet), mixed renderer roots, product soak runner, rootd sandbox restoration |
+| 0.1 (first GitHub Release) | setup/`doctor`/uninstall, runtime install/use/rollback, official image catalog and per-instance binding, `create`/`up`/`stop`, per-instance ADB, libndk and libhoudini, `nvidia-prolapse`/`glibc-shim`/`venus`, shell window with keymaps, the HUD/editor and the sidebar strip, packaged `bdroid-desktop`, checksummed artifact + `install.sh` | mesa on AMD/Intel (no hardware evidence yet), mixed renderer roots, product soak runner, rootd sandbox restoration |
 | 0.2 mesa | mesa runtime on AMD/Intel, live on real hardware | non-mesa renderers |
 | 0.3 mixed | per-instance vendor images and mixed renderer roots on one farm | shell polish |
 | 1.0 | rootd security review closed (`openat2`, 0660 group socket, mount helper), product soak runner, `troubleshooting.md` and `gpu.md` generated | out-of-scope features |

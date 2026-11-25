@@ -346,6 +346,7 @@ mod tests {
             key_sidebar: "F10".to_owned(),
             key_palette: "Ctrl+K".to_owned(),
             key_new_instance: "Ctrl+N".to_owned(),
+            language: bdroid_core::Language::System,
         }
     }
 

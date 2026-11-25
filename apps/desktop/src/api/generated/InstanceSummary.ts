@@ -3,9 +3,10 @@ import type { ArmTranslator } from "./ArmTranslator";
 import type { DisplayMode } from "./DisplayMode";
 import type { GpuMode } from "./GpuMode";
 import type { InstanceState } from "./InstanceState";
+import type { WindowScale } from "./WindowScale";
 import type { WindowState } from "./WindowState";
 
-export type InstanceSummary = { id: string, name: string, state: InstanceState, display_mode: DisplayMode, adb_port: number, 
+export type InstanceSummary = { id: string, name: string, state: InstanceState, display_mode: DisplayMode, display_scale: WindowScale, adb_port: number, 
 /**
  * Host window state; absent when the instance has no display or is stopped.
  */

@@ -42,6 +42,9 @@ pub struct Args {
     /// scrcpy-mask JSON profile; bound keys and buttons become guest touches.
     #[arg(long)]
     pub keymap: Option<PathBuf>,
+    /// Shared `config.toml`; the shell follows `user.language` while it runs.
+    #[arg(long)]
+    pub config: Option<PathBuf>,
     /// Directory with per-app profiles, `<keymaps>/<instance>/`.
     #[arg(long)]
     pub profiles: Option<PathBuf>,

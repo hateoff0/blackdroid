@@ -12,6 +12,9 @@ pub enum Icon {
     Home,
     Recents,
     Overflow,
+    X,
+    Plus,
+    Trash,
 }
 
 const ARROW_LEFT: [&str; 2] = ["m12 19-7-7 7-7", "M19 12H5"];
@@ -28,14 +31,27 @@ const KEYBOARD: [&str; 2] = [
     "M7 16h10",
     "M6 12h.01M8 12h.01M10 12h.01M12 12h.01M14 12h.01M16 12h.01M18 12h.01M6 8h.01M10 8h.01M14 8h.01M16 8h.01M18 8h.01",
 ];
+const X: [&str; 2] = ["M18 6 6 18", "m6 6 12 12"];
+const PLUS: [&str; 2] = ["M5 12h14", "M12 5v14"];
+const TRASH: [&str; 5] = [
+    "M3 6h18",
+    "M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6",
+    "M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2",
+    "M10 11v6",
+    "M14 11v6",
+];
 
 pub fn paint(painter: &egui::Painter, rect: Rect, icon: Icon) {
+    paint_color(painter, rect, icon, Color32::from_rgb(250, 250, 250));
+}
+
+pub fn paint_color(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
     const VIEWBOX: f32 = 24.0;
-    const SIZE: f32 = 22.0;
-    let scale = SIZE / VIEWBOX;
-    let origin = rect.center() - Vec2::splat(SIZE / 2.0);
+    let size = rect.width().min(rect.height()) * 0.5;
+    let scale = size / VIEWBOX;
+    let origin = rect.center() - Vec2::splat(size / 2.0);
     let map = |p: Pos2| origin + p.to_vec2() * scale;
-    let stroke = Stroke::new(2.0 * scale, Color32::from_rgb(250, 250, 250));
+    let stroke = Stroke::new(2.0 * scale, color);
     match icon {
         Icon::Keymap => {
             paint_paths(painter, &KEYBOARD, map, stroke);
@@ -53,6 +69,9 @@ pub fn paint(painter: &egui::Painter, rect: Rect, icon: Icon) {
                 painter.circle_filled(map(Pos2::new(x, 12.0)), 1.4 * scale, stroke.color);
             }
         }
+        Icon::X => paint_paths(painter, &X, map, stroke),
+        Icon::Plus => paint_paths(painter, &PLUS, map, stroke),
+        Icon::Trash => paint_paths(painter, &TRASH, map, stroke),
     }
 }
 

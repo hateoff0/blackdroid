@@ -72,10 +72,10 @@ fn parses_a_scrcpy_mask_profile() {
     let Mapping::DirectionPad(dpad) = &profile.mappings[4] else {
         panic!("expected a direction pad");
     };
-    let DirectionBinding::Button { up, .. } = &dpad.bind else {
+    let DirectionBinding::Button(bind) = &dpad.bind else {
         panic!("expected button directions");
     };
-    assert_eq!(up.buttons().len(), 1);
+    assert_eq!(bind.up.buttons().len(), 1);
     let Mapping::SingleTap(tap) = &profile.mappings[0] else {
         panic!("expected a single tap");
     };
@@ -639,4 +639,81 @@ fn mouse_as_touch_avoids_cast_slots() {
     )
     .unwrap();
     assert_eq!(profile.mouse_touch_slot(), Some(2));
+}
+
+#[test]
+fn unknown_fields_survive_a_load_and_save_roundtrip() {
+    let text = r#"{
+        "version": "0.0.1",
+        "original_size": {"width": 100, "height": 100},
+        "mouse_as_touch": true,
+        "future_profile_field": {"keep": true},
+        "mappings": [
+            {"type": "SingleTap", "id": "tap", "position": {"x": 1, "y": 2},
+             "pointer_id": 0, "duration": 0, "bind": ["KeyW"],
+             "future_mapping_field": 7},
+            {"type": "Swipe", "id": "swipe", "pointer_id": 1,
+             "positions": [{"x": 1, "y": 1}], "duration": 100, "bind": [],
+             "future_swipe_field": "x"},
+            {"type": "DirectionPad", "pointer_id": 2, "position": {"x": 1, "y": 1},
+             "initial_duration": 0, "max_offset_x": 10.0, "max_offset_y": 10.0,
+             "bind": {"type": "Button", "up": [], "down": [], "left": [], "right": [],
+                      "future_direction_field": 3}}
+        ]
+    }"#;
+    let profile = KeymapProfile::parse(text).unwrap();
+    let rewritten = serde_json::to_value(&profile).unwrap();
+    assert_eq!(rewritten["future_profile_field"]["keep"], true);
+    assert_eq!(rewritten["mappings"][0]["future_mapping_field"], 7);
+    assert_eq!(rewritten["mappings"][1]["future_swipe_field"], "x");
+    assert_eq!(
+        rewritten["mappings"][2]["bind"]["future_direction_field"],
+        3
+    );
+}
+
+#[test]
+fn overlay_opacity_defaults_to_half_and_validates_its_range() {
+    let profile = KeymapProfile::parse(
+        r#"{"version": "0.0.1", "original_size": {"width": 100, "height": 100},
+            "mappings": []}"#,
+    )
+    .unwrap();
+    assert_eq!(profile.overlay_opacity, 0.5);
+    let text = serde_json::to_string(&profile).unwrap();
+    assert!(!text.contains("overlay_opacity"), "{text}");
+
+    let mut profile = profile;
+    profile.overlay_opacity = 0.0;
+    let text = serde_json::to_string(&profile).unwrap();
+    assert!(text.contains("\"overlay_opacity\":0.0"), "{text}");
+    profile.overlay_opacity = 1.5;
+    assert!(profile.validate().is_err());
+}
+
+#[test]
+fn atomic_writes_replace_a_profile_and_create_directories() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("keymaps/gaming.json");
+    let mut profile = KeymapProfile::empty(1280, 720);
+    profile.overlay_opacity = 0.25;
+    profile.write_atomic(&path).unwrap();
+    let loaded = KeymapProfile::load(&path).unwrap();
+    assert_eq!(loaded.overlay_opacity, 0.25);
+    assert!(!dir.path().join("keymaps/gaming.json.tmp").exists());
+}
+
+#[test]
+fn new_mappings_take_the_first_free_touch_slot() {
+    let profile = KeymapProfile::parse(
+        r#"{"version": "0.0.1", "original_size": {"width": 100, "height": 100},
+            "mappings": [
+                {"type": "SingleTap", "id": "a", "position": {"x": 1, "y": 1},
+                 "pointer_id": 0, "duration": 0, "bind": []},
+                {"type": "SingleTap", "id": "b", "position": {"x": 1, "y": 1},
+                 "pointer_id": 2, "duration": 0, "bind": []}
+            ]}"#,
+    )
+    .unwrap();
+    assert_eq!(profile.next_pointer_id(), 1);
 }

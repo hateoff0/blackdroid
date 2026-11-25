@@ -141,6 +141,13 @@ sha256() {
 } >"$lib_dir/manifest.toml.tmp"
 mv -f "$lib_dir/manifest.toml.tmp" "$lib_dir/manifest.toml"
 
+# rootd keeps its RPC schema in memory; a replaced binary must be restarted or the
+# daemon keeps reading the previous field set after an upgrade. Running guests
+# survive: the unit uses KillMode=process and the new rootd re-adopts them.
+if [ "$prefix" = "/usr" ] && systemctl is-active --quiet bdroid-rootd.service; then
+    systemctl restart bdroid-rootd.service
+fi
+
 echo "installed bdroid $version ($target) under $prefix"
 echo "  $bin_dir/bdroid"
 echo "  $bin_dir/bdroidd"

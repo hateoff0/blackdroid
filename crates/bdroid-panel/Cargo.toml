@@ -8,7 +8,12 @@ license.workspace = true
 publish = false
 
 [dependencies]
+bdroid-core = { version = "0.1.0", path = "../bdroid-core" }
 egui = "0.31"
+serde_json = "1"
+
+[dev-dependencies]
+tempfile = "3"
 
 [lints]
 workspace = true

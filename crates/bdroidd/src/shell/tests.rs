@@ -280,7 +280,10 @@ fn a_per_app_directory_without_a_fallback_still_starts_the_shell() {
 
     let args = fs::read_to_string(dir.path().join("capture.args")).unwrap();
     assert!(args.lines().any(|line| line == "--profiles"), "{args}");
-    assert!(!args.lines().any(|line| line == "--keymap"), "{args}");
+    // The fallback file may not exist yet; the shell still needs its path so the
+    // editor can create it.
+    assert!(args.lines().any(|line| line == "--keymap"), "{args}");
+    assert!(!dir.path().join("keymaps/gaming.json").exists());
     server.stop_shell("gaming");
 }
 

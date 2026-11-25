@@ -137,6 +137,7 @@ pub fn list_instances(home: &Path) -> Result<InstanceList, CoreError> {
                 name: record.config.instance.name,
                 state: InstanceState::Stopped,
                 display_mode: record.config.display.mode,
+                display_scale: record.config.display.scale,
                 adb_port: record.config.adb.port,
                 window: None,
                 runtime_id: record.config.runtime_id,
@@ -152,6 +153,7 @@ pub fn list_instances(home: &Path) -> Result<InstanceList, CoreError> {
                 name: id,
                 state: InstanceState::Broken,
                 display_mode: DisplayMode::Shell,
+                display_scale: WindowScale::Stretch,
                 adb_port: 0,
                 window: None,
                 runtime_id: None,
@@ -227,6 +229,7 @@ mod tests {
         assert_eq!(list.instances[1].id, "gaming");
         assert_eq!(list.instances[1].state, InstanceState::Stopped);
         assert_eq!(list.instances[1].display_mode, DisplayMode::Shell);
+        assert_eq!(list.instances[1].display_scale, WindowScale::Stretch);
     }
 
     #[test]

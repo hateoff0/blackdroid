@@ -68,7 +68,6 @@ impl Server {
     pub(crate) fn keymap_path(&self, name: &str) -> Option<PathBuf> {
         self.keymaps_dir()
             .map(|dir| dir.join(format!("{name}.json")))
-            .filter(|path| path.is_file())
     }
 
     /// Per-app profiles for one instance: `keymaps/<instance>/<package>.json`. The
@@ -126,7 +125,9 @@ impl Server {
         } else {
             self.keymap_path(name)
         };
-        if let Some(path) = &keymap {
+        if let Some(path) = &keymap
+            && path.is_file()
+        {
             bdroid_core::keymap::KeymapProfile::load(path).map_err(|error| {
                 RpcError::new(
                     ErrorKind::Precondition,
@@ -160,6 +161,7 @@ impl Server {
             .arg("--daemon-socket")
             .arg(&self.socket);
         command.arg("--control-socket").arg(&control);
+        command.arg("--config").arg(&self.config);
         command
             .arg("--key-sidebar")
             .arg(&user.key_sidebar)

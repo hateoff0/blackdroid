@@ -40,7 +40,7 @@ first-class ADB, a BlueStacks-style window and a control panel. Your kernel, so 
 | **💿 Images, not guesswork** | The official Android 13 OTA channels, resumable downloads, sha256 verification, per-instance system/vendor binding, and a mirror or offline tree via `--base-url`. |
 | **📱 ARM-only apps on x86_64** | `libndk` and `libhoudini` fetched on request, applied per instance, verified through the guest's `abilist`. Not redistributed. |
 | **🔌 ADB as a first-class citizen** | One ADB server per guest on its own port, keys staged automatically, `install`/`shell`/`pull`/`push`/`screenshot`/`ui-dump` with structured exit codes instead of lost stderr. |
-| **🎮 A window you can actually use** | Fixed guest resolution with `stretch`/`fit`/`native` scaling, fullscreen hotkey, an icon strip beside Android, keymap profiles that turn your keyboard and mouse into touch, per-app profiles, gamepad support, FPS mouse-look. |
+| **🎮 A window you can actually use** | Fixed guest resolution with `stretch`/`fit`/`native` scaling, fullscreen hotkey, an icon strip beside Android, keymap profiles that turn your keyboard and mouse into touch, per-app profiles, gamepad support, FPS mouse-look, a drag-and-drop keymap editor, and an input-transparent controller HUD over the game. |
 | **🎛️ A control panel** | `bdroid-desktop`: Tauri 2 + Vue 3 instances/runtime/images/doctor/settings, live push updates, English and Russian. |
 | **🤖 An agent-readable CLI** | `bdroid schema` prints the whole command tree and every error kind as JSON; every command speaks `--json` with `message`/`hint`/`kind`/`exit_code`. |
 

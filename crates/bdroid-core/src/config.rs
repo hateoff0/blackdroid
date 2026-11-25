@@ -30,6 +30,52 @@ impl PanelPosition {
     }
 }
 
+/// UI language shared by the launcher and every shell window.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "lowercase")]
+pub enum Language {
+    #[default]
+    System,
+    En,
+    Ru,
+}
+
+impl Language {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::System => "system",
+            Self::En => "en",
+            Self::Ru => "ru",
+        }
+    }
+
+    /// `system` follows `LC_ALL`/`LC_MESSAGES`/`LANG`; everything else is explicit.
+    pub fn resolved(self) -> Self {
+        match self {
+            Self::System => locale_language(
+                std::env::var("LC_ALL")
+                    .ok()
+                    .filter(|value| !value.is_empty())
+                    .or_else(|| std::env::var("LC_MESSAGES").ok())
+                    .or_else(|| std::env::var("LANG").ok())
+                    .as_deref()
+                    .unwrap_or(""),
+            ),
+            explicit => explicit,
+        }
+    }
+}
+
+/// The shell only draws en or ru; an unknown or missing locale is English.
+fn locale_language(locale: &str) -> Language {
+    if locale.to_ascii_lowercase().starts_with("ru") {
+        Language::Ru
+    } else {
+        Language::En
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct UserConfig {
@@ -59,6 +105,9 @@ pub struct UserConfig {
     /// Launcher shortcut for a new instance, e.g. `Ctrl+N`.
     #[serde(default = "default_new_instance")]
     pub key_new_instance: String,
+    /// UI language for the launcher and every shell window.
+    #[serde(default)]
+    pub language: Language,
 }
 
 fn default_true() -> bool {
@@ -151,6 +200,7 @@ impl Default for UserConfig {
             key_sidebar: default_sidebar_key(),
             key_palette: default_palette(),
             key_new_instance: default_new_instance(),
+            language: Language::System,
         }
     }
 }
@@ -204,6 +254,7 @@ mod tests {
                 key_sidebar: "F10".to_owned(),
                 key_palette: "Ctrl+K".to_owned(),
                 key_new_instance: "Ctrl+N".to_owned(),
+                language: Language::System,
             }
         );
         let config = UserConfig {
@@ -216,12 +267,23 @@ mod tests {
             key_sidebar: "F9".to_owned(),
             key_palette: "Ctrl+Shift+K".to_owned(),
             key_new_instance: "Alt+N".to_owned(),
+            language: Language::Ru,
         };
         save_user_config(&path, &config).unwrap();
         assert_eq!(load_user_config(&path).unwrap(), config);
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("default_mode = \"direct\""), "{text}");
         assert!(text.contains("sidebar = false"), "{text}");
+    }
+
+    #[test]
+    fn system_language_follows_the_locale_and_never_leaks_system() {
+        assert_eq!(locale_language("ru_RU.UTF-8"), Language::Ru);
+        assert_eq!(locale_language("RU_ru"), Language::Ru);
+        assert_eq!(locale_language("en_US.UTF-8"), Language::En);
+        assert_eq!(locale_language(""), Language::En);
+        assert_eq!(Language::Ru.resolved(), Language::Ru);
+        assert_eq!(Language::En.resolved(), Language::En);
     }
 
     #[test]

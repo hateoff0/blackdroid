@@ -59,6 +59,18 @@ impl InputBinding {
         Ok(Self { buttons })
     }
 
+    /// Build a binding from captured inputs, dropping duplicates but keeping
+    /// the order the user pressed them in.
+    pub fn from_buttons(buttons: Vec<InputId>) -> Self {
+        let mut unique = Vec::with_capacity(buttons.len());
+        for button in buttons {
+            if !unique.contains(&button) {
+                unique.push(button);
+            }
+        }
+        Self { buttons: unique }
+    }
+
     pub fn is_empty(&self) -> bool {
         self.buttons.is_empty()
     }
@@ -484,5 +496,12 @@ mod tests {
         let binding = InputBinding::default();
         assert!(binding.is_empty());
         assert!(!binding.is_pressed(|_| true));
+    }
+
+    #[test]
+    fn captured_buttons_keep_order_and_drop_duplicates() {
+        let binding =
+            InputBinding::from_buttons(vec![InputId::Key(29), InputId::Key(17), InputId::Key(29)]);
+        assert_eq!(binding.buttons(), &[InputId::Key(29), InputId::Key(17)]);
     }
 }

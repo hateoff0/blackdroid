@@ -93,13 +93,8 @@ impl KeymapProfile {
                         messages.push("direction pad max_offset must be positive".to_owned());
                     }
                     match &m.bind {
-                        DirectionBinding::Button {
-                            up,
-                            down,
-                            left,
-                            right,
-                        } => {
-                            let directions = [up, down, left, right];
+                        DirectionBinding::Button(bind) => {
+                            let directions = bind.buttons();
                             if directions.iter().all(|binding| binding.is_empty()) {
                                 messages.push("direction pad has no direction bindings".to_owned());
                             }
@@ -108,8 +103,8 @@ impl KeymapProfile {
                                 .filter(|binding| !binding.is_empty())
                                 .count();
                         }
-                        DirectionBinding::JoyStick { x, y } => {
-                            for axis in [x, y] {
+                        DirectionBinding::JoyStick(bind) => {
+                            for axis in [&bind.x, &bind.y] {
                                 if !is_gamepad_axis(axis) {
                                     messages.push(format!("unknown gamepad axis `{axis}`"));
                                 }
@@ -136,21 +131,13 @@ impl KeymapProfile {
                         messages.push("pad cast drag_radius must be 0 or greater".to_owned());
                     }
                     match &m.pad_bind {
-                        DirectionBinding::Button {
-                            up,
-                            down,
-                            left,
-                            right,
-                        } => {
-                            if [up, down, left, right]
-                                .iter()
-                                .all(|binding| binding.is_empty())
-                            {
+                        DirectionBinding::Button(bind) => {
+                            if bind.buttons().iter().all(|binding| binding.is_empty()) {
                                 messages.push("pad cast has no direction bindings".to_owned());
                             }
                         }
-                        DirectionBinding::JoyStick { x, y } => {
-                            for axis in [x, y] {
+                        DirectionBinding::JoyStick(bind) => {
+                            for axis in [&bind.x, &bind.y] {
                                 if !is_gamepad_axis(axis) {
                                     messages.push(format!("unknown gamepad axis `{axis}`"));
                                 }

@@ -94,6 +94,15 @@ const SPECS: &[Spec] = &[
         example: "bdroid config set user.sidebar false",
     },
     Spec {
+        key: "user.language",
+        scope: "user",
+        root: false,
+        applies: "the launcher and every shell window",
+        default: "system",
+        description: "UI language: system, en or ru. System follows the host locale.",
+        example: "bdroid config set user.language ru",
+    },
+    Spec {
         key: "user.panel_position",
         scope: "user",
         root: false,
@@ -261,6 +270,17 @@ fn parse_mode(raw: &str) -> Result<DisplayMode, Box<dyn std::error::Error>> {
     }
 }
 
+fn parse_language(raw: &str) -> Result<bdroid_core::Language, Box<dyn std::error::Error>> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "system" => Ok(bdroid_core::Language::System),
+        "en" => Ok(bdroid_core::Language::En),
+        "ru" => Ok(bdroid_core::Language::Ru),
+        other => Err(crate::invalid(format!(
+            "{other:?} is not a language; use system, en or ru"
+        ))),
+    }
+}
+
 fn parse_panel_position(
     raw: &str,
 ) -> Result<bdroid_core::PanelPosition, Box<dyn std::error::Error>> {
@@ -302,6 +322,9 @@ fn read_value(paths: &Paths, spec: &Spec) -> Result<Value, Box<dyn std::error::E
                 .to_owned(),
         )),
         "user.sidebar" => Ok(Value::Bool(load_user_config(&paths.user)?.sidebar)),
+        "user.language" => Ok(Value::String(
+            load_user_config(&paths.user)?.language.as_str().to_owned(),
+        )),
         "user.panel_position" => Ok(Value::String(
             load_user_config(&paths.user)?
                 .panel_position
@@ -353,6 +376,13 @@ fn set_value(paths: &Paths, spec: &Spec, raw: &str) -> Result<String, Box<dyn st
             config.sidebar = value;
             save_user_config(&paths.user, &config)?;
             Ok(value.to_string())
+        }
+        "user.language" => {
+            let value = parse_language(raw)?;
+            let mut config = load_user_config(&paths.user)?;
+            config.language = value;
+            save_user_config(&paths.user, &config)?;
+            Ok(value.as_str().to_owned())
         }
         "user.panel_position" => {
             let value = parse_panel_position(raw)?;
@@ -480,6 +510,12 @@ fn unset_value(paths: &Paths, spec: &Spec) -> Result<String, Box<dyn std::error:
             config.sidebar = true;
             save_user_config(&paths.user, &config)?;
             Ok("true".to_owned())
+        }
+        "user.language" => {
+            let mut config = load_user_config(&paths.user)?;
+            config.language = bdroid_core::Language::System;
+            save_user_config(&paths.user, &config)?;
+            Ok(spec.default.to_owned())
         }
         "user.panel_position" => {
             let mut config = load_user_config(&paths.user)?;

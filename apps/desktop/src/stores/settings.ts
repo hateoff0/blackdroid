@@ -1,5 +1,6 @@
 import { computed, ref, watch } from "vue";
 import { defineStore } from "pinia";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 import { usePreferredDark } from "@vueuse/core";
 import { translate, type Locale, type MessageKey, type Params, type PluralKey } from "@/lib/i18n";
 
@@ -7,6 +8,7 @@ export type Theme = "system" | "light" | "dark";
 export type Language = "system" | "en" | "ru";
 
 const THEME_KEY = "bdroid.theme";
+/// Launch cache only: `config.toml` is the source of truth for the language.
 const LANGUAGE_KEY = "bdroid.language";
 const WINDOW_KEY = "bdroid.remember-window";
 const SIDEBAR_WIDTH_KEY = "bdroid.sidebar-width";
@@ -26,6 +28,14 @@ function stored<T extends string>(key: string, allowed: readonly T[], fallback: 
   return allowed.includes(value as T) ? (value as T) : fallback;
 }
 
+function isLanguage(value: string): value is Language {
+  return value === "system" || value === "en" || value === "ru";
+}
+
+function isLocale(value: string): value is Locale {
+  return value === "en" || value === "ru";
+}
+
 export const useSettingsStore = defineStore("settings", () => {
   const theme = ref<Theme>(stored(THEME_KEY, ["system", "light", "dark"], "system"));
   const language = ref<Language>(stored(LANGUAGE_KEY, ["system", "en", "ru"], "system"));
@@ -39,9 +49,30 @@ export const useSettingsStore = defineStore("settings", () => {
     return theme.value === "dark";
   });
 
+  /// `system` is resolved by bdroid-core so the launcher and every shell window
+  /// agree even when the webview locale differs from the process locale.
+  const resolvedLanguage = ref<Locale>(
+    navigator.language.toLowerCase().startsWith("ru") ? "ru" : "en",
+  );
+  let applyingLanguage = false;
+
+  async function refreshLanguage(): Promise<void> {
+    if (!isTauri()) return;
+    try {
+      const [raw, resolved] = await invoke<[string, string]>("language");
+      if (!isLanguage(raw) || !isLocale(resolved)) return;
+      applyingLanguage = true;
+      language.value = raw;
+      resolvedLanguage.value = resolved;
+      applyingLanguage = false;
+    } catch (reason) {
+      console.error("cannot read the shared language", reason);
+    }
+  }
+
   const locale = computed<Locale>(() => {
     if (language.value !== "system") return language.value;
-    return navigator.language.toLowerCase().startsWith("ru") ? "ru" : "en";
+    return resolvedLanguage.value;
   });
 
   function t(key: MessageKey | PluralKey, params?: Params): string {
@@ -54,18 +85,31 @@ export const useSettingsStore = defineStore("settings", () => {
     { immediate: true },
   );
   watch(theme, (value) => localStorage.setItem(THEME_KEY, value));
-  watch(language, (value) => localStorage.setItem(LANGUAGE_KEY, value));
+  watch(language, (value) => {
+    localStorage.setItem(LANGUAGE_KEY, value);
+    if (applyingLanguage || !isTauri()) return;
+    void invoke("config_set", { key: "user.language", value }).catch((reason) => {
+      console.error("cannot save the shared language", reason);
+    });
+  });
   watch(rememberWindow, (value) => localStorage.setItem(WINDOW_KEY, value ? "1" : "0"));
   watch(sidebarWidth, (value) => localStorage.setItem(SIDEBAR_WIDTH_KEY, String(value)));
   watch(sidebarCollapsed, (value) => localStorage.setItem(SIDEBAR_COLLAPSED_KEY, value ? "1" : "0"));
 
+  if (isTauri()) {
+    // The CLI can change `config.toml` while the launcher is open.
+    void refreshLanguage();
+    window.addEventListener("focus", () => void refreshLanguage());
+  }
+
   return {
     theme,
     language,
+    locale,
+    refreshLanguage,
     rememberWindow,
     sidebarWidth,
     sidebarCollapsed,
-    locale,
     t,
   };
 });

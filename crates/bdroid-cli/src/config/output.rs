@@ -35,6 +35,7 @@ fn default_value(spec: &Spec) -> Value {
         "user.key_sidebar" => Value::String(user.key_sidebar),
         "user.key_palette" => Value::String(user.key_palette),
         "user.key_new_instance" => Value::String(user.key_new_instance),
+        "user.language" => Value::String(user.language.as_str().to_owned()),
         "waydroid.io_budget" => Value::from(0),
         "host.access_uids" => json!([]),
         _ => Value::Null,
@@ -50,7 +51,8 @@ fn source(paths: &Paths, spec: &Spec) -> PathBuf {
         | "user.key_fullscreen"
         | "user.key_sidebar"
         | "user.key_palette"
-        | "user.key_new_instance" => paths.user.clone(),
+        | "user.key_new_instance"
+        | "user.language" => paths.user.clone(),
         "waydroid.io_budget" => paths.base_cfg(),
         "host.access_uids" => paths.host.clone(),
         _ => paths.base_cfg(),
@@ -204,5 +206,12 @@ mod tests {
             .find(|spec| spec.key == "user.default_mode")
             .unwrap();
         assert_eq!(default_value(shell), json!("shell"));
+
+        let language = SPECS
+            .iter()
+            .find(|spec| spec.key == "user.language")
+            .unwrap();
+        assert_eq!(source(&paths, language), paths.user);
+        assert_eq!(default_value(language), json!("system"));
     }
 }

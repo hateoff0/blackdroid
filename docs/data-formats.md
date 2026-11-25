@@ -29,6 +29,15 @@ Schema version 1.
         }
       ]
     },
+    "Language": {
+      "description": "UI language shared by the launcher and every shell window.",
+      "enum": [
+        "system",
+        "en",
+        "ru"
+      ],
+      "type": "string"
+    },
     "PanelPosition": {
       "description": "Side of the host window the shell toolbar occupies.",
       "enum": [
@@ -64,6 +73,11 @@ Schema version 1.
       "default": "F10",
       "description": "Host key that toggles the sidebar; one of F1..F12.",
       "type": "string"
+    },
+    "language": {
+      "$ref": "#/$defs/Language",
+      "default": "system",
+      "description": "UI language for the launcher and every shell window."
     },
     "panel_position": {
       "$ref": "#/$defs/PanelPosition",

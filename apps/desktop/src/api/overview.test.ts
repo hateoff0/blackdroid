@@ -8,6 +8,7 @@ function instance(name: string, state: InstanceSummary["state"], window?: Instan
     name,
     state,
     display_mode: "shell",
+    display_scale: "stretch",
     adb_port: 0,
     window,
     translator: "none",

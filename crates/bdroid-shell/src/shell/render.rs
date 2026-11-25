@@ -20,8 +20,10 @@ impl Shell {
         let mut elements: Vec<FrameElement> = Vec::new();
         // Smithay expects the element list topmost first. The sidebar is drawn
         // over the guest even when the guest has fresh damage under it; the
-        // mini-bar comes back first, so nothing covers it.
+        // mini-bar comes back first, so nothing covers it. The keymap HUD sits
+        // between the sidebar and the guest; the modal editor replaces both.
         elements.extend(self.render_panel()?);
+        elements.extend(self.render_keymap()?);
         {
             let renderer = self.graphics.renderer();
             for window in self.space.elements().rev() {

@@ -41,6 +41,38 @@ const KEY_ESC: u32 = 1;
 const BTN_LEFT: u32 = 0x110;
 
 impl Shell {
+    /// While the editor is open every key belongs to it: bindings are captured
+    /// from the same events, and the guest must not see a half chord.
+    fn feed_editor_keyboard(
+        &mut self,
+        keycode: Keycode,
+        key_state: KeyState,
+        serial: Serial,
+        time: u32,
+    ) {
+        let Some(keyboard) = self.seat.get_keyboard() else {
+            return;
+        };
+        let egui = self.editor_egui.clone();
+        let pressed = key_state == KeyState::Pressed;
+        // egui sees keysyms only; the capture needs the physical key.
+        let evdev = keycode.raw().saturating_sub(8);
+        let _ = keyboard.input::<(), _>(
+            self,
+            keycode,
+            key_state,
+            serial,
+            time,
+            move |shell, modifiers, handle| {
+                egui.handle_keyboard(&handle, pressed, *modifiers);
+                if let Some(editor) = shell.keymap_editor.as_mut() {
+                    editor.key_event(evdev, pressed, smithay_egui::convert_modifiers(*modifiers));
+                }
+                FilterResult::Intercept(())
+            },
+        );
+    }
+
     /// Find the surface under a guest-space point. Smithay expects the second
     /// tuple element to be the surface origin in guest space, not the local
     /// pointer position, so it can translate events before sending them.
@@ -78,6 +110,11 @@ impl Shell {
         let time = event.time_msec();
         // Smithay hands out XKB keycodes; keymap bindings are evdev codes.
         let evdev = keycode.raw().saturating_sub(8);
+
+        if self.keymap_editor.is_some() {
+            self.feed_editor_keyboard(keycode, key_state, serial, time);
+            return;
+        }
 
         if evdev == self.key_sidebar {
             if key_state == KeyState::Pressed {
@@ -149,12 +186,31 @@ impl Shell {
         serial: Serial,
         time: u32,
     ) {
+        let evdev = keycode.raw().saturating_sub(8);
+        match key_state {
+            KeyState::Pressed => {
+                self.guest_keys.insert(evdev);
+            }
+            KeyState::Released => {
+                self.guest_keys.remove(&evdev);
+            }
+        }
         let Some(keyboard) = self.seat.get_keyboard() else {
             return;
         };
         let _ = keyboard.input::<(), _>(self, keycode, key_state, serial, time, |_, _, _| {
             FilterResult::Forward
         });
+    }
+
+    /// Lift every key the guest saw before the editor took the keyboard or the
+    /// window lost focus; their releases would otherwise be swallowed.
+    pub(super) fn release_guest_keys(&mut self) {
+        let time = self.start_time.elapsed().as_millis() as u32;
+        for evdev in std::mem::take(&mut self.guest_keys) {
+            let serial = SERIAL_COUNTER.next_serial();
+            self.forward_keyboard(Keycode::new(evdev + 8), KeyState::Released, serial, time);
+        }
     }
 
     /// Tap a navigation key for the toolbar. The strip is not a keyboard focus
@@ -184,6 +240,11 @@ impl Shell {
             event.y_transformed(host_size.h),
         ));
         self.host_pointer = host;
+        if self.keymap_editor.is_some() {
+            self.editor_egui
+                .handle_pointer_motion(Point::from((host.x as i32, host.y as i32)));
+            return;
+        }
         if self.panel_pointer_motion(host) {
             return;
         }
@@ -256,6 +317,14 @@ impl Shell {
         let button_state = event.state();
         let time = event.time_msec();
         let pointer_location = self.pointer_location;
+
+        if self.keymap_editor.is_some() {
+            if let Some(button) = super::panel::mouse_button(button) {
+                self.editor_egui
+                    .handle_pointer_button(button, button_state == ButtonState::Pressed);
+            }
+            return;
+        }
 
         if self.panel_pointer_button(button, button_state == ButtonState::Pressed) {
             return;
@@ -346,6 +415,20 @@ impl Shell {
     }
 
     fn handle_pointer_axis(&mut self, event: impl PointerAxisEvent<WinitInput>) {
+        let horizontal = event
+            .amount(Axis::Horizontal)
+            .unwrap_or_else(|| event.amount_v120(Axis::Horizontal).unwrap_or(0.0) * 15.0 / 120.0);
+        let vertical = event
+            .amount(Axis::Vertical)
+            .unwrap_or_else(|| event.amount_v120(Axis::Vertical).unwrap_or(0.0) * 15.0 / 120.0);
+        // Wayland axis values follow the scroll direction (positive = down/right);
+        // egui wants the content movement, which is the opposite.
+        let (egui_horizontal, egui_vertical) = (-horizontal, -vertical);
+        if self.keymap_editor.is_some() {
+            self.editor_egui
+                .handle_pointer_axis(egui_horizontal, egui_vertical);
+            return;
+        }
         if self
             .keymap
             .as_ref()
@@ -355,16 +438,10 @@ impl Shell {
             return;
         }
         let source = event.source();
-        let horizontal = event
-            .amount(Axis::Horizontal)
-            .unwrap_or_else(|| event.amount_v120(Axis::Horizontal).unwrap_or(0.0) * 15.0 / 120.0);
-        let vertical = event
-            .amount(Axis::Vertical)
-            .unwrap_or_else(|| event.amount_v120(Axis::Vertical).unwrap_or(0.0) * 15.0 / 120.0);
         let horizontal_discrete = event.amount_v120(Axis::Horizontal);
         let vertical_discrete = event.amount_v120(Axis::Vertical);
 
-        if self.panel_pointer_axis(horizontal, vertical) {
+        if self.panel_pointer_axis(egui_horizontal, egui_vertical) {
             return;
         }
 
@@ -405,6 +482,9 @@ impl Shell {
     }
 
     fn handle_touch_down(&mut self, event: impl TouchDownEvent<WinitInput>) {
+        if self.keymap_editor.is_some() {
+            return;
+        }
         let serial = SERIAL_COUNTER.next_serial();
         let slot = event.slot();
         let time = event.time_msec();
@@ -441,6 +521,9 @@ impl Shell {
         &mut self,
         event: impl TouchEvent<WinitInput> + AbsolutePositionEvent<WinitInput>,
     ) {
+        if self.keymap_editor.is_some() {
+            return;
+        }
         let slot = event.slot();
         let time = event.time_msec();
         let host_size = self.graphics.host_size();
@@ -469,6 +552,9 @@ impl Shell {
     }
 
     fn handle_touch_up(&mut self, event: impl TouchUpEvent<WinitInput>) {
+        if self.keymap_editor.is_some() {
+            return;
+        }
         let serial = SERIAL_COUNTER.next_serial();
         let slot = event.slot();
         let time = event.time_msec();
@@ -481,6 +567,9 @@ impl Shell {
 
     fn handle_touch_cancel(&mut self, event: impl TouchCancelEvent<WinitInput>) {
         let _ = event;
+        if self.keymap_editor.is_some() {
+            return;
+        }
         let Some(touch) = self.seat.get_touch() else {
             return;
         };
@@ -673,6 +762,12 @@ impl Shell {
     /// Advance tap/swipe/repeat timers and flush accumulated pointer motion once
     /// per frame.
     pub(super) fn tick_keymap(&mut self) {
+        self.poll_language();
+        // The editor released every touch and pauses the engine; reloading a
+        // profile under the draft would be confusing and could replug inputs.
+        if self.keymap_editor.is_some() {
+            return;
+        }
         self.poll_keymap_reload();
         self.drain_gamepad();
         let motion = std::mem::take(&mut self.pending_motion);

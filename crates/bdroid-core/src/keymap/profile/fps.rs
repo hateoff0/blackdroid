@@ -36,6 +36,8 @@ pub struct FpsMapping {
     #[serde(default = "default_true")]
     pub recenter: bool,
     pub bind: InputBinding,
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 fn default_knee() -> f32 {
@@ -86,4 +88,6 @@ pub struct FpsInteraction {
     pub open_position: Position,
     #[serde(default)]
     pub close_position: Option<Position>,
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }

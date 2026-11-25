@@ -58,6 +58,8 @@ pub struct TapMapping {
     #[serde(default)]
     pub sync: bool,
     pub bind: InputBinding,
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -69,6 +71,8 @@ pub struct RepeatTapMapping {
     pub duration: u64,
     pub interval: u32,
     pub bind: InputBinding,
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -78,6 +82,8 @@ pub struct MultipleTapMapping {
     pub pointer_id: u64,
     pub items: Vec<MultipleTapItem>,
     pub bind: InputBinding,
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -85,6 +91,8 @@ pub struct MultipleTapItem {
     pub position: Position,
     pub duration: u64,
     pub wait: u64,
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -95,6 +103,8 @@ pub struct SwipeMapping {
     pub positions: Vec<Position>,
     pub duration: u64,
     pub bind: InputBinding,
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -111,6 +121,8 @@ pub struct DirectionPadMapping {
     #[serde(default = "default_up_boost_scale")]
     pub up_boost_scale: f32,
     pub bind: DirectionBinding,
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 fn default_up_boost_scale() -> f32 {
@@ -128,14 +140,43 @@ fn is_false(value: &bool) -> bool {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type")]
 pub enum DirectionBinding {
-    Button {
-        up: InputBinding,
-        down: InputBinding,
-        left: InputBinding,
-        right: InputBinding,
-    },
+    Button(ButtonDirectionBinding),
     /// Parsed for compatibility; the shell has no gamepad input path yet.
-    JoyStick { x: String, y: String },
+    JoyStick(JoyStickDirectionBinding),
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ButtonDirectionBinding {
+    pub up: InputBinding,
+    pub down: InputBinding,
+    pub left: InputBinding,
+    pub right: InputBinding,
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
+}
+
+impl ButtonDirectionBinding {
+    pub fn empty() -> Self {
+        Self {
+            up: InputBinding::default(),
+            down: InputBinding::default(),
+            left: InputBinding::default(),
+            right: InputBinding::default(),
+            extra: serde_json::Map::new(),
+        }
+    }
+
+    pub fn buttons(&self) -> [&InputBinding; 4] {
+        [&self.up, &self.down, &self.left, &self.right]
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct JoyStickDirectionBinding {
+    pub x: String,
+    pub y: String,
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -154,6 +195,8 @@ pub struct FireMapping {
     pub sensitivity_x: f32,
     pub sensitivity_y: f32,
     pub bind: InputBinding,
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -167,6 +210,8 @@ pub struct ObservationMapping {
     #[serde(default)]
     pub max_radius: f32,
     pub bind: InputBinding,
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// How a mouse cast ends.
@@ -216,6 +261,8 @@ pub struct MouseCastSpellMapping {
     /// Parsed and preserved; script hooks are not executed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub script_hooks: Option<serde_json::Value>,
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// How a pad cast ends.
@@ -256,6 +303,8 @@ pub struct PadCastSpellMapping {
     /// Parsed and preserved; script hooks are not executed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub script_hooks: Option<serde_json::Value>,
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Cancel an active cast with a short swipe to `position`.
@@ -270,6 +319,8 @@ pub struct CancelCastMapping {
     /// Parsed and preserved; script hooks are not executed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub script_hooks: Option<serde_json::Value>,
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 fn default_scale_factor() -> f32 {
@@ -278,15 +329,10 @@ fn default_scale_factor() -> f32 {
 
 fn direction_uses_gamepad(binding: &DirectionBinding) -> bool {
     match binding {
-        DirectionBinding::Button {
-            up,
-            down,
-            left,
-            right,
-        } => [up, down, left, right]
-            .iter()
-            .any(|binding| binding.has_gamepad()),
-        DirectionBinding::JoyStick { .. } => true,
+        DirectionBinding::Button(bind) => {
+            bind.buttons().iter().any(|binding| binding.has_gamepad())
+        }
+        DirectionBinding::JoyStick(_) => true,
     }
 }
 
@@ -521,7 +567,23 @@ pub struct KeymapProfile {
     /// default so existing scrcpy-mask profiles keep forwarding pointer events.
     #[serde(default, skip_serializing_if = "is_false")]
     pub mouse_as_touch: bool,
+    /// bdroid extension: HUD marker opacity, `0.0..=1.0`. `0` hides the HUD.
+    #[serde(
+        default = "default_overlay_opacity",
+        skip_serializing_if = "is_default_overlay_opacity"
+    )]
+    pub overlay_opacity: f32,
     pub mappings: Vec<Mapping>,
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
+}
+
+fn default_overlay_opacity() -> f32 {
+    0.5
+}
+
+fn is_default_overlay_opacity(value: &f32) -> bool {
+    *value == default_overlay_opacity()
 }
 
 impl KeymapProfile {
@@ -577,8 +639,49 @@ impl KeymapProfile {
             original_size: Size { width, height },
             pin_order: None,
             mouse_as_touch: false,
+            overlay_opacity: default_overlay_opacity(),
             mappings: Vec::new(),
+            extra: serde_json::Map::new(),
         }
+    }
+
+    /// First touch slot in `0..=9` that no mapping uses. New mappings take it
+    /// so two controllers never fight over one `wl_touch` slot.
+    pub fn next_pointer_id(&self) -> u64 {
+        let mut used = [false; 10];
+        for mapping in &self.mappings {
+            for id in mapping.pointer_ids() {
+                if let Ok(slot) = usize::try_from(id)
+                    && slot < used.len()
+                {
+                    used[slot] = true;
+                }
+            }
+        }
+        used.iter()
+            .position(|used| !used)
+            .map_or(10, |slot| slot as u64)
+    }
+
+    /// Write the profile atomically: the old file is replaced only after the
+    /// complete new document is on disk.
+    pub fn write_atomic(&self, path: &Path) -> Result<(), CoreError> {
+        self.validate()?;
+        let mut text =
+            serde_json::to_string_pretty(self).map_err(|e| CoreError::Keymap(e.to_string()))?;
+        text.push('\n');
+        if text.len() as u64 > MAX_KEYMAP_BYTES {
+            return Err(CoreError::Keymap(format!(
+                "profile is larger than {MAX_KEYMAP_BYTES} bytes"
+            )));
+        }
+        if let Some(parent) = path.parent() {
+            crate::paths::ensure_private_dir(parent)?;
+        }
+        let temporary = path.with_extension("json.tmp");
+        fs::write(&temporary, text)?;
+        fs::rename(&temporary, path)?;
+        Ok(())
     }
 
     /// Parse and structurally check a profile. Unknown mapping types are kept
@@ -591,7 +694,7 @@ impl KeymapProfile {
         }
         let profile: Self =
             serde_json::from_str(text).map_err(|e| CoreError::Keymap(e.to_string()))?;
-        profile.check()?;
+        profile.validate()?;
         Ok(profile)
     }
 
@@ -604,7 +707,8 @@ impl KeymapProfile {
         Self::parse(&text)
     }
 
-    fn check(&self) -> Result<(), CoreError> {
+    /// Structural checks shared by loading and saving.
+    pub fn validate(&self) -> Result<(), CoreError> {
         if self.original_size.width == 0 || self.original_size.height == 0 {
             return Err(CoreError::Keymap(
                 "original_size must be non-zero".to_owned(),
@@ -620,6 +724,11 @@ impl KeymapProfile {
                 "profile has {} mappings, at most {MAX_MAPPINGS} are supported",
                 self.mappings.len()
             )));
+        }
+        if !self.overlay_opacity.is_finite() || !(0.0..=1.0).contains(&self.overlay_opacity) {
+            return Err(CoreError::Keymap(
+                "overlay_opacity must be between 0 and 1".to_owned(),
+            ));
         }
         Ok(())
     }

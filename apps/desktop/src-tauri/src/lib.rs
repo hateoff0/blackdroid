@@ -272,6 +272,18 @@ fn keymap_delete(name: String, package: Option<String>) -> Result<(), String> {
     Ok(())
 }
 
+/// The shared UI language: `language` is the `user.language` value, `resolved`
+/// is what the shell and the launcher actually draw. One resolver, in `bdroid-core`.
+#[tauri::command(async)]
+fn language() -> Result<(String, String), String> {
+    let config = bdroid_core::load_user_config(&bdroid_core::config_path())
+        .map_err(|error| error.to_string())?;
+    Ok((
+        config.language.as_str().to_owned(),
+        config.language.resolved().as_str().to_owned(),
+    ))
+}
+
 /// Typed global settings registry, via the CLI until a daemon RPC lands.
 #[tauri::command]
 fn config_list() -> Result<Value, String> {
@@ -389,6 +401,7 @@ pub fn run() -> tauri::Result<()> {
             doctor,
             read_file_b64,
             subscribe,
+            language,
             config_list,
             config_set,
             config_unset,

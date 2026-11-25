@@ -201,7 +201,10 @@ dependencies = [
 name = "bdroid-panel"
 version = "0.1.0"
 dependencies = [
+ "bdroid-core",
  "egui",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

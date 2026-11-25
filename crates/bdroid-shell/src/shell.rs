@@ -14,6 +14,7 @@ mod graphics;
 mod handlers;
 mod input;
 mod keymap;
+mod language;
 mod panel;
 mod pointer;
 mod reload;
@@ -21,6 +22,7 @@ mod render;
 
 use std::{
     cell::RefCell,
+    collections::HashSet,
     io::{BufRead, BufReader, Write},
     os::{
         fd::AsFd,
@@ -33,6 +35,7 @@ use std::{
 };
 
 use anyhow::{Context, anyhow, bail};
+use bdroid_core::Language;
 use bdroid_core::keymap::KeymapProfile;
 use smithay::{
     backend::{
@@ -125,6 +128,9 @@ pub struct Shell {
     keymap_reload: Option<KeymapSource>,
     gamepad: Option<GamepadSource>,
     pointer: Option<PointerClient>,
+    /// Evdev keys the guest keyboard currently sees down, so the editor or a
+    /// focus loss can lift them instead of leaving Android with a stuck key.
+    guest_keys: HashSet<u32>,
     pointer_socket: Option<PathBuf>,
     pointer_locked: bool,
     focused: bool,
@@ -132,6 +138,14 @@ pub struct Shell {
     panel: bdroid_panel::Panel,
     panel_egui: smithay_egui::EguiState,
     panel_popup_egui: smithay_egui::EguiState,
+    /// The modal keymap editor replaces the strip while it is open.
+    keymap_editor: Option<bdroid_panel::keymap::Editor>,
+    editor_egui: smithay_egui::EguiState,
+    /// The in-game controller overlay; input-transparent, drawn over the guest.
+    hud_egui: smithay_egui::EguiState,
+    /// Resolved `user.language`, shared by the strip, the editor and the HUD.
+    language: Language,
+    language_watch: Option<language::LanguageWatch>,
     /// The transient mini-bar holding the buttons that did not fit the strip.
     panel_popup: bool,
     panel_position: crate::config::PanelPositionArg,
@@ -180,6 +194,8 @@ impl Shell {
         let start_panel = !headless && !args.no_sidebar;
         let name = args.name.clone();
         let daemon_socket = args.daemon_socket.clone();
+        let language_watch = language::LanguageWatch::new(args.config.clone());
+        let language = language_watch.language();
         let display_handle = display.borrow().handle();
         let guest_size: Size<i32, Logical> = (args.width, args.height).into();
         let refresh_mhz = (args.refresh as i32) * 1000;
@@ -374,6 +390,7 @@ impl Shell {
             host_pointer: Point::from((0.0, 0.0)),
             cursor_status: CursorImageStatus::default_named(),
             keymap,
+            guest_keys: HashSet::new(),
             keymap_reload: (!headless && (args.keymap.is_some() || args.profiles.is_some())).then(
                 || {
                     KeymapSource::new(
@@ -389,9 +406,14 @@ impl Shell {
             pointer_locked: false,
             focused: true,
             pending_motion: (0.0, 0.0),
-            panel: bdroid_panel::Panel,
+            panel: bdroid_panel::Panel { language },
             panel_egui: panel::egui_state(host_size),
             panel_popup_egui: panel::egui_state(host_size),
+            keymap_editor: None,
+            editor_egui: panel::full_egui_state(host_size),
+            hud_egui: panel::full_egui_state(host_size),
+            language,
+            language_watch: Some(language_watch),
             panel_popup: false,
             panel_position: args.panel_position,
             panel_open: false,
@@ -439,6 +461,7 @@ impl Shell {
                 self.focus_panel(self.focused);
                 if !self.focused {
                     self.release_keymap();
+                    self.release_guest_keys();
                 }
             }
             WinitEvent::PointerMotionRelative { delta_x, delta_y } => {
@@ -561,8 +584,9 @@ impl Shell {
             }
         };
         self.graphics.attach(backend);
-        self.focused = true;
         let size = self.graphics.host_size();
+        self.reset_egui(size);
+        self.focused = true;
         self.resize(size);
         if self.panel_on_attach {
             self.open_panel();
@@ -579,8 +603,11 @@ impl Shell {
         self.panel_on_attach = self.panel_open;
         self.close_panel();
         self.graphics.detach()?;
+        let size = self.graphics.host_size();
+        self.reset_egui(size);
         self.focused = false;
         self.release_keymap();
+        self.release_guest_keys();
         self.host_output.change_current_state(
             None,
             Some(self.graphics.host_transform()),

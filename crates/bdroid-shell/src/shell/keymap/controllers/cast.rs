@@ -311,16 +311,15 @@ fn pad_target(cast: &CastState, state: &State) -> (f64, f64) {
         return cast.cast_pos;
     };
     let (x, y) = match binding {
-        DirectionBinding::Button {
-            up,
-            down,
-            left,
-            right,
-        } => (
-            f64::from(is_pressed(state, right) as i8) - f64::from(is_pressed(state, left) as i8),
-            f64::from(is_pressed(state, down) as i8) - f64::from(is_pressed(state, up) as i8),
+        DirectionBinding::Button(bind) => (
+            f64::from(is_pressed(state, &bind.right) as i8)
+                - f64::from(is_pressed(state, &bind.left) as i8),
+            f64::from(is_pressed(state, &bind.down) as i8)
+                - f64::from(is_pressed(state, &bind.up) as i8),
         ),
-        DirectionBinding::JoyStick { x, y } => (axis_value(state, x), -axis_value(state, y)),
+        DirectionBinding::JoyStick(bind) => {
+            (axis_value(state, &bind.x), -axis_value(state, &bind.y))
+        }
     };
     let length = x.hypot(y);
     let (unit_x, unit_y) = if length > 1.0 {

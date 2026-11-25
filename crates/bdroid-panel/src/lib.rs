@@ -4,6 +4,7 @@
 //! Buttons that no longer fit the strip height collapse into an ellipsis;
 //! the hidden ones are drawn by `show_popup` in a shell-owned mini-bar.
 
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 #![cfg_attr(
     not(test),
     deny(
@@ -15,11 +16,15 @@
     )
 )]
 
+mod i18n;
 mod icons;
+pub mod keymap;
 pub mod theme;
 
+use bdroid_core::Language;
 use egui::{Area, Context, Frame, Id, Order, Pos2, Rect, Sense, Ui, Vec2};
 
+pub use i18n::t;
 pub use theme::WIDTH;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,14 +51,17 @@ impl Action {
         }
     }
 
-    fn label(self) -> &'static str {
-        match self {
-            Action::Keymap => "Keymapping (soon)",
-            Action::Back => "Back",
-            Action::Home => "Home",
-            Action::Recents => "Recent apps",
-            Action::Overflow => "More buttons",
-        }
+    fn label(self, language: Language) -> &'static str {
+        i18n::t(
+            language,
+            match self {
+                Action::Keymap => "keymap",
+                Action::Back => "back",
+                Action::Home => "home",
+                Action::Recents => "recents",
+                Action::Overflow => "overflow",
+            },
+        )
     }
 }
 
@@ -86,15 +94,19 @@ pub fn popup_height(hidden: usize) -> f32 {
     }
 }
 
-/// The strip has no state, but the shell keeps one value across frames.
+/// The strip has no state, but the shell keeps the language across frames.
 #[derive(Debug, Default)]
-pub struct Panel;
+pub struct Panel {
+    /// Resolved UI language; the shell updates it when `config.toml` changes.
+    pub language: Language,
+}
 
 impl Panel {
     /// Draw the sidebar. The caller decides when it is visible and owns the
     /// `EguiState`; this function only fills the strip area.
     pub fn show(&mut self, ctx: &Context) -> Option<Action> {
         apply_visuals(ctx);
+        let language = self.language;
         let screen = ctx.screen_rect();
         if screen.width() < 1.0 || screen.height() < 1.0 {
             return None;
@@ -103,7 +115,7 @@ impl Panel {
         let mut action = None;
         Self::show_area(ctx, screen, |ui| {
             ui.add_space(MARGIN);
-            action = button(ui, Action::Keymap);
+            action = button(ui, Action::Keymap, language);
             // Navigation sits at the end of the strip like in BlueStacks, not
             // next to the keymap button; the ellipsis joins that bottom block.
             let nav = block_height(visible.len(), hidden.len());
@@ -113,7 +125,7 @@ impl Panel {
                 if index > 0 {
                     ui.add_space(GAP);
                 }
-                let clicked = button(ui, *item);
+                let clicked = button(ui, *item, language);
                 if action.is_none() {
                     action = clicked;
                 }
@@ -123,7 +135,7 @@ impl Panel {
     }
 
     /// Draw the mini-bar with the hidden buttons, top to bottom in strip order.
-    pub fn show_popup(ctx: &Context, hidden: &[Action]) -> Option<Action> {
+    pub fn show_popup(ctx: &Context, hidden: &[Action], language: Language) -> Option<Action> {
         if hidden.is_empty() {
             return None;
         }
@@ -136,7 +148,7 @@ impl Panel {
                 if index > 0 {
                     ui.add_space(GAP);
                 }
-                let clicked = button(ui, *item);
+                let clicked = button(ui, *item, language);
                 if action.is_none() {
                     action = clicked;
                 }
@@ -172,10 +184,10 @@ fn block_height(visible: usize, hidden: usize) -> f32 {
     MARGIN + visible as f32 * BUTTON + visible.saturating_sub(1) as f32 * GAP + ellipsis + MARGIN
 }
 
-fn button(ui: &mut Ui, action: Action) -> Option<Action> {
+fn button(ui: &mut Ui, action: Action, language: Language) -> Option<Action> {
     let (rect, response) =
         ui.allocate_exact_size(Vec2::new(WIDTH - 2.0 * MARGIN, BUTTON), Sense::click());
-    let response = response.on_hover_text(action.label());
+    let response = response.on_hover_text(action.label(language));
     if response.hovered() || response.is_pointer_button_down_on() {
         ui.painter().rect_filled(rect, 6.0, theme::CARD);
     }
@@ -183,7 +195,7 @@ fn button(ui: &mut Ui, action: Action) -> Option<Action> {
     response.clicked().then_some(action)
 }
 
-fn apply_visuals(ctx: &Context) {
+fn visuals() -> egui::Visuals {
     let mut visuals = egui::Visuals::dark();
     visuals.override_text_color = Some(theme::FOREGROUND);
     visuals.panel_fill = theme::BACKGROUND;
@@ -194,7 +206,38 @@ fn apply_visuals(ctx: &Context) {
     visuals.widgets.inactive.bg_stroke = theme::stroke();
     visuals.widgets.hovered.bg_stroke = egui::Stroke::new(1.0_f32, theme::ACCENT);
     visuals.selection.bg_fill = theme::ACCENT.gamma_multiply(0.35);
-    ctx.set_visuals(visuals);
+    visuals
+}
+
+fn apply_visuals(ctx: &Context) {
+    ctx.set_visuals(visuals());
+}
+
+/// The editor is laid out in host pixels, so a HiDPI or resized window needs
+/// its text and controls scaled explicitly. Build the style from scratch each
+/// frame: scaling the current style again would compound.
+pub(crate) fn apply_editor_style(ctx: &Context, scale: f32) {
+    let scale = scale.max(0.5);
+    let mut style = egui::Style::default();
+    for font in style.text_styles.values_mut() {
+        font.size *= scale;
+    }
+    style.spacing.item_spacing *= scale;
+    style.spacing.button_padding *= scale;
+    style.spacing.interact_size *= scale;
+    style.spacing.slider_width *= scale;
+    style.spacing.slider_rail_height *= scale;
+    style.spacing.combo_width *= scale;
+    style.spacing.combo_height *= scale;
+    style.spacing.text_edit_width *= scale;
+    style.spacing.icon_width *= scale;
+    style.spacing.icon_width_inner *= scale;
+    style.spacing.icon_spacing *= scale;
+    style.spacing.indent *= scale;
+    style.spacing.menu_width *= scale;
+    style.spacing.default_area_size *= scale;
+    style.visuals = visuals();
+    ctx.set_style(style);
 }
 
 #[cfg(test)]
@@ -206,7 +249,7 @@ mod tests {
     /// pointer must hover for two rendered frames before the press lands.
     fn strip_click(height: f32, at: Pos2) -> Option<Action> {
         let ctx = Context::default();
-        let mut panel = Panel;
+        let mut panel = Panel::default();
         let mut result = None;
         for pressed in [None, None, Some(true), Some(false)] {
             let mut input = egui::RawInput {
@@ -249,7 +292,7 @@ mod tests {
                 });
             }
             let _ = ctx.run(input, |ctx| {
-                if let Some(clicked) = Panel::show_popup(ctx, hidden) {
+                if let Some(clicked) = Panel::show_popup(ctx, hidden, Language::En) {
                     result = Some(clicked);
                 }
             });
@@ -324,7 +367,7 @@ mod tests {
     #[test]
     fn renders_a_full_strip_without_actions() {
         let ctx = Context::default();
-        let mut panel = Panel;
+        let mut panel = Panel::default();
         let input = egui::RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(WIDTH, 720.0))),
             ..Default::default()
@@ -333,5 +376,17 @@ mod tests {
             assert!(panel.show(ctx).is_none());
         });
         assert!(!output.shapes.is_empty());
+    }
+
+    #[test]
+    fn the_editor_style_scales_once() {
+        let ctx = Context::default();
+        let base = egui::Style::default().text_styles[&egui::TextStyle::Body].size;
+        apply_editor_style(&ctx, 2.0);
+        let first = ctx.style().text_styles[&egui::TextStyle::Body].size;
+        apply_editor_style(&ctx, 2.0);
+        let second = ctx.style().text_styles[&egui::TextStyle::Body].size;
+        assert!((first - base * 2.0).abs() < 0.01);
+        assert!((second - first).abs() < 0.01);
     }
 }

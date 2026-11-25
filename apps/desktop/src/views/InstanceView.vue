@@ -67,6 +67,7 @@ import type {
   InstancePlan,
   InstanceSummary,
   LogTailResult,
+  WindowScale,
 } from "@/api/generated";
 import { useDaemonStore } from "@/stores/daemon";
 import { useHostStore } from "@/stores/host";
@@ -128,6 +129,8 @@ const pendingPrepare = ref(false);
 const preparing = ref(false);
 const pendingMode = ref<DisplayMode | null>(null);
 const modeSaving = ref(false);
+const pendingScale = ref<WindowScale | null>(null);
+const scaleSaving = ref(false);
 
 const gpuModeOptions = ["mesa", "nvidia-prolapse", "glibc-shim", "venus"] as const;
 const landscapePresets = [
@@ -348,6 +351,43 @@ async function confirmMode(): Promise<void> {
     toasts.push(errorText(reason));
   } finally {
     modeSaving.value = false;
+  }
+}
+
+function pickScale(value: unknown): void {
+  const target = String(value);
+  if (!target || target === (instance.value?.display_scale ?? "")) return;
+  requestAnimationFrame(() => {
+    pendingScale.value = target as WindowScale;
+  });
+}
+
+async function confirmScale(): Promise<void> {
+  const target = pendingScale.value;
+  pendingScale.value = null;
+  if (!target || scaleSaving.value || !instance.value) return;
+  const restart = running.value;
+  scaleSaving.value = true;
+  try {
+    if (restart) await rpc("container.stop", { name: id.value, pointer: false });
+    await rpc("instance.prepare", {
+      name: id.value,
+      mode: null,
+      scale: target,
+      runtime_id: null,
+      translator: null,
+      image_system: null,
+      image_vendor: null,
+      waydroid: {},
+    });
+    if (restart) await rpc("instance.up", { name: id.value, pointer: false });
+    toasts.push(settings.t(restart ? "instance.scale.appliedRestart" : "instance.scale.applied"));
+    await daemon.refresh();
+    await loadStatus();
+  } catch (reason) {
+    toasts.push(errorText(reason));
+  } finally {
+    scaleSaving.value = false;
   }
 }
 
@@ -1586,6 +1626,26 @@ onMounted(() => {
               </SelectContent>
             </Select>
           </div>
+          <div
+            v-if="instance.display_mode === 'shell'"
+            class="flex items-center justify-between gap-3"
+          >
+            <span class="text-muted-foreground">{{ settings.t("instance.field.scale") }}</span>
+            <Select
+              :model-value="instance.display_scale"
+              :disabled="scaleSaving || !canEditAdvanced"
+              @update:model-value="pickScale"
+            >
+              <SelectTrigger class="h-7 w-32" :aria-label="settings.t('instance.field.scale')">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="stretch">{{ settings.t("create.scale.stretch") }}</SelectItem>
+                <SelectItem value="fit">{{ settings.t("create.scale.fit") }}</SelectItem>
+                <SelectItem value="native">{{ settings.t("create.scale.native") }}</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
           <div class="flex items-center justify-between gap-3">
             <span class="text-muted-foreground">{{ settings.t("instance.field.translator") }}</span>
             <div class="flex min-w-0 items-center gap-1.5">
@@ -2182,6 +2242,14 @@ onMounted(() => {
         :confirm-label="settings.t('instance.mode.confirm')"
         @update:open="pendingMode = null"
         @confirm="confirmMode"
+      />
+      <ConfirmDialog
+        :open="!!pendingScale"
+        :title="settings.t('instance.scale.title')"
+        :description="settings.t(running ? 'instance.scale.bodyRestart' : 'instance.scale.body')"
+        :confirm-label="settings.t('instance.scale.confirm')"
+        @update:open="pendingScale = null"
+        @confirm="confirmScale"
       />
       <ConfirmDialog
         :open="pendingPrepare"

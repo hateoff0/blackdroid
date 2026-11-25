@@ -324,27 +324,22 @@ fn update_direction_pad(
         return;
     }
     let (x, mut y, any_pressed) = match &mapping.bind {
-        DirectionBinding::Button {
-            up,
-            down,
-            left,
-            right,
-        } => {
-            let up_pressed = is_pressed(state, up);
-            let down_pressed = is_pressed(state, down);
-            let left_pressed = is_pressed(state, left);
-            let right_pressed = is_pressed(state, right);
+        DirectionBinding::Button(bind) => {
+            let up_pressed = is_pressed(state, &bind.up);
+            let down_pressed = is_pressed(state, &bind.down);
+            let left_pressed = is_pressed(state, &bind.left);
+            let right_pressed = is_pressed(state, &bind.right);
             (
                 f64::from(right_pressed as i8) - f64::from(left_pressed as i8),
                 f64::from(down_pressed as i8) - f64::from(up_pressed as i8),
                 up_pressed || down_pressed || left_pressed || right_pressed,
             )
         }
-        DirectionBinding::JoyStick { x, y } => {
-            let x = axis_value(state, x);
+        DirectionBinding::JoyStick(bind) => {
+            let x = axis_value(state, &bind.x);
             // Bevy/gilrs Y is up-positive; direction pads use screen
             // coordinates where up is negative.
-            let y = -axis_value(state, y);
+            let y = -axis_value(state, &bind.y);
             (x, y, x != 0.0 || y != 0.0)
         }
     };

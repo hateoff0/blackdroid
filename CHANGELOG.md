@@ -33,7 +33,17 @@ Next tag: `0.1.0`, the first GitHub Release.
 - **Window shell.** `bdroid-shell`, a per-instance Smithay compositor: fixed guest output with
   `stretch`/`fit`/`native` scaling, fullscreen and sidebar hotkeys, an egui icon strip beside
   the guest, closing the window detaches (the instance keeps running) and reopens without
-  restarting Android, plus a headless mode for ADB-only guests.
+  restarting Android, plus a headless mode for ADB-only guests. The launcher can change the
+  window scale of an existing shell instance; it applies on the next start.
+- **Keymap editor and HUD.** The sidebar keymap button opens a 300 px modal editor over the
+  dimmed guest: drag controllers from the palette or move existing markers, edit every
+  implemented type, capture keyboard/mouse chords, switch/create/delete default and per-app
+  profiles, tune per-profile HUD opacity, and save atomically. During play an
+  input-transparent HUD draws bound controllers over the game; unknown scrcpy-mask JSON fields
+  survive a save.
+- **Shared UI language.** `user.language` (`system`/`en`/`ru`) in `config.toml` is written by
+  the launcher or `bdroid config set` and followed live by open shell windows; one resolver in
+  `bdroid-core` keeps the launcher and the shell on the same language.
 - **Input engine.** scrcpy-mask keymap profiles (`bdroid keymap`) with tap/swipe/dpad/fire
   controllers injected as `wl_touch`, per-application profiles selected by the foreground
   package, mouse-as-touch, cast-spell mappings, FPS mouse-look through touch or the native

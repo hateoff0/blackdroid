@@ -50,6 +50,13 @@ preserved on rewrite.
 Amended 2026-11-16: `MouseCastSpell`, `PadCastSpell` and `CancelCast` are implemented
 (ADR-0030). `RawInput` and `Script` remain deferred and are still preserved verbatim.
 
+Amended 2026-11-25: `overlay_opacity` (`0.0..=1.0`, default `0.5`) is the HUD opacity,
+stored per profile. Every mapping struct, `KeymapProfile`, `DirectionBinding` and
+`FpsInteraction` keeps unknown JSON in a flattened `extra` map and writes it back, so a
+launcher or a newer scrcpy-mask field survives an editor save. The in-shell editor
+(ADR-0050) edits all implemented types and keeps `Unsupported` entries visible, read-only
+and deletable.
+
 ## Consequences
 
 - An existing scrcpy-mask profile can be copied into the keymap directory and used as-is.
