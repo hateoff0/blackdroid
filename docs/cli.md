@@ -143,7 +143,7 @@ Create an instance through bdroidd and bdroid-rootd
 | --- | --- | --- | --- | --- | --- |
 | `NAME` | positional | yes | — | — |  |
 | `--mode <MODE>` | option | no | `shell`, `direct`, `headless` | — | Display mode: shell, direct or headless; defaults to user.default_mode |
-| `--scale <SCALE>` | option | no | `stretch`, `fit`, `native` | `stretch` |  |
+| `--scale <SCALE>` | option | no | `stretch`, `fit`, `native` | `fit` |  |
 | `--runtime <RUNTIME>` | option | no | — | — | Runtime bundle id; defaults to the user default, then rootd's bootstrap |
 | `--translator <TRANSLATOR>` | option | no | `auto`, `none`, `libndk`, `libhoudini` | `auto` | ARM translator: auto (host policy), none, libndk or libhoudini |
 | `--image <ID\|auto>` | option | no | — | — | Image id to bind, or `auto` to follow the runtime manifest requirements |

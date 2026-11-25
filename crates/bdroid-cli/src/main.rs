@@ -144,7 +144,7 @@ enum CliCommand {
         /// Display mode: shell, direct or headless; defaults to user.default_mode.
         #[arg(long, value_enum)]
         mode: Option<ModeArg>,
-        #[arg(long, value_enum, default_value_t = ScaleArg::Stretch)]
+        #[arg(long, value_enum, default_value_t = ScaleArg::Fit)]
         scale: ScaleArg,
         /// Runtime bundle id; defaults to the user default, then rootd's bootstrap.
         #[arg(long)]

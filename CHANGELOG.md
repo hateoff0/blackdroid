@@ -59,6 +59,12 @@ Next tag: `0.1.0`, the first GitHub Release.
   `--json` everywhere with `message`/`hint`/`kind`/`exit_code`, `bdroid bugreport`,
   `bdroid logs`, `bdroid library`, and server-pushed `events.subscribe` / `op.progress`.
 
+### Changed
+
+- **New instances default to `fit`.** The shell preserves the guest aspect ratio with
+  letterbox/pillarbox bars instead of stretching it; `stretch` and `native` remain per-instance
+  choices, and existing files keep their stored value.
+
 ### Fixed
 
 - **Re-prepare keeps instance options.** Changing the display mode or window scale no longer

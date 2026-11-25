@@ -153,7 +153,7 @@ pub fn list_instances(home: &Path) -> Result<InstanceList, CoreError> {
                 name: id,
                 state: InstanceState::Broken,
                 display_mode: DisplayMode::Shell,
-                display_scale: WindowScale::Stretch,
+                display_scale: WindowScale::Fit,
                 adb_port: 0,
                 window: None,
                 runtime_id: None,
@@ -170,7 +170,7 @@ pub fn list_instances(home: &Path) -> Result<InstanceList, CoreError> {
     Ok(InstanceList { instances })
 }
 
-/// A new instance file uses the product defaults: shell window, free stretch.
+/// A new instance file uses the product defaults: shell window, aspect-preserving fit.
 pub fn default_config(name: &InstanceName) -> InstanceConfig {
     InstanceConfig {
         schema_version: SCHEMA_VERSION,
@@ -179,7 +179,7 @@ pub fn default_config(name: &InstanceName) -> InstanceConfig {
         },
         display: DisplaySection {
             mode: DisplayMode::Shell,
-            scale: WindowScale::Stretch,
+            scale: WindowScale::Fit,
         },
         waydroid: Default::default(),
         adb: bdroid_proto::AdbSection::default(),
@@ -229,7 +229,7 @@ mod tests {
         assert_eq!(list.instances[1].id, "gaming");
         assert_eq!(list.instances[1].state, InstanceState::Stopped);
         assert_eq!(list.instances[1].display_mode, DisplayMode::Shell);
-        assert_eq!(list.instances[1].display_scale, WindowScale::Stretch);
+        assert_eq!(list.instances[1].display_scale, WindowScale::Fit);
     }
 
     #[test]
@@ -248,9 +248,9 @@ mod tests {
     }
 
     #[test]
-    fn default_config_is_stretch_shell() {
+    fn default_config_is_fit_shell() {
         let cfg = default_config(&InstanceName::new("gaming").unwrap());
-        assert_eq!(cfg.display.scale, WindowScale::Stretch);
+        assert_eq!(cfg.display.scale, WindowScale::Fit);
         assert_eq!(cfg.display.mode, DisplayMode::Shell);
         assert_eq!(cfg.schema_version, SCHEMA_VERSION);
         assert_eq!(cfg.waydroid.gpu_mode, None);

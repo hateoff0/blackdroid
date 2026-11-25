@@ -576,8 +576,8 @@ impl DisplayMode {
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum WindowScale {
-    #[default]
     Stretch,
+    #[default]
     Fit,
     Native,
 }
@@ -1408,7 +1408,7 @@ impl InstanceConfig {
             instance: InstanceSection { name: name.into() },
             display: DisplaySection {
                 mode: DisplayMode::Shell,
-                scale: WindowScale::Stretch,
+                scale: WindowScale::Fit,
             },
             waydroid: WaydroidOptions::default(),
             adb: AdbSection::default(),
@@ -1654,13 +1654,13 @@ mod tests {
     }
 
     #[test]
-    fn instance_schema_defaults_to_stretch() {
+    fn instance_schema_defaults_to_fit() {
         let cfg = InstanceConfig::new("gaming");
         assert_eq!(cfg.display.mode, DisplayMode::Shell);
-        assert_eq!(cfg.display.scale, WindowScale::Stretch);
+        assert_eq!(cfg.display.scale, WindowScale::Fit);
         let text = toml_like(&cfg);
         assert!(text.contains("schema_version = 3"));
-        assert!(text.contains("scale = \"stretch\""));
+        assert!(text.contains("scale = \"fit\""));
     }
 
     #[test]

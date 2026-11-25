@@ -885,7 +885,7 @@ Fake-boundary evidence still covers runtime/image hash failures, tamper refusal,
   the product instances span the legacy `/24`s and `10.213.x`. The count is bounded by
   RAM/VRAM and the `/24` pools, not by 15;
   per-instance netns is still the way to stop spending a host-visible `/24` per instance.
-- `bdroid prepare` re-applies the prepared display mode/scale (defaults `shell`/`stretch`);
+- `bdroid prepare` re-applies the prepared display mode/scale (defaults `shell`/`fit`);
   pass `--mode`/`--scale` for a non-default instance.
 - FPS dual-touch is opt-in and not game-safe yet: the live check froze the camera on
   the second-pointer handoff while `single` stayed smooth. `single` remains the default.
@@ -898,9 +898,9 @@ Fake-boundary evidence still covers runtime/image hash failures, tamper refusal,
 - `pointer: mouse` delivers `AXIS_RELATIVE_X/Y` only to apps that request pointer capture.
   The helper is a privileged FIFO writer; its broker protocol needs a security review before
   broad use.
-- Shell `fit` keeps the guest's fixed aspect ratio, so a window dragged to another aspect gets
-  letterbox/pillarbox bars; `stretch` fills it with distortion. Android resolution does not
-  follow the window.
+- Shell `fit` (the default for new instances) keeps the guest's fixed aspect ratio, so a
+  window dragged to another aspect gets letterbox/pillarbox bars; `stretch` fills it with
+  distortion. Android resolution does not follow the window.
 - Shell supervision lives in the daemon's process table. After a daemon restart the pid file
   still lets an explicit stop kill the shell, but a spontaneous shell exit is observed only
   by the next lifecycle command.
