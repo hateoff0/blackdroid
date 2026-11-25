@@ -163,7 +163,8 @@ const portraitPresets = [
 ] as const;
 const densityPresets = [120, 160, 240, 320, 480, 720] as const;
 const refreshPresets = [60, 90, 120, 144, 240, 360] as const;
-const memoryMin = 512;
+// A 1 GiB hard cap crashed system_server at boot; 2 GiB is the tested floor.
+const memoryMin = 2048;
 const memoryMax = 32768;
 const memoryStep = 256;
 const cpuMax = Math.max(2, Math.min(32, navigator.hardwareConcurrency || 8));
@@ -210,6 +211,11 @@ function sliderValue(key: string, fallback: number): number {
 
 function setAdvNumber(key: string, value: number): void {
   adv[key] = String(value);
+  advMark();
+}
+
+function clearAdv(key: string): void {
+  adv[key] = "";
   advMark();
 }
 
@@ -271,9 +277,9 @@ function memoryGiB(value: string): string {
   return `${(mib / 1024).toFixed(mib % 1024 === 0 ? 0 : 1)} GiB`;
 }
 
-const memoryLimitSlider = computed(() => Math.min(memoryMax, sliderValue("memory_limit_mib", memoryMin)));
-const memoryHighSlider = computed(() => Math.min(memoryMax, sliderValue("memory_high_mib", memoryMin)));
-const cpuSlider = computed(() => Math.min(cpuMax, sliderValue("cpu_limit", 1)));
+const memoryLimitSlider = computed(() => Math.min(memoryMax, sliderValue("memory_limit_mib", memoryMax)));
+const memoryHighSlider = computed(() => Math.min(memoryMax, sliderValue("memory_high_mib", memoryMax)));
+const cpuSlider = computed(() => Math.min(cpuMax, sliderValue("cpu_limit", cpuMax)));
 
 watch(status, () => {
   if (!advDirty.value) advInit();
@@ -1899,15 +1905,25 @@ onMounted(() => {
               <div class="space-y-2">
                 <div class="flex items-center justify-between gap-3">
                   <span class="text-sm font-medium">{{ settings.t("instance.adv.cpu") }}</span>
-                  <Input
-                    v-model="adv.cpu_limit"
-                    type="number"
-                    :aria-label="settings.t('instance.adv.cpu')"
-                    min="1"
-                    :placeholder="settings.t('common.auto')"
-                    class="h-8 w-24 text-right font-mono text-xs"
-                    @input="advMark"
-                  />
+                  <div class="flex items-center gap-1">
+                    <Button
+                      variant="ghost"
+                      size="xs"
+                      :disabled="!adv.cpu_limit"
+                      @click="clearAdv('cpu_limit')"
+                    >
+                      {{ settings.t("common.auto") }}
+                    </Button>
+                    <Input
+                      v-model="adv.cpu_limit"
+                      type="number"
+                      :aria-label="settings.t('instance.adv.cpu')"
+                      min="1"
+                      :placeholder="settings.t('common.auto')"
+                      class="h-8 w-24 text-right font-mono text-xs"
+                      @input="advMark"
+                    />
+                  </div>
                 </div>
                 <input
                   type="range"
@@ -1923,11 +1939,22 @@ onMounted(() => {
                   <span>1</span>
                   <span>{{ cpuMax }}</span>
                 </div>
+                <p class="text-[11px] text-muted-foreground">
+                  {{ settings.t("instance.adv.cpuHint", { n: cpuMax }) }}
+                </p>
               </div>
               <div class="space-y-2">
                 <div class="flex items-center justify-between gap-3">
                   <span class="text-sm font-medium">{{ settings.t("instance.adv.mem") }}</span>
-                  <div class="flex items-center gap-2">
+                  <div class="flex items-center gap-1">
+                    <Button
+                      variant="ghost"
+                      size="xs"
+                      :disabled="!adv.memory_limit_mib"
+                      @click="clearAdv('memory_limit_mib')"
+                    >
+                      {{ settings.t("common.auto") }}
+                    </Button>
                     <span class="text-xs text-muted-foreground">{{ memoryGiB(adv.memory_limit_mib) }}</span>
                     <Input
                       v-model="adv.memory_limit_mib"
@@ -1955,11 +1982,22 @@ onMounted(() => {
                   <span>{{ memoryMin }} MiB</span>
                   <span>{{ memoryMax / 1024 }} GiB</span>
                 </div>
+                <p class="text-[11px] text-muted-foreground">
+                  {{ settings.t("instance.adv.memHint") }}
+                </p>
               </div>
               <div class="space-y-2">
                 <div class="flex items-center justify-between gap-3">
                   <span class="text-sm font-medium">{{ settings.t("instance.adv.memHigh") }}</span>
-                  <div class="flex items-center gap-2">
+                  <div class="flex items-center gap-1">
+                    <Button
+                      variant="ghost"
+                      size="xs"
+                      :disabled="!adv.memory_high_mib"
+                      @click="clearAdv('memory_high_mib')"
+                    >
+                      {{ settings.t("common.auto") }}
+                    </Button>
                     <span class="text-xs text-muted-foreground">{{ memoryGiB(adv.memory_high_mib) }}</span>
                     <Input
                       v-model="adv.memory_high_mib"
@@ -1987,6 +2025,9 @@ onMounted(() => {
                   <span>{{ memoryMin }} MiB</span>
                   <span>{{ memoryMax / 1024 }} GiB</span>
                 </div>
+                <p class="text-[11px] text-muted-foreground">
+                  {{ settings.t("instance.adv.memHighHint") }}
+                </p>
               </div>
             </div>
 
