@@ -322,6 +322,8 @@ pub struct PrepareInstanceParams {
     pub image_system: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image_vendor: Option<String>,
+    /// Replaces the stored section as a whole: a client that changes one field sends the
+    /// complete section, otherwise the omitted fields fall back to the runtime defaults.
     #[serde(default)]
     pub waydroid: WaydroidOptions,
 }

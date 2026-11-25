@@ -619,18 +619,24 @@ mod tests {
                 Some(serde_json::json!({
                     "name": "gaming",
                     "mode": "headless",
-                    "scale": "fit"
+                    "scale": "fit",
+                    "waydroid": {"width": 1280, "height": 720, "lcd_density": 240}
                 })),
             ),
             1000,
             &mut seen,
         );
         assert!(first.error.is_none());
+        // Clients send the section they already hold when they only change display mode
+        // or scale; the server replaces it as a whole.
         let second = server.handle(
             &Request::new(
                 2,
                 "instance.prepare",
-                Some(serde_json::json!({"name": "gaming"})),
+                Some(serde_json::json!({
+                    "name": "gaming",
+                    "waydroid": {"width": 1280, "height": 720, "lcd_density": 240}
+                })),
             ),
             1000,
             &mut seen,
@@ -639,6 +645,23 @@ mod tests {
         let record = bdroid_core::load_instance(server.home(), "gaming").unwrap();
         assert_eq!(record.config.display.mode, DisplayMode::Headless);
         assert_eq!(record.config.display.scale, WindowScale::Fit);
+        assert_eq!(record.config.waydroid.width, Some(1280));
+        assert_eq!(record.config.waydroid.height, Some(720));
+        assert_eq!(record.config.waydroid.lcd_density, Some(240));
+
+        // A present section replaces the stored one, so clearing a field survives.
+        let cleared = server.handle(
+            &Request::new(
+                2,
+                "instance.prepare",
+                Some(serde_json::json!({"name": "gaming", "waydroid": {}})),
+            ),
+            1000,
+            &mut seen,
+        );
+        assert!(cleared.error.is_none());
+        let record = bdroid_core::load_instance(server.home(), "gaming").unwrap();
+        assert_eq!(record.config.waydroid, Default::default());
     }
 
     #[test]

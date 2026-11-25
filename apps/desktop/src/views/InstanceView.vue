@@ -67,6 +67,7 @@ import type {
   InstancePlan,
   InstanceSummary,
   LogTailResult,
+  WaydroidOptions,
   WindowScale,
 } from "@/api/generated";
 import { useDaemonStore } from "@/stores/daemon";
@@ -132,6 +133,17 @@ const modeSaving = ref(false);
 const pendingScale = ref<WindowScale | null>(null);
 const scaleSaving = ref(false);
 
+/// `instance.prepare` replaces the waydroid section as a whole, so a caller that only
+/// changes the mode or scale must send the stored options back unchanged.
+async function currentWaydroid(): Promise<WaydroidOptions> {
+  if (status.value?.waydroid) return status.value.waydroid;
+  const live = await rpc<InstanceLiveStatus>("instance.status", {
+    name: id.value,
+    pointer: false,
+  });
+  return live.waydroid ?? {};
+}
+
 const gpuModeOptions = ["mesa", "nvidia-prolapse", "glibc-shim", "venus"] as const;
 const landscapePresets = [
   [2560, 1440],
@@ -167,6 +179,13 @@ const pendingAdvanced = ref(false);
 function advInit(): void {
   const w = (status.value?.waydroid ?? {}) as Record<string, unknown>;
   for (const [key] of advFields) adv[key] = w[key] == null ? "" : String(w[key]);
+  // The shell falls back to these exact values when the keys are absent; show them
+  // instead of an empty "auto" field so the form matches what is on screen.
+  if (status.value?.display_mode === "shell") {
+    if (!adv.width) adv.width = "1280";
+    if (!adv.height) adv.height = "720";
+    if (!adv.refresh_hz) adv.refresh_hz = "60";
+  }
   advGpu.value = (w.gpu_mode as string | undefined) ?? "__auto__";
   advNativeGl.value = w.native_gl === true;
   advAdb.value = w.adb !== false;
@@ -341,7 +360,7 @@ async function confirmMode(): Promise<void> {
       translator: null,
       image_system: null,
       image_vendor: null,
-      waydroid: {},
+      waydroid: await currentWaydroid(),
     });
     if (restart) await rpc("instance.up", { name: id.value, pointer: false });
     toasts.push(settings.t(restart ? "instance.mode.appliedRestart" : "instance.mode.applied"));
@@ -378,7 +397,7 @@ async function confirmScale(): Promise<void> {
       translator: null,
       image_system: null,
       image_vendor: null,
-      waydroid: {},
+      waydroid: await currentWaydroid(),
     });
     if (restart) await rpc("instance.up", { name: id.value, pointer: false });
     toasts.push(settings.t(restart ? "instance.scale.appliedRestart" : "instance.scale.applied"));
@@ -487,7 +506,7 @@ async function confirmPrepare(): Promise<void> {
       translator: null,
       image_system: null,
       image_vendor: null,
-      waydroid: status.value?.waydroid ?? {},
+      waydroid: await currentWaydroid(),
     });
     toasts.push(settings.t("instance.prepare.done"));
   } catch (reason) {
@@ -1784,7 +1803,11 @@ onMounted(() => {
                   </Button>
                 </div>
                 <span class="font-mono text-xs text-muted-foreground">
-                  {{ adv.width || "?" }} × {{ adv.height || "?" }} px
+                  {{
+                    adv.width && adv.height
+                      ? `${adv.width} × ${adv.height} px`
+                      : settings.t("common.auto")
+                  }}
                 </span>
               </div>
               <div class="flex items-center gap-2 pt-1">

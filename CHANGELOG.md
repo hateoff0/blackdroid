@@ -59,6 +59,17 @@ Next tag: `0.1.0`, the first GitHub Release.
   `--json` everywhere with `message`/`hint`/`kind`/`exit_code`, `bdroid bugreport`,
   `bdroid logs`, `bdroid library`, and server-pushed `events.subscribe` / `op.progress`.
 
+### Fixed
+
+- **Re-prepare keeps instance options.** Changing the display mode or window scale no longer
+  replaces the stored waydroid section with defaults: the launcher and `bdroid prepare` send
+  the complete section, so resolution, density, refresh and resource caps survive. The
+  Display & performance form shows the shell's effective 1280×720 at 60 Hz instead of an
+  empty auto field.
+- **Packaged upgrades restart rootd.** `install.sh` restarts an active `bdroid-rootd`, so the
+  new privileged schema is live immediately and the launcher no longer reads a stale
+  `display_scale` from the previous binary.
+
 ### Known limits in this release
 
 The Android guest is a privileged container and not a security boundary; `bdroid-rootd` runs

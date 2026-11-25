@@ -120,6 +120,25 @@ fn prepare_params(
     }
 }
 
+/// `prepare` flags are a patch: a flag the caller omitted keeps the stored value.
+fn merge_waydroid(mut base: WaydroidOptions, patch: &WaydroidOptions) -> WaydroidOptions {
+    base.memory_limit_mib = patch.memory_limit_mib.or(base.memory_limit_mib);
+    base.memory_high_mib = patch.memory_high_mib.or(base.memory_high_mib);
+    base.cpu_limit = patch.cpu_limit.or(base.cpu_limit);
+    base.pids_limit = patch.pids_limit.or(base.pids_limit);
+    base.io_limit_mib = patch.io_limit_mib.or(base.io_limit_mib);
+    base.width = patch.width.or(base.width);
+    base.height = patch.height.or(base.height);
+    base.lcd_density = patch.lcd_density.or(base.lcd_density);
+    base.refresh_hz = patch.refresh_hz.or(base.refresh_hz);
+    base.data_size_mib = patch.data_size_mib.or(base.data_size_mib);
+    base.user_data = patch.user_data.clone().or(base.user_data);
+    base.gpu_mode = patch.gpu_mode.or(base.gpu_mode);
+    base.native_gl = patch.native_gl.or(base.native_gl);
+    base.adb = patch.adb.or(base.adb);
+    base
+}
+
 fn confirm(prompt: &str) -> Result<bool, Box<dyn std::error::Error>> {
     if !std::io::stdin().is_terminal() {
         return Err(crate::refused(format!(
@@ -332,12 +351,17 @@ pub(crate) fn prepare_instance(
     json: bool,
 ) -> Result<ExitCode, Box<dyn std::error::Error>> {
     let mut client = Client::connect(socket)?;
+    let stored = client
+        .instance_status(options.name)?
+        .waydroid
+        .unwrap_or_default();
+    let waydroid = merge_waydroid(stored, options.waydroid);
     let result = client.prepare_instance(prepare_params(
         options.name,
         options.mode,
         options.scale,
         options.bindings,
-        options.waydroid,
+        &waydroid,
     ))?;
     emit(json, &result, || println!("prepared {}", result.id))?;
     Ok(ExitCode::SUCCESS)
@@ -570,4 +594,33 @@ pub(crate) fn instance_info(
         }
     }
     Ok(ExitCode::SUCCESS)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::merge_waydroid;
+    use bdroid_proto::{GpuMode, WaydroidOptions};
+
+    #[test]
+    fn prepare_patches_only_the_options_it_was_given() {
+        let stored = WaydroidOptions {
+            width: Some(1280),
+            height: Some(720),
+            lcd_density: Some(240),
+            gpu_mode: Some(GpuMode::Mesa),
+            adb: Some(false),
+            ..WaydroidOptions::default()
+        };
+        let patch = WaydroidOptions {
+            width: Some(1920),
+            adb: Some(true),
+            ..WaydroidOptions::default()
+        };
+        let merged = merge_waydroid(stored, &patch);
+        assert_eq!(merged.width, Some(1920));
+        assert_eq!(merged.height, Some(720));
+        assert_eq!(merged.lcd_density, Some(240));
+        assert_eq!(merged.gpu_mode, Some(GpuMode::Mesa));
+        assert_eq!(merged.adb, Some(true));
+    }
 }

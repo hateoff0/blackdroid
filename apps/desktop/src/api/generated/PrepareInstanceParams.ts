@@ -26,4 +26,9 @@ translator?: TranslatorChoice | null,
 /**
  * Installed image ids. `image_vendor` defaults to `image_system`.
  */
-image_system?: string | null, image_vendor?: string | null, waydroid: WaydroidOptions, };
+image_system?: string | null, image_vendor?: string | null, 
+/**
+ * Replaces the stored section as a whole: a client that changes one field sends the
+ * complete section, otherwise the omitted fields fall back to the runtime defaults.
+ */
+waydroid: WaydroidOptions, };
