@@ -4,11 +4,13 @@
 
 # blackdroid
 
-**Android в контейнерах на вашем Linux-рабочем столе — много экземпляров, без VM и без лишнего софта.**
+**Android в контейнерах на вашем Linux-рабочем столе. Много гостей, одно ядро, без VM.**
 
-Надстройка над Waydroid: закреплённые рантайм-бандлы, каталог официальных образов, трансляция
-ARM, ADB первого класса, окно в стиле BlueStacks и панель управления. Ваше же ядро — поэтому
-3D быстрое.
+Waydroid запускает Android в LXC-контейнере на ядре хоста. blackdroid сохраняет эту модель
+и достраивает продукт вокруг неё: жизненный цикл нескольких экземпляров, проверенные по хешу
+рантайм-бандлы, управление официальными образами, свой ADB-сервер на каждого гостя,
+трансляция ARM, окно на Smithay и лаунчер на Tauri. Он запускает собственное пропатченное
+дерево Waydroid, поэтому дистрибутивный пакет и `/var/lib/waydroid` остаются нетронутыми.
 
 [**English**](README.md) · **Русский**
 
@@ -20,31 +22,87 @@ ARM, ADB первого класса, окно в стиле BlueStacks и па�
 [![platform](https://img.shields.io/badge/platform-Linux%20·%20Wayland-fcc01e)](#требования)
 [![rust](https://img.shields.io/badge/language-Rust%20·%20Vue%203-000000)](https://www.rust-lang.org)
 
-[Установка](#установка) · [Попробовать](#первый-экземпляр) · [Документация](docs/index.md) · [Состояние](docs/status.md) · [План](docs/roadmap.md) · [Участие](CONTRIBUTING.md) · [Безопасность](SECURITY.md)
+[Установка](#установка) · [Рантаймы](#рантаймы-стоковый-waydroid-и-waydroid-nvidia) · [Keymapping](#keymapping) · [Документация](docs/index.md) · [Состояние](docs/status.md) · [План](docs/roadmap.md) · [Участие](CONTRIBUTING.md) · [Безопасность](SECURITY.md)
 
 </div>
 
-> **Текущее состояние.** Демон, привилегированный сервис, CLI, оконная оболочка и собранный
-> лаунчер работают на реальном железе: десять гостевых систем одновременно, ARM-только APK под
-> трансляцией, ADB авторизован с первой загрузки. Для Mesa на AMD/Intel подтверждений на
-> железе нет, смешанные GPU-рендереры не реализованы, привилегированный сервис ещё ждёт
-> аудит безопасности. Точная граница «проверено вживую / только фикстуры» — в
-> [`docs/status.md`](docs/status.md); что вправе утверждать релиз — в
-> [дорожной карте](docs/roadmap.md).
+> **Текущее состояние.** Вживую на NVIDIA: десять гостей одновременно, ARM-только APK под
+> трансляцией, ADB авторизуется при первой загрузке. Для Mesa на AMD/Intel подтверждений на
+> железе пока нет, смешанные GPU-корни не реализованы, а `bdroid-rootd` ещё ждёт аудита
+> безопасности. Единственное утверждение о состоянии — [`docs/status.md`](docs/status.md).
 
 ## Что вы получаете
 
 | | |
 |---|---|
-| **🗂️ Много экземпляров на одном хосте** | У каждого гостя свои `/data`, сеть, узел binder, порт ADB и лимиты ресурсов. Десять работали одновременно; потолок — объём памяти, а не архитектура. |
-| **⚡ Настоящая скорость** | Android в привилегированном LXC-контейнере на вашем ядре. Никаких QEMU, никакой трансляции для x86-приложений и никакого налога виртуальной машины на 3D. |
-| **📦 Управление версиями рантайма** | Waydroid приезжает как проверенный по хешу *рантайм-бандл* в приватном префиксе — никогда как системный пакет. Разные экземпляры могут сидеть на разных бандлах, откат в одну команду. |
-| **💿 Образы, а не догадки** | Официальные OTA-каналы Android 13, докачивание с обрыва, проверка sha256, привязка system/vendor на экземпляр, зеркало или офлайн-дерево через `--base-url`. |
-| **📱 ARM-только приложения на x86_64** | `libndk` и `libhoudini` скачиваются по запросу, ставятся на экземпляр и проверяются через `abilist` гостя. Мы их не распространяем. |
-| **🔌 ADB как полноценная часть продукта** | Свой ADB-сервер на каждый гость со своим портом, ключи подставляются автоматически, `install`/`shell`/`pull`/`push`/`screenshot`/`ui-dump` со структурированными кодами возврата вместо теряющегося stderr. |
-| **🎮 Окно, которым пользуются** | Фиксированное разрешение гостя с масштабом `stretch`/`fit`/`native`, хоткей полноэкранного режима, полоса иконок рядом с Android, профили клавиш, превращающие клавиатуру и мышь в касания, профили на конкретное приложение, геймпады, мышь-обзор в играх, редактор раскладки с перетаскиванием и прозрачный HUD контроллеров поверх игры. |
-| **🎛️ Панель управления** | `bdroid-desktop`: Tauri 2 + Vue 3 — экземпляры, рантаймы, образы, диагностика и настройки, живые пуш-обновления, английский и русский интерфейс. |
-| **🤖 CLI, читаемый агентом** | `bdroid schema` выдаёт всё дерево команд и все категории ошибок как JSON; каждая команда понимает `--json` с `message`/`hint`/`kind`/`exit_code`. |
+| **Много гостей, одно ядро** | У каждого экземпляра свои `/data`, мост, узел binder, порт ADB и cgroup-лимиты. На тестовом хосте одновременно работали десять. |
+| **Два семейства рантаймов** | `mesa`: стоковый Waydroid для AMD/Intel. `nvidia`: waydroid-nvidia. Каждое — проверенное по хешу дерево плюс патч-сет в приватном префиксе; `runtime use`/`rollback` переключают один экземпляр. |
+| **Официальные образы** | OTA-каналы Android 13, докачивание с обрыва, проверка sha256, привязка system/vendor на экземпляр, зеркало или офлайн-дерево через `--base-url`. |
+| **ARM на x86_64** | `libndk` и `libhoudini` скачиваются по запросу, ставятся на экземпляр и проверяются через `abilist` гостя. Мы их не распространяем. |
+| **ADB на каждого гостя** | Свой сервер и порт (5555–5599), ключи подставляются при первой загрузке, `install`/`shell`/`pull`/`push`/`screenshot`/`ui-dump` со структурированным результатом. |
+| **Настоящее окно** | Один композитор Smithay на гостя; фиксированное разрешение Android с масштабом `stretch`/`fit`/`native`; закрытие окна открепляет гостя, а не убивает его. |
+| **Keymapping** | JSON-профили scrcpy-mask, переопределения на приложение, редактор и HUD внутри оболочки, мышь-как-касание, обзор в FPS, геймпад и каст-заклинания. |
+| **Лаунчер и CLI** | Панель на Tauri 2 + Vue 3; `bdroid schema` печатает дерево команд, а каждая команда понимает `--json` с `message`/`hint`/`kind`/`exit_code`. |
+
+## Рантаймы: стоковый Waydroid и waydroid-nvidia
+
+Рантайм — это бандл, а не системный пакет: дерево Waydroid, патч-сет, Python-точка входа и
+манифест с версией, возможностями, GPU-режимами и требуемыми образами.
+`bdroid runtime install` добавляет бандл на хост; `runtime use` и `runtime rollback`
+переключают один экземпляр, не трогая остальные. Стоковая установка Waydroid используется
+как источник `system.img`/`vendor.img` во время `setup`; исполняемый рантайм blackdroid —
+всегда собственное дерево.
+
+Манифест рантайма относит его к одному из двух семейств:
+
+| Семейство | База | GPU |
+|---|---|---|
+| `mesa` | Waydroid + патч-сет мультиинстанса, без WDN | Mesa GL/Vulkan на AMD/Intel |
+| `nvidia` | waydroid-nvidia (WDN) + патч-сет мультиинстанса | драйвер NVIDIA через prolapse, glibc-shim или venus |
+
+GPU-режим задаётся на экземпляр и разрешается через `--gpu-mode auto` при создании:
+
+| `--gpu-mode` | Что нужно на хосте | Native GL | Vendor-образ | Примечания |
+|---|---|---|---|---|
+| `mesa` | Mesa и `/dev/dri/renderD*` | — | официальный | живых подтверждений на AMD/Intel пока нет |
+| `nvidia-prolapse` | драйвер NVIDIA + хост-ассеты WDN | `--native-gl` | NVIDIA | по умолчанию, если найден рендерер NVIDIA |
+| `glibc-shim` | подготовленный `/var/lib/bdroid/nvidia-glibc-shim` | `--native-gl` | официальный | пользовательские библиотеки NVIDIA с хоста |
+| `venus` | `/run/waydroid-venus/venus.sock` | — | официальный | общий render-сервер |
+
+`bdroid gpu` показывает, какой режим готов и чего не хватает каждому из остальных. Смешивать
+prolapse с glibc-shim/venus можно только с отдельными vendor-образами на экземпляр; как
+продукт это ещё не сделано.
+
+## Keymapping
+
+Оболочка превращает привязки клавиатуры, мыши и геймпада в `wl_touch`; `mouse_as_touch`
+превращает весь указатель в один абсолютный палец. Ввод не ходит через ADB. Профили — это
+JSON `MappingConfig` из scrcpy-mask, поэтому существующая раскладка импортируется как есть;
+неизвестные типы маппингов и неизвестные поля переживают загрузку и сохранение.
+
+```json
+{
+  "version": "0.1.0",
+  "original_size": { "width": 1280, "height": 720 },
+  "mappings": [
+    {
+      "type": "SingleTap",
+      "pointer_id": 0,
+      "position": { "x": 1100, "y": 640 },
+      "duration": 50,
+      "bind": ["KeyE"]
+    }
+  ]
+}
+```
+
+| Часть | Что делает |
+|---|---|
+| **Профили** | `~/.config/bdroid/keymaps/<instance>.json` — по умолчанию; `~/.config/bdroid/keymaps/<instance>/<package>.json` переопределяет его, пока пакет на переднем плане (опрос каждые 2 с через ADB экземпляра). |
+| **Контроллеры** | `SingleTap`, `RepeatTap`, `MultipleTap`, `Swipe`, `DirectionPad`, `Fire`, `Observation`, обзор `Fps`; `MouseCastSpell`, `PadCastSpell`, `CancelCast`; оси геймпада и кнопки `G-*`; `mouse_as_touch`. |
+| **Редактор** | Кнопка keymap в боковой панели открывает модальный редактор с перетаскиванием: захват сочетаний, расстановка маркеров, правка default- и per-app-профилей, атомарное сохранение. |
+| **HUD** | Прозрачный для ввода оверлей рисует только привязанные контролы с `overlay_opacity` (по умолчанию `0.5`). |
+| **CLI** | `bdroid keymap path`, `show`, `validate`, `init`; добавьте `--package <pkg>` для профиля приложения. |
 
 ## Установка
 
@@ -54,10 +112,9 @@ ARM, ADB первого класса, окно в стиле BlueStacks и па�
 
 Архив ставит бинарники и ярлыки рабочего стола. LXC, Waydroid и стек NVIDIA для хоста он
 **не** устанавливает — это предусловия, а `bdroid setup` настраивает только файлы самого
-blackdroid. Перед первым `setup` на новой машине прочитайте
-[`docs/install.md`](docs/install.md).
+blackdroid. Перед первым `setup` прочитайте [`docs/install.md`](docs/install.md).
 
-### 1 · Положить пакет на хост
+### 1 · Пакет
 
 ```sh
 tar -xzf bdroid-0.1.0-x86_64-unknown-linux-gnu.tar.gz
@@ -66,10 +123,10 @@ cd bdroid-0.1.0-x86_64-unknown-linux-gnu
 ./install.sh                  # /usr/bin, unit-файлы, манифест, иконки; Rust и Bun не нужны
 ```
 
-### 2 · Настроить хост
+### 2 · Хост
 
 ```sh
-bdroid setup --check          # read-only проверка: binder в ядре, LXC, Wayland, GPU, диск
+bdroid setup --check          # read-only: binder в ядре, LXC, Wayland, GPU, диск
 bdroid setup                  # allowlist, /var/lib/bdroid, unit-файлы systemd, правило udev
 bdroid doctor                 # на каждую упавшую проверку — одно конкретное лечение
 ```
@@ -78,7 +135,7 @@ bdroid doctor                 # на каждую упавшую проверк�
 Повторный setup безопасен, упавший — откатывается, а `bdroid setup --dry-run` показывает план
 без записи на диск.
 
-### 3 · Удалить
+### 3 · Удаление
 
 ```sh
 bdroid uninstall              # unit-файлы, allowlist, бинарники и ярлыки; /var/lib/bdroid сохраняется
@@ -92,8 +149,7 @@ Android, запустить сессию рабочего стола и подк
 
 ```text
 bdroid runtime install ./runtime-bundle            # закреплённый Waydroid и наш набор патчей
-bdroid image download --official --android-version 13 --variant gapps
-bdroid image install official-a13
+bdroid image list --installed                      # official-a13, если setup нашёл образы стокового Waydroid
 
 bdroid create gaming --scale fit --gpu-mode auto   # --translator auto выбирается по CPU
 bdroid image use gaming official-a13
@@ -111,11 +167,13 @@ gaming    running   shell    5555
 bdroid stop gaming
 ```
 
-Одноразовые помощники: `bdroid gpu` (какой рендерер готов и что нужно каждому),
-`bdroid library` (все рантаймы, образы и трансляторы одной таблицей), `bdroid config`
-(глобальные настройки, плюс `config instance gaming` — фактические значения одного гостя),
-`bdroid keymap path gaming` (где лежит профиль касаний), `bdroid bugreport` (локальный архив
-диагностики — просмотрите перед отправкой).
+Нет стокового Waydroid? `bdroid image download --official --android-version 13 --variant gapps`,
+затем установите образ и используйте его id вместо `official-a13`.
+
+Одноразовые помощники: `bdroid gpu` (готовность рендереров), `bdroid library` (все рантаймы,
+образы и трансляторы), `bdroid config` и `bdroid config instance gaming` (глобальные и
+фактические настройки гостя), `bdroid keymap path gaming` (где лежит профиль),
+`bdroid bugreport` (локальный архив диагностики — просмотрите перед отправкой).
 
 ## Как это устроено
 
@@ -139,7 +197,7 @@ flowchart LR
 
 - `bdroidd` — единственный API: состояние, загрузки, надзор, ADB, события. CLI, лаунчер и
   оболочка — его клиенты; больше с `rootd` никто не говорит.
-- `bdroid-rootd` работает от root и выполняет *замкнутый набор* провалидированных операций —
+- `bdroid-rootd` работает от root и выполняет *замкнутый набор* проверенных операций —
   без сети и без произвольного exec. Привилегированные установки — это одноразовые вызовы
   `pkexec bdroid-rootd admin …`.
 - Один экземпляр = один процесс композитора Smithay. Закрытие окна открепляет гостя: Android
@@ -166,12 +224,11 @@ flowchart LR
 - сессия Wayland — X11 не поддерживается — и systemd с пользовательским менеджером
 - LXC с сетевыми примитивами, `python3`, `curl`, `unzip`, `adb`, `pkexec`
 - драйвер GPU с `/dev/dri/renderD*`
-- установленный стоковый Waydroid (именно оттуда берутся общие `system.img`/`vendor.img`) либо
-  явно установленный набор образов
+- стоковый Waydroid как источник образов либо явно установленный набор образов
 
 **Опционально — каждый пункт открывает ровно одну возможность**
 
-- драйвер NVIDIA + хост-стек waydroid-nvidia → режимы рендеринга для NVIDIA
+- драйвер NVIDIA + хост-стек waydroid-nvidia → режимы рендеринга NVIDIA
 - блобы трансляторов, скачанные по запросу → ARM-только приложения
 
 `bdroid setup --check` назовёт каждый отсутствующий пункт до любой записи на диск, а в
@@ -182,7 +239,7 @@ flowchart LR
 
 - Android-контейнер привилегированный. Приложение, сбежавшее из него, **не** изолировано — та же
   модель, что у стокового Waydroid. Читайте [`SECURITY.md`](SECURITY.md).
-- Вне области применения сознательно, а не «потом, может быть»: Windows/macOS, QEMU и VM,
+- Сознательно вне области, а не «потом, может быть»: Windows/macOS, QEMU и VM,
   root для приложений (Magisk), IMEI и номер телефона, обход Play Integrity и античита,
   сессии X11, хосты на ARM.
 - `bdroid-rootd` пока осознанно «для разработки»: сокет 0666 со списком разрешённых uid,
@@ -190,8 +247,8 @@ flowchart LR
   Барьер для `0.1.0` — аудит безопасности.
 - Окно рисует гостя в его фиксированном Android-разрешении: `stretch` искажает, `fit` даёт
   чёрные полосы. Разрешение Android за размером окна не следует.
-- Смешанные GPU-рендереры на одном хосте, Mesa на AMD/Intel и собственный soak-раннер продукта
-  — открытые задачи. Состояние по каждой функции: [`docs/status.md`](docs/status.md).
+- Смешанные GPU-корни, Mesa на AMD/Intel и собственный soak-раннер продукта — открытые задачи.
+  Состояние по каждой функции: [`docs/status.md`](docs/status.md).
 
 ## Документация
 
@@ -215,7 +272,7 @@ flowchart LR
 ```sh
 git clone https://github.com/hateoff0/blackdroid.git && cd blackdroid
 cargo xtask hooks install          # commit-msg + pre-push
-cargo install cargo-deny           # CI проверяет лицензии и адаптории
+cargo install cargo-deny           # CI проверяет лицензии и уведомления об уязвимостях
 cargo build -p bdroid-cli -p bdroidd -p bdroid-rootd
 cargo xtask ci                     # fmt, clippy, тесты, cargo-deny, бюджеты, генерируемые доки
 cargo xtask package                # dist/bdroid-<version>-<target>.tar.gz
@@ -226,11 +283,30 @@ Conventional Commits с закрытым списком областей, зел
 [собственные правила](AGENTS.md). Задачи берите из [`docs/roadmap.md`](docs/roadmap.md),
 сначала прочитайте [`docs/status.md`](docs/status.md), а перед изменением протокола откройте ADR.
 
+## Благодарности
+
+blackdroid построен на работе других людей. Ниже — проекты, которые он читает, патчит или
+переписывает; детали по файлам и изменениям — в [THIRD_PARTY.md](THIRD_PARTY.md).
+
+| Проект | Лицензия | Что даёт |
+|---|---|---|
+| [Waydroid](https://github.com/waydroid/waydroid) | GPL-3.0 | Дерево рантайма и база для патч-сета мультиинстанса. |
+| [waydroid-nvidia](https://github.com/Shiro836/waydroid-nvidia) | MIT + upstream | GPU-режимы NVIDIA, корни prolapse/venus и NVIDIA vendor-образ. |
+| [waydroid-helper](https://github.com/waydroid-helper/waydroid-helper) | GPL-3.0 | Референс упаковки `libndk` и `libhoudini`. |
+| [waydroid_script](https://github.com/casualsnek/waydroid_script) | GPL-3.0 | Референс пинов трансляторов, prop-ключей и регистрации binfmt. |
+| [android_hardware_waydroid](https://github.com/waydroid/android_hardware_waydroid) | Apache-2.0 / MIT | Референс гостевых HAL: hwcomposer и gralloc. |
+| [Smithay](https://github.com/Smithay/smithay) | MIT | База композитора; scoped-форк добавляет relative pointer и переоткрытие окна. |
+| [smithay-egui](https://github.com/Smithay/smithay-egui) | MIT | Интеграция egui для боковой панели, HUD и редактора keymap. |
+| [scrcpy-mask](https://github.com/AkiChASE/scrcpy-mask) | Apache-2.0 | Формат профиля keymap и семантика контроллеров. |
+| [XtMapper](https://github.com/Xtr126/XtMapper) | GPL-3.0 | Референс поведения: 8-сторонние пады, гашение противоположных направлений, профили на приложение. |
+| [waydroid-nvidia-bin](https://aur.archlinux.org/packages/waydroid-nvidia-bin) (AUR) | GPL-3.0-or-later | Референс упаковки хост-стека NVIDIA. |
+| [craft-launcher](https://github.com/storytold/craft-launcher) | Apache-2.0 / MIT | AUR-упаковка, прочитанная как референс лаунчера для рабочего стола. |
+| [Lucide](https://lucide.dev) | ISC | Данные путей иконок для полосы внутри окна. |
+
+Каждый Rust-крейт из `Cargo.lock` проверяется `cargo deny` по allow-списку в `deny.toml`;
+исключения записаны в [THIRD_PARTY.md](THIRD_PARTY.md).
+
 ## Лицензия
 
 GPL-3.0-or-later — см. [LICENSE](LICENSE). Перенесённый код, форматы и наш форк Smithay
 перечислены в [THIRD_PARTY.md](THIRD_PARTY.md).
-
-Спасибо [Waydroid](https://github.com/waydroid/waydroid) и его мультиинстанс-форкам,
-[Smithay](https://github.com/Smithay/smithay), [waydroid-nvidia](https://github.com/Shiro836/waydroid-nvidia),
-[scrcpy-mask](https://github.com/AkiChASE/scrcpy-mask) и экосистеме Rust.
