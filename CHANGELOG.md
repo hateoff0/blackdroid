@@ -68,6 +68,10 @@ Next tag: `0.1.0`, the first GitHub Release.
 
 ### Changed
 
+- **`bdroid start` now launches the instance; `bdroid up` is gone.** `bdroid start` boots
+  the container if needed, starts the desktop session and connects ADB; `bdroid stop` is
+  its inverse. `bdroid container start` starts only the supervisor for debugging. There
+  are no aliases: the old container-only `start` and the `up`/`ensure` spelling are gone.
 - **New instances default to `fit`.** The shell preserves the guest aspect ratio with
   letterbox/pillarbox bars instead of stretching it; `stretch` and `native` remain per-instance
   choices, and existing files keep their stored value.

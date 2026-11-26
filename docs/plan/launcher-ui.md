@@ -129,8 +129,8 @@ from `display_mode`, not "detached".
 - **Open** must never call `session.start` on a running guest: ADR-0035 restarts it. Open
   is a separate `window.open` action (below), or an explicit **Restart with window**
   (`stop` + `start`) that warns that Android state will be lost.
-- `container.start` (CLI `bdroid start`) is a low-level operation; the launcher does not
-  expose it. The UI must not use it as Start.
+- `container.start` (CLI `bdroid container start`) is a low-level operation; the launcher
+  does not expose it. The UI must not use it as Start.
 
 ## Detached windows: reattach (ADR-0046)
 

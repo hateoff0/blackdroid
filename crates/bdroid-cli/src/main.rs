@@ -297,11 +297,13 @@ enum CliCommand {
         #[arg(long)]
         yes: bool,
     },
-    /// Start only the container supervisor; it does not boot Android or connect ADB. Use `up`.
-    Start { name: String },
+    /// Low-level container operations.
+    Container {
+        #[command(subcommand)]
+        command: ContainerCommand,
+    },
     /// Boot the instance if needed, start its desktop session and connect ADB. The normal launch.
-    #[command(alias = "ensure")]
-    Up { name: String },
+    Start { name: String },
     /// Wait until a package is in the foreground.
     Wait {
         name: String,
@@ -317,9 +319,9 @@ enum CliCommand {
     },
     /// Stop the container and close the instance window.
     Stop { name: String },
-    /// Start or restart the desktop Waydroid session. Use `up` for the normal launch.
+    /// Start or restart the desktop Waydroid session. Use `start` for the normal launch.
     Session { name: String },
-    /// Per-instance ADB server and device commands; `up` connects it for you.
+    /// Per-instance ADB server and device commands; `start` connects it for you.
     Adb {
         #[command(subcommand)]
         command: AdbCommand,
@@ -445,6 +447,12 @@ impl From<ScaleArg> for WindowScale {
             ScaleArg::Native => Self::Native,
         }
     }
+}
+
+#[derive(Debug, Subcommand)]
+enum ContainerCommand {
+    /// Start only the container supervisor; it does not boot Android or connect ADB. Use `start`.
+    Start { name: String },
 }
 
 #[derive(Debug, Subcommand)]
@@ -1043,8 +1051,10 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
             delete_instance(&socket, &name, force, yes, cli.json)
         }
         CliCommand::Reset { name, data: _, yes } => reset_instance(&socket, &name, yes, cli.json),
-        CliCommand::Start { name } => container_op(&socket, &name, true, cli.json),
-        CliCommand::Up { name } => ensure_instance(&socket, &name, cli.json),
+        CliCommand::Container {
+            command: ContainerCommand::Start { name },
+        } => container_op(&socket, &name, true, cli.json),
+        CliCommand::Start { name } => ensure_instance(&socket, &name, cli.json),
         CliCommand::Wait {
             name,
             foreground,
@@ -1324,6 +1334,18 @@ mod tests {
         let cli = Cli::try_parse_from(["bdroid", "--socket", "/tmp/x", "ls"]).unwrap();
         assert_eq!(cli.socket, Some(PathBuf::from("/tmp/x")));
         assert!(matches!(cli.command, CliCommand::Ls { wide: false }));
+    }
+
+    #[test]
+    fn parser_accepts_container_start() {
+        assert!(matches!(
+            Cli::try_parse_from(["bdroid", "container", "start", "gaming"])
+                .unwrap()
+                .command,
+            CliCommand::Container {
+                command: ContainerCommand::Start { .. }
+            }
+        ));
     }
 
     #[test]
@@ -1652,14 +1674,15 @@ mod tests {
     }
 
     #[test]
-    fn parser_accepts_up_and_its_ensure_alias() {
+    fn parser_accepts_start_and_rejects_up_and_ensure() {
+        assert!(matches!(
+            Cli::try_parse_from(["bdroid", "start", "gaming"])
+                .unwrap()
+                .command,
+            CliCommand::Start { .. }
+        ));
         for command in ["up", "ensure"] {
-            assert!(matches!(
-                Cli::try_parse_from(["bdroid", command, "gaming"])
-                    .unwrap()
-                    .command,
-                CliCommand::Up { .. }
-            ));
+            assert!(Cli::try_parse_from(["bdroid", command, "gaming"]).is_err());
         }
     }
 

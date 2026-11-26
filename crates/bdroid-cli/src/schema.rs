@@ -225,8 +225,20 @@ mod tests {
         subcommand(adb, "push");
         subcommand(adb, "ui-dump");
 
-        let up = subcommand(root, "up");
-        assert_eq!(up["aliases"][0], "ensure");
+        let container = subcommand(root, "container");
+        subcommand(container, "start");
+
+        let start = subcommand(root, "start");
+        assert!(start.get("aliases").is_none());
+        for old in ["up", "ensure"] {
+            assert!(
+                root["subcommands"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .all(|command| command["name"] != old)
+            );
+        }
 
         let create = subcommand(root, "create");
         let mode = create["args"]

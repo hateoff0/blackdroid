@@ -365,7 +365,7 @@ fn firewall_verdict(
             ),
             running
                 .iter()
-                .map(|name| format!("bdroid start {name}"))
+                .map(|name| format!("bdroid container start {name}"))
                 .collect::<Vec<_>>()
                 .join("; "),
         );
@@ -397,7 +397,7 @@ fn firewall_verdict(
         format!("{backend}; {}", missing.join("; ")),
         running
             .iter()
-            .map(|name| format!("bdroid start {name}"))
+            .map(|name| format!("bdroid container start {name}"))
             .collect::<Vec<_>>()
             .join("; "),
     )
@@ -514,7 +514,7 @@ mod tests {
         let (ok, detail, remedy) = firewall_verdict(Some(&status), &running, path);
         assert!(!ok);
         assert!(detail.contains("forward missing"));
-        assert_eq!(remedy, "bdroid start gaming");
+        assert_eq!(remedy, "bdroid container start gaming");
         assert!(firewall_verdict(Some(&status), &[], path).0);
     }
 

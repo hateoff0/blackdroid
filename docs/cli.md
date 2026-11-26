@@ -215,19 +215,21 @@ Erase Android user data; the instance and its bindings stay
 | `--data` | flag | yes | — | — | Reset the guest's user data (the only scope today) |
 | `--yes` | flag | no | — | — | Do not ask for confirmation |
 
-## `bdroid start`
+## `bdroid container`
 
-Start only the container supervisor; it does not boot Android or connect ADB. Use `up`
+Low-level container operations
+
+### `bdroid container start`
+
+Start only the container supervisor; it does not boot Android or connect ADB. Use `start`
 
 | Argument | Kind | Required | Values | Default | Help |
 | --- | --- | --- | --- | --- | --- |
 | `NAME` | positional | yes | — | — |  |
 
-## `bdroid up`
+## `bdroid start`
 
 Boot the instance if needed, start its desktop session and connect ADB. The normal launch
-
-Aliases: `ensure`.
 
 | Argument | Kind | Required | Values | Default | Help |
 | --- | --- | --- | --- | --- | --- |
@@ -298,7 +300,7 @@ Stop the container and close the instance window
 
 ## `bdroid session`
 
-Start or restart the desktop Waydroid session. Use `up` for the normal launch
+Start or restart the desktop Waydroid session. Use `start` for the normal launch
 
 | Argument | Kind | Required | Values | Default | Help |
 | --- | --- | --- | --- | --- | --- |
@@ -306,7 +308,7 @@ Start or restart the desktop Waydroid session. Use `up` for the normal launch
 
 ## `bdroid adb`
 
-Per-instance ADB server and device commands; `up` connects it for you
+Per-instance ADB server and device commands; `start` connects it for you
 
 ### `bdroid adb start`
 

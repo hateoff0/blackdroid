@@ -89,7 +89,7 @@ pub fn user_daemon_steps(user: &str) -> [String; 2] {
 /// choose the bundle or image.
 pub fn next_steps(home: &Path, runtimes: &Path, images: &Path) -> Vec<String> {
     if let Some(name) = first_instance(home) {
-        return vec![format!("bdroid up {name}")];
+        return vec![format!("bdroid start {name}")];
     }
     let runtime = first_manifest(bdroid_core::list_runtime_manifests(runtimes).unwrap_or_default());
     let image = first_manifest(bdroid_core::list_image_manifests(images).unwrap_or_default());
@@ -104,7 +104,7 @@ pub fn next_steps(home: &Path, runtimes: &Path, images: &Path) -> Vec<String> {
     steps.push(format!("bdroid create android --runtime {runtime}"));
     let image = image.unwrap_or_else(|| "<image-id>".to_owned());
     steps.push(format!("bdroid image use android {image}"));
-    steps.push("bdroid up android".to_owned());
+    steps.push("bdroid start android".to_owned());
     steps
 }
 
@@ -236,7 +236,7 @@ mod tests {
                 "bdroid image download --official --android-version 13",
                 "bdroid create android --runtime <runtime-id>",
                 "bdroid image use android <image-id>",
-                "bdroid up android",
+                "bdroid start android",
             ]
         );
     }
@@ -255,7 +255,7 @@ mod tests {
             [
                 "bdroid create android --runtime runtime-a",
                 "bdroid image use android image-a",
-                "bdroid up android",
+                "bdroid start android",
             ]
         );
     }
@@ -266,7 +266,7 @@ mod tests {
         let home = dir.path().join("home");
         write_instance(&home, "gaming");
         let steps = next_steps(&home, &home.join("runtimes"), &home.join("images"));
-        assert_eq!(steps, ["bdroid up gaming"]);
+        assert_eq!(steps, ["bdroid start gaming"]);
         std::fs::create_dir_all(home.join("instances/broken")).unwrap();
         std::fs::write(
             home.join("instances/broken/instance.toml"),
@@ -274,6 +274,6 @@ mod tests {
         )
         .unwrap();
         let steps = next_steps(&home, &home.join("runtimes"), &home.join("images"));
-        assert_eq!(steps, ["bdroid up gaming"]);
+        assert_eq!(steps, ["bdroid start gaming"]);
     }
 }

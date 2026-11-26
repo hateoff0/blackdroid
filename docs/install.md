@@ -185,11 +185,11 @@ next: bdroid runtime install ./runtime-bundle
 next: bdroid image download --official --android-version 13
 next: bdroid create android --runtime <runtime-id>
 next: bdroid image use android <image-id>
-next: bdroid up android
+next: bdroid start android
 ```
 
 Installed runtime/image ids replace the placeholders, and an existing instance reduces the list
-to its `up` command. Setup does not install a runtime, image or instance itself.
+to its `start` command. Setup does not install a runtime, image or instance itself.
 
 Current limit: rollback covers only the files setup writes; host packages, Waydroid/WDN assets
 and an existing runtime/image set are never modified or restored. Run `bdroid doctor`
@@ -260,12 +260,12 @@ does not rewrite generated props for an existing instance.
 
 ```sh
 bdroid create gaming --scale fit
-bdroid up gaming              # boot + desktop session + ADB; safe to repeat
+bdroid start gaming           # boot + desktop session + ADB; safe to repeat
 bdroid adb shell gaming getprop sys.boot_completed
 ```
 
 Before the guest boots, rootd creates `~/.android/adbkey` with `adb keygen` when it is absent
-and installs the public half into the instance data, so the first `up` produces an authorized
+and installs the public half into the instance data, so the first `start` produces an authorized
 device. A guest that booted before the key existed stays `unauthorized` until it is stopped and
 started once more.
 
@@ -280,9 +280,9 @@ stop/delete. rootd selects the backend at each start:
 
 The set covers input `53/udp,tcp` and `67/68`, forward in/out, and the `mangle` CHECKSUM rule
 for DHCP replies. `bdroid doctor` reads the status rootd publishes next to its socket and
-names a missing input/forward/mangle group for every running instance. If `bdroid start`
-refuses because the rules are incomplete, fix the host firewall and start again; do not
-disable UFW.
+names a missing input/forward/mangle group for every running instance. If
+`bdroid container start` refuses because the rules are incomplete, fix the host firewall
+and start again; do not disable UFW.
 
 `waydroid-net.sh` prefers `iptables-legacy`; UFW on current Arch uses nft. That split
 is why a guest can get DHCP and ping `1.1.1.1` while every page fails with

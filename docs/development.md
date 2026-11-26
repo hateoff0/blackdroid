@@ -120,7 +120,7 @@ sudo ./target/debug/bdroid-rootd --config /tmp/rootd.toml
 ./target/debug/bdroidd &
 ./target/debug/bdroid doctor
 ./target/debug/bdroid create gaming --scale fit
-./target/debug/bdroid start gaming
+./target/debug/bdroid container start gaming
 ./target/debug/bdroid session gaming
 ./target/debug/bdroid adb connect gaming
 ./target/debug/bdroid ls

@@ -11,8 +11,9 @@ bdroid create NAME [--runtime auto|ID] [--mode shell|direct|headless] [--scale s
   [--gpu-mode auto|mesa|nvidia-prolapse|glibc-shim|venus] [--native-gl] \
   [--dry-run] [--yes] [--offline] [--base-url URL]
 bdroid gpu                                  # host renderers, assets and the default
-bdroid start|stop|session NAME
-bdroid up|ensure NAME                       # boot if needed, start/connect ADB (idempotent)
+bdroid container start NAME                 # low-level: supervisor only, no Android
+bdroid stop|session NAME
+bdroid start NAME                           # boot if needed, start/connect ADB (idempotent)
 bdroid ls [--wide] [--json]                 # platform default: id, state, mode, ADB
 bdroid info NAME                            # every binding plus live state/boot/ADB port
 bdroid logs NAME [--shell] [--lines N]      # local tail; no daemon, works when it is down

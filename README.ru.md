@@ -87,7 +87,7 @@ bdroid uninstall --purge      # удаляет и данные, спрашива
 
 ## Первый экземпляр
 
-`bdroid up` — это обычный запуск: при необходимости поднять контейнер, дождаться загрузки
+`bdroid start` — это обычный запуск: при необходимости поднять контейнер, дождаться загрузки
 Android, запустить сессию рабочего стола и подключить ADB. Повторять безопасно.
 
 ```text
@@ -97,7 +97,7 @@ bdroid image install official-a13
 
 bdroid create gaming --scale fit --gpu-mode auto   # --translator auto выбирается по CPU
 bdroid image use gaming official-a13
-bdroid up gaming                                   # окно + загрузившийся Android + ADB
+bdroid start gaming                                # окно + загрузившийся Android + ADB
 
 bdroid adb shell gaming getprop sys.boot_completed   # 1
 bdroid adb install gaming app.apk

@@ -83,7 +83,7 @@ bdroid uninstall --purge      # also removes the data, asking first
 
 ## First instance
 
-`bdroid up` is the normal launch: it starts the container if needed, waits for Android to boot,
+`bdroid start` is the normal launch: it starts the container if needed, waits for Android to boot,
 starts the desktop session and connects ADB. It is safe to repeat.
 
 ```text
@@ -93,7 +93,7 @@ bdroid image install official-a13
 
 bdroid create gaming --scale fit --gpu-mode auto   # --translator auto resolves by CPU
 bdroid image use gaming official-a13
-bdroid up gaming                                   # window + booted Android + ADB
+bdroid start gaming                                # window + booted Android + ADB
 
 bdroid adb shell gaming getprop sys.boot_completed   # 1
 bdroid adb install gaming app.apk
