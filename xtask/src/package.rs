@@ -133,8 +133,17 @@ pub fn run(args: &[String]) -> TaskResult {
     fs::write(stage.join("SHA256SUMS"), sums.stdout)?;
     let archive = format!("dist/{name}.tar.gz");
     sh::run("tar", &["-czf", &archive, "-C", "dist", &name])?;
+    let checksum = Command::new("sha256sum")
+        .current_dir("dist")
+        .arg(format!("{name}.tar.gz"))
+        .output()?;
+    if !checksum.status.success() {
+        return Err(format!("sha256sum exited {}", checksum.status).into());
+    }
+    fs::write("dist/SHA256SUMS", checksum.stdout)?;
     println!("package: {}", stage.display());
     println!("archive: {archive}");
+    println!("checksums: dist/SHA256SUMS");
     println!("install: tar -xzf {archive} && cd {name} && ./install.sh");
     Ok(())
 }

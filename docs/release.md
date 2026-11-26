@@ -20,7 +20,8 @@ what the release is allowed to claim, and that is already written in
 ## 2. What the artifact is
 
 `cargo xtask package` builds the release binaries plus `bdroid-desktop` and stages
-`dist/bdroid-<version>-<target>.tar.gz`:
+`dist/bdroid-<version>-<target>.tar.gz` plus `dist/SHA256SUMS` (the checksum of that archive,
+uploaded next to it):
 
 ```text
 bin/{bdroid,bdroidd,bdroid-rootd,bdroid-shell,bdroid-pointer,bdroid-desktop}

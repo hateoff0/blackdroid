@@ -5,6 +5,8 @@
 #   ./install.sh                 install under /usr (asks for root through pkexec)
 #   ./install.sh --check         verify the artifact without writing anything
 #   ./install.sh --prefix DIR    stage under DIR (used by packaging tests)
+#   ./install.sh --from-release  download the newest v* package release and install it
+#   curl -fsSL .../install.sh | sh -s -- --from-release
 #
 # `bdroid setup` remains the only host-setup entry point; this script only installs
 # the package files. Runtime bundles and images are separate admin-installed artifacts.
@@ -13,13 +15,19 @@ set -eu
 
 prefix=/usr
 check_only=0
+from_release=0
+release_tag=""
 
 usage() {
     cat <<'EOF'
-usage: ./install.sh [--check] [--prefix DIR]
+usage: ./install.sh [--check] [--prefix DIR] [--from-release [TAG]]
+       curl -fsSL https://raw.githubusercontent.com/hateoff0/blackdroid/main/install.sh | sh -s -- --from-release [TAG]
 
   --check        verify SHA256SUMS and the packaged binary version, write nothing
   --prefix DIR   install under DIR instead of /usr (staging and packaging tests)
+  --from-release [TAG]
+                 download a GitHub release (default: the newest v* package release),
+                 verify its SHA256, then install from the extracted artifact
 
 The host setup is a separate step: run `bdroid setup --check`, then `bdroid setup`.
 EOF
@@ -45,6 +53,19 @@ while [ $# -gt 0 ]; do
             prefix=${1#*=}
             shift
             ;;
+        --from-release)
+            from_release=1
+            if [ $# -ge 2 ] && [ "${2#-}" = "$2" ]; then
+                release_tag=$2
+                shift
+            fi
+            shift
+            ;;
+        --from-release=*)
+            from_release=1
+            release_tag=${1#*=}
+            shift
+            ;;
         -h|--help)
             usage
             exit 0
@@ -56,7 +77,72 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+# Download a packaged release into the user cache and point `here` at the extracted tree.
+fetch_release() {
+    tag=$1
+    command -v curl >/dev/null 2>&1 || die "curl is required for --from-release"
+    command -v tar >/dev/null 2>&1 || die "tar is required for --from-release"
+    command -v sha256sum >/dev/null 2>&1 || die "sha256sum is required (coreutils)"
+    [ "$(uname -m)" = "x86_64" ] || die "no release artifact for $(uname -m); only x86_64-unknown-linux-gnu is published"
+    target=x86_64-unknown-linux-gnu
+    if [ -z "$tag" ]; then
+        api=$(curl -fsSL --connect-timeout 10 --max-time 60 \
+            'https://api.github.com/repos/hateoff0/blackdroid/releases?per_page=100') \
+            || die "cannot read the release list; pass --from-release v0.1.0"
+        tag=$(printf '%s\n' "$api" | grep -o '"tag_name": *"[^"]*"' \
+            | sed -n 's/.*"\(v[0-9][^"]*\)"/\1/p' | head -n 1)
+        [ -n "$tag" ] || die "no packaged release found; pass --from-release v0.1.0 or build with cargo xtask package"
+    fi
+    case $tag in
+        v*) ;;
+        *) tag=v$tag ;;
+    esac
+    version=${tag#v}
+    case $version in
+        ""|*[!0-9A-Za-z._-]*) die "invalid release tag: $tag" ;;
+    esac
+    if [ -n "${XDG_CACHE_HOME:-}" ]; then
+        cache=$XDG_CACHE_HOME/bdroid/install
+    elif [ -n "${HOME:-}" ]; then
+        cache=$HOME/.cache/bdroid/install
+    else
+        cache=${TMPDIR:-/tmp}/bdroid-install
+    fi
+    mkdir -p "$cache"
+    archive=$cache/bdroid-$version-$target.tar.gz
+    sums=$cache/SHA256SUMS-$tag
+    base=https://github.com/hateoff0/blackdroid/releases/download/$tag
+    expected=""
+    if [ -f "$archive" ] && [ -f "$sums" ]; then
+        expected=$(awk -v name="bdroid-$version-$target.tar.gz" \
+            '{ n=$NF; sub(/^\.\//, "", n); if (n == name) { print $1; exit } }' "$sums")
+    fi
+    if [ -z "$expected" ] || [ "$(sha256sum "$archive" | awk '{ print $1 }')" != "$expected" ]; then
+        rm -f "$archive" "$sums"
+        echo "install.sh: downloading $tag ($target)" >&2
+        curl -fsSL --connect-timeout 10 --max-time 600 \
+            -o "$archive" "$base/bdroid-$version-$target.tar.gz" \
+            || die "cannot download $base/bdroid-$version-$target.tar.gz"
+        curl -fsSL --connect-timeout 10 --max-time 60 \
+            -o "$sums" "$base/SHA256SUMS" \
+            || die "cannot download $base/SHA256SUMS"
+        expected=$(awk -v name="bdroid-$version-$target.tar.gz" \
+            '{ n=$NF; sub(/^\.\//, "", n); if (n == name) { print $1; exit } }' "$sums")
+        [ -n "$expected" ] || die "SHA256SUMS for $tag does not list bdroid-$version-$target.tar.gz"
+        actual=$(sha256sum "$archive" | awk '{ print $1 }')
+        [ "$actual" = "$expected" ] || die "checksum mismatch for $archive"
+    fi
+    rm -rf "$cache/bdroid-$version-$target"
+    tar -xzf "$archive" -C "$cache" || die "cannot extract $archive"
+    here=$cache/bdroid-$version-$target
+    [ -x "$here/install.sh" ] || die "archive does not contain install.sh"
+}
+
+if [ "$from_release" -eq 1 ]; then
+    fetch_release "$release_tag"
+else
+    here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+fi
 [ -f "$here/VERSION" ] || die "not a packaged artifact: $here/VERSION is missing (build one with cargo xtask package)"
 [ -f "$here/TARGET" ] || die "artifact is incomplete: $here/TARGET is missing"
 [ -f "$here/SHA256SUMS" ] || die "artifact is incomplete: $here/SHA256SUMS is missing"
@@ -99,7 +185,11 @@ writable() {
 
 if [ "$(id -u)" -ne 0 ] && ! writable "$prefix/bin"; then
     command -v pkexec >/dev/null 2>&1 || die "run as root or install polkit (pkexec)"
-    exec pkexec "$here/$(basename -- "$0")" "$@"
+    set --
+    [ "$prefix" != "/usr" ] && set -- "$@" --prefix "$prefix"
+    self=$here/install.sh
+    [ -f "$self" ] || self=$here/$(basename -- "$0")
+    exec pkexec "$self" "$@"
 fi
 
 bin_dir=$prefix/bin

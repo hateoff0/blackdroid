@@ -11,6 +11,10 @@ Next tag: `0.1.0`, the first GitHub Release.
 
 ### Added
 
+- **One-command install.** `install.sh --from-release [TAG]` resolves the newest packaged
+  `v*` release, downloads the archive and its `SHA256SUMS`, verifies the checksum, and runs
+  the packaged installer; `curl … | sh -s -- --from-release` is the documented path.
+  `cargo xtask package` now writes `dist/SHA256SUMS` for the release asset.
 - **Multi-instance Android.** `bdroid create/start/session/stop/delete/reset/prepare` drive
   any number of containers on one host through a parameterized Waydroid patch-set: separate
   `/data`, binder nodes, bridge, D-Bus name and ADB port per instance.
