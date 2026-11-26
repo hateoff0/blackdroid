@@ -606,6 +606,7 @@ Schema version 2.
         "type": "string"
       },
       "default": {},
+      "description": "Required image ids by role (`system`, `vendor`); `any` accepts any installed image.",
       "type": "object"
     },
     "modes": {

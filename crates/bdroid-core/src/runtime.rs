@@ -27,6 +27,7 @@ pub struct RuntimeManifest {
     pub capabilities: Vec<String>,
     #[serde(default)]
     pub modes: Vec<String>,
+    /// Required image ids by role (`system`, `vendor`); `any` accepts any installed image.
     #[serde(default)]
     pub images: std::collections::BTreeMap<String, String>,
     pub bundle_sha256: String,

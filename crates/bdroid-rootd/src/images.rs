@@ -23,7 +23,9 @@ impl RootdServer {
             ("system", system, manifest.images.get("system")),
             ("vendor", vendor, manifest.images.get("vendor")),
         ] {
+            // `any` is the bundle's "no pinned image" wildcard.
             if let Some(wanted) = wanted
+                && wanted != "any"
                 && wanted != selected
             {
                 return Err(bdroid_core::CoreError::Config(format!(
@@ -130,6 +132,30 @@ mod tests {
             .check_runtime_images(Some("test-runtime"), "official-a13", "official-a13")
             .unwrap_err();
         assert!(error.to_string().contains("requires vendor image"));
+    }
+
+    #[test]
+    fn an_any_vendor_requirement_accepts_the_bound_vendor() {
+        let dir = tempfile::tempdir().unwrap();
+        let runtimes = dir.path().join("runtimes");
+        let bundle = write_bundle(dir.path(), "test-runtime", false);
+        let manifest = bundle.join("runtime.toml");
+        let text = std::fs::read_to_string(&manifest)
+            .unwrap()
+            .replace("vendor = \"nvidia-a13\"", "vendor = \"any\"");
+        std::fs::write(&manifest, text).unwrap();
+        install_runtime(&bundle, &runtimes).unwrap();
+        let server = RootdServer::new(
+            dir.path().join("home"),
+            dir.path().join("run/rootd.sock"),
+            vec![1000],
+        )
+        .with_runtimes_dir(runtimes);
+        for vendor in ["official-a13", "nvidia-a13"] {
+            server
+                .check_runtime_images(Some("test-runtime"), "official-a13", vendor)
+                .unwrap();
+        }
     }
 
     #[test]

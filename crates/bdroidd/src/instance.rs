@@ -273,21 +273,28 @@ impl Server {
         let explicit_set = explicit.is_some();
         let (system, vendor) = match explicit {
             Some(system) => {
+                // `any` is a runtime wildcard, not an image id; the set's own vendor
+                // satisfies it.
                 let vendor = params
                     .image_vendor
                     .clone()
+                    .filter(|value| value != "any")
                     .unwrap_or_else(|| system.clone());
                 (Some(system), Some(vendor))
             }
             None => match &requirements {
-                Some(images) => (
-                    images
+                Some(images) => {
+                    let system = images
                         .get("system")
-                        .and_then(|value| pick_image(value, &installed, &cached)),
-                    images
-                        .get("vendor")
-                        .and_then(|value| pick_image(value, &installed, &cached)),
-                ),
+                        .and_then(|value| pick_image(value, &installed, &cached));
+                    let vendor = match images.get("vendor") {
+                        // A bundle with no pinned vendor accepts the set's own vendor.
+                        Some(value) if value == "any" => system.clone(),
+                        Some(value) => pick_image(value, &installed, &cached),
+                        None => None,
+                    };
+                    (system, vendor)
+                }
                 None => (None, None),
             },
         };
@@ -1138,6 +1145,41 @@ mod tests {
         assert!(plan.errors.is_empty());
         let _ = InstancePlanParams::default();
         let _ = TranslatorChoice::None;
+    }
+
+    #[test]
+    fn plan_resolves_an_any_vendor_to_the_system_image() {
+        let (server, _dir) = server();
+        write_runtime(server.root_home(), "runtime-a");
+        let manifest = server.root_home().join("runtimes/runtime-a/runtime.toml");
+        let mut text = std::fs::read_to_string(&manifest).unwrap();
+        text.push_str("\n[images]\nsystem = \"official-a13\"\nvendor = \"any\"\n");
+        std::fs::write(&manifest, text).unwrap();
+        write_image(server.root_home(), "official-a13");
+        let mut seen = false;
+        hello(&server, &mut seen);
+
+        for explicit in [false, true] {
+            let response = server.handle(
+                &Request::new(
+                    2,
+                    "instance.plan",
+                    Some(serde_json::json!({
+                        "name": "gaming",
+                        "runtime_id": "runtime-a",
+                        "translator": "none",
+                        "image_system": if explicit { Some("official-a13") } else { None },
+                        "image_vendor": if explicit { Some("any") } else { None },
+                    })),
+                ),
+                &mut seen,
+            );
+            let plan: bdroid_proto::InstancePlan = response.into_result().unwrap();
+            assert_eq!(plan.image_system.as_deref(), Some("official-a13"));
+            assert_eq!(plan.image_vendor.as_deref(), Some("official-a13"));
+            assert!(plan.downloads.is_empty(), "{:?}", plan.downloads);
+            assert!(plan.installs.is_empty(), "{:?}", plan.installs);
+        }
     }
 
     #[test]
