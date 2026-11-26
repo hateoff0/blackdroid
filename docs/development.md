@@ -5,6 +5,8 @@
 - `rustup` with `rust-toolchain.toml` (pinned; MSRV = stable − 2).
 - `cargo install cargo-deny` — `cargo xtask ci` runs license/advisory checks with it.
 - `bun` — the launcher (`apps/desktop`) and its typecheck/tests run in CI.
+- `libxkbcommon` development headers — `bdroid-shell` links the system library. Debian/Ubuntu:
+  `libxkbcommon-dev`; Arch: `libxkbcommon`; Fedora: `libxkbcommon-devel`.
 - Runtime tools for live work: LXC, binder kernel support, `adb`, `curl`, `unzip`/`md5sum`
   (translators), and for NVIDIA modes the WDN host stack.
 - A clean-host install is in [`install.md`](install.md); `bdroid setup` configures the product,
