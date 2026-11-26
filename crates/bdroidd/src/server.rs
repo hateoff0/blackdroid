@@ -110,6 +110,8 @@ pub struct Server {
     pub(crate) shell_monitors: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>,
     /// Stop flags for the per-instance foreground-package monitors.
     pub(crate) foreground_monitors: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>,
+    /// In-flight start reservations for `max_running_instances`.
+    pub(crate) slots: Arc<crate::limit::Slots>,
     pub(crate) version: String,
 }
 
@@ -147,6 +149,7 @@ impl Server {
             shell_lock: Arc::new(Mutex::new(())),
             shell_monitors: Arc::new(Mutex::new(HashMap::new())),
             foreground_monitors: Arc::new(Mutex::new(HashMap::new())),
+            slots: Arc::new(crate::limit::Slots::default()),
             version: env!("CARGO_PKG_VERSION").to_owned(),
         }
     }

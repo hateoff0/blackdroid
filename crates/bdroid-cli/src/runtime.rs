@@ -347,6 +347,8 @@ mod tests {
             key_palette: "Ctrl+K".to_owned(),
             key_new_instance: "Ctrl+N".to_owned(),
             language: bdroid_core::Language::System,
+            max_running_instances: 0,
+            instance_limit_mode: bdroid_core::InstanceLimitMode::Off,
         }
     }
 

@@ -126,7 +126,10 @@ export const useDaemonStore = defineStore("daemon", () => {
     if (!instance || instance.state === "starting") return;
     instance.state = "starting";
     void rpc<EnsureResult>("instance.up", op(id))
-      .then(() => refresh())
+      .then((result) => {
+        if (result.warning) toasts.push(result.warning);
+        return refresh();
+      })
       .catch((reason) => {
         toasts.push(errorText(reason));
         return refresh();

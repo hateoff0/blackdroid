@@ -744,9 +744,22 @@ v0.2.0), one Waydroid runtime bundle + image set.
   `memory.high=2147483648`, `memory.current` ~1992 MiB and `memory.events high 5485,
   oom_kill 0` after boot; stop/delete left no tree, cgroup, mount or bridge. mi48 is
   installed but not the default; existing instances keep their `runtime_id`.
+- The per-user running-instance limit is a daemon guardrail, not a kernel controller.
+  `user.max_running_instances` (0 = off) and `user.instance_limit_mode = off|soft|hard`
+  are checked by `bdroidd` before `instance.up`, `session.start` and `container.start`.
+  Only `running`, `starting` and `frozen` guests count, so `create` works at the limit;
+  an already running target consumes no slot; lowering the limit below the current
+  count blocks new starts but never stops a guest. Hard returns `E_PRECONDITION` with a
+  remedy; soft returns a `warning` in `EnsureResult`/`InstanceOpResult` (launcher toast,
+  CLI stderr); off disables the check. A short mutex plus a reservation closes the
+  two-starts race, and the lock is not held during boot. ADB ports `5555..=5599` still
+  cap the host at 45 concurrent guests. The check is per daemon user; a direct rootd
+  client can bypass it. The launcher Settings page exposes both keys, and
+  `bdroid config get/set/unset` validates them.
 - `bdroid config` is the typed settings surface (ADR-0024). It lists `user.runtime_default`,
   `user.default_mode`, `user.sidebar`, `user.key_fullscreen`, `user.key_sidebar`,
-  `user.key_palette`, `user.key_new_instance`, `user.language`, `waydroid.io_budget` and
+  `user.key_palette`, `user.key_new_instance`, `user.language`,
+  `user.max_running_instances`, `user.instance_limit_mode`, `waydroid.io_budget` and
   `host.access_uids`
   with value, default, scope, apply point and
   source; `get`/`set`/`unset`/`describe` validate before writing, and host keys need root

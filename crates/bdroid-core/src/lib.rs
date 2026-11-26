@@ -33,8 +33,9 @@ mod schema;
 pub(crate) mod test_support;
 
 pub use config::{
-    CONFIG_SCHEMA_VERSION, Language, PanelPosition, UserConfig, config_path, keymap_dir,
-    keymap_package_path, keymap_path, load_user_config, save_user_config, valid_package,
+    CONFIG_SCHEMA_VERSION, InstanceLimitMode, Language, PanelPosition, UserConfig, config_path,
+    keymap_dir, keymap_package_path, keymap_path, load_user_config, save_user_config,
+    valid_package,
 };
 pub use deployment::{
     DeploymentChange, STOCK_ROOT, ensure_base_deployment, ensure_base_deployment_from,

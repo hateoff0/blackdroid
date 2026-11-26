@@ -176,6 +176,7 @@ impl RootdServer {
                 return Ok(InstanceOpResult {
                     id: name.as_str().to_owned(),
                     state: "running".to_owned(),
+                    warning: None,
                 });
             }
             let out = fs::OpenOptions::new()
@@ -221,6 +222,7 @@ impl RootdServer {
             Ok(InstanceOpResult {
                 id: name.as_str().to_owned(),
                 state: format!("starting pid {pid}"),
+                warning: None,
             })
         } else {
             kill_stale(self, name.as_str(), StaleMode::Stop);
@@ -246,6 +248,7 @@ impl RootdServer {
             Ok(InstanceOpResult {
                 id: name.as_str().to_owned(),
                 state: "stopped".to_owned(),
+                warning: None,
             })
         }
     }

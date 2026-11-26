@@ -36,6 +36,8 @@ fn default_value(spec: &Spec) -> Value {
         "user.key_palette" => Value::String(user.key_palette),
         "user.key_new_instance" => Value::String(user.key_new_instance),
         "user.language" => Value::String(user.language.as_str().to_owned()),
+        "user.max_running_instances" => Value::from(user.max_running_instances),
+        "user.instance_limit_mode" => Value::String(user.instance_limit_mode.as_str().to_owned()),
         "waydroid.io_budget" => Value::from(0),
         "host.access_uids" => json!([]),
         _ => Value::Null,
@@ -52,7 +54,9 @@ fn source(paths: &Paths, spec: &Spec) -> PathBuf {
         | "user.key_sidebar"
         | "user.key_palette"
         | "user.key_new_instance"
-        | "user.language" => paths.user.clone(),
+        | "user.language"
+        | "user.max_running_instances"
+        | "user.instance_limit_mode" => paths.user.clone(),
         "waydroid.io_budget" => paths.base_cfg(),
         "host.access_uids" => paths.host.clone(),
         _ => paths.base_cfg(),
@@ -213,5 +217,19 @@ mod tests {
             .unwrap();
         assert_eq!(source(&paths, language), paths.user);
         assert_eq!(default_value(language), json!("system"));
+
+        let max = SPECS
+            .iter()
+            .find(|spec| spec.key == "user.max_running_instances")
+            .unwrap();
+        assert_eq!(source(&paths, max), paths.user);
+        assert_eq!(default_value(max), json!(0));
+
+        let mode = SPECS
+            .iter()
+            .find(|spec| spec.key == "user.instance_limit_mode")
+            .unwrap();
+        assert_eq!(source(&paths, mode), paths.user);
+        assert_eq!(default_value(mode), json!("off"));
     }
 }

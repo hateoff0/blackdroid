@@ -12,4 +12,8 @@ action: string,
 /**
  * `connected <ip>:5555` or `disabled`.
  */
-adb: string, adb_ip?: string | null, adb_serial?: string | null, };
+adb: string, adb_ip?: string | null, adb_serial?: string | null, 
+/**
+ * Soft instance-limit notice; the start was allowed.
+ */
+warning?: string | null, };

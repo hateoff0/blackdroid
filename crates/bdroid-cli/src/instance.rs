@@ -28,6 +28,7 @@ pub(crate) fn container_op(
     } else {
         client.stop_container(name)?
     };
+    warn(&result.warning);
     emit(json, &result, || println!("{} {}", result.id, result.state))?;
     Ok(ExitCode::SUCCESS)
 }
@@ -39,8 +40,15 @@ pub(crate) fn session(
 ) -> Result<ExitCode, Box<dyn std::error::Error>> {
     let mut client = Client::connect(socket)?;
     let result = client.start_session(name)?;
+    warn(&result.warning);
     emit(json, &result, || println!("{} {}", result.id, result.state))?;
     Ok(ExitCode::SUCCESS)
+}
+
+fn warn(warning: &Option<String>) {
+    if let Some(text) = warning {
+        eprintln!("warning: {text}");
+    }
 }
 
 pub(crate) fn ensure_instance(
@@ -50,6 +58,7 @@ pub(crate) fn ensure_instance(
 ) -> Result<ExitCode, Box<dyn std::error::Error>> {
     let mut client = Client::connect(socket)?;
     let result = client.ensure_instance(name)?;
+    warn(&result.warning);
     emit(json, &result, || {
         println!(
             "{} {} adb {} ({}, {})",

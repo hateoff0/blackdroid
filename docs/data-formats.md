@@ -29,6 +29,26 @@ Schema version 1.
         }
       ]
     },
+    "InstanceLimitMode": {
+      "description": "What a start does when it would exceed `max_running_instances`.",
+      "oneOf": [
+        {
+          "const": "off",
+          "description": "No check.",
+          "type": "string"
+        },
+        {
+          "const": "soft",
+          "description": "Allow the start and return a warning.",
+          "type": "string"
+        },
+        {
+          "const": "hard",
+          "description": "Refuse the start.",
+          "type": "string"
+        }
+      ]
+    },
     "Language": {
       "description": "UI language shared by the launcher and every shell window.",
       "enum": [
@@ -54,6 +74,11 @@ Schema version 1.
       "default": "shell",
       "description": "Display mode for instances created without an explicit mode. Existing\ninstances keep the mode stored in their own file."
     },
+    "instance_limit_mode": {
+      "$ref": "#/$defs/InstanceLimitMode",
+      "default": "off",
+      "description": "Enforce `max_running_instances` as a warning or a refusal."
+    },
     "key_fullscreen": {
       "default": "F11",
       "description": "Host key that toggles fullscreen in the shell window; one of F1..F12.",
@@ -78,6 +103,13 @@ Schema version 1.
       "$ref": "#/$defs/Language",
       "default": "system",
       "description": "UI language for the launcher and every shell window."
+    },
+    "max_running_instances": {
+      "default": 0,
+      "description": "Maximum concurrently running instances; 0 disables the limit. Created but\nstopped instances do not count.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
     },
     "panel_position": {
       "$ref": "#/$defs/PanelPosition",

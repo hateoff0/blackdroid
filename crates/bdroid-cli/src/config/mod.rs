@@ -103,6 +103,26 @@ const SPECS: &[Spec] = &[
         example: "bdroid config set user.language ru",
     },
     Spec {
+        key: "user.max_running_instances",
+        scope: "user",
+        root: false,
+        applies: "the next instance start",
+        default: "0 (off)",
+        description: "Maximum concurrently running instances. 0 disables the limit. \
+                      Created but stopped instances do not count.",
+        example: "bdroid config set user.max_running_instances 2",
+    },
+    Spec {
+        key: "user.instance_limit_mode",
+        scope: "user",
+        root: false,
+        applies: "the next instance start",
+        default: "off",
+        description: "What a start above the limit does: off, soft (warn and allow) or \
+                      hard (refuse). Lowering the limit never stops a running instance.",
+        example: "bdroid config set user.instance_limit_mode hard",
+    },
+    Spec {
         key: "user.panel_position",
         scope: "user",
         root: false,
@@ -293,6 +313,19 @@ fn parse_panel_position(
     }
 }
 
+fn parse_limit_mode(
+    raw: &str,
+) -> Result<bdroid_core::InstanceLimitMode, Box<dyn std::error::Error>> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "off" => Ok(bdroid_core::InstanceLimitMode::Off),
+        "soft" => Ok(bdroid_core::InstanceLimitMode::Soft),
+        "hard" => Ok(bdroid_core::InstanceLimitMode::Hard),
+        other => Err(crate::invalid(format!(
+            "{other:?} is not an instance limit mode; use off, soft or hard"
+        ))),
+    }
+}
+
 fn parse_uids(raw: &str) -> Result<Vec<u32>, Box<dyn std::error::Error>> {
     let inner = raw.trim().trim_start_matches('[').trim_end_matches(']');
     let mut uids = Vec::new();
@@ -336,6 +369,15 @@ fn read_value(paths: &Paths, spec: &Spec) -> Result<Value, Box<dyn std::error::E
         "user.key_palette" => Ok(Value::String(load_user_config(&paths.user)?.key_palette)),
         "user.key_new_instance" => Ok(Value::String(
             load_user_config(&paths.user)?.key_new_instance,
+        )),
+        "user.max_running_instances" => Ok(Value::from(
+            load_user_config(&paths.user)?.max_running_instances,
+        )),
+        "user.instance_limit_mode" => Ok(Value::String(
+            load_user_config(&paths.user)?
+                .instance_limit_mode
+                .as_str()
+                .to_owned(),
         )),
         "waydroid.io_budget" => Ok(Value::from(read_io_budget(paths)?)),
         "host.access_uids" => Ok(json!(read_uids(paths)?)),
@@ -388,6 +430,22 @@ fn set_value(paths: &Paths, spec: &Spec, raw: &str) -> Result<String, Box<dyn st
             let value = parse_panel_position(raw)?;
             let mut config = load_user_config(&paths.user)?;
             config.panel_position = value;
+            save_user_config(&paths.user, &config)?;
+            Ok(value.as_str().to_owned())
+        }
+        "user.max_running_instances" => {
+            let value: u32 = raw.trim().parse().map_err(|_| {
+                crate::invalid("max_running_instances is a non-negative integer; 0 disables it")
+            })?;
+            let mut config = load_user_config(&paths.user)?;
+            config.max_running_instances = value;
+            save_user_config(&paths.user, &config)?;
+            Ok(value.to_string())
+        }
+        "user.instance_limit_mode" => {
+            let value = parse_limit_mode(raw)?;
+            let mut config = load_user_config(&paths.user)?;
+            config.instance_limit_mode = value;
             save_user_config(&paths.user, &config)?;
             Ok(value.as_str().to_owned())
         }
@@ -522,6 +580,18 @@ fn unset_value(paths: &Paths, spec: &Spec) -> Result<String, Box<dyn std::error:
             config.panel_position = bdroid_core::PanelPosition::Right;
             save_user_config(&paths.user, &config)?;
             Ok("right".to_owned())
+        }
+        "user.max_running_instances" => {
+            let mut config = load_user_config(&paths.user)?;
+            config.max_running_instances = 0;
+            save_user_config(&paths.user, &config)?;
+            Ok(spec.default.to_owned())
+        }
+        "user.instance_limit_mode" => {
+            let mut config = load_user_config(&paths.user)?;
+            config.instance_limit_mode = bdroid_core::InstanceLimitMode::Off;
+            save_user_config(&paths.user, &config)?;
+            Ok(spec.default.to_owned())
         }
         "user.key_fullscreen" => {
             let mut config = load_user_config(&paths.user)?;
@@ -704,6 +774,32 @@ mod tests {
             read_value(&paths, spec).unwrap(),
             Value::String("right".to_owned())
         );
+    }
+
+    #[test]
+    fn instance_limit_validates_and_unsets_to_off() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = paths(dir.path());
+        let max = spec("user.max_running_instances").unwrap();
+        let mode = spec("user.instance_limit_mode").unwrap();
+
+        assert_eq!(set_value(&paths, max, "2").unwrap(), "2");
+        assert!(set_value(&paths, max, "-1").is_err());
+        assert!(set_value(&paths, max, "two").is_err());
+        assert_eq!(set_value(&paths, mode, "Hard").unwrap(), "hard");
+        assert!(set_value(&paths, mode, "strict").is_err());
+        assert_eq!(
+            read_value(&paths, max).unwrap(),
+            Value::from(2u32),
+            "a failed mode write must keep the limit"
+        );
+        assert_eq!(
+            read_value(&paths, mode).unwrap(),
+            Value::String("hard".to_owned())
+        );
+        assert_eq!(unset_value(&paths, mode).unwrap(), "off");
+        assert_eq!(unset_value(&paths, max).unwrap(), "0 (off)");
+        assert_eq!(read_value(&paths, max).unwrap(), Value::from(0u32));
     }
 
     #[test]

@@ -430,6 +430,9 @@ pub struct InstanceResetResult {
 pub struct InstanceOpResult {
     pub id: String,
     pub state: String,
+    /// Soft instance-limit notice; the operation was allowed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warning: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -547,6 +550,9 @@ pub struct EnsureResult {
     pub adb_ip: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub adb_serial: Option<String>,
+    /// Soft instance-limit notice; the start was allowed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warning: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]

@@ -30,6 +30,13 @@ Next tag: `0.1.0`, the first GitHub Release.
 - **Resource limits.** Per-instance `--memory-limit`, `--memory-high`, `--cpu-limit`,
   `--pids-limit`, `--io-limit` plus a host-wide dynamic I/O budget; fixed guest
   `--width/--height/--density/--refresh` and a growable `--data-size` ext4 `/data`.
+- **Running-instance limit.** `user.max_running_instances` (0 = off) with
+  `user.instance_limit_mode = off|soft|hard`. Hard refuses a start above the limit with a
+  precondition error and a remedy; soft allows it with a warning in the launcher and CLI;
+  off disables the check. Only running, starting and frozen guests count, so `create`
+  stays free; an already running target consumes no slot; lowering the limit blocks new
+  starts but never stops a guest. Concurrent starts reserve a slot under a short lock, and
+  the launcher Settings page exposes both keys.
 - **Window shell.** `bdroid-shell`, a per-instance Smithay compositor: fixed guest output with
   `stretch`/`fit`/`native` scaling, fullscreen and sidebar hotkeys, an egui icon strip beside
   the guest, closing the window detaches (the instance keeps running) and reopens without
@@ -72,6 +79,9 @@ Next tag: `0.1.0`, the first GitHub Release.
   the complete section, so resolution, density, refresh and resource caps survive. The
   Display & performance form shows the shell's effective 1280×720 at 60 Hz instead of an
   empty auto field.
+- **Instance limits can return to auto.** The CPU, memory and soft-memory controls have an
+  Auto button and explain what auto means; the memory floor is 2 GiB because a 1 GiB hard
+  cap crashed `system_server` at boot.
 - **Packaged upgrades restart rootd.** `install.sh` restarts an active `bdroid-rootd`, so the
   new privileged schema is live immediately and the launcher no longer reads a stale
   `display_scale` from the previous binary.

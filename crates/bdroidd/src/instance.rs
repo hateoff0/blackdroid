@@ -2,8 +2,8 @@
 //! Instance registry queries, prepare/start and container operations.
 
 use bdroid_core::{
-    InstanceName, ensure_private_dir, list_instances, load_instance, runtime_cache_dir,
-    runtimes_dir,
+    InstanceLimitMode, InstanceName, ensure_private_dir, list_instances, load_instance,
+    runtime_cache_dir, runtimes_dir,
 };
 use bdroid_proto::{
     DisplayMode, EnsureResult, ErrorKind, InstanceList, InstanceLiveStatus, InstanceOpResult,
@@ -14,6 +14,7 @@ use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
+use crate::limit::Slot;
 use crate::server::Server;
 
 pub(crate) fn rotate_log(path: &Path) {
@@ -124,6 +125,46 @@ impl Server {
             Err(_) => list_instances(self.root_home())
                 .map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string())),
         }
+    }
+
+    /// Live names of guests that count against `max_running_instances`.
+    fn running_instances(&self) -> Result<Vec<String>, RpcError> {
+        let list = self.instances()?;
+        let mut running = Vec::new();
+        for instance in list.instances {
+            if instance.broken.is_some() {
+                continue;
+            }
+            let live = self
+                .container_status(&instance.id)
+                .map(|status| status.state)
+                .or_else(|_| self.state(&instance.id).ok_or(()))
+                .unwrap_or(InstanceState::Stopped);
+            if matches!(
+                live,
+                InstanceState::Running | InstanceState::Starting | InstanceState::Frozen
+            ) {
+                running.push(instance.id);
+            }
+        }
+        Ok(running)
+    }
+
+    /// Reserve a start slot before rootd boots the guest; the guard is released
+    /// when the start finishes. `None` means the limit is off or the target is live.
+    fn acquire_slot(&self, name: &str) -> Result<Option<Slot>, RpcError> {
+        let config = self.user_config()?;
+        if config.instance_limit_mode == InstanceLimitMode::Off || config.max_running_instances == 0
+        {
+            return Ok(None);
+        }
+        let live = self.running_instances()?;
+        self.slots.acquire(
+            name,
+            config.instance_limit_mode,
+            config.max_running_instances,
+            &live,
+        )
     }
 
     pub(crate) fn prepare_instance(
@@ -469,6 +510,8 @@ impl Server {
             .map_err(|e| RpcError::new(ErrorKind::InvalidParams, e.to_string()))?;
         let record = load_instance(self.root_home(), name.as_str())
             .map_err(|e| RpcError::new(ErrorKind::Precondition, e.to_string()))?;
+        let slot = self.acquire_slot(name.as_str())?;
+        let warning = slot.as_ref().and_then(Slot::warning);
         let runtime = self.bindings(name.as_str())?;
         let log_dir = self.home.join("logs");
         ensure_private_dir(&log_dir)
@@ -531,7 +574,9 @@ impl Server {
         if result.is_err() {
             self.stop_shell(name.as_str());
         }
-        result
+        let mut result = result?;
+        result.warning = warning;
+        Ok(result)
     }
 
     fn spawn_session(
@@ -593,6 +638,7 @@ impl Server {
                         return Ok(InstanceOpResult {
                             id: name.to_owned(),
                             state: format!("running pid {pid}"),
+                            warning: None,
                         });
                     }
                 }
@@ -644,6 +690,12 @@ impl Server {
         start: bool,
     ) -> Result<InstanceOpResult, RpcError> {
         let mut client = self.rootd()?;
+        let slot = if start {
+            self.acquire_slot(name)?
+        } else {
+            None
+        };
+        let warning = slot.as_ref().and_then(Slot::warning);
         self.set_state(
             name,
             if start {
@@ -654,7 +706,7 @@ impl Server {
         );
         if start {
             let pointer = self.pointer_requested(name);
-            let result = client
+            let mut result = client
                 .start_container_with_pointer(name, pointer)
                 .map_err(|e| RpcError::new(ErrorKind::StartFailed, e.to_string()))?;
             if self.adb_enabled(name)
@@ -664,6 +716,7 @@ impl Server {
                 // guest start. The user can retry with `bdroid adb start`.
                 eprintln!("bdroidd: adb for {name}: {e:?}");
             }
+            result.warning = warning;
             Ok(result)
         } else {
             let result = client
@@ -744,6 +797,7 @@ impl Server {
                 return Ok(InstanceOpResult {
                     id: name.to_owned(),
                     state: "open".to_owned(),
+                    warning: None,
                 });
             }
             Some(WindowState::Detached) => {}
@@ -760,6 +814,7 @@ impl Server {
         Ok(InstanceOpResult {
             id: name.to_owned(),
             state: "open".to_owned(),
+            warning: None,
         })
     }
 
@@ -779,6 +834,7 @@ impl Server {
         Ok(InstanceOpResult {
             id: name.as_str().to_owned(),
             state: "detached".to_owned(),
+            warning: None,
         })
     }
 
@@ -789,6 +845,7 @@ impl Server {
     /// left alone. ADB is then started and connected, which is also safe to repeat.
     pub(crate) fn ensure_instance(&self, name: &str) -> Result<EnsureResult, RpcError> {
         let status = self.container_status(name)?;
+        let mut warning = None;
         let action = match status.state {
             InstanceState::Running if status.boot_completed => "already-running",
             InstanceState::Running | InstanceState::Starting => {
@@ -796,7 +853,7 @@ impl Server {
                 "waited"
             }
             _ => {
-                self.start_session(name)?;
+                warning = self.start_session(name)?.warning;
                 "started"
             }
         };
@@ -817,6 +874,7 @@ impl Server {
             adb,
             adb_ip: live.adb_ip,
             adb_serial: live.adb_serial,
+            warning,
         })
     }
 
@@ -1120,6 +1178,56 @@ mod tests {
         let list: InstanceList = response.into_result().unwrap();
         assert_eq!(list.instances.len(), 1);
         assert_eq!(list.instances[0].id, id);
+    }
+
+    #[test]
+    fn the_instance_limit_counts_live_guests_and_exempts_the_target() {
+        let (server, _dir) = server();
+        for id in ["alpha", "beta"] {
+            let dir = bdroid_core::instance_dir(server.root_home(), id);
+            std::fs::create_dir_all(&dir).unwrap();
+            let cfg = bdroid_core::default_config(&bdroid_core::InstanceName::new(id).unwrap());
+            std::fs::write(
+                dir.join(bdroid_core::INSTANCE_FILE),
+                toml::to_string(&cfg).unwrap(),
+            )
+            .unwrap();
+        }
+        std::fs::create_dir_all(server.rootd_socket().parent().unwrap()).unwrap();
+        let (stop, handle) = fake_rootd(server.rootd_socket(), server.root_home());
+
+        let mut config = bdroid_core::UserConfig {
+            max_running_instances: 2,
+            instance_limit_mode: bdroid_core::InstanceLimitMode::Hard,
+            ..Default::default()
+        };
+        bdroid_core::save_user_config(&server.config, &config).unwrap();
+
+        // Both guests are live; a third start is refused at the limit.
+        let error = server.acquire_slot("gamma").unwrap_err();
+        assert_eq!(error.data.kind, bdroid_proto::ErrorKind::Precondition);
+        assert!(error.message.contains("2 instances"));
+
+        // Lowering the limit below the current count blocks new starts only.
+        config.max_running_instances = 1;
+        bdroid_core::save_user_config(&server.config, &config).unwrap();
+        assert!(server.acquire_slot("gamma").is_err());
+
+        // The running target itself needs no new slot.
+        assert!(server.acquire_slot("alpha").unwrap().is_none());
+
+        config.max_running_instances = 2;
+        config.instance_limit_mode = bdroid_core::InstanceLimitMode::Soft;
+        bdroid_core::save_user_config(&server.config, &config).unwrap();
+        let slot = server.acquire_slot("gamma").unwrap().unwrap();
+        assert!(slot.warning().is_some());
+
+        config.instance_limit_mode = bdroid_core::InstanceLimitMode::Off;
+        bdroid_core::save_user_config(&server.config, &config).unwrap();
+        assert!(server.acquire_slot("gamma").unwrap().is_none());
+
+        stop.store(true, Ordering::Relaxed);
+        handle.join().unwrap();
     }
 
     #[test]

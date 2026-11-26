@@ -456,6 +456,7 @@ impl RootdServer {
         Ok(InstanceOpResult {
             id: name.as_str().to_owned(),
             state: "deleted".to_owned(),
+            warning: None,
         })
     }
     pub(crate) fn validate_instance_images(

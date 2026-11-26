@@ -67,6 +67,30 @@ impl Language {
     }
 }
 
+/// What a start does when it would exceed `max_running_instances`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "lowercase")]
+pub enum InstanceLimitMode {
+    /// No check.
+    #[default]
+    Off,
+    /// Allow the start and return a warning.
+    Soft,
+    /// Refuse the start.
+    Hard,
+}
+
+impl InstanceLimitMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Soft => "soft",
+            Self::Hard => "hard",
+        }
+    }
+}
+
 /// The shell only draws en or ru; an unknown or missing locale is English.
 fn locale_language(locale: &str) -> Language {
     if locale.to_ascii_lowercase().starts_with("ru") {
@@ -108,6 +132,13 @@ pub struct UserConfig {
     /// UI language for the launcher and every shell window.
     #[serde(default)]
     pub language: Language,
+    /// Maximum concurrently running instances; 0 disables the limit. Created but
+    /// stopped instances do not count.
+    #[serde(default)]
+    pub max_running_instances: u32,
+    /// Enforce `max_running_instances` as a warning or a refusal.
+    #[serde(default)]
+    pub instance_limit_mode: InstanceLimitMode,
 }
 
 fn default_true() -> bool {
@@ -201,6 +232,8 @@ impl Default for UserConfig {
             key_palette: default_palette(),
             key_new_instance: default_new_instance(),
             language: Language::System,
+            max_running_instances: 0,
+            instance_limit_mode: InstanceLimitMode::Off,
         }
     }
 }
@@ -255,6 +288,8 @@ mod tests {
                 key_palette: "Ctrl+K".to_owned(),
                 key_new_instance: "Ctrl+N".to_owned(),
                 language: Language::System,
+                max_running_instances: 0,
+                instance_limit_mode: InstanceLimitMode::Off,
             }
         );
         let config = UserConfig {
@@ -268,6 +303,8 @@ mod tests {
             key_palette: "Ctrl+Shift+K".to_owned(),
             key_new_instance: "Alt+N".to_owned(),
             language: Language::Ru,
+            max_running_instances: 2,
+            instance_limit_mode: InstanceLimitMode::Hard,
         };
         save_user_config(&path, &config).unwrap();
         assert_eq!(load_user_config(&path).unwrap(), config);

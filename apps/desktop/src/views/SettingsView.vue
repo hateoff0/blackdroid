@@ -7,6 +7,7 @@ import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -54,6 +55,11 @@ const shellToggles: { key: string; label: MessageKey; hint: MessageKey }[] = [
 const panelSides: { value: string; label: MessageKey }[] = [
   { value: "left", label: "settings.window.panelLeft" },
   { value: "right", label: "settings.window.panelRight" },
+];
+const limitModes: { value: string; label: MessageKey }[] = [
+  { value: "off", label: "settings.instances.off" },
+  { value: "soft", label: "settings.instances.soft" },
+  { value: "hard", label: "settings.instances.hard" },
 ];
 const shortcutRows: { key: string; label: MessageKey }[] = [
   { key: "user.key_fullscreen", label: "settings.shortcut.fullscreen" },
@@ -177,6 +183,35 @@ async function setPanelPosition(value: string): Promise<void> {
     configSaving.value = false;
     await loadConfig();
   }
+}
+
+function limitValue(): number {
+  const value = configValue("user.max_running_instances");
+  return typeof value === "number" ? value : Number(value) || 0;
+}
+
+function limitMode(): string {
+  const value = configValue("user.instance_limit_mode");
+  return typeof value === "string" ? value : "off";
+}
+
+async function setUserConfig(key: string, value: string): Promise<void> {
+  if (configSaving.value) return;
+  configSaving.value = true;
+  try {
+    await invoke("config_set", { key, value });
+    toasts.push(settings.t("settings.system.updated"));
+  } catch (reason) {
+    toasts.push(errorText(reason));
+  } finally {
+    configSaving.value = false;
+    await loadConfig();
+  }
+}
+
+function setLimit(raw: string): void {
+  const value = Math.max(0, Math.trunc(Number(raw) || 0));
+  void setUserConfig("user.max_running_instances", String(value));
 }
 
 function stopListening(): void {
@@ -439,6 +474,55 @@ onUnmounted(stopListening);
               @click="void setConfigBool(toggle.key, true)"
             >
               {{ settings.t("common.on") }}
+            </Button>
+          </div>
+        </div>
+      </CardContent>
+    </Card>
+
+    <Card size="sm">
+      <CardHeader>
+        <CardTitle>{{ settings.t("settings.instances.title") }}</CardTitle>
+      </CardHeader>
+      <CardContent class="space-y-4">
+        <div class="flex items-start justify-between gap-4">
+          <div>
+            <Label for="running-limit">{{ settings.t("settings.instances.limit") }}</Label>
+            <p class="mt-1 text-xs text-muted-foreground">{{ settings.t("settings.instances.limitHint") }}</p>
+          </div>
+          <Input
+            id="running-limit"
+            type="number"
+            min="0"
+            step="1"
+            class="h-8 w-20 shrink-0 text-right"
+            :model-value="limitValue()"
+            :disabled="configSaving"
+            @change="setLimit(($event.target as HTMLInputElement).value)"
+          />
+        </div>
+        <div class="flex items-start justify-between gap-4 border-t pt-4">
+          <div>
+            <Label>{{ settings.t("settings.instances.mode") }}</Label>
+            <p class="mt-1 text-xs text-muted-foreground">{{ settings.t("settings.instances.modeHint") }}</p>
+          </div>
+          <div
+            class="flex shrink-0 items-center gap-0.5 rounded-md border p-0.5"
+            role="group"
+            :aria-label="settings.t('settings.instances.mode')"
+          >
+            <Button
+              v-for="mode in limitModes"
+              :key="mode.value"
+              type="button"
+              size="sm"
+              class="h-7 px-2.5 text-xs"
+              :variant="limitMode() === mode.value ? 'secondary' : 'ghost'"
+              :aria-pressed="limitMode() === mode.value"
+              :disabled="configSaving"
+              @click="void setUserConfig('user.instance_limit_mode', mode.value)"
+            >
+              {{ settings.t(mode.label) }}
             </Button>
           </div>
         </div>
