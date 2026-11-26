@@ -1164,8 +1164,9 @@ pub struct RuntimeList {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct RuntimeCatalogParams {
-    /// Release base: `https://` mirror or a local `file://` tree with `runtimes.toml`.
-    /// Falls back to `BDROID_CATALOG_DIR`, then to no catalog.
+    /// Release base: the public runtime catalog, an `https://` mirror, or a local
+    /// `file://` tree with `runtimes.toml`. Falls back to `BDROID_CATALOG_DIR`, then to the
+    /// last fetched base, then to the public catalog.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base: Option<String>,
     /// Ignore the cached index and fetch `runtimes.toml` again.
@@ -1182,12 +1183,20 @@ pub struct RuntimeCatalogEntry {
     pub features: BTreeMap<String, u32>,
     pub tree: String,
     pub modes: Vec<String>,
-    /// Size of the bundle payload in the cache.
+    /// Size of the bundle payload in the cache (the archive when `archive` is set).
     pub size: u64,
     /// SHA-256 of the bundle's `SHA256SUMS`, the same value `runtime.toml` carries.
     pub bundle_sha256: String,
-    /// Directory base containing `runtime.toml` and the files listed in `SHA256SUMS`.
+    /// Release base: a directory containing `runtime.toml` and `SHA256SUMS`, or the
+    /// directory holding `archive` when that is set.
     pub url: String,
+    /// Archive asset name relative to `url`; when set, the bundle is downloaded and
+    /// extracted instead of fetched file by file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archive: Option<String>,
+    /// SHA-256 of `archive`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archive_sha256: Option<String>,
     #[serde(default)]
     pub cached: bool,
 }

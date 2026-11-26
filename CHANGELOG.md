@@ -19,7 +19,10 @@ Next tag: `0.1.0`, the first GitHub Release.
   any number of containers on one host through a parameterized Waydroid patch-set: separate
   `/data`, binder nodes, bridge, D-Bus name and ADB port per instance.
 - **Runtime bundles.** Pinned Waydroid tree + patch set, hash-verified, installed under
-  `/var/lib/bdroid` with `runtime install/remove/use/default/rollback` per instance.
+  `/var/lib/bdroid` with `runtime install/remove/use/default/rollback` per instance. The
+  default catalog is the public `blackdroid-runtimes` release; `runtime download` verifies one
+  `.tar.gz` (`archive_sha256`), rejects traversal and symlinks, checks the inner `SHA256SUMS`,
+  and extracts into the user cache. File-by-file mirrors and `file://` catalogs still work.
 - **Official image catalog.** `image list/download/install/use/remove` against the upstream OTA
   channels, resumable downloads, sha256 checks, `--base-url` for a mirror or an offline tree,
   per-instance system/vendor binding, disk preflight.

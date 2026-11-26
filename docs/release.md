@@ -34,8 +34,10 @@ share/doc/install.md
 `install.sh` verifies `SHA256SUMS` and the packaged binary version before it writes anything,
 installs under `/usr`, and generates `/usr/lib/bdroid/manifest.toml` (schema 1: version, target
 and the sha256 of every installed binary) from `VERSION`/`TARGET`. `cargo xtask package --skip-build` re-stages the current build.
-Runtime bundles and Android image sets are **not** release assets: they are separate
-admin-installed artifacts with their own hashes.
+Android image sets are not release assets. Runtime bundles are published from the separate
+[`blackdroid-runtimes`](https://github.com/hateoff0/blackdroid-runtimes) repository under
+`runtime-<version>` tags; `bdroid` reads that repository's latest `runtimes.toml` by default,
+and `--base-url` selects a mirror or a local tree.
 
 ## 3. Before tagging
 
@@ -75,7 +77,26 @@ Only attach files produced by step 5 on the tagged commit. Never overwrite an as
 publish: `install.sh` pins the packaged binary version, so retarget users by publishing a new
 patch version instead.
 
-## 5. After publishing
+## 5. Runtime release
+
+Runtime bundles have their own version and never use a `v*` tag, so `install.sh --from-release`
+cannot mistake one for a package:
+
+1. Build the `mesa` and `nvidia` bundles from the tagged patch set.
+2. Write `runtimes.toml` and `SHA256SUMS` next to the two archives.
+3. Publish them as `runtime-<version>` in `blackdroid-runtimes`:
+   - `blackdroid-mesa-<version>.tar.gz`
+   - `blackdroid-nvidia-<version>.tar.gz`
+   - `runtimes.toml`
+   - `SHA256SUMS`
+4. Smoke-test on a clean install: `bdroid runtime list --available`,
+   `bdroid runtime download <id>`, `bdroid runtime install <id>`.
+
+The catalog is not signed; transport is HTTPS and integrity is SHA-256. The archive hash is
+`archive_sha256` in the catalog; the inner `SHA256SUMS` is `bundle_sha256`. Never overwrite a
+published runtime asset; publish a new `runtime-<version>`.
+
+## 6. After publishing
 
 - Add the new row to `SECURITY.md`'s supported-versions table if the policy changed.
 - Close the milestone and move whatever slipped into the next one in

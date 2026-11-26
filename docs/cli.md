@@ -453,14 +453,14 @@ Installed runtime bundles
 
 ### `bdroid runtime list`
 
-Installed and downloaded runtimes, plus the static catalog when configured
+Installed and downloaded runtimes, plus the release catalog
 
 | Argument | Kind | Required | Values | Default | Help |
 | --- | --- | --- | --- | --- | --- |
 | `--refresh` | flag | no | — | — | Ignore the cached catalog index and fetch runtimes.toml again |
 | `--available` | flag | no | — | — | Show only catalog entries |
 | `--installed` | flag | no | — | — | Show only runtimes present on this host (no catalog, no network) |
-| `--base-url <URL>` | option | no | — | — | Release base: an https:// mirror or a local file:// tree |
+| `--base-url <URL>` | option | no | — | — | Release base: the public catalog (default), an https:// mirror, or a local file:// tree |
 
 ### `bdroid runtime download`
 

@@ -2,8 +2,9 @@
 
 export type RuntimeCatalogParams = { 
 /**
- * Release base: `https://` mirror or a local `file://` tree with `runtimes.toml`.
- * Falls back to `BDROID_CATALOG_DIR`, then to no catalog.
+ * Release base: the public runtime catalog, an `https://` mirror, or a local
+ * `file://` tree with `runtimes.toml`. Falls back to `BDROID_CATALOG_DIR`, then to the
+ * last fetched base, then to the public catalog.
  */
 base?: string | null, 
 /**

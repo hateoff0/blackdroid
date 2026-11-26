@@ -671,7 +671,7 @@ enum CacheCommand {
 
 #[derive(Debug, Subcommand)]
 enum RuntimeCommand {
-    /// Installed and downloaded runtimes, plus the static catalog when configured.
+    /// Installed and downloaded runtimes, plus the release catalog.
     List {
         /// Ignore the cached catalog index and fetch runtimes.toml again.
         #[arg(long)]
@@ -682,7 +682,7 @@ enum RuntimeCommand {
         /// Show only runtimes present on this host (no catalog, no network).
         #[arg(long, conflicts_with = "refresh")]
         installed: bool,
-        /// Release base: an https:// mirror or a local file:// tree.
+        /// Release base: the public catalog (default), an https:// mirror, or a local file:// tree.
         #[arg(long, value_name = "URL")]
         base_url: Option<String>,
     },

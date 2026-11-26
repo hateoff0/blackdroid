@@ -81,7 +81,9 @@ cd bdroid-0.1.0-x86_64-unknown-linux-gnu
 ### What is in the archive
 
 Releases ship on [GitHub Releases][releases]. A package release is tagged `v<version>` and
-carries one archive plus its checksums; runtime bundles are published under separate tags.
+carries one archive plus its checksums. Runtime bundles live in
+[`blackdroid-runtimes`](https://github.com/hateoff0/blackdroid-runtimes) under
+`runtime-<version>` tags, so the package installer never mistakes one for a package.
 
 | Asset | Contains |
 |---|---|
@@ -145,7 +147,9 @@ be restarted alone, and a closed window is not a stopped Android.
 ## 30-second tour
 
 ```text
-$ bdroid runtime install ./runtime-bundle
+$ bdroid runtime list --available
+$ bdroid runtime download blackdroid-nvidia-0.1.0
+$ bdroid runtime install blackdroid-nvidia-0.1.0
 $ bdroid image list --installed
 $ bdroid create gaming --dry-run                  # resolved plan, no writes
 $ bdroid create gaming --scale fit --gpu-mode auto
@@ -167,6 +171,19 @@ point and a manifest declaring its version, capabilities, GPU modes and required
 switch one instance without touching another. A stock Waydroid install is used as the source
 of `system.img`/`vendor.img` during `setup`; the runtime blackdroid executes is always its
 own tree.
+
+The default catalog is the public `blackdroid-runtimes` release. `download` is unprivileged
+and verifies the archive and its inner `SHA256SUMS`; `install` is the rootd step:
+
+```sh
+bdroid runtime list --available
+bdroid runtime download blackdroid-nvidia-0.1.0
+bdroid runtime install blackdroid-nvidia-0.1.0
+bdroid runtime default blackdroid-nvidia-0.1.0
+```
+
+`--base-url` selects an HTTPS mirror or a local `file://` catalog; `bdroid runtime install
+./bundle` remains the fully offline path.
 
 A runtime manifest names one of two families:
 

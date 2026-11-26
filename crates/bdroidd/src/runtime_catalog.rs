@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The static runtime catalog and the unprivileged bundle cache.
 //!
-//! `runtimes.toml` lives on a release base (https mirror or a local `file://` tree). Each
-//! entry points at a directory holding `runtime.toml` and `SHA256SUMS`; the daemon fetches
-//! and verifies the same tree the installer will verify again, then promotes it to
-//! `~/.local/share/bdroid/cache/runtimes/<id>`. Rootd never downloads anything.
+//! `runtimes.toml` lives on a release base (the public GitHub release catalog, an https
+//! mirror, or a local `file://` tree). An entry is either a directory holding `runtime.toml`
+//! and `SHA256SUMS`, or one `.tar.gz` asset carrying that tree. The daemon verifies the
+//! archive hash, extracts it safely, checks the same sums the installer will check again,
+//! and promotes it to `~/.local/share/bdroid/cache/runtimes/<id>`. Rootd never downloads.
 
 use bdroid_core::{ensure_private_dir, partial_dir, runtime_cache_dir};
 use bdroid_proto::{
@@ -13,6 +14,7 @@ use bdroid_proto::{
 };
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use crate::download::{curl_text, download_to, hash_file};
 use crate::ops::OperationContext;
@@ -20,6 +22,10 @@ use crate::server::Server;
 
 const CATALOG_SCHEMA_VERSION: u32 = 1;
 const CATALOG_INDEX_VERSION: u32 = 1;
+/// The public runtime catalog. A release base is a directory; `runtime list` appends
+/// `runtimes.toml`, and `runtime download` resolves the archive assets beside it.
+pub(crate) const DEFAULT_CATALOG_BASE: &str =
+    "https://github.com/hateoff0/blackdroid-runtimes/releases/latest/download";
 
 #[derive(serde::Deserialize)]
 struct CatalogFile {
@@ -42,7 +48,14 @@ struct CatalogRuntime {
     #[serde(default)]
     size: u64,
     bundle_sha256: String,
+    /// Directory base for the file-by-file form; empty means the catalog base.
+    #[serde(default)]
     url: String,
+    /// Archive asset name relative to `url`; the archive form.
+    #[serde(default)]
+    archive: Option<String>,
+    #[serde(default)]
+    archive_sha256: Option<String>,
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -66,6 +79,20 @@ fn valid_sha256(value: &str) -> bool {
     value.len() == 64 && value.chars().all(|c| c.is_ascii_hexdigit())
 }
 
+/// A release asset is one file name, not a path.
+fn valid_asset_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 255
+        && !name.starts_with('.')
+        && !name.contains('/')
+        && !name.contains('\\')
+}
+
+const MAX_ARCHIVE_BYTES: u64 = 256 * 1024 * 1024;
+const MAX_UNPACKED_BYTES: u64 = 1024 * 1024 * 1024;
+const MAX_ARCHIVE_ENTRIES: usize = 100_000;
+const MAX_ARCHIVE_ENTRY_LEN: usize = 4096;
+
 fn catalog_index_path(cache: &Path) -> PathBuf {
     cache.join(".catalog.json")
 }
@@ -82,9 +109,9 @@ fn cached_base(cache: &Path) -> Option<String> {
     (index.schema_version == CATALOG_INDEX_VERSION).then_some(index.base)
 }
 
-/// Requested base wins; otherwise `BDROID_CATALOG_DIR` names a local catalog tree, and
-/// otherwise the last fetched base is reused. Without any of those the caller gets a remedy
-/// instead of a silent empty list.
+/// Requested base wins; otherwise `BDROID_CATALOG_DIR` names a local catalog tree, then the
+/// last fetched base is reused, and finally the public release catalog is used. A custom
+/// mirror therefore keeps working offline without repeating `--base-url`.
 fn catalog_base(requested: Option<String>, cache: &Path) -> Result<String, RpcError> {
     let base = match requested {
         Some(base) => base,
@@ -100,11 +127,7 @@ fn catalog_base(requested: Option<String>, cache: &Path) -> Result<String, RpcEr
                 };
                 format!("file://{}", path.display())
             }
-            Err(_) => cached_base(cache).ok_or_else(|| {
-                RpcError::new(ErrorKind::NotFound, "no runtime catalog is configured").with_hint(
-                    "pass --base-url with a mirror, or set BDROID_CATALOG_DIR to a directory containing runtimes.toml",
-                )
-            })?,
+            Err(_) => cached_base(cache).unwrap_or_else(|| DEFAULT_CATALOG_BASE.to_owned()),
         },
     };
     let base = base.trim_end_matches('/');
@@ -119,14 +142,14 @@ fn catalog_base(requested: Option<String>, cache: &Path) -> Result<String, RpcEr
 }
 
 fn entry_url(base: &str, url: &str) -> Result<String, RpcError> {
+    if url.is_empty() {
+        return Ok(base.to_owned());
+    }
     if url.starts_with("https://") || url.starts_with("file://") {
         return Ok(url.trim_end_matches('/').to_owned());
     }
     let path = Path::new(url);
-    if url.is_empty()
-        || path.is_absolute()
-        || path.components().any(|part| part.as_os_str() == "..")
-    {
+    if path.is_absolute() || path.components().any(|part| part.as_os_str() == "..") {
         return Err(RpcError::new(
             ErrorKind::Precondition,
             format!("runtime catalog entry {url:?} escapes the catalog base"),
@@ -206,6 +229,57 @@ fn parse_catalog(base: &str, text: &str) -> Result<RuntimeCatalog, RpcError> {
                 format!("runtime {} has no valid bundle_sha256", entry.id),
             ));
         }
+        let base_url = entry_url(base, &entry.url)?;
+        let (archive, archive_sha256) = match (entry.archive, entry.archive_sha256) {
+            (Some(archive), Some(sha256)) => {
+                if !valid_asset_name(&archive) {
+                    return Err(RpcError::new(
+                        ErrorKind::Precondition,
+                        format!(
+                            "runtime {} has an invalid archive name {archive:?}",
+                            entry.id
+                        ),
+                    ));
+                }
+                if !valid_sha256(&sha256) {
+                    return Err(RpcError::new(
+                        ErrorKind::Precondition,
+                        format!("runtime {} has no valid archive_sha256", entry.id),
+                    ));
+                }
+                if entry.size == 0 || entry.size > MAX_ARCHIVE_BYTES {
+                    return Err(RpcError::new(
+                        ErrorKind::Precondition,
+                        format!(
+                            "runtime {} archive size {} is outside 1..={MAX_ARCHIVE_BYTES}",
+                            entry.id, entry.size
+                        ),
+                    ));
+                }
+                (Some(archive), Some(sha256))
+            }
+            (Some(_), None) => {
+                return Err(RpcError::new(
+                    ErrorKind::Precondition,
+                    format!("runtime {} archive has no archive_sha256", entry.id),
+                ));
+            }
+            (None, Some(_)) => {
+                return Err(RpcError::new(
+                    ErrorKind::Precondition,
+                    format!("runtime {} has archive_sha256 without archive", entry.id),
+                ));
+            }
+            (None, None) => {
+                if entry.url.is_empty() {
+                    return Err(RpcError::new(
+                        ErrorKind::Precondition,
+                        format!("runtime {} has neither url nor archive", entry.id),
+                    ));
+                }
+                (None, None)
+            }
+        };
         runtimes.push(RuntimeCatalogEntry {
             id: entry.id,
             family: entry.family,
@@ -215,7 +289,9 @@ fn parse_catalog(base: &str, text: &str) -> Result<RuntimeCatalog, RpcError> {
             modes: crate::runtime::mode_names(&entry.modes),
             size: entry.size,
             bundle_sha256: entry.bundle_sha256,
-            url: entry_url(base, &entry.url)?,
+            url: base_url,
+            archive,
+            archive_sha256,
             cached: false,
         });
     }
@@ -262,6 +338,231 @@ fn parse_sums(text: &str) -> Result<Vec<(String, String)>, RpcError> {
         entries.push((hash.to_owned(), relative.to_owned()));
     }
     Ok(entries)
+}
+
+fn is_regular_file(path: &Path) -> bool {
+    std::fs::symlink_metadata(path)
+        .map(|meta| meta.file_type().is_file())
+        .unwrap_or(false)
+}
+
+/// Reject archive entries that would escape the extraction directory or write something
+/// other than a regular file/directory. Returns the unpacked size so a compressed archive
+/// cannot expand without a bound.
+fn check_tar_archive(path: &Path) -> Result<u64, RpcError> {
+    let verbose = Command::new("tar")
+        .args(["-tvzf"])
+        .arg(path)
+        .output()
+        .map_err(|e| {
+            RpcError::new(ErrorKind::Precondition, format!("cannot run tar: {e}"))
+                .with_hint("install tar or make it available in PATH")
+        })?;
+    if !verbose.status.success() {
+        return Err(RpcError::new(
+            ErrorKind::Precondition,
+            format!(
+                "runtime archive is unreadable: {}",
+                String::from_utf8_lossy(&verbose.stderr).trim()
+            ),
+        ));
+    }
+    let mut unpacked = 0_u64;
+    let mut entries = 0_usize;
+    for line in String::from_utf8_lossy(&verbose.stdout).lines() {
+        entries += 1;
+        if entries > MAX_ARCHIVE_ENTRIES || line.len() > MAX_ARCHIVE_ENTRY_LEN {
+            return Err(RpcError::new(
+                ErrorKind::Precondition,
+                "runtime archive has too many or too long entries; refusing",
+            ));
+        }
+        let kind = line.chars().next().unwrap_or(' ');
+        if !matches!(kind, '-' | 'd') {
+            return Err(RpcError::new(
+                ErrorKind::Precondition,
+                format!("runtime archive entry {line:?} is not a regular file or directory"),
+            ));
+        }
+        let size = line
+            .split_whitespace()
+            .nth(2)
+            .and_then(|value| value.parse::<u64>().ok())
+            .ok_or_else(|| {
+                RpcError::new(
+                    ErrorKind::Precondition,
+                    format!("runtime archive entry {line:?} has no readable size"),
+                )
+            })?;
+        unpacked = unpacked.checked_add(size).ok_or_else(|| {
+            RpcError::new(ErrorKind::Precondition, "runtime archive size overflow")
+        })?;
+        if unpacked > MAX_UNPACKED_BYTES {
+            return Err(RpcError::new(
+                ErrorKind::Precondition,
+                format!("runtime archive expands past {MAX_UNPACKED_BYTES} bytes; refusing"),
+            ));
+        }
+    }
+
+    let paths = Command::new("tar")
+        .args(["-tzf"])
+        .arg(path)
+        .output()
+        .map_err(|e| {
+            RpcError::new(ErrorKind::Precondition, format!("cannot run tar: {e}"))
+                .with_hint("install tar or make it available in PATH")
+        })?;
+    if !paths.status.success() {
+        return Err(RpcError::new(
+            ErrorKind::Precondition,
+            format!(
+                "runtime archive is unreadable: {}",
+                String::from_utf8_lossy(&paths.stderr).trim()
+            ),
+        ));
+    }
+    for line in String::from_utf8_lossy(&paths.stdout).lines() {
+        let relative = line.strip_prefix("./").unwrap_or(line);
+        if relative.is_empty() {
+            continue;
+        }
+        if relative.len() > MAX_ARCHIVE_ENTRY_LEN {
+            return Err(RpcError::new(
+                ErrorKind::Precondition,
+                "runtime archive has a too long path; refusing",
+            ));
+        }
+        let entry = Path::new(relative);
+        if entry.is_absolute() || entry.components().any(|part| part.as_os_str() == "..") {
+            return Err(RpcError::new(
+                ErrorKind::Precondition,
+                format!("runtime archive entry {relative:?} escapes the cache; refusing"),
+            ));
+        }
+    }
+    Ok(unpacked)
+}
+
+fn extract_tar_archive(path: &Path, dest: &Path) -> Result<(), RpcError> {
+    std::fs::create_dir_all(dest).map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string()))?;
+    let output = Command::new("tar")
+        .args(["-xzf"])
+        .arg(path)
+        .arg("-C")
+        .arg(dest)
+        .args(["--no-same-owner", "--no-same-permissions"])
+        .output()
+        .map_err(|e| {
+            RpcError::new(ErrorKind::Precondition, format!("cannot run tar: {e}"))
+                .with_hint("install tar or make it available in PATH")
+        })?;
+    if !output.status.success() {
+        return Err(RpcError::new(
+            ErrorKind::Precondition,
+            format!(
+                "cannot extract the runtime archive: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            ),
+        ));
+    }
+    Ok(())
+}
+
+/// Release archives store the bundle at the root; a single top-level directory is accepted
+/// too, so a hand-made `tar czf bundle.tar.gz bundle/` works.
+fn extracted_bundle_root(extract: &Path) -> Result<PathBuf, RpcError> {
+    if is_regular_file(&extract.join("runtime.toml")) {
+        return Ok(extract.to_owned());
+    }
+    let mut bundles = Vec::new();
+    for entry in
+        std::fs::read_dir(extract).map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string()))?
+    {
+        let path = entry
+            .map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string()))?
+            .path();
+        if path.is_dir() && is_regular_file(&path.join("runtime.toml")) {
+            bundles.push(path);
+        }
+    }
+    if bundles.len() == 1 {
+        return Ok(bundles.remove(0));
+    }
+    Err(RpcError::new(
+        ErrorKind::Precondition,
+        "runtime archive has no single bundle root with runtime.toml",
+    ))
+}
+
+fn verify_archive_bundle(bundle: &Path, entry: &RuntimeCatalogEntry) -> Result<(), RpcError> {
+    let manifest_path = bundle.join("runtime.toml");
+    let sums_path = bundle.join("SHA256SUMS");
+    if !is_regular_file(&manifest_path) || !is_regular_file(&sums_path) {
+        return Err(RpcError::new(
+            ErrorKind::Precondition,
+            "runtime archive must contain regular runtime.toml and SHA256SUMS files",
+        ));
+    }
+    let manifest_text = std::fs::read_to_string(&manifest_path)
+        .map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string()))?;
+    let manifest: bdroid_core::RuntimeManifest = toml::from_str(&manifest_text)
+        .map_err(|e| RpcError::new(ErrorKind::Precondition, e.to_string()))?;
+    if manifest.schema_version != bdroid_core::RUNTIME_SCHEMA_VERSION {
+        return Err(RpcError::new(
+            ErrorKind::Precondition,
+            "runtime.toml has an unsupported schema",
+        ));
+    }
+    if manifest.id != entry.id {
+        return Err(RpcError::new(
+            ErrorKind::Precondition,
+            format!(
+                "runtime.toml describes {} but the catalog entry is {}",
+                manifest.id, entry.id
+            ),
+        ));
+    }
+    if manifest.bundle_sha256 != entry.bundle_sha256 {
+        return Err(RpcError::new(
+            ErrorKind::Precondition,
+            format!(
+                "runtime {} hash differs from the catalog; refresh the catalog",
+                entry.id
+            ),
+        ));
+    }
+    let actual = hash_file(&sums_path)?;
+    if actual != entry.bundle_sha256 {
+        return Err(RpcError::new(
+            ErrorKind::Precondition,
+            format!(
+                "bundle hash mismatch: expected {}, got {actual}",
+                entry.bundle_sha256
+            ),
+        )
+        .with_hint("the release may have changed; refresh the catalog"));
+    }
+    let sums_text = std::fs::read_to_string(&sums_path)
+        .map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string()))?;
+    for (expected, relative) in parse_sums(&sums_text)? {
+        let path = bundle.join(&relative);
+        if !is_regular_file(&path) {
+            return Err(RpcError::new(
+                ErrorKind::Precondition,
+                format!("runtime archive is missing the regular file {relative:?}"),
+            ));
+        }
+        let actual = hash_file(&path)?;
+        if actual != expected {
+            return Err(RpcError::new(
+                ErrorKind::Precondition,
+                format!("hash mismatch for {relative}: expected {expected}, got {actual}"),
+            )
+            .with_hint("the download may be corrupt; re-run `bdroid runtime download`"));
+        }
+    }
+    Ok(())
 }
 
 impl Server {
@@ -323,7 +624,69 @@ impl Server {
         }
         bdroid_core::ensure_disk_space(&cache, entry.size, &format!("runtime {}", entry.id))
             .map_err(|e| RpcError::new(ErrorKind::Precondition, e.to_string()))?;
-        let partial = partial_dir(&cache).join(&entry.id);
+        let partial_root = partial_dir(&cache);
+        let partial = partial_root.join(&entry.id);
+
+        if let Some(archive) = &entry.archive {
+            let expected = entry.archive_sha256.as_deref().ok_or_else(|| {
+                RpcError::new(
+                    ErrorKind::Precondition,
+                    format!("runtime {} archive has no hash", entry.id),
+                )
+            })?;
+            std::fs::create_dir_all(&partial_root)
+                .map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string()))?;
+            let archive_path = partial_root.join(format!("{}.tar.gz", entry.id));
+            let archive_url = format!("{}/{}", entry.url.trim_end_matches('/'), archive);
+            let result = (|| {
+                download_to(
+                    &archive_url,
+                    &archive_path,
+                    entry.size,
+                    context.cancel_flag(),
+                    &mut |done, total| context.progress(archive, done, total),
+                )?;
+                let actual = hash_file(&archive_path)?;
+                if actual != expected {
+                    return Err(RpcError::new(
+                        ErrorKind::Precondition,
+                        format!("archive hash mismatch: expected {expected}, got {actual}"),
+                    )
+                    .with_hint("the release may have changed; refresh the catalog"));
+                }
+                check_tar_archive(&archive_path)?;
+                if partial.exists() {
+                    std::fs::remove_dir_all(&partial)
+                        .map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string()))?;
+                }
+                extract_tar_archive(&archive_path, &partial)?;
+                let bundle = extracted_bundle_root(&partial)?;
+                verify_archive_bundle(&bundle, entry)?;
+                if target.exists() {
+                    std::fs::remove_dir_all(&target)
+                        .map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string()))?;
+                }
+                std::fs::rename(&bundle, &target)
+                    .map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string()))?;
+                if bundle != partial {
+                    let _ = std::fs::remove_dir_all(&partial);
+                }
+                let _ = std::fs::remove_file(&archive_path);
+                Ok(())
+            })();
+            if let Err(error) = &result
+                && error.data.kind != ErrorKind::Cancelled
+            {
+                let _ = std::fs::remove_dir_all(&partial);
+                let _ = std::fs::remove_file(&archive_path);
+            }
+            result?;
+            return Ok(RuntimeDownloadResult {
+                id: entry.id.clone(),
+                bundle: target.display().to_string(),
+            });
+        }
+
         std::fs::create_dir_all(&partial)
             .map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string()))?;
 
@@ -418,9 +781,10 @@ impl Server {
 #[cfg(test)]
 mod tests {
     use super::{
-        CatalogFile, RuntimeCatalogParams, cached_base, parse_catalog, parse_sums, write_index,
+        CatalogFile, RuntimeCatalogParams, cached_base, check_tar_archive, parse_catalog,
+        parse_sums, write_index,
     };
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
 
     fn sha256(bytes: &[u8]) -> String {
         use sha2::Digest;
@@ -456,6 +820,171 @@ features = {{ "instance-images" = 1 }}
         )
         .unwrap();
         bundle
+    }
+
+    fn tar_bundle(root: &Path, id: &str) -> (PathBuf, String) {
+        let bundle = root.join(id);
+        let archive = root.join(format!("{id}.tar.gz"));
+        let status = std::process::Command::new("tar")
+            .args(["-czf"])
+            .arg(&archive)
+            .arg("-C")
+            .arg(&bundle)
+            .arg(".")
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let hash = sha256(&std::fs::read(&archive).unwrap());
+        (archive, hash)
+    }
+
+    fn archive_catalog(
+        id: &str,
+        archive: &str,
+        archive_sha256: &str,
+        bundle: &str,
+        size: u64,
+    ) -> String {
+        format!(
+            r#"schema_version = 1
+
+[[runtimes]]
+id = "{id}"
+family = "mesa"
+waydroid_version = "1.6.3"
+features = {{ "instance-images" = 1 }}
+tree = "cec29ae"
+modes = ["M"]
+size = {size}
+bundle_sha256 = "{bundle}"
+archive = "{archive}"
+archive_sha256 = "{archive_sha256}"
+"#
+        )
+    }
+
+    fn test_server(dir: &Path) -> crate::Server {
+        crate::Server::with_root_home(
+            dir.join("home"),
+            dir.join("root"),
+            dir.join("run/bdroidd.sock"),
+            dir.join("run/rootd.sock"),
+        )
+        .with_config_path(dir.join("config.toml"))
+    }
+
+    #[test]
+    fn an_archive_catalog_downloads_and_verifies_a_bundle() {
+        let dir = tempfile::tempdir().unwrap();
+        let catalog_dir = dir.path().join("catalog");
+        std::fs::create_dir_all(&catalog_dir).unwrap();
+        let bundle = write_bundle(&catalog_dir, "runtime-a");
+        let (archive, archive_hash) = tar_bundle(&catalog_dir, "runtime-a");
+        let size = std::fs::metadata(&archive).unwrap().len();
+        std::fs::write(
+            catalog_dir.join("runtimes.toml"),
+            archive_catalog(
+                "runtime-a",
+                "runtime-a.tar.gz",
+                &archive_hash,
+                &bundle,
+                size,
+            ),
+        )
+        .unwrap();
+        let server = test_server(dir.path());
+        let base = format!("file://{}", catalog_dir.display());
+        let catalog = server
+            .runtime_catalog(RuntimeCatalogParams {
+                base: Some(base.clone()),
+                refresh: true,
+            })
+            .unwrap();
+        assert_eq!(
+            catalog.runtimes[0].archive.as_deref(),
+            Some("runtime-a.tar.gz")
+        );
+        let downloaded = server
+            .download_runtime(
+                bdroid_proto::RuntimeDownloadParams {
+                    id: "runtime-a".to_owned(),
+                    base: Some(base),
+                },
+                &crate::ops::OperationContext::new(
+                    server.clone(),
+                    "test".to_owned(),
+                    std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+                ),
+            )
+            .unwrap();
+        assert!(Path::new(&downloaded.bundle).join("runtime.toml").is_file());
+        assert!(
+            Path::new(&downloaded.bundle)
+                .join("waydroid/waydroid.py")
+                .is_file()
+        );
+        assert!(server.runtimes().unwrap().runtimes.iter().any(|r| r.cached));
+    }
+
+    #[test]
+    fn an_archive_with_a_symlink_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let bundle = dir.path().join("runtime-a");
+        write_bundle(dir.path(), "runtime-a");
+        std::os::unix::fs::symlink("/etc/passwd", bundle.join("escape")).unwrap();
+        let (archive, _) = tar_bundle(dir.path(), "runtime-a");
+        let error = check_tar_archive(&archive).unwrap_err();
+        assert!(error.message.contains("regular file"));
+    }
+
+    #[test]
+    fn an_archive_with_a_traversal_path_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let bundle = dir.path().join("runtime-a");
+        write_bundle(dir.path(), "runtime-a");
+        let archive = dir.path().join("runtime-a.tar.gz");
+        let status = std::process::Command::new("tar")
+            .args(["-czf"])
+            .arg(&archive)
+            .args(["--transform=s|^|../|", "-C"])
+            .arg(&bundle)
+            .arg("runtime.toml")
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let error = check_tar_archive(&archive).unwrap_err();
+        assert!(error.message.contains("escapes"));
+    }
+
+    #[test]
+    fn an_archive_hash_mismatch_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let catalog_dir = dir.path().join("catalog");
+        std::fs::create_dir_all(&catalog_dir).unwrap();
+        let bundle = write_bundle(&catalog_dir, "runtime-a");
+        let (archive, _) = tar_bundle(&catalog_dir, "runtime-a");
+        let size = std::fs::metadata(&archive).unwrap().len();
+        std::fs::write(
+            catalog_dir.join("runtimes.toml"),
+            archive_catalog("runtime-a", "runtime-a.tar.gz", SHA_A, &bundle, size),
+        )
+        .unwrap();
+        let server = test_server(dir.path());
+        let base = format!("file://{}", catalog_dir.display());
+        let error = server
+            .download_runtime(
+                bdroid_proto::RuntimeDownloadParams {
+                    id: "runtime-a".to_owned(),
+                    base: Some(base),
+                },
+                &crate::ops::OperationContext::new(
+                    server.clone(),
+                    "test".to_owned(),
+                    std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+                ),
+            )
+            .unwrap_err();
+        assert!(error.message.contains("archive hash mismatch"));
     }
 
     #[test]

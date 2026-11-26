@@ -15,7 +15,7 @@ distro packages, Waydroid, or the NVIDIA host stack. Those are prerequisites.
 | LXC (`lxc-info`, `lxc-start`, `lxc-attach`) | container lifecycle | `bdroid doctor` → `lxc-*` |
 | Wayland session | guest windows | `bdroid doctor` → `wayland` |
 | GPU driver and `/dev/dri/renderD*` | hardware rendering | `bdroid doctor` → `gpu` |
-| `python3`, `curl`, `unzip` | Waydroid runtime and translators | `bdroid doctor` |
+| `python3`, `curl`, `tar`, `unzip` | Waydroid runtime, runtime archives and translators | `bdroid doctor` |
 | `adb` (android-tools) | host ADB server and the guest authorization key | `bdroid doctor` → `adb` |
 | `busctl` (systemd) | supervisor ownership checks before start/delete | `bdroid doctor` → `busctl` |
 | polkit (`pkexec`) or a root shell | privileged setup and admin operations | `command -v pkexec` |
@@ -231,16 +231,23 @@ systemctl status bdroid-rootd.service
 
 ## 5. Runtime and images
 
-Choose a runtime bundle and an image set before creating an instance:
+Choose a runtime bundle and an image set before creating an instance. Runtimes come from the
+public `blackdroid-runtimes` catalog by default:
 
 ```sh
-bdroid runtime install <bundle>
-bdroid runtime use <instance-or-default> <runtime>
+bdroid runtime list --available
+bdroid runtime download blackdroid-nvidia-0.1.0
+bdroid runtime install blackdroid-nvidia-0.1.0
+bdroid runtime default blackdroid-nvidia-0.1.0
+bdroid runtime use <instance> <runtime>       # or bind one guest explicitly
 bdroid image download --official --android-version 13 --variant gapps
 bdroid image use <instance> <image>
 ```
 
-A local bundle works without the network:
+`runtime download` is unprivileged and verifies the archive and its inner `SHA256SUMS` into the
+user cache; `runtime install` is the rootd step. `--base-url` selects a mirror or a local
+`file://` catalog, and the last fetched base is reused. A local bundle works without the
+network:
 
 ```sh
 bdroid runtime install ./bundle

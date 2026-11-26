@@ -3,7 +3,7 @@ import type { RuntimeFamily } from "./RuntimeFamily";
 
 export type RuntimeCatalogEntry = { id: string, family: RuntimeFamily, waydroid_version: string, features: { [key in string]: number }, tree: string, modes: Array<string>, 
 /**
- * Size of the bundle payload in the cache.
+ * Size of the bundle payload in the cache (the archive when `archive` is set).
  */
 size: number, 
 /**
@@ -11,6 +11,16 @@ size: number,
  */
 bundle_sha256: string, 
 /**
- * Directory base containing `runtime.toml` and the files listed in `SHA256SUMS`.
+ * Release base: a directory containing `runtime.toml` and `SHA256SUMS`, or the
+ * directory holding `archive` when that is set.
  */
-url: string, cached: boolean, };
+url: string, 
+/**
+ * Archive asset name relative to `url`; when set, the bundle is downloaded and
+ * extracted instead of fetched file by file.
+ */
+archive?: string | null, 
+/**
+ * SHA-256 of `archive`.
+ */
+archive_sha256?: string | null, cached: boolean, };

@@ -64,32 +64,35 @@ check and ownership check.
 ### Catalog and download (implemented)
 
 `runtimes.toml` schema 1 on a release base (`https://` mirror or a `file://` tree) lists the
-bundles; `BDROID_CATALOG_DIR` names a local tree when no `--base-url` is given, and otherwise
-the base from the last catalog fetch is reused, so a later `runtime list` or `runtime download`
-works without repeating the flag:
+bundles. Without `--base-url`, `BDROID_CATALOG_DIR` names a local tree, then the base from the
+last catalog fetch is reused, and finally the public
+`blackdroid-runtimes/releases/latest/download` catalog is used:
 
 ```toml
 schema_version = 1
 
 [[runtimes]]
-id = "blackdroid-nvidia-0.0.0"
+id = "blackdroid-nvidia-0.1.0"
 family = "nvidia"
 waydroid_version = "1.6.3"
 features = { "instance-images" = 1, "data-image" = 2, … }
 tree = "3e15dde…"
 modes = ["nvidia-prolapse", "nvidia-prolapse+native-gl"]
-size = 12345678
+size = 12345678                    # archive bytes
 bundle_sha256 = "…"                 # sha256 of the bundle's SHA256SUMS
-url = "blackdroid-nvidia-0.0.0"     # relative to the base, or an absolute https/file URL
+archive = "blackdroid-nvidia-0.1.0.tar.gz"   # relative to the base
+archive_sha256 = "…"                # sha256 of the archive
 ```
 
-`runtime download <id>` resolves the catalog, fetches `runtime.toml` and `SHA256SUMS`, then
-every listed file into `~/.local/share/bdroid/cache/runtimes/.partial/<id>`. It checks the
-manifest against the catalog, the `SHA256SUMS` hash against `bundle_sha256`, and every file
-against its sum before an atomic rename into `cache/runtimes/<id>`. No archive is extracted and
-rootd never downloads. `runtime list` merges installed, cached and catalog rows (`--available`,
-`--installed`, `--refresh`), and `runtime install <id>` hands the verified cache directory to the
-same admin installer as a local path.
+The file-by-file form is still accepted: `url` points at a directory holding `runtime.toml` and
+`SHA256SUMS`, and the per-file sums are checked as they arrive. An archive entry downloads one
+`.tar.gz` into `.partial/<id>.tar.gz`, checks `archive_sha256`, lists the tar for absolute
+paths, `..`, symlinks, hardlinks and other special entries, caps the unpacked size, extracts
+into `.partial/<id>`, then checks the manifest against the catalog, `SHA256SUMS` against
+`bundle_sha256`, and every file against its sum. The verified tree is renamed atomically into
+`cache/runtimes/<id>`. Rootd never downloads. `runtime list` merges installed, cached and
+catalog rows (`--available`, `--installed`, `--refresh`), and `runtime install <id>` hands the
+verified cache directory to the same admin installer as a local path.
 
 ## Binding (C3)
 
@@ -165,6 +168,8 @@ software, no NVIDIA vendor image for `glibc-shim`/`venus`, no silent image subst
 
 - Build `blackdroid-mesa` and `blackdroid-nvidia` bundles from pinned bases and patch sets;
   produce manifest and `SHA256SUMS`; CI verifies tree and loads `waydroid --version`.
-- Bundles are release assets; runtime install is admin-only; no in-place patch.
+- Bundles are release assets in `blackdroid-runtimes` under `runtime-<version>`; each release
+  carries both family archives, `runtimes.toml` and `SHA256SUMS`. Runtime install is
+  admin-only; no in-place patch.
 - Upstream rebase produces a new runtime id; rebase checks are CI gates.
 - Build provenance and size limits are recorded; no untrusted source at runtime.

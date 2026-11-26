@@ -81,7 +81,9 @@ cd bdroid-0.1.0-x86_64-unknown-linux-gnu
 ### Что внутри архива
 
 Релизы публикуются в [GitHub Releases][releases]. Пакетный релиз получает тег `v<version>` и
-содержит один архив с контрольными суммами; рантайм-бандлы выходят под отдельными тегами.
+содержит один архив с контрольными суммами. Рантайм-бандлы лежат в
+[`blackdroid-runtimes`](https://github.com/hateoff0/blackdroid-runtimes) под тегами
+`runtime-<version>`, поэтому установщик пакета не путает их с пакетом.
 
 | Артефакт | Что внутри |
 |---|---|
@@ -145,7 +147,9 @@ bdroid uninstall --purge      # удаляет и данные, спрашива
 ## За 30 секунд
 
 ```text
-$ bdroid runtime install ./runtime-bundle
+$ bdroid runtime list --available
+$ bdroid runtime download blackdroid-nvidia-0.1.0
+$ bdroid runtime install blackdroid-nvidia-0.1.0
 $ bdroid image list --installed
 $ bdroid create gaming --dry-run                  # план без записи
 $ bdroid create gaming --scale fit --gpu-mode auto
@@ -167,6 +171,19 @@ $ bdroid stop gaming
 переключают один экземпляр, не трогая остальные. Стоковая установка Waydroid используется
 как источник `system.img`/`vendor.img` во время `setup`; исполняемый рантайм blackdroid —
 всегда собственное дерево.
+
+Каталог по умолчанию — публичный релиз `blackdroid-runtimes`. `download` работает без root
+и проверяет архив и внутренний `SHA256SUMS`; `install` — шаг rootd:
+
+```sh
+bdroid runtime list --available
+bdroid runtime download blackdroid-nvidia-0.1.0
+bdroid runtime install blackdroid-nvidia-0.1.0
+bdroid runtime default blackdroid-nvidia-0.1.0
+```
+
+`--base-url` выбирает HTTPS-зеркало или локальный `file://` каталог; `bdroid runtime install
+./bundle` остаётся полностью офлайн-путём.
 
 Манифест рантайма относит его к одному из двух семейств:
 

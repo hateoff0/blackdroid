@@ -24,6 +24,21 @@ does not have:
 
 The comparison table in the [README](../README.md#what-blackdroid-adds) is the short version.
 
+## How do I install a runtime?
+
+The default catalog is the public `blackdroid-runtimes` release:
+
+```sh
+bdroid runtime list --available
+bdroid runtime download blackdroid-nvidia-0.1.0
+bdroid runtime install blackdroid-nvidia-0.1.0
+bdroid runtime default blackdroid-nvidia-0.1.0
+```
+
+`download` is unprivileged and verifies the archive plus the inner `SHA256SUMS`; `install` is
+the rootd step. `--base-url` points at a mirror or a local `file://` catalog; a local bundle
+still installs with `bdroid runtime install ./bundle`.
+
 ## Which GPU is proven?
 
 NVIDIA: ten guests at once, ARM-only APKs under translation, ADB authorized on first boot.
@@ -63,13 +78,15 @@ host stack. Without it, `bdroid gpu` reports `venus` missing and another mode
 ## How do I update a runtime or an image?
 
 ```sh
-bdroid runtime install ./new-bundle
-bdroid runtime use gaming <runtime-id>
+bdroid runtime download <new-runtime-id>
+bdroid runtime install <new-runtime-id>
+bdroid runtime use gaming <new-runtime-id>
 bdroid prepare gaming
 ```
 
 `runtime use` changes the binding; `prepare` regenerates the instance's base prop and LXC
-config with the same display and resource options. For an image, download it, then bind it:
+config with the same display and resource options. A local bundle works the same way with
+`bdroid runtime install ./new-bundle`. For an image, download it, then bind it:
 
 ```sh
 bdroid image download --official --android-version 13 --variant gapps
