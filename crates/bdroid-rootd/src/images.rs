@@ -19,19 +19,14 @@ impl RootdServer {
             return Ok(());
         };
         let manifest = bdroid_core::load_runtime_manifest(&self.runtimes_dir, id)?;
-        for (kind, selected, wanted) in [
-            ("system", system, manifest.images.get("system")),
-            ("vendor", vendor, manifest.images.get("vendor")),
-        ] {
-            // `any` is the bundle's "no pinned image" wildcard.
-            if let Some(wanted) = wanted
-                && wanted != "any"
-                && wanted != selected
-            {
-                return Err(bdroid_core::CoreError::Config(format!(
-                    "runtime {id} requires {kind} image {wanted}, not {selected}"
-                )));
+        for (kind, selected) in [("system", system), ("vendor", vendor)] {
+            if manifest.accepts_image(kind, selected) {
+                continue;
             }
+            let wanted = manifest.images.get(kind).map_or("any", String::as_str);
+            return Err(bdroid_core::CoreError::Config(format!(
+                "runtime {id} requires {kind} image {wanted}, not {selected}"
+            )));
         }
         Ok(())
     }
@@ -156,6 +151,35 @@ mod tests {
                 .check_runtime_images(Some("test-runtime"), "official-a13", vendor)
                 .unwrap();
         }
+    }
+
+    #[test]
+    fn an_alternative_vendor_requirement_accepts_each_listed_image() {
+        let dir = tempfile::tempdir().unwrap();
+        let runtimes = dir.path().join("runtimes");
+        let bundle = write_bundle(dir.path(), "test-runtime", false);
+        let manifest = bundle.join("runtime.toml");
+        let text = std::fs::read_to_string(&manifest).unwrap().replace(
+            "vendor = \"nvidia-a13\"",
+            "vendor = \"nvidia-a13|official-a13\"",
+        );
+        std::fs::write(&manifest, text).unwrap();
+        install_runtime(&bundle, &runtimes).unwrap();
+        let server = RootdServer::new(
+            dir.path().join("home"),
+            dir.path().join("run/rootd.sock"),
+            vec![1000],
+        )
+        .with_runtimes_dir(runtimes);
+        for vendor in ["official-a13", "nvidia-a13"] {
+            server
+                .check_runtime_images(Some("test-runtime"), "official-a13", vendor)
+                .unwrap();
+        }
+        let error = server
+            .check_runtime_images(Some("test-runtime"), "official-a13", "local-a13")
+            .unwrap_err();
+        assert!(error.to_string().contains("requires vendor image"));
     }
 
     #[test]

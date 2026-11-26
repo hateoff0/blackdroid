@@ -74,10 +74,11 @@ Next tag: `0.1.0`, the first GitHub Release.
 
 ### Fixed
 
-- **`vendor = "any"` runtime manifests create again.** A bundle that accepts any vendor
-  image, which is the bundle builder's default, now binds the system image's vendor instead
-  of trying to download an image literally named `any`; rootd also treats the requirement as
-  a wildcard when an instance switches runtime.
+- **Runtime image requirements accept wildcards and alternatives.** A bundle that accepts
+  any vendor image, which is the bundle builder's default, now binds the system image's
+  vendor instead of trying to download an image literally named `any`; rootd accepts `any`
+  and `a|b` alternatives on create and runtime switches. The create plan also refuses an
+  explicit image the runtime does not accept before downloading it.
 - **Re-prepare keeps instance options.** Changing the display mode or window scale no longer
   replaces the stored waydroid section with defaults: the launcher and `bdroid prepare` send
   the complete section, so resolution, density, refresh and resource caps survive. The

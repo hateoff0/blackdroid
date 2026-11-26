@@ -50,6 +50,26 @@ pub struct RuntimeWdn {
     pub precondition_sha256: String,
 }
 
+impl RuntimeManifest {
+    /// Whether a concrete image id satisfies the requirement for `kind`.
+    /// `any` and `a|b` are wildcards; a missing role accepts anything.
+    pub fn accepts_image(&self, kind: &str, id: &str) -> bool {
+        if id == "any" {
+            return false;
+        }
+        match self.images.get(kind) {
+            None => true,
+            Some(wanted) => {
+                wanted.trim() == "any"
+                    || wanted
+                        .split('|')
+                        .map(str::trim)
+                        .any(|candidate| candidate == id)
+            }
+        }
+    }
+}
+
 pub const RUNTIME_SCHEMA_VERSION: u32 = 2;
 
 pub fn load_runtime_manifest(dir: &Path, id: &str) -> Result<RuntimeManifest, CoreError> {

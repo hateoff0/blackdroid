@@ -298,6 +298,25 @@ impl Server {
                 None => (None, None),
             },
         };
+        if system.as_deref() == Some("any") || vendor.as_deref() == Some("any") {
+            errors.push(
+                "`any` is a runtime wildcard, not an image id; pass an installed image".to_owned(),
+            );
+        } else if let Some(manifest) = runtime_id
+            .as_deref()
+            .and_then(|id| self.runtime_manifest(id))
+        {
+            for (kind, selected) in [("system", system.as_deref()), ("vendor", vendor.as_deref())] {
+                let Some(selected) = selected else { continue };
+                if !manifest.accepts_image(kind, selected) {
+                    errors.push(format!(
+                        "runtime {} requires {kind} image {}, not {selected}",
+                        manifest.id,
+                        manifest.images.get(kind).map_or("any", String::as_str),
+                    ));
+                }
+            }
+        }
         let image_note = if explicit_set {
             "explicit".to_owned()
         } else if requirements.is_some() {
@@ -307,7 +326,8 @@ impl Server {
         };
         let mut seen = std::collections::BTreeSet::new();
         for id in [system.as_deref(), vendor.as_deref()].into_iter().flatten() {
-            if !seen.insert(id.to_owned()) {
+            // The error above already refuses a literal `any`; never plan it as a download.
+            if id == "any" || !seen.insert(id.to_owned()) {
                 continue;
             }
             if image_ready(&installed, id) {
@@ -1180,6 +1200,70 @@ mod tests {
             assert!(plan.downloads.is_empty(), "{:?}", plan.downloads);
             assert!(plan.installs.is_empty(), "{:?}", plan.installs);
         }
+    }
+
+    #[test]
+    fn plan_refuses_an_image_the_runtime_does_not_accept() {
+        let (server, _dir) = server();
+        write_runtime(server.root_home(), "runtime-a");
+        let manifest = server.root_home().join("runtimes/runtime-a/runtime.toml");
+        let mut text = std::fs::read_to_string(&manifest).unwrap();
+        text.push_str(
+            "\n[images]\nsystem = \"official-a13\"\nvendor = \"nvidia-a13|official-a13\"\n",
+        );
+        std::fs::write(&manifest, text).unwrap();
+        for id in ["official-a13", "nvidia-a13", "local-a13"] {
+            write_image(server.root_home(), id);
+        }
+        let mut seen = false;
+        hello(&server, &mut seen);
+
+        for (vendor, accepted) in [
+            ("nvidia-a13", true),
+            ("official-a13", true),
+            ("local-a13", false),
+        ] {
+            let response = server.handle(
+                &Request::new(
+                    2,
+                    "instance.plan",
+                    Some(serde_json::json!({
+                        "name": "gaming",
+                        "runtime_id": "runtime-a",
+                        "translator": "none",
+                        "image_system": "official-a13",
+                        "image_vendor": vendor,
+                    })),
+                ),
+                &mut seen,
+            );
+            let plan: bdroid_proto::InstancePlan = response.into_result().unwrap();
+            assert_eq!(plan.errors.is_empty(), accepted, "{:?}", plan.errors);
+            if !accepted {
+                assert!(plan.errors[0].contains("requires vendor image"));
+            }
+        }
+
+        let response = server.handle(
+            &Request::new(
+                2,
+                "instance.plan",
+                Some(serde_json::json!({
+                    "name": "gaming",
+                    "runtime_id": "runtime-a",
+                    "translator": "none",
+                    "image_system": "any",
+                })),
+            ),
+            &mut seen,
+        );
+        let plan: bdroid_proto::InstancePlan = response.into_result().unwrap();
+        assert!(
+            plan.errors.iter().any(|error| error.contains("wildcard")),
+            "{:?}",
+            plan.errors
+        );
+        assert!(plan.downloads.iter().all(|item| item.id != "any"));
     }
 
     #[test]
