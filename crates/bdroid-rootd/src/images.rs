@@ -20,13 +20,9 @@ impl RootdServer {
         };
         let manifest = bdroid_core::load_runtime_manifest(&self.runtimes_dir, id)?;
         for (kind, selected) in [("system", system), ("vendor", vendor)] {
-            if manifest.accepts_image(kind, selected) {
-                continue;
+            if let Some(message) = manifest.reject_image(kind, selected) {
+                return Err(bdroid_core::CoreError::Config(message));
             }
-            let wanted = manifest.images.get(kind).map_or("any", String::as_str);
-            return Err(bdroid_core::CoreError::Config(format!(
-                "runtime {id} requires {kind} image {wanted}, not {selected}"
-            )));
         }
         Ok(())
     }

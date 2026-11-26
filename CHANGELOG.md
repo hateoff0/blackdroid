@@ -11,7 +11,7 @@ Next tag: `0.1.0`, the first GitHub Release.
 
 ### Added
 
-- **Multi-instance Android.** `bdroid create/start/up/session/stop/delete/reset/prepare` drive
+- **Multi-instance Android.** `bdroid create/start/session/stop/delete/reset/prepare` drive
   any number of containers on one host through a parameterized Waydroid patch-set: separate
   `/data`, binder nodes, bridge, D-Bus name and ADB port per instance.
 - **Runtime bundles.** Pinned Waydroid tree + patch set, hash-verified, installed under
@@ -78,6 +78,10 @@ Next tag: `0.1.0`, the first GitHub Release.
 
 ### Fixed
 
+- **Image and runtime ids cannot escape their store.** Every manifest load now refuses an
+  id that is empty, hidden or contains a path separator, so `bdroid image use` and direct
+  RPC calls cannot join a path outside `/var/lib/bdroid`; install and remove share the
+  same check.
 - **Runtime image requirements accept wildcards and alternatives.** A bundle that accepts
   any vendor image, which is the bundle builder's default, now binds the system image's
   vendor instead of trying to download an image literally named `any`; rootd accepts `any`

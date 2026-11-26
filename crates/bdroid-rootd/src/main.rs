@@ -224,7 +224,7 @@ fn admin(argv: &[String]) -> ExitCode {
             let Some(argument) = argument else {
                 return admin_usage();
             };
-            let Some(id) = argument.file_name().and_then(|name| name.to_str()) else {
+            let Some(id) = argument.to_str() else {
                 return admin_usage();
             };
             remove_image(id, &images, &home).map(|()| Vec::new())
@@ -233,7 +233,7 @@ fn admin(argv: &[String]) -> ExitCode {
             let Some(argument) = argument else {
                 return admin_usage();
             };
-            let Some(id) = argument.file_name().and_then(|name| name.to_str()) else {
+            let Some(id) = argument.to_str() else {
                 return admin_usage();
             };
             remove_runtime(id, &runtimes, &home).map(|()| Vec::new())

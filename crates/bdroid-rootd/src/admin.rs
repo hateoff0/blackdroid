@@ -5,7 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 pub fn remove_image(id: &str, images: &Path, home: &Path) -> Result<(), bdroid_core::CoreError> {
-    if id.is_empty() || id == "." || id == ".." || id.contains('/') || id.contains('\\') {
+    if !bdroid_core::valid_artifact_id(id) {
         return Err(bdroid_core::CoreError::Config(format!(
             "invalid image id {id:?}"
         )));
@@ -43,7 +43,7 @@ pub fn remove_runtime(
     runtimes: &Path,
     home: &Path,
 ) -> Result<(), bdroid_core::CoreError> {
-    if id.is_empty() || id == "." || id == ".." || id.contains('/') || id.contains('\\') {
+    if !bdroid_core::valid_artifact_id(id) {
         return Err(bdroid_core::CoreError::Config(format!(
             "invalid runtime id {id:?}"
         )));

@@ -68,11 +68,25 @@ impl RuntimeManifest {
             }
         }
     }
+
+    /// The error for a concrete image that does not satisfy `kind`, if any.
+    pub fn reject_image(&self, kind: &str, id: &str) -> Option<String> {
+        (!self.accepts_image(kind, id)).then(|| {
+            format!(
+                "runtime {} requires {kind} image {}, not {id}",
+                self.id,
+                self.images.get(kind).map_or("any", String::as_str)
+            )
+        })
+    }
 }
 
 pub const RUNTIME_SCHEMA_VERSION: u32 = 2;
 
 pub fn load_runtime_manifest(dir: &Path, id: &str) -> Result<RuntimeManifest, CoreError> {
+    if !crate::paths::valid_artifact_id(id) {
+        return Err(CoreError::Config(format!("invalid runtime id {id:?}")));
+    }
     let text = fs::read_to_string(dir.join(id).join("runtime.toml"))?;
     let manifest: RuntimeManifest =
         toml::from_str(&text).map_err(|e| CoreError::Toml(e.to_string()))?;
@@ -88,6 +102,12 @@ pub fn validate_runtime_manifest(
         return Err(CoreError::Config(format!(
             "runtime schema_version {} is not {RUNTIME_SCHEMA_VERSION}",
             manifest.schema_version
+        )));
+    }
+    if !crate::paths::valid_artifact_id(&manifest.id) {
+        return Err(CoreError::Config(format!(
+            "invalid runtime id {:?}",
+            manifest.id
         )));
     }
     if manifest.id != dir_id {

@@ -178,15 +178,11 @@ pub fn install_image(bundle: &Path, images: &Path) -> Result<(), bdroid_core::Co
             bdroid_core::IMAGE_SCHEMA_VERSION
         )));
     }
-    if manifest.id.is_empty()
-        || manifest.id == "."
-        || manifest.id == ".."
-        || manifest.id.contains('/')
-        || manifest.id.contains('\\')
-    {
-        return Err(bdroid_core::CoreError::Config(
-            "invalid image id".to_owned(),
-        ));
+    if !bdroid_core::valid_artifact_id(&manifest.id) {
+        return Err(bdroid_core::CoreError::Config(format!(
+            "invalid image id {:?}",
+            manifest.id
+        )));
     }
     if image_manifest_for(&source.join("image.toml"))?.id != manifest.id {
         return Err(bdroid_core::CoreError::Config(

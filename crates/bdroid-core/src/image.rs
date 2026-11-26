@@ -26,6 +26,9 @@ pub struct ImageManifest {
 pub const IMAGE_SCHEMA_VERSION: u32 = 1;
 
 pub fn load_image_manifest(dir: &Path, id: &str) -> Result<ImageManifest, CoreError> {
+    if !crate::paths::valid_artifact_id(id) {
+        return Err(CoreError::Config(format!("invalid image id {id:?}")));
+    }
     let text = fs::read_to_string(dir.join(id).join("image.toml"))?;
     let manifest: ImageManifest =
         toml::from_str(&text).map_err(|e| CoreError::Toml(e.to_string()))?;
@@ -76,4 +79,21 @@ pub fn list_image_manifests(dir: &Path) -> Result<Vec<ImageManifestResult>, Core
     }
     out.sort_by(|a, b| a.0.cmp(&b.0));
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::load_image_manifest;
+    use std::path::Path;
+
+    #[test]
+    fn refuses_ids_that_escape_the_image_directory() {
+        for id in ["", ".", "..", "../escape", "a/b", "a\\b"] {
+            let error = load_image_manifest(Path::new("/nonexistent"), id).unwrap_err();
+            assert!(
+                error.to_string().contains("invalid image id"),
+                "{id:?}: {error}"
+            );
+        }
+    }
 }

@@ -124,16 +124,6 @@ struct CatalogIndex {
     images: Vec<ImageCatalogEntry>,
 }
 
-/// One path segment, no traversal, no hidden entry. The id names a cache directory.
-fn valid_image_id(id: &str) -> bool {
-    !id.is_empty()
-        && id != "."
-        && id != ".."
-        && !id.starts_with('.')
-        && !id.contains('/')
-        && !id.contains('\\')
-}
-
 fn catalog_index_path(cache: &Path) -> PathBuf {
     cache.join(".catalog.json")
 }
@@ -153,7 +143,9 @@ fn read_catalog_index(
     {
         return None;
     }
-    index.images.retain(|entry| valid_image_id(&entry.id));
+    index
+        .images
+        .retain(|entry| bdroid_core::valid_artifact_id(&entry.id));
     for entry in &mut index.images {
         entry.cached = cache.join(&entry.id).is_dir();
     }
@@ -208,7 +200,7 @@ impl Server {
                 "unsupported image schema",
             ));
         }
-        if !valid_image_id(&manifest.id) {
+        if !bdroid_core::valid_artifact_id(&manifest.id) {
             return Err(RpcError::new(ErrorKind::Precondition, "invalid image id"));
         }
         bdroid_core::ensure_disk_space(

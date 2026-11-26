@@ -64,7 +64,7 @@ pub use paths::{
     ROOT_HOME, VENUS_SOCKET, cache_dir, ensure_disk_space, ensure_private_dir,
     firewall_status_path, free_space, home, image_cache_dir, images_dir, instance_dir,
     instance_file, instances_dir, partial_dir, pointer_socket_path, runtime_cache_dir, runtime_dir,
-    runtime_instance_dir, runtimes_dir, socket_path, translator_cache_dir,
+    runtime_instance_dir, runtimes_dir, socket_path, translator_cache_dir, valid_artifact_id,
 };
 pub use runtime::{
     RUNTIME_SCHEMA_VERSION, RuntimeManifest, RuntimeManifestResult, RuntimePatchSet, RuntimeWdn,

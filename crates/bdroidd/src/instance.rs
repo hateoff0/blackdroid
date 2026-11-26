@@ -308,12 +308,8 @@ impl Server {
         {
             for (kind, selected) in [("system", system.as_deref()), ("vendor", vendor.as_deref())] {
                 let Some(selected) = selected else { continue };
-                if !manifest.accepts_image(kind, selected) {
-                    errors.push(format!(
-                        "runtime {} requires {kind} image {}, not {selected}",
-                        manifest.id,
-                        manifest.images.get(kind).map_or("any", String::as_str),
-                    ));
+                if let Some(message) = manifest.reject_image(kind, selected) {
+                    errors.push(message);
                 }
             }
         }

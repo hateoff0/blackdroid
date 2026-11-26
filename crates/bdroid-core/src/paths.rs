@@ -89,6 +89,12 @@ pub fn instance_file(home: &Path, id: &str) -> PathBuf {
     instance_dir(home, id).join(INSTANCE_FILE)
 }
 
+/// Whether an installed image or runtime id is safe to join to a directory.
+/// Hidden ids are refused because the catalog listings skip them.
+pub fn valid_artifact_id(id: &str) -> bool {
+    !id.is_empty() && !id.starts_with('.') && !id.contains('/') && !id.contains('\\')
+}
+
 /// Root-owned product store: installed runtimes/images and the per-instance roots.
 pub const ROOT_HOME: &str = "/var/lib/bdroid";
 
@@ -151,7 +157,17 @@ pub fn ensure_private_dir(dir: &Path) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{ensure_disk_space, free_space};
+    use super::{ensure_disk_space, free_space, valid_artifact_id};
+
+    #[test]
+    fn artifact_ids_cannot_escape_their_store() {
+        for id in ["official-a13", "blackdroid-nvidia-0.0.0"] {
+            assert!(valid_artifact_id(id), "{id}");
+        }
+        for id in ["", ".", "..", ".staging", "../escape", "a/b", "a\\b"] {
+            assert!(!valid_artifact_id(id), "{id:?}");
+        }
+    }
 
     #[test]
     fn disk_space_preflight_compares_need_with_available() {
