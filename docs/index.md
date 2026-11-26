@@ -13,6 +13,7 @@ short, written when the feature works).
 | [`adr/`](adr/) | developers — decision records 0001…0050 (`0008`–`0016` were never used, gaps unassigned; template: [adr/template.md](adr/template.md)) | ✅ current |
 | [`development.md`](development.md) | developers — env setup, xtask tasks, dev daemon run, budgets | ✅ current |
 | [`install.md`](install.md) | users — clean-host prerequisites, setup, first guest | ✅ current (setup gaps in [`plan/setup-testing.md`](plan/setup-testing.md)) |
+| [`faq.md`](faq.md) | users — VM, GPU, ADB, X11, data layout, firewall, removal | ✅ current |
 | [`release.md`](release.md) | maintainers — version policy, artifact contents, publishing to GitHub Releases | ✅ current |
 | [`protocol.md`](protocol.md) | integrators — generated RPC method reference | ✅ current (generated) |
 | [`data-formats.md`](data-formats.md) | users/integrators — generated JSON Schema for the on-disk files | ✅ current (generated) |

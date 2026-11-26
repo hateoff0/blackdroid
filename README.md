@@ -6,45 +6,160 @@
 
 **Android in containers on your Linux desktop. Many guests, one kernel, no VM.**
 
-Waydroid runs Android in an LXC container on the host kernel. blackdroid keeps that model
-and builds the product around it: multi-instance lifecycle, hash-verified runtime bundles,
-official image management, one ADB server per guest, ARM translation, a Smithay window and
-a Tauri launcher. It runs its own patched Waydroid tree, so the distro package and
-`/var/lib/waydroid` stay untouched.
+Stock Waydroid gives you one Android container. blackdroid keeps the container and adds the
+parts a desktop product needs: many independent guests, runtime bundles you can pin and roll
+back, official image sets, one ADB server per guest, a real window, keymapping and a launcher.
+It runs its own patched Waydroid tree, so the distro package and `/var/lib/waydroid` stay
+untouched.
 
 **English** · [**Русский**](README.ru.md)
 
 <sub>Documentation under <code>docs/</code> is English-only. The English README is canonical; its Russian mirror changes in the same commit.</sub>
 
-[![ci](https://github.com/hateoff0/blackdroid/actions/workflows/ci.yml/badge.svg)](https://github.com/hateoff0/blackdroid/actions/workflows/ci.yml)
-[![release](https://img.shields.io/badge/release-v0.1.0-blue)](https://github.com/hateoff0/blackdroid/releases)
-[![license](https://img.shields.io/badge/license-GPL--3.0--or--later-green)](LICENSE)
-[![platform](https://img.shields.io/badge/platform-Linux%20·%20Wayland-fcc01e)](#requirements)
-[![rust](https://img.shields.io/badge/language-Rust%20·%20Vue%203-000000)](https://www.rust-lang.org)
+[![CI][badge-ci]][ci]
+[![Release][badge-release]][releases]
+[![GPL-3.0][badge-license]](LICENSE)
+[![Linux + Wayland][badge-platform]](#requirements)
+[![Rust stable][badge-rust]](https://www.rust-lang.org/)
 
-[Install](#install) · [Runtimes](#runtimes-stock-waydroid-and-waydroid-nvidia) · [Keymapping](#keymapping) · [Docs](docs/index.md) · [Status](docs/status.md) · [Roadmap](docs/roadmap.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
+**[Install](#install)** · **[What it adds](#what-blackdroid-adds)** · **[30-second tour](#30-second-tour)** · **[Runtimes](#runtimes-and-gpu-modes)** · **[Keymapping](#keymapping)** · **[CLI](#cli-cheatsheet)** · **[FAQ](docs/faq.md)** · **[Docs](docs/index.md)**
 
 </div>
 
+> [!NOTE]
 > **Where it stands.** Live on NVIDIA: ten guests at once, ARM-only APKs under translation,
 > ADB authorized on first boot. Mesa on AMD/Intel has no hardware evidence yet, mixed GPU
 > renderer roots are unimplemented, and `bdroid-rootd` still needs a security review.
 > [`docs/status.md`](docs/status.md) is the only status claim.
 
-## What you get
+<details>
+<summary><strong>Contents</strong></summary>
+
+- [Install](#install)
+- [What blackdroid adds](#what-blackdroid-adds)
+- [At a glance](#at-a-glance)
+- [30-second tour](#30-second-tour)
+- [Runtimes and GPU modes](#runtimes-and-gpu-modes)
+- [Keymapping](#keymapping)
+- [Architecture](#architecture)
+- [First instance](#first-instance)
+- [CLI cheatsheet](#cli-cheatsheet)
+- [Requirements](#requirements)
+- [Honest limits](#honest-limits)
+- [FAQ](#faq)
+- [Documentation](#documentation)
+- [Development](#development)
+- [Credits](#credits)
+- [License](#license)
+
+</details>
+
+## Install
+
+> [!IMPORTANT]
+> The package installs the binaries. `bdroid setup` configures blackdroid's own files. LXC,
+> Waydroid and the NVIDIA host stack remain prerequisites; `bdroid setup --check` names every
+> missing one before anything is written.
+
+### One command
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/hateoff0/blackdroid/main/install.sh | sh -s -- --from-release
+```
+
+`--from-release` resolves the newest `v*` package release, downloads the archive, verifies its
+SHA256, then runs the packaged installer. Pin a version with `--from-release v0.1.0`; add
+`--check` to verify without writing. The archive path also works by hand:
+
+```sh
+tar -xzf bdroid-0.1.0-x86_64-unknown-linux-gnu.tar.gz
+cd bdroid-0.1.0-x86_64-unknown-linux-gnu
+./install.sh --check          # verify SHA256SUMS and the binary version, write nothing
+./install.sh                  # /usr/bin binaries, units, manifest, icons; no Rust or Bun
+```
+
+### What is in the archive
+
+Releases ship on [GitHub Releases][releases]. A package release is tagged `v<version>` and
+carries one archive plus its checksums; runtime bundles are published under separate tags.
+
+| Asset | Contains |
+|---|---|
+| `bdroid-<version>-<target>.tar.gz` | `bdroid`, `bdroidd`, `bdroid-rootd`, `bdroid-shell`, `bdroid-pointer`, `bdroid-desktop`, desktop entries, icons, `install.sh`, `LICENSE`, `share/doc/install.md`, `SHA256SUMS` |
+| `SHA256SUMS` | the archive checksum, so `sha256sum -c` works on the download |
+
+### Host setup
+
+```sh
+bdroid setup --check          # read-only: kernel binder, LXC, Wayland, GPU, disk
+bdroid setup --dry-run        # print the plan, write nothing
+bdroid setup                  # allowlist, /var/lib/bdroid, systemd units, udev rule
+bdroid doctor                 # one remedy per failed check
+```
+
+`bdroid setup` re-execs through `pkexec`; `sudo bdroid setup` works too. Repeat setup is safe,
+a failed one rolls back, and every changed file is recorded in
+`/var/lib/bdroid/setup-journal.json`.
+
+### Remove
+
+```sh
+bdroid uninstall              # units, allowlist, binaries and desktop entries; keeps /var/lib/bdroid
+bdroid uninstall --purge      # also removes the data, asking first
+```
+
+## What blackdroid adds
+
+The delta against a stock Waydroid install, in objects rather than adjectives:
+
+| Capability | Stock Waydroid | blackdroid |
+|---|---|---|
+| **Instances** | one container; a second copy is manual | `create`/`start`/`stop` any number of guests. Each has its own `/data`, bridge, binder node, ADB port and cgroup caps. Ten ran at once in the live test. |
+| **Runtime** | the distro package, upgraded with the distro | a hash-verified bundle: Waydroid tree + patch set + manifest. Two families (`mesa`, `nvidia`); `runtime use` and `rollback` switch one guest without touching the others. |
+| **Images** | `waydroid init` with two image files | official Android 13 catalog, resumable downloads, sha256 checks, per-guest system/vendor binding, `--base-url` for an HTTPS mirror or an offline `file://` tree. |
+| **ARM on x86_64** | a script and build.prop edits | `translator download/use/verify`; `auto` resolves Intel to `libhoudini` and other x86_64 to `libndk`; verified through the guest's `abilist`. The blobs are not redistributed. |
+| **ADB** | one global server | one server per guest on 5555–5599, keys staged before first boot, `install`/`shell`/`pull`/`push`/`screenshot`/`ui-dump` with structured results. |
+| **Window** | one fullscreen session | one Smithay compositor per guest, fixed Android resolution with `stretch`/`fit`/`native`, close detaches the window but keeps Android running. |
+| **Display modes** | full UI or a single window | `shell` (host window), `direct` (guest draws to the inherited host display), `headless` (no window, ADB only). |
+| **Keymapping** | not provided | scrcpy-mask JSON profiles, per-app overrides, an in-shell editor and HUD, mouse-as-touch, FPS look, gamepad and cast-spell controls. |
+| **Control** | CLI and a config file | Tauri launcher + CLI; every command speaks `--json` with `message`/`hint`/`kind`/`exit_code`; `bdroid schema` prints the command tree. |
+
+The row count is not the point. Each row is a separate object with its own lifecycle: a guest
+can change runtime while another keeps running, an image is bound per guest, an ADB server can
+be restarted alone, and a closed window is not a stopped Android.
+
+## At a glance
 
 | | |
 |---|---|
-| **Many guests, one kernel** | Each instance gets its own `/data`, bridge, binder node, ADB port and cgroup caps. Ten ran at once on the test host. |
-| **Two runtime families** | `mesa`: stock Waydroid for AMD/Intel. `nvidia`: waydroid-nvidia. Each is a hash-verified tree plus patch set in a private prefix; `runtime use`/`rollback` switch one instance. |
-| **Official images** | Android 13 OTA channels, resumable downloads, sha256 checks, per-instance system/vendor binding, and a mirror or offline tree via `--base-url`. |
-| **ARM on x86_64** | `libndk` and `libhoudini` fetched on request, applied per instance, verified through the guest's `abilist`. Not redistributed. |
-| **ADB per guest** | Own server and port (5555–5599), keys staged on first boot, `install`/`shell`/`pull`/`push`/`screenshot`/`ui-dump` with structured results. |
-| **A real window** | One Smithay compositor per guest; fixed Android resolution with `stretch`/`fit`/`native`; closing the window detaches the guest instead of killing it. |
-| **Keymapping** | scrcpy-mask JSON profiles, per-app overrides, an in-shell editor and HUD, mouse-as-touch, FPS look, gamepad and cast-spell controls. |
-| **Launcher and CLI** | Tauri 2 + Vue 3 panel; `bdroid schema` prints the command tree, and every command speaks `--json` with `message`/`hint`/`kind`/`exit_code`. |
+| **License** | GPL-3.0-or-later |
+| **Language** | Rust 2024; Vue 3 + TypeScript for the launcher |
+| **Version** | `0.1.0` — [changelog](CHANGELOG.md) |
+| **Host** | Linux with kernel `binder`/`binderfs`, a Wayland session, systemd |
+| **Guest** | Android 13 (Waydroid / LineageOS 20), official system/vendor channels |
+| **Runtimes** | `mesa` (stock Waydroid + patch set), `nvidia` (waydroid-nvidia + patch set) |
+| **GPU modes** | `mesa`, `nvidia-prolapse`, `glibc-shim`, `venus` |
+| **Data** | versioned TOML/JSON under `/var/lib/bdroid` and `~/.local/share/bdroid`; no SQL |
+| **Security model** | the Android guest is a privileged container, **not** a security boundary |
 
-## Runtimes: stock Waydroid and waydroid-nvidia
+## 30-second tour
+
+```text
+$ bdroid runtime install ./runtime-bundle
+$ bdroid image list --installed
+$ bdroid create gaming --dry-run                  # resolved plan, no writes
+$ bdroid create gaming --scale fit --gpu-mode auto
+$ bdroid image use gaming official-a13
+$ bdroid start gaming                             # container + window + ADB
+$ bdroid adb install gaming app.apk
+$ bdroid ls
+gaming    running   shell    5555
+$ bdroid stop gaming
+```
+
+Full first-run path: [First instance](#first-instance).
+
+## Runtimes and GPU modes
 
 A runtime is a bundle, not a system package: a Waydroid tree, a patch set, a Python entry
 point and a manifest declaring its version, capabilities, GPU modes and required images.
@@ -101,43 +216,56 @@ types and unknown fields survive a load/save.
 | **Controllers** | `SingleTap`, `RepeatTap`, `MultipleTap`, `Swipe`, `DirectionPad`, `Fire`, `Observation`, `Fps` look; `MouseCastSpell`, `PadCastSpell`, `CancelCast`; gamepad axes and `G-*` buttons; `mouse_as_touch`. |
 | **Editor** | The keymap button in the sidebar opens a drag-and-drop modal: capture chords, place markers, edit default and per-app profiles, atomic save. |
 | **HUD** | A click-through overlay draws only bound controls at `overlay_opacity` (default `0.5`). |
+| **Limits** | 1 MiB per profile, 512 mappings, 16 384 px per axis. |
 | **CLI** | `bdroid keymap path`, `show`, `validate`, `init`; add `--package <pkg>` for a per-app profile. |
 
-## Install
+### scrcpy-mask and XtMapper: what is reused, what is not
 
-Releases ship on [GitHub Releases](https://github.com/hateoff0/blackdroid/releases) as
-`bdroid-<version>-<target>.tar.gz` plus `SHA256SUMS`; the first one is `0.1.0`. Until it is
-uploaded, build the same artifact with [`cargo xtask package`](docs/development.md).
+| Project | Reused | Different here |
+|---|---|---|
+| [scrcpy-mask](https://github.com/AkiChASE/scrcpy-mask) | `MappingConfig` JSON and controller semantics | blackdroid applies the mapping inside the guest's compositor as `wl_touch`; input is not an ADB round-trip. The editor, HUD and per-app profile poller are part of the shell. |
+| [XtMapper](https://github.com/Xtr126/XtMapper) | Behaviour reference: 8-way pads, opposite-direction cancel, per-app profiles | no code or runtime dependency; profiles stay scrcpy-mask JSON. |
 
-The archive installs binaries and desktop entries. It does **not** install LXC, Waydroid or
-the NVIDIA host stack; those are prerequisites, and `bdroid setup` configures only
-blackdroid's own files. Read [`docs/install.md`](docs/install.md) before the first `setup`.
+## Architecture
 
-### 1 · Package
-
-```sh
-tar -xzf bdroid-0.1.0-x86_64-unknown-linux-gnu.tar.gz
-cd bdroid-0.1.0-x86_64-unknown-linux-gnu
-./install.sh --check          # verify SHA256SUMS and the binary version, write nothing
-./install.sh                  # /usr/bin binaries, units, manifest, icons; no Rust or Bun
+```mermaid
+flowchart LR
+    subgraph session["your session"]
+        CLI["bdroid — CLI"]
+        UI["bdroid-desktop — Tauri + Vue 3"]
+        SH["bdroid-shell ×N — Smithay window"]
+    end
+    D["bdroidd — user daemon<br/>JSON-RPC over a Unix socket"]
+    R["bdroid-rootd — root service<br/>closed operation set"]
+    W["patched Waydroid → LXC<br/>Android ×N"]
+    CLI --> D
+    UI --> D
+    D -->|spawn| SH
+    SH -->|Wayland socket| W
+    D -->|SO_PEERCRED| R
+    R -->|spawn| W
 ```
 
-### 2 · Host
+- `bdroidd` is the only API: state, downloads, supervision, ADB, events. The CLI, launcher
+  and shell are clients; nothing else talks to `rootd`.
+- `bdroid-rootd` runs as root and performs a *closed set* of validated operations — no
+  network, no arbitrary exec. Privileged installs are one-shot `pkexec bdroid-rootd admin …`.
+- One guest = one Smithay compositor process. Closing its window detaches the guest; Android
+  keeps running until you `stop` it.
+- Files are the database: versioned TOML/JSON under `/var/lib/bdroid` and
+  `~/.local/share/bdroid`, with `schema_version` and migrations. No SQL.
 
-```sh
-bdroid setup --check          # read-only: kernel binder, LXC, Wayland, GPU, disk
-bdroid setup                  # allowlist, /var/lib/bdroid, systemd units, udev rule
-bdroid doctor                 # one remedy per failed check
-```
-
-`bdroid setup` re-execs through `pkexec`; `sudo bdroid setup` works too. Repeat setup is
-safe, a failed one rolls back, and `bdroid setup --dry-run` prints the plan without writing.
-
-### 3 · Remove
-
-```sh
-bdroid uninstall              # units, allowlist, binaries and desktop entries; keeps /var/lib/bdroid
-bdroid uninstall --purge      # also removes the data, asking first
+```text
+crates/bdroid-core      domain, config, image/runtime rules, keymap format
+crates/bdroid-proto     JSON-RPC types, the single source for clients
+crates/bdroid-client    typed client used by the CLI and launcher
+crates/bdroidd          user daemon: state, downloads, supervision, ADB
+crates/bdroid-rootd     root service: the closed operation set
+crates/bdroid-cli       bdroid
+crates/bdroid-shell     Smithay compositor + keymap runtime
+crates/bdroid-panel     egui sidebar, HUD and editor
+crates/bdroid-pointer   relative-pointer helper
+apps/desktop            Tauri 2 + Vue 3 launcher
 ```
 
 ## First instance
@@ -174,45 +302,21 @@ and translator), `bdroid config` and `bdroid config instance gaming` (global and
 per-guest settings), `bdroid keymap path gaming` (where the profile lives), `bdroid bugreport`
 (local evidence bundle; review it before sharing).
 
-## How it is built
+## CLI cheatsheet
 
-```mermaid
-flowchart LR
-    subgraph session["your session"]
-        CLI["bdroid — CLI"]
-        UI["bdroid-desktop — Tauri + Vue 3"]
-        SH["bdroid-shell ×N — Smithay window"]
-    end
-    D["bdroidd — user daemon<br/>JSON-RPC over a Unix socket"]
-    R["bdroid-rootd — root service<br/>closed operation set"]
-    W["patched Waydroid → LXC<br/>Android ×N"]
-    CLI --> D
-    UI --> D
-    D -->|spawn| SH
-    SH -->|Wayland socket| W
-    D -->|SO_PEERCRED| R
-    R -->|spawn| W
-```
-
-- `bdroidd` is the only API: state, downloads, supervision, ADB, events. The CLI, launcher
-  and shell are clients; nothing else talks to `rootd`.
-- `bdroid-rootd` runs as root and performs a *closed set* of validated operations — no
-  network, no arbitrary exec. Privileged installs are one-shot `pkexec bdroid-rootd admin …`.
-- One guest = one Smithay compositor process. Closing its window detaches the guest; Android
-  keeps running until you `stop` it.
-- Files are the database: versioned TOML/JSON under `/var/lib/bdroid` and
-  `~/.local/share/bdroid`, with `schema_version` and migrations. No SQL.
-
-### At a glance
-
-| | |
+| Task | Command |
 |---|---|
-| License | GPL-3.0-or-later |
-| Language | Rust (edition 2024), Vue 3 + TypeScript for the launcher |
-| Version | `0.1.0`, [changelog](CHANGELOG.md) |
-| Host | Linux with kernel `binder`/`binderfs`, Wayland session, systemd |
-| Guest | Android 13 (Waydroid / LineageOS 20), official system/vendor channels |
-| Security model | the Android guest is a privileged container and **not** a security boundary |
+| Launch a guest | `bdroid start gaming` |
+| List running and stopped guests | `bdroid ls` |
+| Show every binding of one guest | `bdroid info gaming` |
+| Install an APK | `bdroid adb install gaming app.apk` |
+| Open a guest shell | `bdroid adb shell gaming` |
+| Capture the screen | `bdroid adb screenshot gaming --out out.png` |
+| Read logs | `bdroid logs gaming --lines 50` |
+| Check renderers | `bdroid gpu` |
+| List runtimes, images, translators | `bdroid library` |
+| Find the keymap profile | `bdroid keymap path gaming` |
+| Collect evidence | `bdroid bugreport` |
 
 ## Requirements
 
@@ -220,8 +324,10 @@ flowchart LR
 
 - Linux with a kernel that provides `binder`/`binderfs` (Arch and Debian/Ubuntu kernels do)
 - a Wayland session — X11 is not a target — and systemd with a user manager
-- LXC and its networking primitives, `python3`, `curl`, `unzip`, `adb`, `pkexec`
+- LXC and its networking primitives, `python3`, `curl`, `unzip`, `adb`, `pkexec`, `busctl`
+- an iptables frontend: UFW, or nft/iptables for direct rules
 - a GPU driver exposing `/dev/dri/renderD*`
+- disk space under `/var/lib/bdroid` for images and per-guest data
 - stock Waydroid as the image source, or an explicit image install
 
 **Optional — each unlocks exactly one thing**
@@ -246,11 +352,26 @@ flowchart LR
 - Mixed GPU renderer roots, Mesa on AMD/Intel and a product-owned soak runner are open.
   Current state per feature: [`docs/status.md`](docs/status.md).
 
+## FAQ
+
+Short answers to the questions that come before the first guest; the full list is in
+[docs/faq.md](docs/faq.md).
+
+| Question | Answer |
+|---|---|
+| [Is this a VM?](docs/faq.md#is-this-a-vm) | No. Android runs in an LXC container on the host kernel; there is no QEMU and no KVM guest. |
+| [Why not stock Waydroid?](docs/faq.md#why-not-stock-waydroid) | Stock Waydroid is one container. blackdroid adds the per-guest lifecycle, runtime rollback, image binding, per-guest ADB, the window shell and keymapping. |
+| [Which GPU is proven?](docs/faq.md#which-gpu-is-proven) | NVIDIA, with ten guests live. Mesa on AMD/Intel has no hardware evidence yet; `bdroid gpu` reports what is ready. |
+| [ADB says `unauthorized`?](docs/faq.md#adb-says-unauthorized) | The key is staged before the first boot. If the guest booted earlier, stop and start it once. |
+| [Does it run on X11?](docs/faq.md#does-it-run-on-x11) | No. The shell targets Wayland. |
+| [Where is my data?](docs/faq.md#where-is-my-data) | `/var/lib/bdroid` and `~/.local/share/bdroid`; `bdroid uninstall` keeps it, `--purge` removes it. |
+
 ## Documentation
 
 | | |
 |---|---|
 | [docs/index.md](docs/index.md) | map of every document and what is generated versus hand-written |
+| [docs/faq.md](docs/faq.md) | VM, GPU, ADB, X11, data layout and firewall answers |
 | [docs/status.md](docs/status.md) | what works, on which hardware, with which evidence — the only status claim |
 | [docs/architecture.md](docs/architecture.md) | the target contract; changing it takes an ADR |
 | [docs/adr/](docs/adr/) | decision records, short and dated |
@@ -296,8 +417,6 @@ reimplements; file-level details and changes are in [THIRD_PARTY.md](THIRD_PARTY
 | [scrcpy-mask](https://github.com/AkiChASE/scrcpy-mask) | Apache-2.0 | Keymap profile format and controller semantics. |
 | [XtMapper](https://github.com/Xtr126/XtMapper) | GPL-3.0 | Behaviour reference: 8-way pads, opposite-direction cancel, per-app profiles. |
 | [waydroid-nvidia-bin](https://aur.archlinux.org/packages/waydroid-nvidia-bin) (AUR) | GPL-3.0-or-later | Packaging reference for the NVIDIA host stack. |
-| [craft-launcher](https://github.com/storytold/craft-launcher) | Apache-2.0 / MIT | AUR packaging read as a desktop-launcher reference. |
-| [Lucide](https://lucide.dev) | ISC | Icon path data for the in-window strip. |
 
 Every Rust crate in `Cargo.lock` is checked by `cargo deny` against the allow list in
 `deny.toml`; exceptions are recorded in [THIRD_PARTY.md](THIRD_PARTY.md).
@@ -306,3 +425,21 @@ Every Rust crate in `Cargo.lock` is checked by `cargo deny` against the allow li
 
 GPL-3.0-or-later — see [LICENSE](LICENSE). Ported code, formats and the scoped Smithay fork
 are recorded in [THIRD_PARTY.md](THIRD_PARTY.md).
+
+<div align="center">
+
+<br/>
+
+<sub>[Releases][releases] · [Issues](https://github.com/hateoff0/blackdroid/issues) · [Changelog](CHANGELOG.md) · [Roadmap](docs/roadmap.md) · [Back to top](#blackdroid)</sub>
+
+<sub>GPL-3.0 © the blackdroid contributors</sub>
+
+</div>
+
+[ci]: https://github.com/hateoff0/blackdroid/actions/workflows/ci.yml
+[releases]: https://github.com/hateoff0/blackdroid/releases/latest
+[badge-ci]: https://img.shields.io/github/actions/workflow/status/hateoff0/blackdroid/ci.yml?style=for-the-badge&logo=githubactions&logoColor=white
+[badge-release]: https://img.shields.io/github/v/release/hateoff0/blackdroid?style=for-the-badge&color=6366f1&logo=github&logoColor=white
+[badge-license]: https://img.shields.io/badge/GPL--3.0-a855f7?style=for-the-badge
+[badge-platform]: https://img.shields.io/badge/Linux-Wayland-22c55e?style=for-the-badge&logo=linux&logoColor=white
+[badge-rust]: https://img.shields.io/badge/Rust-stable-ea580c?style=for-the-badge&logo=rust&logoColor=white

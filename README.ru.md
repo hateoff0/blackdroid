@@ -6,45 +6,160 @@
 
 **Android в контейнерах на вашем Linux-рабочем столе. Много гостей, одно ядро, без VM.**
 
-Waydroid запускает Android в LXC-контейнере на ядре хоста. blackdroid сохраняет эту модель
-и достраивает продукт вокруг неё: жизненный цикл нескольких экземпляров, проверенные по хешу
-рантайм-бандлы, управление официальными образами, свой ADB-сервер на каждого гостя,
-трансляция ARM, окно на Smithay и лаунчер на Tauri. Он запускает собственное пропатченное
-дерево Waydroid, поэтому дистрибутивный пакет и `/var/lib/waydroid` остаются нетронутыми.
+Стоковый Waydroid даёт один Android-контейнер. blackdroid сохраняет контейнер и достраивает
+то, что нужно настольному продукту: много независимых гостей, рантайм-бандлы с пином и
+откатом, официальные наборы образов, свой ADB-сервер на каждого гостя, настоящее окно,
+keymapping и лаунчер. Он запускает собственное пропатченное дерево Waydroid, поэтому
+дистрибутивный пакет и `/var/lib/waydroid` остаются нетронутыми.
 
 [**English**](README.md) · **Русский**
 
 <sub>Документация в <code>docs/</code> ведётся только на английском. Канонический README — английский; его перевод на русский меняется тем же коммитом.</sub>
 
-[![ci](https://github.com/hateoff0/blackdroid/actions/workflows/ci.yml/badge.svg)](https://github.com/hateoff0/blackdroid/actions/workflows/ci.yml)
-[![release](https://img.shields.io/badge/release-v0.1.0-blue)](https://github.com/hateoff0/blackdroid/releases)
-[![license](https://img.shields.io/badge/license-GPL--3.0--or--later-green)](LICENSE)
-[![platform](https://img.shields.io/badge/platform-Linux%20·%20Wayland-fcc01e)](#требования)
-[![rust](https://img.shields.io/badge/language-Rust%20·%20Vue%203-000000)](https://www.rust-lang.org)
+[![CI][badge-ci]][ci]
+[![Релиз][badge-release]][releases]
+[![GPL-3.0][badge-license]](LICENSE)
+[![Linux + Wayland][badge-platform]](#требования)
+[![Rust stable][badge-rust]](https://www.rust-lang.org/)
 
-[Установка](#установка) · [Рантаймы](#рантаймы-стоковый-waydroid-и-waydroid-nvidia) · [Keymapping](#keymapping) · [Документация](docs/index.md) · [Состояние](docs/status.md) · [План](docs/roadmap.md) · [Участие](CONTRIBUTING.md) · [Безопасность](SECURITY.md)
+**[Установка](#установка)** · **[Что добавляет](#что-добавляет-blackdroid)** · **[За 30 секунд](#за-30-секунд)** · **[Рантаймы](#рантаймы-и-gpu-режимы)** · **[Keymapping](#keymapping)** · **[CLI](#шпаргалка-cli)** · **[FAQ](docs/faq.md)** · **[Документация](docs/index.md)**
 
 </div>
 
+> [!NOTE]
 > **Текущее состояние.** Вживую на NVIDIA: десять гостей одновременно, ARM-только APK под
 > трансляцией, ADB авторизуется при первой загрузке. Для Mesa на AMD/Intel подтверждений на
 > железе пока нет, смешанные GPU-корни не реализованы, а `bdroid-rootd` ещё ждёт аудита
 > безопасности. Единственное утверждение о состоянии — [`docs/status.md`](docs/status.md).
 
-## Что вы получаете
+<details>
+<summary><strong>Содержание</strong></summary>
+
+- [Установка](#установка)
+- [Что добавляет blackdroid](#что-добавляет-blackdroid)
+- [Коротко о проекте](#коротко-о-проекте)
+- [За 30 секунд](#за-30-секунд)
+- [Рантаймы и GPU-режимы](#рантаймы-и-gpu-режимы)
+- [Keymapping](#keymapping)
+- [Архитектура](#архитектура)
+- [Первый экземпляр](#первый-экземпляр)
+- [Шпаргалка CLI](#шпаргалка-cli)
+- [Требования](#требования)
+- [Честные ограничения](#честные-ограничения)
+- [FAQ](#faq)
+- [Документация](#документация)
+- [Разработка](#разработка)
+- [Благодарности](#благодарности)
+- [Лицензия](#лицензия)
+
+</details>
+
+## Установка
+
+> [!IMPORTANT]
+> Пакет ставит бинарники. `bdroid setup` настраивает только файлы blackdroid. LXC, Waydroid
+> и стек NVIDIA остаются предусловиями; `bdroid setup --check` назовёт каждый отсутствующий
+> пункт до любой записи.
+
+### Одной командой
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/hateoff0/blackdroid/main/install.sh | sh -s -- --from-release
+```
+
+`--from-release` находит свежий пакетный релиз `v*`, скачивает архив, проверяет SHA256 и
+запускает установщик из архива. Версию можно закрепить: `--from-release v0.1.0`; `--check`
+проверяет без записи. Вручную — тем же архивом:
+
+```sh
+tar -xzf bdroid-0.1.0-x86_64-unknown-linux-gnu.tar.gz
+cd bdroid-0.1.0-x86_64-unknown-linux-gnu
+./install.sh --check          # проверить SHA256SUMS и версию бинарников, ничего не записывая
+./install.sh                  # /usr/bin, unit-файлы, манифест, иконки; Rust и Bun не нужны
+```
+
+### Что внутри архива
+
+Релизы публикуются в [GitHub Releases][releases]. Пакетный релиз получает тег `v<version>` и
+содержит один архив с контрольными суммами; рантайм-бандлы выходят под отдельными тегами.
+
+| Артефакт | Что внутри |
+|---|---|
+| `bdroid-<version>-<target>.tar.gz` | `bdroid`, `bdroidd`, `bdroid-rootd`, `bdroid-shell`, `bdroid-pointer`, `bdroid-desktop`, ярлыки рабочего стола, иконки, `install.sh`, `LICENSE`, `share/doc/install.md`, `SHA256SUMS` |
+| `SHA256SUMS` | контрольная сумма архива, чтобы `sha256sum -c` работал на скачанном файле |
+
+### Настройка хоста
+
+```sh
+bdroid setup --check          # read-only: binder в ядре, LXC, Wayland, GPU, диск
+bdroid setup --dry-run        # напечатать план, ничего не записывая
+bdroid setup                  # allowlist, /var/lib/bdroid, unit-файлы systemd, правило udev
+bdroid doctor                 # на каждую упавшую проверку — одно конкретное лечение
+```
+
+`bdroid setup` перезапускается через `pkexec`; вариант `sudo bdroid setup` тоже работает.
+Повторный setup безопасен, упавший — откатывается, а каждый изменённый файл записывается в
+`/var/lib/bdroid/setup-journal.json`.
+
+### Удаление
+
+```sh
+bdroid uninstall              # unit-файлы, allowlist, бинарники и ярлыки; /var/lib/bdroid сохраняется
+bdroid uninstall --purge      # удаляет и данные, спрашивая предварительно
+```
+
+## Что добавляет blackdroid
+
+Разница со стоковым Waydroid — по объектам, а не по прилагательным:
+
+| Возможность | Стоковый Waydroid | blackdroid |
+|---|---|---|
+| **Экземпляры** | один контейнер; второй — вручную | `create`/`start`/`stop` для любого числа гостей. У каждого свои `/data`, мост, узел binder, порт ADB и cgroup-лимиты. В живом тесте одновременно работали десять. |
+| **Рантайм** | дистрибутивный пакет, обновляется с дистрибутивом | проверенный по хешу бандл: дерево Waydroid + патч-сет + манифест. Два семейства (`mesa`, `nvidia`); `runtime use` и `rollback` переключают одного гостя, не трогая остальных. |
+| **Образы** | `waydroid init` с двумя файлами | каталог официальных образов Android 13, докачивание, проверка sha256, привязка system/vendor на гостя, `--base-url` для HTTPS-зеркала или офлайн-дерева `file://`. |
+| **ARM на x86_64** | скрипт и правки build.prop | `translator download/use/verify`; `auto` выбирает Intel → `libhoudini`, остальные x86_64 → `libndk`; проверка через `abilist` гостя. Блобы не распространяются. |
+| **ADB** | один глобальный сервер | свой сервер на гостя на 5555–5599, ключи подставляются до первой загрузки, `install`/`shell`/`pull`/`push`/`screenshot`/`ui-dump` со структурированным результатом. |
+| **Окно** | одна полноэкранная сессия | один композитор Smithay на гостя, фиксированное разрешение Android с `stretch`/`fit`/`native`; закрытие окна открепляет его, но Android продолжает работать. |
+| **Режимы экрана** | полный UI или одно окно | `shell` (окно на хосте), `direct` (гость рисует в унаследованный дисплей хоста), `headless` (без окна, только ADB). |
+| **Keymapping** | нет | JSON-профили scrcpy-mask, переопределения на приложение, редактор и HUD внутри оболочки, мышь-как-касание, обзор в FPS, геймпад и каст-заклинания. |
+| **Управление** | CLI и файл конфигурации | лаунчер Tauri + CLI; каждая команда понимает `--json` с `message`/`hint`/`kind`/`exit_code`; `bdroid schema` печатает дерево команд. |
+
+Дело не в числе строк. Каждая строка — отдельный объект со своим жизненным циклом: гость
+может сменить рантайм, пока другой работает; образ привязан к гостю; ADB-сервер
+перезапускается отдельно; закрытое окно — не остановленный Android.
+
+## Коротко о проекте
 
 | | |
 |---|---|
-| **Много гостей, одно ядро** | У каждого экземпляра свои `/data`, мост, узел binder, порт ADB и cgroup-лимиты. На тестовом хосте одновременно работали десять. |
-| **Два семейства рантаймов** | `mesa`: стоковый Waydroid для AMD/Intel. `nvidia`: waydroid-nvidia. Каждое — проверенное по хешу дерево плюс патч-сет в приватном префиксе; `runtime use`/`rollback` переключают один экземпляр. |
-| **Официальные образы** | OTA-каналы Android 13, докачивание с обрыва, проверка sha256, привязка system/vendor на экземпляр, зеркало или офлайн-дерево через `--base-url`. |
-| **ARM на x86_64** | `libndk` и `libhoudini` скачиваются по запросу, ставятся на экземпляр и проверяются через `abilist` гостя. Мы их не распространяем. |
-| **ADB на каждого гостя** | Свой сервер и порт (5555–5599), ключи подставляются при первой загрузке, `install`/`shell`/`pull`/`push`/`screenshot`/`ui-dump` со структурированным результатом. |
-| **Настоящее окно** | Один композитор Smithay на гостя; фиксированное разрешение Android с масштабом `stretch`/`fit`/`native`; закрытие окна открепляет гостя, а не убивает его. |
-| **Keymapping** | JSON-профили scrcpy-mask, переопределения на приложение, редактор и HUD внутри оболочки, мышь-как-касание, обзор в FPS, геймпад и каст-заклинания. |
-| **Лаунчер и CLI** | Панель на Tauri 2 + Vue 3; `bdroid schema` печатает дерево команд, а каждая команда понимает `--json` с `message`/`hint`/`kind`/`exit_code`. |
+| **Лицензия** | GPL-3.0-or-later |
+| **Языки** | Rust 2024; Vue 3 + TypeScript в лаунчере |
+| **Версия** | `0.1.0` — [журнал изменений](CHANGELOG.md) |
+| **Хост** | Linux с `binder`/`binderfs` в ядре, сессия Wayland, systemd |
+| **Гость** | Android 13 (Waydroid / LineageOS 20), официальные каналы system/vendor |
+| **Рантаймы** | `mesa` (стоковый Waydroid + патч-сет), `nvidia` (waydroid-nvidia + патч-сет) |
+| **GPU-режимы** | `mesa`, `nvidia-prolapse`, `glibc-shim`, `venus` |
+| **Данные** | версионированные TOML/JSON в `/var/lib/bdroid` и `~/.local/share/bdroid`; без SQL |
+| **Модель безопасности** | Android-гость — привилегированный контейнер и **не** граница безопасности |
 
-## Рантаймы: стоковый Waydroid и waydroid-nvidia
+## За 30 секунд
+
+```text
+$ bdroid runtime install ./runtime-bundle
+$ bdroid image list --installed
+$ bdroid create gaming --dry-run                  # план без записи
+$ bdroid create gaming --scale fit --gpu-mode auto
+$ bdroid image use gaming official-a13
+$ bdroid start gaming                             # контейнер + окно + ADB
+$ bdroid adb install gaming app.apk
+$ bdroid ls
+gaming    running   shell    5555
+$ bdroid stop gaming
+```
+
+Полный путь первого запуска: [Первый экземпляр](#первый-экземпляр).
+
+## Рантаймы и GPU-режимы
 
 Рантайм — это бандл, а не системный пакет: дерево Waydroid, патч-сет, Python-точка входа и
 манифест с версией, возможностями, GPU-режимами и требуемыми образами.
@@ -102,44 +217,57 @@ JSON `MappingConfig` из scrcpy-mask, поэтому существующая �
 | **Контроллеры** | `SingleTap`, `RepeatTap`, `MultipleTap`, `Swipe`, `DirectionPad`, `Fire`, `Observation`, обзор `Fps`; `MouseCastSpell`, `PadCastSpell`, `CancelCast`; оси геймпада и кнопки `G-*`; `mouse_as_touch`. |
 | **Редактор** | Кнопка keymap в боковой панели открывает модальный редактор с перетаскиванием: захват сочетаний, расстановка маркеров, правка default- и per-app-профилей, атомарное сохранение. |
 | **HUD** | Прозрачный для ввода оверлей рисует только привязанные контролы с `overlay_opacity` (по умолчанию `0.5`). |
+| **Лимиты** | 1 MiB на профиль, 512 маппингов, 16 384 px по каждой оси. |
 | **CLI** | `bdroid keymap path`, `show`, `validate`, `init`; добавьте `--package <pkg>` для профиля приложения. |
 
-## Установка
+### scrcpy-mask и XtMapper: что взято, что нет
 
-Релизы публикуются в [GitHub Releases](https://github.com/hateoff0/blackdroid/releases) как
-`bdroid-<version>-<target>.tar.gz` вместе с `SHA256SUMS`. Первый — `0.1.0`; пока он не
-выложен, точно такой же артефакт собирается [`cargo xtask package`](docs/development.md).
+| Проект | Что взято | Чем отличается здесь |
+|---|---|---|
+| [scrcpy-mask](https://github.com/AkiChASE/scrcpy-mask) | JSON `MappingConfig` и семантика контроллеров | blackdroid применяет маппинг внутри композитора гостя как `wl_touch`; ввод не ходит через ADB. Редактор, HUD и опрос профиля приложения — часть оболочки. |
+| [XtMapper](https://github.com/Xtr126/XtMapper) | Референс поведения: 8-сторонние пады, гашение противоположных направлений, профили на приложение | ни кода, ни рантайм-зависимости; профили остаются JSON scrcpy-mask. |
 
-Архив ставит бинарники и ярлыки рабочего стола. LXC, Waydroid и стек NVIDIA для хоста он
-**не** устанавливает — это предусловия, а `bdroid setup` настраивает только файлы самого
-blackdroid. Перед первым `setup` прочитайте [`docs/install.md`](docs/install.md).
+## Архитектура
 
-### 1 · Пакет
-
-```sh
-tar -xzf bdroid-0.1.0-x86_64-unknown-linux-gnu.tar.gz
-cd bdroid-0.1.0-x86_64-unknown-linux-gnu
-./install.sh --check          # проверить SHA256SUMS и версию бинарников, ничего не записывая
-./install.sh                  # /usr/bin, unit-файлы, манифест, иконки; Rust и Bun не нужны
+```mermaid
+flowchart LR
+    subgraph session["ваша сессия"]
+        CLI["bdroid — CLI"]
+        UI["bdroid-desktop — Tauri + Vue 3"]
+        SH["bdroid-shell ×N — окно Smithay"]
+    end
+    D["bdroidd — демон пользователя<br/>JSON-RPC по Unix-сокету"]
+    R["bdroid-rootd — сервис root<br/>замкнутый набор операций"]
+    W["пропатченный Waydroid → LXC<br/>Android ×N"]
+    CLI --> D
+    UI --> D
+    D -->|запуск| SH
+    SH -->|Wayland-сокет| W
+    D -->|SO_PEERCRED| R
+    R -->|запуск| W
 ```
 
-### 2 · Хост
+- `bdroidd` — единственный API: состояние, загрузки, надзор, ADB, события. CLI, лаунчер и
+  оболочка — его клиенты; больше с `rootd` никто не говорит.
+- `bdroid-rootd` работает от root и выполняет *замкнутый набор* проверенных операций —
+  без сети и без произвольного exec. Привилегированные установки — это одноразовые вызовы
+  `pkexec bdroid-rootd admin …`.
+- Один экземпляр = один процесс композитора Smithay. Закрытие окна открепляет гостя: Android
+  продолжает работать, пока вы не сделаете `stop`.
+- Файлы и есть база данных: версионированные TOML/JSON в `/var/lib/bdroid` и
+  `~/.local/share/bdroid` с `schema_version` и миграциями. Никакого SQL.
 
-```sh
-bdroid setup --check          # read-only: binder в ядре, LXC, Wayland, GPU, диск
-bdroid setup                  # allowlist, /var/lib/bdroid, unit-файлы systemd, правило udev
-bdroid doctor                 # на каждую упавшую проверку — одно конкретное лечение
-```
-
-`bdroid setup` перезапускается через `pkexec`; вариант `sudo bdroid setup` тоже работает.
-Повторный setup безопасен, упавший — откатывается, а `bdroid setup --dry-run` показывает план
-без записи на диск.
-
-### 3 · Удаление
-
-```sh
-bdroid uninstall              # unit-файлы, allowlist, бинарники и ярлыки; /var/lib/bdroid сохраняется
-bdroid uninstall --purge      # удаляет и данные, спрашивая предварительно
+```text
+crates/bdroid-core      домен, конфиг, правила образов/рантаймов, формат keymap
+crates/bdroid-proto     типы JSON-RPC, единственный источник для клиентов
+crates/bdroid-client    типизированный клиент для CLI и лаунчера
+crates/bdroidd          демон пользователя: состояние, загрузки, надзор, ADB
+crates/bdroid-rootd     сервис root: замкнутый набор операций
+crates/bdroid-cli       bdroid
+crates/bdroid-shell     композитор Smithay + рантайм keymap
+crates/bdroid-panel     egui: боковая панель, HUD и редактор
+crates/bdroid-pointer   помощник относительного указателя
+apps/desktop            лаунчер на Tauri 2 + Vue 3
 ```
 
 ## Первый экземпляр
@@ -175,46 +303,21 @@ bdroid stop gaming
 фактические настройки гостя), `bdroid keymap path gaming` (где лежит профиль),
 `bdroid bugreport` (локальный архив диагностики — просмотрите перед отправкой).
 
-## Как это устроено
+## Шпаргалка CLI
 
-```mermaid
-flowchart LR
-    subgraph session["ваша сессия"]
-        CLI["bdroid — CLI"]
-        UI["bdroid-desktop — Tauri + Vue 3"]
-        SH["bdroid-shell ×N — окно Smithay"]
-    end
-    D["bdroidd — демон пользователя<br/>JSON-RPC по Unix-сокету"]
-    R["bdroid-rootd — сервис root<br/>замкнутый набор операций"]
-    W["пропатченный Waydroid → LXC<br/>Android ×N"]
-    CLI --> D
-    UI --> D
-    D -->|запуск| SH
-    SH -->|Wayland-сокет| W
-    D -->|SO_PEERCRED| R
-    R -->|запуск| W
-```
-
-- `bdroidd` — единственный API: состояние, загрузки, надзор, ADB, события. CLI, лаунчер и
-  оболочка — его клиенты; больше с `rootd` никто не говорит.
-- `bdroid-rootd` работает от root и выполняет *замкнутый набор* проверенных операций —
-  без сети и без произвольного exec. Привилегированные установки — это одноразовые вызовы
-  `pkexec bdroid-rootd admin …`.
-- Один экземпляр = один процесс композитора Smithay. Закрытие окна открепляет гостя: Android
-  продолжает работать, пока вы не сделаете `stop`.
-- Файлы и есть база данных: версионированные TOML/JSON в `/var/lib/bdroid` и
-  `~/.local/share/bdroid` с `schema_version` и миграциями. Никакого SQL.
-
-### Коротко
-
-| | |
+| Задача | Команда |
 |---|---|
-| Лицензия | GPL-3.0-or-later |
-| Языки | Rust (edition 2024), Vue 3 + TypeScript в лаунчере |
-| Версия | `0.1.0`, [журнал изменений](CHANGELOG.md) |
-| Хост | Linux с `binder`/`binderfs` в ядре, сессия Wayland, systemd |
-| Гость | Android 13 (Waydroid / LineageOS 20), официальные каналы system/vendor |
-| Модель безопасности | Android-гость — привилегированный контейнер и **не** граница безопасности |
+| Запустить гостя | `bdroid start gaming` |
+| Список работающих и остановленных | `bdroid ls` |
+| Все привязки одного гостя | `bdroid info gaming` |
+| Установить APK | `bdroid adb install gaming app.apk` |
+| Открыть shell в госте | `bdroid adb shell gaming` |
+| Снять экран | `bdroid adb screenshot gaming --out out.png` |
+| Прочитать логи | `bdroid logs gaming --lines 50` |
+| Проверить рендереры | `bdroid gpu` |
+| Список рантаймов, образов и трансляторов | `bdroid library` |
+| Найти профиль keymap | `bdroid keymap path gaming` |
+| Собрать диагностику | `bdroid bugreport` |
 
 ## Требования
 
@@ -222,9 +325,11 @@ flowchart LR
 
 - Linux с ядром, дающим `binder`/`binderfs` (ядра Arch и Debian/Ubuntu дают)
 - сессия Wayland — X11 не поддерживается — и systemd с пользовательским менеджером
-- LXC с сетевыми примитивами, `python3`, `curl`, `unzip`, `adb`, `pkexec`
+- LXC с сетевыми примитивами, `python3`, `curl`, `unzip`, `adb`, `pkexec`, `busctl`
+- фронтенд iptables: UFW или nft/iptables для прямых правил
 - драйвер GPU с `/dev/dri/renderD*`
-- стоковый Waydroid как источник образов либо явно установленный набор образов
+- место под `/var/lib/bdroid` для образов и данных гостей
+- стоковый Waydroid как источник образов либо явно установленный набор
 
 **Опционально — каждый пункт открывает ровно одну возможность**
 
@@ -250,11 +355,26 @@ flowchart LR
 - Смешанные GPU-корни, Mesa на AMD/Intel и собственный soak-раннер продукта — открытые задачи.
   Состояние по каждой функции: [`docs/status.md`](docs/status.md).
 
+## FAQ
+
+Короткие ответы на вопросы, которые возникают до первого гостя; полный список — в
+[docs/faq.md](docs/faq.md).
+
+| Вопрос | Ответ |
+|---|---|
+| [Это виртуальная машина?](docs/faq.md#is-this-a-vm) | Нет. Android работает в LXC-контейнере на ядре хоста; здесь нет QEMU и гостя KVM. |
+| [Почему не стоковый Waydroid?](docs/faq.md#why-not-stock-waydroid) | Стоковый Waydroid — один контейнер. blackdroid добавляет жизненный цикл на гостя, откат рантайма, привязку образов, ADB на гостя, оконную оболочку и keymapping. |
+| [Какой GPU проверен?](docs/faq.md#which-gpu-is-proven) | NVIDIA, десять гостей вживую. Для Mesa на AMD/Intel подтверждений на железе пока нет; `bdroid gpu` показывает, что готово. |
+| [ADB пишет `unauthorized`?](docs/faq.md#adb-says-unauthorized) | Ключ подставляется до первой загрузки. Если гость загрузился раньше, остановите и запустите его ещё раз. |
+| [Работает на X11?](docs/faq.md#does-it-run-on-x11) | Нет. Оболочка рассчитана на Wayland. |
+| [Где мои данные?](docs/faq.md#where-is-my-data) | В `/var/lib/bdroid` и `~/.local/share/bdroid`; `bdroid uninstall` их сохраняет, `--purge` удаляет. |
+
 ## Документация
 
 | | |
 |---|---|
 | [docs/index.md](docs/index.md) | карта всех документов и что из них генерируется, а что пишется руками |
+| [docs/faq.md](docs/faq.md) | ответы про VM, GPU, ADB, X11, данные и файрвол |
 | [docs/status.md](docs/status.md) | что работает, на каком железе и каким доказательством; единственная страница про состояние |
 | [docs/architecture.md](docs/architecture.md) | целевой контракт; изменение — только через ADR |
 | [docs/adr/](docs/adr/) | записи о решениях: короткие и с датами |
@@ -300,8 +420,6 @@ blackdroid построен на работе других людей. Ниже 
 | [scrcpy-mask](https://github.com/AkiChASE/scrcpy-mask) | Apache-2.0 | Формат профиля keymap и семантика контроллеров. |
 | [XtMapper](https://github.com/Xtr126/XtMapper) | GPL-3.0 | Референс поведения: 8-сторонние пады, гашение противоположных направлений, профили на приложение. |
 | [waydroid-nvidia-bin](https://aur.archlinux.org/packages/waydroid-nvidia-bin) (AUR) | GPL-3.0-or-later | Референс упаковки хост-стека NVIDIA. |
-| [craft-launcher](https://github.com/storytold/craft-launcher) | Apache-2.0 / MIT | AUR-упаковка, прочитанная как референс лаунчера для рабочего стола. |
-| [Lucide](https://lucide.dev) | ISC | Данные путей иконок для полосы внутри окна. |
 
 Каждый Rust-крейт из `Cargo.lock` проверяется `cargo deny` по allow-списку в `deny.toml`;
 исключения записаны в [THIRD_PARTY.md](THIRD_PARTY.md).
@@ -310,3 +428,21 @@ blackdroid построен на работе других людей. Ниже 
 
 GPL-3.0-or-later — см. [LICENSE](LICENSE). Перенесённый код, форматы и наш форк Smithay
 перечислены в [THIRD_PARTY.md](THIRD_PARTY.md).
+
+<div align="center">
+
+<br/>
+
+<sub>[Релизы][releases] · [Issues](https://github.com/hateoff0/blackdroid/issues) · [Журнал изменений](CHANGELOG.md) · [План](docs/roadmap.md) · [Наверх](#blackdroid)</sub>
+
+<sub>GPL-3.0 © участники blackdroid</sub>
+
+</div>
+
+[ci]: https://github.com/hateoff0/blackdroid/actions/workflows/ci.yml
+[releases]: https://github.com/hateoff0/blackdroid/releases/latest
+[badge-ci]: https://img.shields.io/github/actions/workflow/status/hateoff0/blackdroid/ci.yml?style=for-the-badge&logo=githubactions&logoColor=white
+[badge-release]: https://img.shields.io/github/v/release/hateoff0/blackdroid?style=for-the-badge&color=6366f1&logo=github&logoColor=white
+[badge-license]: https://img.shields.io/badge/GPL--3.0-a855f7?style=for-the-badge
+[badge-platform]: https://img.shields.io/badge/Linux-Wayland-22c55e?style=for-the-badge&logo=linux&logoColor=white
+[badge-rust]: https://img.shields.io/badge/Rust-stable-ea580c?style=for-the-badge&logo=rust&logoColor=white
