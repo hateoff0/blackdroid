@@ -43,6 +43,8 @@ interface ConfigRow {
 const configRows = ref<ConfigRow[] | null>(null);
 const configLoading = ref(false);
 const configSaving = ref(false);
+const autostart = ref(false);
+const autostartBusy = ref(false);
 
 const modeOptions: { value: string; label: MessageKey }[] = [
   { value: "shell", label: "create.mode.shell" },
@@ -114,6 +116,27 @@ async function loadConfig(): Promise<void> {
     toasts.push(errorText(reason));
   } finally {
     configLoading.value = false;
+  }
+}
+
+async function loadAutostart(): Promise<void> {
+  if (!isTauri()) return;
+  try {
+    autostart.value = await invoke<boolean>("autostart_enabled");
+  } catch (reason) {
+    toasts.push(errorText(reason));
+  }
+}
+
+async function setAutostart(enabled: boolean): Promise<void> {
+  if (!isTauri() || autostartBusy.value) return;
+  autostartBusy.value = true;
+  try {
+    autostart.value = await invoke<boolean>("set_autostart", { enabled });
+  } catch (reason) {
+    toasts.push(errorText(reason));
+  } finally {
+    autostartBusy.value = false;
   }
 }
 
@@ -305,6 +328,7 @@ onMounted(async () => {
   void daemon.refresh();
   void loadCache();
   void loadConfig();
+  void loadAutostart();
   if (!isTauri()) return;
   version.value = await getVersion();
 });
@@ -392,6 +416,41 @@ onUnmounted(stopListening);
               :variant="settings.rememberWindow ? 'secondary' : 'ghost'"
               :aria-pressed="settings.rememberWindow"
               @click="settings.rememberWindow = true"
+            >
+              {{ settings.t("common.on") }}
+            </Button>
+          </div>
+        </div>
+
+        <div class="flex items-start justify-between gap-4 border-t pt-4">
+          <div>
+            <Label>{{ settings.t("settings.autostart") }}</Label>
+            <p class="mt-1 text-xs text-muted-foreground">{{ settings.t("settings.autostartHint") }}</p>
+          </div>
+          <div
+            class="flex items-center gap-0.5 rounded-md border p-0.5"
+            role="group"
+            :aria-label="settings.t('settings.autostart')"
+          >
+            <Button
+              type="button"
+              size="sm"
+              class="h-7 px-2.5 text-xs"
+              :variant="autostart ? 'ghost' : 'secondary'"
+              :aria-pressed="!autostart"
+              :disabled="autostartBusy"
+              @click="void setAutostart(false)"
+            >
+              {{ settings.t("common.off") }}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              class="h-7 px-2.5 text-xs"
+              :variant="autostart ? 'secondary' : 'ghost'"
+              :aria-pressed="autostart"
+              :disabled="autostartBusy"
+              @click="void setAutostart(true)"
             >
               {{ settings.t("common.on") }}
             </Button>

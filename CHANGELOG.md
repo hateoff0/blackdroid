@@ -77,6 +77,8 @@ Next tag: `0.1.0`, the first GitHub Release.
 - **Command palette actions.** The launcher palette starts a stopped instance and stops a
   running one without leaving the keyboard, confirms the action with a toast, and hides those
   actions while the daemon is offline.
+- **Start the launcher at login.** Settings writes an XDG autostart entry that runs the
+  installed launcher on sign-in; `bdroid uninstall` removes it.
 - **Setup and removal.** `bdroid setup --check` (read-only preflight), journaled
   `bdroid setup --dry-run` with rollback, per-bridge firewall rules with UFW/iptables backend
   selection, udmabuf udev rule, `bdroid doctor` with one remedy per failed check,

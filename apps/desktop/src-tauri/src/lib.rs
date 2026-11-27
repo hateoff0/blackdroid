@@ -6,6 +6,8 @@
 use bdroid_client::Client;
 use serde_json::Value;
 
+mod autostart;
+
 /// Run one daemon request on a worker thread. Tauri's sync commands run on the
 /// main thread; the daemon may take up to its 900 s timeout.
 #[tauri::command(async)]
@@ -439,6 +441,8 @@ pub fn run() -> tauri::Result<()> {
             config_unset,
             window_state_save,
             window_state_reset,
+            autostart::autostart_enabled,
+            autostart::set_autostart,
             save_upload_b64,
             save_pulled,
             keymap_list,

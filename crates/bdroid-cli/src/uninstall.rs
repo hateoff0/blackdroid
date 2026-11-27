@@ -14,11 +14,13 @@ pub(crate) fn stop_daemon() {
         .status();
 }
 
-/// Reload the removed user unit and, with `--purge`, drop the user-side state.
+/// Reload the removed user unit, drop the launcher's autostart entry, and with
+/// `--purge` remove the user cache and config that rootd cannot see.
 pub(crate) fn finish(purge: bool, json: bool) {
     let _ = Command::new("systemctl")
         .args(["--user", "daemon-reload"])
         .status();
+    remove_autostart();
     if !purge {
         return;
     }
@@ -32,6 +34,22 @@ pub(crate) fn finish(purge: bool, json: bool) {
     for path in removed {
         say(json, &format!("purged {path}"));
     }
+}
+
+/// The entry points at a binary this uninstall removes, so it cannot survive even
+/// a plain uninstall.
+fn remove_autostart() {
+    let Some(app_config) = bdroid_core::keymap_dir().parent().map(Path::to_path_buf) else {
+        return;
+    };
+    let Some(config_base) = app_config.parent() else {
+        return;
+    };
+    let _ = std::fs::remove_file(
+        config_base
+            .join("autostart")
+            .join("dev.bdroid.desktop.desktop"),
+    );
 }
 
 fn remove(path: &Path, removed: &mut Vec<String>) {
