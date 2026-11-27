@@ -95,6 +95,12 @@ Next tag: `0.1.0`, the first GitHub Release.
   an instance leaves the page only on success, a dead daemon clears the stale online badge, and
   the list, palette and instance header gained clearer empty, loading, keyboard and
   accessibility states.
+- **Instance creation and detail stay on screen.** The create dialog validates the name before
+  asking the daemon, shows the resolved runtime, image, GPU and translator with full plan errors
+  and install hints, links to Runtime/Images when a catalog is empty, and refreshes the installed
+  lists on open. The instance page validates display limits before Apply, shows a
+  runtime/image/mode/ADB summary, retries screenshots and keymap loads, adds log copy and a
+  loading state, and blocks double runtime switches.
 - **Image and runtime ids cannot escape their store.** Every manifest load now refuses an
   id that is empty, hidden or contains a path separator, so `bdroid image use` and direct
   RPC calls cannot join a path outside `/var/lib/bdroid`; install and remove share the

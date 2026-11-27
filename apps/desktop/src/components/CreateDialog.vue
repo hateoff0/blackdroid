@@ -33,6 +33,8 @@ import type {
   WindowScale,
 } from "@/api/generated";
 import { formatBytes } from "@/lib/format";
+import type { MessageKey } from "@/lib/i18n";
+import { useDaemonStore } from "@/stores/daemon";
 import { useHostStore } from "@/stores/host";
 import { useSettingsStore } from "@/stores/settings";
 
@@ -40,6 +42,7 @@ const props = defineProps<{ open: boolean }>();
 const emit = defineEmits<{ "update:open": [value: boolean] }>();
 
 const router = useRouter();
+const daemon = useDaemonStore();
 const host = useHostStore();
 const settings = useSettingsStore();
 
@@ -57,49 +60,90 @@ const creating = ref(false);
 const createError = ref<string | null>(null);
 
 const readyGpuModes = computed(() => host.gpu?.modes.filter((entry) => entry.state === "ready") ?? []);
+const NAME_RE = /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/;
+const nameError = computed<MessageKey | null>(() => {
+  const value = name.value.trim();
+  if (!value) return null;
+  if (!NAME_RE.test(value)) return "create.nameInvalid";
+  if (daemon.instances.some((entry) => entry.id === value || entry.name === value)) {
+    return "create.nameTaken";
+  }
+  return null;
+});
+const missing = computed(() => {
+  const items = [...(plan.value?.downloads ?? []), ...(plan.value?.installs ?? [])];
+  const seen = new Set<string>();
+  return items.filter((item) => {
+    if (item.kind === "translator") return false;
+    const key = `${item.kind}/${item.id}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+});
 const blocked = computed(
-  () => !plan.value || plan.value.errors.length > 0 || planLoading.value || creating.value,
+  () =>
+    !plan.value ||
+    plan.value.errors.length > 0 ||
+    missing.value.length > 0 ||
+    planLoading.value ||
+    creating.value ||
+    nameError.value !== null,
 );
+const gpuLabel = computed(() => plan.value?.gpu_mode ?? settings.t("common.auto"));
+const translatorLabel = computed(() => plan.value?.translator ?? settings.t("common.auto"));
+
+let planSeq = 0;
 
 async function loadPlan(): Promise<void> {
-  if (!name.value.trim()) {
+  const seq = ++planSeq;
+  const value = name.value.trim();
+  if (!value || nameError.value) {
     plan.value = null;
     planError.value = null;
+    planLoading.value = false;
     return;
   }
   planLoading.value = true;
   try {
     const params: InstancePlanParams = {
-      name: name.value.trim(),
+      name: value,
       runtime_id: runtimeId.value === "auto" ? null : runtimeId.value,
       image_system: imageSystem.value === "auto" ? null : imageSystem.value,
       gpu_mode: gpuMode.value === "auto" ? null : (gpuMode.value as InstancePlanParams["gpu_mode"]),
       native_gl: false,
       translator: "auto",
     };
-    plan.value = await rpc<InstancePlan>("instance.plan", params);
+    const next = await rpc<InstancePlan>("instance.plan", params);
+    if (seq !== planSeq) return;
+    plan.value = next;
     planError.value = null;
   } catch (reason) {
+    if (seq !== planSeq) return;
     plan.value = null;
     planError.value = errorText(reason);
   } finally {
-    planLoading.value = false;
+    if (seq === planSeq) planLoading.value = false;
   }
 }
 
 const reloadPlan = useDebounceFn(loadPlan, 300);
-watch([name, runtimeId, imageSystem, gpuMode], () => void reloadPlan());
-
-const planLine = computed(() => {
-  if (!name.value.trim()) return settings.t("create.plan.hint");
-  if (planLoading.value) return settings.t("common.loading");
-  if (planError.value) return planError.value;
-  if (!plan.value) return settings.t("create.plan.hint");
-  if (plan.value.errors.length) return plan.value.errors.join("; ");
-  const parts = [plan.value.runtime_note, plan.value.image_note, plan.value.gpu_mode ?? settings.t("common.auto")];
-  if (plan.value.native_gl) parts.push(settings.t("instance.field.nativeGl"));
-  return parts.filter(Boolean).join(" · ");
+watch([name, runtimeId, imageSystem, gpuMode], () => {
+  plan.value = null;
+  planError.value = null;
+  planLoading.value = true;
+  void reloadPlan();
 });
+
+function go(path: string): void {
+  emit("update:open", false);
+  void router.push(path);
+}
+
+function onOpenChange(value: boolean): void {
+  if (!value && creating.value) return;
+  emit("update:open", value);
+}
 
 async function loadDefaultMode(): Promise<void> {
   if (!isTauri()) return;
@@ -124,9 +168,12 @@ watch(
     scale.value = "fit";
     plan.value = null;
     planError.value = null;
+    planLoading.value = false;
     createError.value = null;
+    planSeq += 1;
     void loadDefaultMode();
-    void host.load();
+    void host.load(true);
+    void daemon.refresh();
   },
 );
 
@@ -157,7 +204,7 @@ async function create(): Promise<void> {
 </script>
 
 <template>
-  <Dialog :open="open" @update:open="emit('update:open', $event)">
+  <Dialog :open="open" @update:open="onOpenChange">
     <DialogContent class="max-h-[85vh] overflow-y-auto sm:max-w-xl">
       <DialogHeader>
         <DialogTitle>{{ settings.t("create.title") }}</DialogTitle>
@@ -173,8 +220,21 @@ async function create(): Promise<void> {
             id="instance-name"
             v-model="name"
             :placeholder="settings.t('create.namePlaceholder')"
+            maxlength="32"
+            autocomplete="off"
+            spellcheck="false"
+            :aria-invalid="nameError !== null"
+            aria-describedby="instance-name-help"
             autofocus
+            @keydown.enter.prevent="create"
           />
+          <p
+            id="instance-name-help"
+            class="text-xs"
+            :class="nameError ? 'text-destructive' : 'text-muted-foreground'"
+          >
+            {{ settings.t(nameError ?? "create.nameHint") }}
+          </p>
         </div>
 
         <div class="grid gap-4 sm:grid-cols-2">
@@ -191,6 +251,12 @@ async function create(): Promise<void> {
                 </SelectItem>
               </SelectContent>
             </Select>
+            <p v-if="!host.installedRuntimes.length" class="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+              {{ settings.t("create.noRuntimes") }}
+              <button type="button" class="underline underline-offset-2 hover:text-foreground" @click="go('/runtime')">
+                {{ settings.t("create.openRuntime") }}
+              </button>
+            </p>
           </div>
 
           <div class="space-y-1.5">
@@ -223,6 +289,12 @@ async function create(): Promise<void> {
               </SelectItem>
             </SelectContent>
           </Select>
+          <p v-if="!host.installedImages.length" class="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+            {{ settings.t("create.noImages") }}
+            <button type="button" class="underline underline-offset-2 hover:text-foreground" @click="go('/images')">
+              {{ settings.t("create.openImages") }}
+            </button>
+          </p>
         </div>
 
         <details class="rounded-lg border px-3 py-2.5">
@@ -257,20 +329,53 @@ async function create(): Promise<void> {
           </div>
         </details>
 
-        <p class="flex min-w-0 items-center gap-2 text-sm">
-          <Loader2 v-if="planLoading" class="size-4 shrink-0 animate-spin text-muted-foreground" />
-          <AlertTriangle v-else-if="plan?.errors.length || planError" class="size-4 shrink-0 text-destructive" />
-          <span
-            class="min-w-0 flex-1 truncate"
-            :class="plan?.errors.length || planError ? 'text-destructive' : 'text-muted-foreground'"
-          >
-            {{ planLine }}
-          </span>
-        </p>
+        <div class="rounded-lg border bg-muted/30 p-3 text-sm">
+          <div v-if="planLoading" class="flex items-center gap-2 text-muted-foreground">
+            <Loader2 class="size-4 shrink-0 animate-spin" />
+            {{ settings.t("common.loading") }}
+          </div>
+          <p v-else-if="!name.trim()" class="text-muted-foreground">
+            {{ settings.t("create.plan.hint") }}
+          </p>
+          <p v-else-if="planError" class="flex items-start gap-2 text-destructive">
+            <AlertTriangle class="mt-0.5 size-4 shrink-0" />
+            <span class="min-w-0 break-words">{{ planError }}</span>
+          </p>
+          <div v-else-if="plan" class="space-y-2">
+            <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">
+              <dt class="text-muted-foreground">{{ settings.t("create.runtime") }}</dt>
+              <dd class="min-w-0 break-words">
+                {{ plan.runtime_id ?? settings.t("common.auto") }}
+                <span class="text-muted-foreground">· {{ plan.runtime_note }}</span>
+              </dd>
+              <dt class="text-muted-foreground">{{ settings.t("create.image") }}</dt>
+              <dd class="min-w-0 break-words">
+                {{ plan.image_system ?? settings.t("common.auto") }}
+                <span class="text-muted-foreground">· {{ plan.image_note }}</span>
+              </dd>
+              <dt class="text-muted-foreground">{{ settings.t("create.gpu") }}</dt>
+              <dd class="min-w-0 break-words">{{ gpuLabel }}</dd>
+              <dt class="text-muted-foreground">{{ settings.t("instance.field.translator") }}</dt>
+              <dd class="min-w-0 break-words">
+                {{ translatorLabel }}
+                <span class="text-muted-foreground">· {{ plan.translator_reason }}</span>
+              </dd>
+            </dl>
+            <ul v-if="plan.errors.length" class="space-y-1 text-destructive">
+              <li v-for="(error, index) in plan.errors" :key="index" class="flex items-start gap-2">
+                <AlertTriangle class="mt-0.5 size-4 shrink-0" />
+                <span class="min-w-0 break-words">{{ error }}</span>
+              </li>
+            </ul>
+            <p v-if="missing.length" class="text-destructive">
+              {{ settings.t("create.needsInstall", { items: missing.map((item) => item.id).join(", ") }) }}
+            </p>
+          </div>
+        </div>
       </div>
 
       <DialogFooter>
-        <Button variant="outline" @click="emit('update:open', false)">
+        <Button variant="outline" :disabled="creating" @click="onOpenChange(false)">
           {{ settings.t("common.cancel") }}
         </Button>
         <Button :disabled="blocked" @click="create">

@@ -57,6 +57,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { errorText, rpc } from "@/api/daemon";
 import { formatBytes } from "@/lib/format";
 import { instanceNumberFields as advFields, mergeWaydroidOptions } from "@/lib/instance-settings";
+import type { MessageKey } from "@/lib/i18n";
 import type {
   AdbOutput,
   AdbResult,
@@ -120,12 +121,23 @@ function onLogsToggle(event: Event): void {
   if ((event.target as HTMLDetailsElement).open && !logs.value) void loadLogs();
 }
 
+async function copyLogs(): Promise<void> {
+  if (!logs.value) return;
+  try {
+    await navigator.clipboard.writeText(logs.value.lines.join("\n"));
+    toasts.push(settings.t("common.copied"));
+  } catch (reason) {
+    toasts.push(errorText(reason));
+  }
+}
+
 const pendingImage = ref<string | null>(null);
 const imageSwitching = ref(false);
 const keyBusy = ref<string | null>(null);
 
 const pendingRuntime = ref<string | null>(null);
 const runtimeKey = ref(0);
+const runtimeBusy = ref(false);
 const pendingPrepare = ref(false);
 const preparing = ref(false);
 const pendingMode = ref<DisplayMode | null>(null);
@@ -145,6 +157,16 @@ async function currentWaydroid(): Promise<WaydroidOptions> {
 }
 
 const gpuModeOptions = ["mesa", "nvidia-prolapse", "glibc-shim", "venus"] as const;
+const modeLabels: Record<DisplayMode, MessageKey> = {
+  shell: "create.mode.shell",
+  direct: "create.mode.direct",
+  headless: "create.mode.headless",
+};
+const scaleLabels: Record<WindowScale, MessageKey> = {
+  stretch: "create.scale.stretch",
+  fit: "create.scale.fit",
+  native: "create.scale.native",
+};
 const landscapePresets = [
   [2560, 1440],
   [1920, 1080],
@@ -203,6 +225,46 @@ function advValue(key: string): number | null {
   const value = Number(raw);
   return Number.isFinite(value) && value > 0 ? value : null;
 }
+
+const advRules: Record<string, { min: number; max?: number }> = {
+  width: { min: 1 },
+  height: { min: 1 },
+  lcd_density: { min: 72 },
+  refresh_hz: { min: 1, max: 1000 },
+  memory_limit_mib: { min: memoryMin },
+  memory_high_mib: { min: memoryMin },
+  cpu_limit: { min: 1 },
+  pids_limit: { min: 1 },
+  io_limit_mib: { min: 1 },
+  data_size_mib: { min: 1 },
+};
+
+const advProblems = computed<MessageKey[]>(() => {
+  const out: MessageKey[] = [];
+  for (const [key, label] of advFields) {
+    const raw = adv[key]?.trim();
+    if (!raw) continue;
+    const value = Number(raw);
+    const rule = advRules[key];
+    if (!rule) continue;
+    if (!Number.isInteger(value) || value < rule.min || (rule.max != null && value > rule.max)) {
+      out.push(label);
+    }
+  }
+  const limit = Number(adv.memory_limit_mib);
+  const high = Number(adv.memory_high_mib);
+  if (
+    adv.memory_limit_mib?.trim() &&
+    adv.memory_high_mib?.trim() &&
+    Number.isInteger(limit) &&
+    Number.isInteger(high) &&
+    high > limit &&
+    !out.includes("instance.adv.memHigh")
+  ) {
+    out.push("instance.adv.memHigh");
+  }
+  return out;
+});
 
 function sliderValue(key: string, fallback: number): number {
   const value = advValue(key);
@@ -419,14 +481,17 @@ async function confirmScale(): Promise<void> {
 async function confirmRuntime(): Promise<void> {
   const target = pendingRuntime.value;
   closeRuntimeDialog();
-  if (!target) return;
+  if (!target || runtimeBusy.value) return;
+  runtimeBusy.value = true;
   try {
     await rpc("runtime.use", { name: id.value, runtime_id: target });
     toasts.push(settings.t("instance.runtime.switched", { runtime: target }));
   } catch (reason) {
     toasts.push(errorText(reason));
+  } finally {
+    runtimeBusy.value = false;
+    await daemon.refresh();
   }
-  await daemon.refresh();
 }
 
 const translatorBusy = ref(false);
@@ -490,13 +555,17 @@ async function verifyTranslator(): Promise<void> {
 const pendingRollback = ref(false);
 async function confirmRollback(): Promise<void> {
   pendingRollback.value = false;
+  if (runtimeBusy.value) return;
+  runtimeBusy.value = true;
   try {
     const result = await rpc<{ runtime_id: string }>("runtime.rollback", { name: id.value });
     toasts.push(settings.t("instance.runtime.rolledBack", { runtime: result.runtime_id }));
   } catch (reason) {
     toasts.push(errorText(reason));
+  } finally {
+    runtimeBusy.value = false;
+    await daemon.refresh();
   }
-  await daemon.refresh();
 }
 
 async function confirmPrepare(): Promise<void> {
@@ -760,6 +829,8 @@ type KeymapRow = {
 const keymap = ref<KeymapRow[] | null>(null);
 const keymapLoading = ref(false);
 const keymapBusy = ref(false);
+const keymapError = ref<string | null>(null);
+const keymapMouseBusy = ref<string | null>(null);
 const keymapOverlayPackage = ref("");
 const keymapFileInput = ref<HTMLInputElement | null>(null);
 const keymapImportTarget = ref<string | null | undefined>(undefined);
@@ -770,8 +841,9 @@ async function loadKeymap(): Promise<void> {
   keymapLoading.value = true;
   try {
     keymap.value = await invoke<KeymapRow[]>("keymap_list", { name: id.value });
+    keymapError.value = null;
   } catch (reason) {
-    toasts.push(errorText(reason));
+    keymapError.value = errorText(reason);
   } finally {
     keymapLoading.value = false;
   }
@@ -828,11 +900,16 @@ async function onKeymapFilePicked(event: Event): Promise<void> {
 }
 
 async function toggleKeymapMouse(row: KeymapRow, on: boolean): Promise<void> {
+  const key = row.package ?? "";
+  if (keymapMouseBusy.value !== null) return;
+  keymapMouseBusy.value = key;
   try {
     await invoke("keymap_set_mouse_as_touch", { name: id.value, package: row.package, on });
     row.mouse_as_touch = on;
   } catch (reason) {
     toasts.push(errorText(reason));
+  } finally {
+    keymapMouseBusy.value = null;
   }
 }
 
@@ -1225,6 +1302,16 @@ onMounted(() => {
         </div>
       </header>
 
+      <p class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+        <span class="font-mono">{{ instance.runtime_id ?? settings.t("common.auto") }}</span>
+        <span aria-hidden="true">·</span>
+        <span class="font-mono">{{ instance.image_system ?? settings.t("common.auto") }}</span>
+        <span aria-hidden="true">·</span>
+        <span>{{ settings.t(modeLabels[instance.display_mode]) }}</span>
+        <span aria-hidden="true">·</span>
+        <span>ADB {{ status?.adb_port ?? "—" }}</span>
+      </p>
+
       <p v-if="instance.broken" class="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
         <AlertTriangle class="mt-0.5 size-4 shrink-0" />
         {{ instance.broken }}
@@ -1338,6 +1425,7 @@ onMounted(() => {
             <Input
               v-model="pullPath"
               :placeholder="settings.t('instance.controls.pullPlaceholder')"
+              :aria-label="settings.t('instance.controls.pullPlaceholder')"
               class="h-8 font-mono text-xs"
               @keydown.enter="void pullFile()"
             />
@@ -1356,6 +1444,7 @@ onMounted(() => {
             <Input
               v-model="pushPath"
               :placeholder="settings.t('instance.controls.pushPlaceholder')"
+              :aria-label="settings.t('instance.controls.pushPlaceholder')"
               class="h-8 font-mono text-xs"
             />
             <Button
@@ -1376,6 +1465,7 @@ onMounted(() => {
               <Input
                 v-model="shellCmd"
                 :placeholder="settings.t('instance.controls.shellPlaceholder')"
+                :aria-label="settings.t('instance.controls.shellPlaceholder')"
                 class="h-8 flex-1 font-mono text-xs"
                 @keydown.enter="void runShell()"
                 @keydown.arrow-up="shellHistoryNav"
@@ -1407,7 +1497,13 @@ onMounted(() => {
           <Loader2 v-if="screenLoading" class="size-3.5 animate-spin text-muted-foreground" />
         </summary>
         <div class="space-y-2 px-4 pb-4">
-          <p v-if="screenError" class="text-sm text-destructive">{{ screenError }}</p>
+          <div v-if="screenError" class="flex flex-wrap items-center justify-center gap-2 text-sm text-destructive">
+            <span class="min-w-0 break-words">{{ screenError }}</span>
+            <Button size="sm" variant="outline" class="h-7 px-2 text-xs" :disabled="screenLoading" @click="void capture()">
+              <RefreshCw class="size-3.5" :class="screenLoading && 'animate-spin'" />
+              {{ settings.t("common.retry") }}
+            </Button>
+          </div>
           <img
             v-else-if="screen"
             :src="screen"
@@ -1415,7 +1511,17 @@ onMounted(() => {
             class="mx-auto max-h-[28rem] rounded-lg border bg-background"
           />
           <Skeleton v-else class="mx-auto h-64 w-36 rounded-lg" />
-          <div v-if="screen" class="flex justify-center">
+          <div v-if="screen" class="flex justify-center gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              class="h-7 px-2 text-xs"
+              :disabled="screenLoading"
+              @click="void capture()"
+            >
+              <RefreshCw class="size-3.5" :class="screenLoading && 'animate-spin'" />
+              {{ settings.t("common.refresh") }}
+            </Button>
             <Button
               size="sm"
               variant="outline"
@@ -1549,7 +1655,14 @@ onMounted(() => {
             class="hidden"
             @change="onKeymapFilePicked"
           />
-          <ul v-if="keymapLoading" class="space-y-2">
+          <div v-if="keymapError" class="flex flex-wrap items-center gap-2 text-sm text-destructive">
+            <span class="min-w-0 break-words">{{ keymapError }}</span>
+            <Button size="sm" variant="outline" class="h-7 px-2 text-xs" :disabled="keymapLoading" @click="void loadKeymap()">
+              <RefreshCw class="size-3.5" :class="keymapLoading && 'animate-spin'" />
+              {{ settings.t("common.retry") }}
+            </Button>
+          </div>
+          <ul v-else-if="keymapLoading" class="space-y-2">
             <li v-for="row in 2" :key="row"><Skeleton class="h-7 w-full" /></li>
           </ul>
           <p v-else-if="keymap && !keymap.length" class="text-sm text-muted-foreground">
@@ -1576,7 +1689,7 @@ onMounted(() => {
                     :id="`keymap-mouse-${row.package ?? 'default'}`"
                     :model-value="row.mouse_as_touch"
                     :aria-label="settings.t('instance.keymap.mouseAsTouch')"
-                    :disabled="row.warnings.length > 0 && row.mappings === 0"
+                    :disabled="(row.warnings.length > 0 && row.mappings === 0) || keymapMouseBusy !== null"
                     @update:model-value="void toggleKeymapMouse(row, Boolean($event))"
                   />
                 </span>
@@ -1616,6 +1729,7 @@ onMounted(() => {
               v-if="stoppedOrBroken && host.installedRuntimes.length > 1"
               :key="`r-${runtimeKey}`"
               :model-value="instance.runtime_id ?? ''"
+              :disabled="runtimeBusy"
               @update:model-value="pickRuntime"
             >
               <SelectTrigger class="h-7 w-52" :aria-label="settings.t('instance.field.runtime')">
@@ -1633,10 +1747,12 @@ onMounted(() => {
               size="icon-sm"
               variant="ghost"
               class="shrink-0 text-muted-foreground hover:text-foreground"
+              :disabled="runtimeBusy"
               :title="settings.t('instance.runtime.rollback')"
               @click="pendingRollback = true"
             >
-              <Undo2 class="size-3.5" />
+              <Loader2 v-if="runtimeBusy" class="size-3.5 animate-spin" />
+              <Undo2 v-else class="size-3.5" />
             </Button>
           </div>
           <div class="flex items-center justify-between gap-3">
@@ -1772,8 +1888,14 @@ onMounted(() => {
             </Button>
             <Button
               size="sm"
-              :disabled="!canEditAdvanced || !advDirty || applying"
-              :title="canEditAdvanced ? undefined : settings.t('instance.adv.startingHint')"
+              :disabled="!canEditAdvanced || !advDirty || applying || advProblems.length > 0"
+              :title="
+                !canEditAdvanced
+                  ? settings.t('instance.adv.startingHint')
+                  : advProblems.length
+                    ? settings.t('instance.adv.invalid', { fields: advProblems.map((key) => settings.t(key)).join(', ') })
+                    : undefined
+              "
               @click="pendingAdvanced = true"
             >
               <Loader2 v-if="applying" class="animate-spin" />
@@ -1784,6 +1906,9 @@ onMounted(() => {
         <CardContent class="space-y-5">
           <p class="text-xs text-muted-foreground">
             {{ canEditAdvanced ? (stoppedOrBroken ? settings.t("instance.adv.hint") : settings.t("instance.adv.runningHint")) : settings.t("instance.adv.startingHint") }}
+          </p>
+          <p v-if="advProblems.length" class="text-xs text-destructive">
+            {{ settings.t("instance.adv.invalid", { fields: advProblems.map((key) => settings.t(key)).join(", ") }) }}
           </p>
 
           <fieldset class="m-0 min-w-0 space-y-6 border-0 p-0" :disabled="!canEditAdvanced">
@@ -2251,6 +2376,16 @@ onMounted(() => {
             >
               <RefreshCw class="size-3.5" :class="logsLoading && 'animate-spin'" />
             </Button>
+            <Button
+              v-if="logs?.lines.length"
+              size="icon-sm"
+              variant="ghost"
+              class="size-7"
+              :aria-label="settings.t('common.copy')"
+              @click="void copyLogs()"
+            >
+              <Copy class="size-3.5" />
+            </Button>
             <span v-if="logs" class="ml-auto truncate font-mono text-[10px] text-muted-foreground">
               {{ logs.path }}
             </span>
@@ -2261,7 +2396,9 @@ onMounted(() => {
             ref="logsBox"
             class="max-h-64 overflow-auto whitespace-pre-wrap rounded-lg bg-background p-3 font-mono text-[11px] leading-relaxed"
           >{{ logs.lines.join("\n") || settings.t("instance.logs.empty") }}</pre>
-          <p v-else-if="!logsLoading" class="text-sm text-muted-foreground">…</p>
+          <p v-else-if="logsLoading" class="text-sm text-muted-foreground">
+            {{ settings.t("common.loading") }}
+          </p>
           <p v-if="logs?.truncated" class="text-[11px] text-muted-foreground">
             {{ settings.t("instance.logs.truncated") }}
           </p>
@@ -2322,7 +2459,11 @@ onMounted(() => {
       <ConfirmDialog
         :open="!!pendingMode"
         :title="settings.t('instance.mode.title')"
-        :description="settings.t(running ? 'instance.mode.bodyRestart' : 'instance.mode.body')"
+        :description="
+          settings.t(running ? 'instance.mode.bodyRestart' : 'instance.mode.body', {
+            mode: pendingMode ? settings.t(modeLabels[pendingMode]) : '',
+          })
+        "
         :confirm-label="settings.t('instance.mode.confirm')"
         @update:open="pendingMode = null"
         @confirm="confirmMode"
@@ -2330,7 +2471,11 @@ onMounted(() => {
       <ConfirmDialog
         :open="!!pendingScale"
         :title="settings.t('instance.scale.title')"
-        :description="settings.t(running ? 'instance.scale.bodyRestart' : 'instance.scale.body')"
+        :description="
+          settings.t(running ? 'instance.scale.bodyRestart' : 'instance.scale.body', {
+            scale: pendingScale ? settings.t(scaleLabels[pendingScale]) : '',
+          })
+        "
         :confirm-label="settings.t('instance.scale.confirm')"
         @update:open="pendingScale = null"
         @confirm="confirmScale"
@@ -2387,6 +2532,7 @@ onMounted(() => {
               <Input
                 v-model="treeQuery"
                 :placeholder="settings.t('instance.controls.treeFilter')"
+                :aria-label="settings.t('instance.controls.treeFilter')"
                 class="h-8 pl-8 font-mono text-xs"
               />
             </div>
