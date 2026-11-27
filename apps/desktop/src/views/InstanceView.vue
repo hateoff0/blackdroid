@@ -16,7 +16,6 @@ import {
   Home,
   Layers,
   Loader2,
-  PackagePlus,
   Play,
   RefreshCw,
   RotateCcw,
@@ -30,6 +29,7 @@ import {
 import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import ErrorBanner from "@/components/ErrorBanner.vue";
 import InstanceAdvancedCard from "@/components/InstanceAdvancedCard.vue";
+import InstanceAppsCard from "@/components/InstanceAppsCard.vue";
 import InstanceBindingsCard from "@/components/InstanceBindingsCard.vue";
 import InstanceKeymapCard from "@/components/InstanceKeymapCard.vue";
 import InstanceLogsCard from "@/components/InstanceLogsCard.vue";
@@ -304,71 +304,6 @@ function shellHistoryNav(event: KeyboardEvent): void {
   }
 }
 
-const apps = ref<string[] | null>(null);
-const appsLoading = ref(false);
-const appsError = ref<string | null>(null);
-const pendingUninstall = ref<string | null>(null);
-
-async function loadApps(): Promise<void> {
-  if (appsLoading.value) return;
-  appsLoading.value = true;
-  try {
-    const result = await rpc<AdbOutput>("adb.shell", {
-      name: id.value,
-      args: ["pm", "list", "packages", "-3"],
-      timeout_secs: 20,
-    });
-    if (result.timed_out || result.exit_code !== 0) {
-      appsError.value = settings.t("instance.apps.failed");
-    } else {
-      apps.value = result.output
-        .split("\n")
-        .map((line) => line.trim().replace(/^package:/, ""))
-        .filter(Boolean)
-        .sort();
-      appsError.value = null;
-    }
-  } catch (reason) {
-    appsError.value = errorText(reason);
-  } finally {
-    appsLoading.value = false;
-  }
-}
-
-function onAppsToggle(event: Event): void {
-  if ((event.target as HTMLDetailsElement).open && !apps.value) void loadApps();
-}
-
-const apkInput = ref<HTMLInputElement | null>(null);
-const apkBusy = ref(false);
-
-function pickApk(): void {
-  apkInput.value?.click();
-}
-
-async function onApkPicked(event: Event): Promise<void> {
-  const input = event.target as HTMLInputElement;
-  const file = input.files?.[0];
-  input.value = "";
-  if (!file || apkBusy.value) return;
-  apkBusy.value = true;
-  let staged: string | null = null;
-  try {
-    staged = await stageFile(file);
-    const result = await rpc<{ state: string; output?: string | null }>("adb.install", { name: id.value, apk: staged });
-    if (result.state !== "installed") {
-      throw new Error(result.output?.trim() || settings.t("instance.apps.installFailed"));
-    }
-    toasts.push(settings.t("instance.apps.installed", { file: file.name }));
-    await loadApps();
-  } catch (reason) {
-    toasts.push(errorText(reason));
-  } finally {
-    apkBusy.value = false;
-    if (staged) await stageFileCleanup(staged);
-  }
-}
-
 const inTauri = isTauri();
 const screen = ref<string | null>(null);
 const screenLoading = ref(false);
@@ -472,22 +407,6 @@ async function onPushPicked(event: Event): Promise<void> {
   } finally {
     pushBusy.value = false;
     if (staged) await stageFileCleanup(staged);
-  }
-}
-
-async function confirmUninstall(): Promise<void> {
-  const pkg = pendingUninstall.value;
-  pendingUninstall.value = null;
-  if (!pkg) return;
-  try {
-    const result = await rpc<{ state: string; output?: string | null }>("adb.uninstall", { name: id.value, package: pkg });
-    if (result.state !== "uninstalled") {
-      throw new Error(result.output?.trim() || settings.t("instance.apps.uninstallFailed", { pkg }));
-    }
-    toasts.push(settings.t("instance.apps.uninstalled", { pkg }));
-    if (apps.value) apps.value = apps.value.filter((entry) => entry !== pkg);
-  } catch (reason) {
-    toasts.push(errorText(reason));
   }
 }
 
@@ -886,71 +805,13 @@ onMounted(() => {
         </div>
       </details>
 
-      <details v-if="running" class="rounded-xl border bg-card" @toggle="onAppsToggle">
-        <summary class="flex cursor-pointer items-center gap-2 px-4 py-3 text-sm font-medium">
-          {{ settings.t("instance.apps.title") }}
-          <span v-if="apps" class="font-normal text-muted-foreground">· {{ apps.length }}</span>
-          <span class="font-normal text-muted-foreground">· {{ settings.t("instance.apps.hint") }}</span>
-        </summary>
-        <div class="space-y-2 px-4 pb-4">
-          <div class="flex flex-wrap gap-2">
-            <Button
-              size="sm"
-              variant="outline"
-              class="h-7 px-2 text-xs"
-              :disabled="apkBusy"
-              @click="pickApk"
-            >
-              <Loader2 v-if="apkBusy" class="size-3.5 animate-spin" />
-              <PackagePlus v-else class="size-3.5" />
-              {{ settings.t("instance.apps.install") }}
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              class="h-7 px-2 text-xs"
-              :disabled="appsLoading"
-              @click="void loadApps()"
-            >
-              <RefreshCw class="size-3.5" :class="appsLoading && 'animate-spin'" />
-              {{ settings.t("instance.apps.refresh") }}
-            </Button>
-          </div>
-          <input
-            ref="apkInput"
-            type="file"
-            accept=".apk,application/vnd.android.package-archive"
-            class="hidden"
-            @change="onApkPicked"
-          />
-          <p v-if="appsError" class="text-sm text-destructive">{{ appsError }}</p>
-          <p v-else-if="apps && !apps.length" class="text-sm text-muted-foreground">
-            {{ settings.t("instance.apps.empty") }}
-          </p>
-          <ul v-else-if="apps" class="divide-y">
-            <li v-for="pkg in apps" :key="pkg" class="flex items-center gap-3 py-1.5">
-              <span class="min-w-0 flex-1 truncate font-mono text-xs">{{ pkg }}</span>
-              <Button
-                size="icon-sm"
-                variant="ghost"
-                class="size-7 shrink-0 text-muted-foreground hover:text-destructive"
-                :aria-label="settings.t('instance.apps.uninstall')"
-                @click="pendingUninstall = pkg"
-              >
-                <Trash2 class="size-3.5" />
-              </Button>
-            </li>
-          </ul>
-        </div>
-      </details>
+      <InstanceAppsCard v-if="running" :key="instance.id" :id="instance.id" />
 
       <InstanceKeymapCard
         v-if="instance.display_mode === 'shell'"
         :key="instance.id"
         :id="instance.id"
         :name="instance.name"
-        :apps="apps"
-        @load-apps="loadApps"
       />
 
       <InstanceBindingsCard
@@ -999,15 +860,6 @@ onMounted(() => {
         :confirm-label="running ? settings.t('instance.adv.restartConfirm') : settings.t('instance.adv.apply')"
         @update:open="pendingAdvanced = false"
         @confirm="confirmAdvanced"
-      />
-      <ConfirmDialog
-        :open="!!pendingUninstall"
-        :title="settings.t('instance.apps.uninstall.title', { pkg: pendingUninstall ?? '' })"
-        :description="settings.t('instance.apps.uninstall.body')"
-        :confirm-label="settings.t('instance.apps.uninstall')"
-        destructive
-        @update:open="pendingUninstall = null"
-        @confirm="confirmUninstall"
       />
       <ConfirmDialog
         :open="!!pendingReset"

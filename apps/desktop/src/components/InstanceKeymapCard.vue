@@ -14,15 +14,17 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { errorText } from "@/api/daemon";
+import { listApps } from "@/lib/instance-apps";
 import { stageFile, stageFileCleanup } from "@/lib/stage-file";
 import { useSettingsStore } from "@/stores/settings";
 import { useToastStore } from "@/stores/toasts";
 
-const props = defineProps<{ id: string; name: string; apps: string[] | null }>();
-const emit = defineEmits<{ loadApps: [] }>();
+const props = defineProps<{ id: string; name: string }>();
 
 const settings = useSettingsStore();
 const toasts = useToastStore();
+
+const apps = ref<string[] | null>(null);
 
 type KeymapRow = {
   package: string | null;
@@ -57,7 +59,16 @@ async function loadKeymap(): Promise<void> {
 function onToggle(event: Event): void {
   if (!(event.target as HTMLDetailsElement).open) return;
   if (!keymap.value) void loadKeymap();
-  if (!props.apps) emit("loadApps");
+  if (!apps.value) void loadApps();
+}
+
+async function loadApps(): Promise<void> {
+  try {
+    const result = await listApps(props.id);
+    if (!result.failed) apps.value = result.apps;
+  } catch {
+    // The overlay package select stays empty; the keymap list still works.
+  }
 }
 
 async function createKeymap(): Promise<void> {
