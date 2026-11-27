@@ -33,6 +33,8 @@ import {
 import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import ErrorBanner from "@/components/ErrorBanner.vue";
 import InstanceAdvancedCard from "@/components/InstanceAdvancedCard.vue";
+import InstanceLogsCard from "@/components/InstanceLogsCard.vue";
+import InstancePlanCard from "@/components/InstancePlanCard.vue";
 import StateBadge from "@/components/StateBadge.vue";
 import WindowBadge from "@/components/WindowBadge.vue";
 import { Button } from "@/components/ui/button";
@@ -56,7 +58,6 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Skeleton } from "@/components/ui/skeleton";
 import { errorText, rpc } from "@/api/daemon";
-import { formatBytes } from "@/lib/format";
 import { useAdvancedSettings } from "@/lib/advanced-settings";
 import { mergeWaydroidOptions } from "@/lib/instance-settings";
 import type { MessageKey } from "@/lib/i18n";
@@ -67,9 +68,7 @@ import type {
   ImageBindingResult,
   InstanceLiveStatus,
   InstanceOpParams,
-  InstancePlan,
   InstanceSummary,
-  LogTailResult,
   WaydroidOptions,
   WindowScale,
 } from "@/api/generated";
@@ -92,46 +91,6 @@ const loading = ref(false);
 const error = ref<string | null>(null);
 const pendingDelete = ref<InstanceSummary | null>(null);
 const pendingReset = ref<InstanceSummary | null>(null);
-
-const logs = ref<LogTailResult | null>(null);
-const logsShell = ref(false);
-const logsLoading = ref(false);
-const logsError = ref<string | null>(null);
-const logsBox = ref<HTMLElement | null>(null);
-
-async function loadLogs(): Promise<void> {
-  if (logsLoading.value) return;
-  logsLoading.value = true;
-  try {
-    logs.value = await rpc<LogTailResult>("logs.tail", {
-      name: id.value,
-      rootd: false,
-      shell: logsShell.value,
-      lines: 300,
-    });
-    logsError.value = null;
-    await nextTick();
-    if (logsBox.value) logsBox.value.scrollTop = logsBox.value.scrollHeight;
-  } catch (reason) {
-    logsError.value = errorText(reason);
-  } finally {
-    logsLoading.value = false;
-  }
-}
-
-function onLogsToggle(event: Event): void {
-  if ((event.target as HTMLDetailsElement).open && !logs.value) void loadLogs();
-}
-
-async function copyLogs(): Promise<void> {
-  if (!logs.value) return;
-  try {
-    await navigator.clipboard.writeText(logs.value.lines.join("\n"));
-    toasts.push(settings.t("common.copied"));
-  } catch (reason) {
-    toasts.push(errorText(reason));
-  }
-}
 
 const pendingImage = ref<string | null>(null);
 const imageSwitching = ref(false);
@@ -752,36 +711,6 @@ async function confirmKeymapDelete(): Promise<void> {
   } finally {
     keymapBusy.value = false;
   }
-}
-
-const plan = ref<InstancePlan | null>(null);
-const planLoading = ref(false);
-const planError = ref<string | null>(null);
-
-async function loadPlan(): Promise<void> {
-  if (planLoading.value) return;
-  const inst = instance.value;
-  if (!inst) return;
-  planLoading.value = true;
-  try {
-    plan.value = await rpc<InstancePlan>("instance.plan", {
-      name: inst.id,
-      runtime_id: inst.runtime_id ?? null,
-      image_system: inst.image_system ?? null,
-      image_vendor: inst.image_vendor ?? null,
-      gpu_mode: inst.gpu_mode ?? null,
-      native_gl: inst.native_gl ?? false,
-    });
-    planError.value = null;
-  } catch (reason) {
-    planError.value = errorText(reason);
-  } finally {
-    planLoading.value = false;
-  }
-}
-
-function onPlanToggle(event: Event): void {
-  if ((event.target as HTMLDetailsElement).open && !plan.value) void loadPlan();
 }
 
 const inTauri = isTauri();
@@ -1705,117 +1634,9 @@ onMounted(() => {
         @reset="advInit"
       />
 
-      <details class="rounded-xl border bg-card" @toggle="onPlanToggle">
-        <summary class="flex cursor-pointer items-center gap-2 px-4 py-3 text-sm font-medium">
-          {{ settings.t("instance.plan.title") }}
-          <span class="font-normal text-muted-foreground">· {{ settings.t("instance.plan.hint") }}</span>
-        </summary>
-        <div class="space-y-3 px-4 pb-4">
-          <Button
-            size="sm"
-            variant="ghost"
-            class="h-7 px-2 text-xs"
-            :disabled="planLoading"
-            @click="void loadPlan()"
-          >
-            <RefreshCw class="size-3.5" :class="planLoading && 'animate-spin'" />
-            {{ settings.t("instance.apps.refresh") }}
-          </Button>
-          <p v-if="planError" class="text-sm text-destructive">{{ planError }}</p>
-          <template v-else-if="plan">
-            <p v-if="plan.errors.length" class="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
-              <AlertTriangle class="mt-0.5 size-4 shrink-0" />
-              <span>{{ plan.errors.join("; ") }}</span>
-            </p>
-            <div class="space-y-1 text-sm">
-              <p class="text-muted-foreground">{{ settings.t("instance.plan.runtime") }}: {{ plan.runtime_id ?? "—" }} · {{ plan.runtime_note }}</p>
-              <p class="text-muted-foreground">{{ settings.t("instance.plan.image") }}: {{ plan.image_system ?? "—" }} · {{ plan.image_note }}</p>
-              <p class="text-muted-foreground">{{ settings.t("instance.field.translator") }}: {{ plan.translator ?? "—" }} · {{ plan.translator_reason }}</p>
-            </div>
-            <div v-if="plan.downloads.length" class="space-y-1">
-              <p class="text-xs font-medium text-muted-foreground">{{ settings.t("instance.plan.downloads") }}</p>
-              <p v-for="item in plan.downloads" :key="`d-${item.kind}-${item.id}`" class="font-mono text-xs">
-                {{ item.kind }}/{{ item.id }} · {{ formatBytes(item.bytes) }}
-              </p>
-            </div>
-            <div v-if="plan.installs.length" class="space-y-1">
-              <p class="text-xs font-medium text-muted-foreground">{{ settings.t("instance.plan.installs") }}</p>
-              <p v-for="item in plan.installs" :key="`i-${item.kind}-${item.id}`" class="font-mono text-xs">
-                {{ item.kind }}/{{ item.id }} · {{ formatBytes(item.bytes) }}
-              </p>
-            </div>
-            <p v-if="!plan.downloads.length && !plan.installs.length && !plan.errors.length" class="text-sm text-muted-foreground">
-              {{ settings.t("instance.plan.ready") }}
-            </p>
-          </template>
-        </div>
-      </details>
+      <InstancePlanCard :key="instance.id" :instance="instance" />
 
-      <details class="rounded-xl border bg-card" @toggle="onLogsToggle">
-        <summary class="flex cursor-pointer items-center gap-2 px-4 py-3 text-sm font-medium">
-          {{ settings.t("instance.section.logs") }}
-          <span class="font-normal text-muted-foreground">
-            · {{ logsShell ? settings.t("instance.logs.shell") : settings.t("instance.logs.session") }}
-          </span>
-        </summary>
-        <div class="space-y-2 px-4 pb-4">
-          <div class="flex flex-wrap items-center gap-1.5">
-            <Button
-              size="sm"
-              variant="ghost"
-              class="h-7 px-2 text-xs"
-              :class="!logsShell && 'bg-muted font-medium'"
-              @click="logsShell = false; void loadLogs()"
-            >
-              {{ settings.t("instance.logs.session") }}
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              class="h-7 px-2 text-xs"
-              :class="logsShell && 'bg-muted font-medium'"
-              @click="logsShell = true; void loadLogs()"
-            >
-              {{ settings.t("instance.logs.shell") }}
-            </Button>
-            <Button
-              size="icon-sm"
-              variant="ghost"
-              class="size-7"
-              :aria-label="settings.t('instance.logs.refresh')"
-              :disabled="logsLoading"
-              @click="void loadLogs()"
-            >
-              <RefreshCw class="size-3.5" :class="logsLoading && 'animate-spin'" />
-            </Button>
-            <Button
-              v-if="logs?.lines.length"
-              size="icon-sm"
-              variant="ghost"
-              class="size-7"
-              :aria-label="settings.t('common.copy')"
-              @click="void copyLogs()"
-            >
-              <Copy class="size-3.5" />
-            </Button>
-            <span v-if="logs" class="ml-auto truncate font-mono text-[10px] text-muted-foreground">
-              {{ logs.path }}
-            </span>
-          </div>
-          <p v-if="logsError" class="text-sm text-destructive">{{ logsError }}</p>
-          <pre
-            v-else-if="logs"
-            ref="logsBox"
-            class="max-h-64 overflow-auto whitespace-pre-wrap rounded-lg bg-background p-3 font-mono text-[11px] leading-relaxed"
-          >{{ logs.lines.join("\n") || settings.t("instance.logs.empty") }}</pre>
-          <p v-else-if="logsLoading" class="text-sm text-muted-foreground">
-            {{ settings.t("common.loading") }}
-          </p>
-          <p v-if="logs?.truncated" class="text-[11px] text-muted-foreground">
-            {{ settings.t("instance.logs.truncated") }}
-          </p>
-        </div>
-      </details>
+      <InstanceLogsCard :key="instance.id" :id="instance.id" />
 
       <details class="rounded-xl border bg-card px-4 py-3">
         <summary class="cursor-pointer text-sm font-medium">

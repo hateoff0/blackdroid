@@ -1,0 +1,122 @@
+<script setup lang="ts">
+import { nextTick, ref } from "vue";
+import { Copy, RefreshCw } from "@lucide/vue";
+import { Button } from "@/components/ui/button";
+import { errorText, rpc } from "@/api/daemon";
+import type { LogTailResult } from "@/api/generated";
+import { useSettingsStore } from "@/stores/settings";
+import { useToastStore } from "@/stores/toasts";
+
+const props = defineProps<{ id: string }>();
+
+const settings = useSettingsStore();
+const toasts = useToastStore();
+
+const logs = ref<LogTailResult | null>(null);
+const logsShell = ref(false);
+const logsLoading = ref(false);
+const logsError = ref<string | null>(null);
+const logsBox = ref<HTMLElement | null>(null);
+
+async function loadLogs(): Promise<void> {
+  if (logsLoading.value) return;
+  logsLoading.value = true;
+  try {
+    logs.value = await rpc<LogTailResult>("logs.tail", {
+      name: props.id,
+      rootd: false,
+      shell: logsShell.value,
+      lines: 300,
+    });
+    logsError.value = null;
+    await nextTick();
+    if (logsBox.value) logsBox.value.scrollTop = logsBox.value.scrollHeight;
+  } catch (reason) {
+    logsError.value = errorText(reason);
+  } finally {
+    logsLoading.value = false;
+  }
+}
+
+function onToggle(event: Event): void {
+  if ((event.target as HTMLDetailsElement).open && !logs.value) void loadLogs();
+}
+
+async function copyLogs(): Promise<void> {
+  if (!logs.value) return;
+  try {
+    await navigator.clipboard.writeText(logs.value.lines.join("\n"));
+    toasts.push(settings.t("common.copied"));
+  } catch (reason) {
+    toasts.push(errorText(reason));
+  }
+}
+</script>
+
+<template>
+  <details class="rounded-xl border bg-card" @toggle="onToggle">
+    <summary class="flex cursor-pointer items-center gap-2 px-4 py-3 text-sm font-medium">
+      {{ settings.t("instance.section.logs") }}
+      <span class="font-normal text-muted-foreground">
+        · {{ logsShell ? settings.t("instance.logs.shell") : settings.t("instance.logs.session") }}
+      </span>
+    </summary>
+    <div class="space-y-2 px-4 pb-4">
+      <div class="flex flex-wrap items-center gap-1.5">
+        <Button
+          size="sm"
+          variant="ghost"
+          class="h-7 px-2 text-xs"
+          :class="!logsShell && 'bg-muted font-medium'"
+          @click="logsShell = false; void loadLogs()"
+        >
+          {{ settings.t("instance.logs.session") }}
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          class="h-7 px-2 text-xs"
+          :class="logsShell && 'bg-muted font-medium'"
+          @click="logsShell = true; void loadLogs()"
+        >
+          {{ settings.t("instance.logs.shell") }}
+        </Button>
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          class="size-7"
+          :aria-label="settings.t('instance.logs.refresh')"
+          :disabled="logsLoading"
+          @click="void loadLogs()"
+        >
+          <RefreshCw class="size-3.5" :class="logsLoading && 'animate-spin'" />
+        </Button>
+        <Button
+          v-if="logs?.lines.length"
+          size="icon-sm"
+          variant="ghost"
+          class="size-7"
+          :aria-label="settings.t('common.copy')"
+          @click="void copyLogs()"
+        >
+          <Copy class="size-3.5" />
+        </Button>
+        <span v-if="logs" class="ml-auto truncate font-mono text-[10px] text-muted-foreground">
+          {{ logs.path }}
+        </span>
+      </div>
+      <p v-if="logsError" class="text-sm text-destructive">{{ logsError }}</p>
+      <pre
+        v-else-if="logs"
+        ref="logsBox"
+        class="max-h-64 overflow-auto whitespace-pre-wrap rounded-lg bg-background p-3 font-mono text-[11px] leading-relaxed"
+      >{{ logs.lines.join("\n") || settings.t("instance.logs.empty") }}</pre>
+      <p v-else-if="logsLoading" class="text-sm text-muted-foreground">
+        {{ settings.t("common.loading") }}
+      </p>
+      <p v-if="logs?.truncated" class="text-[11px] text-muted-foreground">
+        {{ settings.t("instance.logs.truncated") }}
+      </p>
+    </div>
+  </details>
+</template>
