@@ -44,6 +44,7 @@ export const useDaemonStore = defineStore("daemon", () => {
       instances.value = loaded.instances;
       error.value = null;
     } catch (reason) {
+      daemon.value = null;
       error.value = errorText(reason);
     } finally {
       loading.value = false;

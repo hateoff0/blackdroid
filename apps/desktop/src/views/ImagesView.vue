@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
-import { AlertTriangle, Download, Globe, Loader2, PackagePlus, RefreshCw, X } from "@lucide/vue";
+import { AlertTriangle, Download, Globe, Images, Loader2, PackagePlus, RefreshCw, X } from "@lucide/vue";
 import ErrorBanner from "@/components/ErrorBanner.vue";
+import StateCard from "@/components/StateCard.vue";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -47,8 +48,8 @@ async function downloadFromUrl(): Promise<void> {
     downloadOp.value = started.op_id;
     urlOpen.value = false;
     urlValue.value = "";
-  } catch {
-    // The toast store already surfaces the daemon error.
+  } catch (reason) {
+    toasts.push(errorText(reason));
   } finally {
     urlBusy.value = false;
   }
@@ -74,8 +75,8 @@ async function download(id: string): Promise<void> {
     });
     downloadOp.value = started.op_id;
     downloadId.value = id;
-  } catch {
-    // The toast store already surfaces the daemon error.
+  } catch (reason) {
+    toasts.push(errorText(reason));
   }
 }
 
@@ -144,17 +145,26 @@ onMounted(() => host.load());
     <ErrorBanner v-if="host.error" :message="host.error" />
 
     <Alert v-if="host.images?.catalog_error">
-      <AlertTitle>{{ settings.t("images.title") }}</AlertTitle>
-      <AlertDescription>{{ host.images.catalog_error }} {{ settings.t("images.empty") }}</AlertDescription>
+      <AlertTitle>{{ settings.t("images.catalog.error") }}</AlertTitle>
+      <AlertDescription>{{ host.images.catalog_error }}</AlertDescription>
     </Alert>
 
     <div v-if="host.loading && !images.length" class="grid gap-3 sm:grid-cols-2">
       <Skeleton v-for="index in 4" :key="index" class="h-36 rounded-xl" />
     </div>
 
-    <div v-else-if="!images.length" class="rounded-xl border border-dashed px-6 py-12 text-center text-sm text-muted-foreground">
-      {{ settings.t("images.empty") }}
-    </div>
+    <StateCard
+      v-else-if="!images.length"
+      :icon="Images"
+      :title="settings.t('images.empty')"
+    >
+      <template #action>
+        <Button size="sm" variant="outline" @click="urlOpen = true">
+          <Globe />
+          {{ settings.t("images.downloadUrl") }}
+        </Button>
+      </template>
+    </StateCard>
 
     <section v-for="[channel, entries] in channels" :key="channel" class="space-y-3">
       <h2 class="text-sm font-medium text-muted-foreground">
@@ -231,7 +241,7 @@ onMounted(() => host.load());
           <DialogDescription>{{ settings.t("images.url.hint") }}</DialogDescription>
         </DialogHeader>
         <div class="space-y-4">
-                    <Input
+          <Input
             v-model="urlValue"
             type="url"
             :placeholder="settings.t('images.url.placeholder')"

@@ -139,8 +139,12 @@ async function setRuntimeDefault(value: string): Promise<void> {
 
 async function copySetCommand(row: ConfigRow): Promise<void> {
   const value = Array.isArray(row.value) ? row.value.join(",") : String(row.value ?? row.default ?? "");
-  await navigator.clipboard.writeText(`sudo bdroid config set ${row.key} ${value}`);
-  toasts.push(settings.t("settings.system.copied"));
+  try {
+    await navigator.clipboard.writeText(`sudo bdroid config set ${row.key} ${value}`);
+    toasts.push(settings.t("settings.system.copied"));
+  } catch (reason) {
+    toasts.push(errorText(reason));
+  }
 }
 
 async function setConfigBool(key: string, value: boolean): Promise<void> {
@@ -311,7 +315,10 @@ onUnmounted(stopListening);
   <section class="mx-auto max-w-2xl space-y-5">
     <header>
       <h1 class="text-2xl font-semibold tracking-tight">{{ settings.t("settings.title") }}</h1>
-      <p class="mt-1 text-sm text-muted-foreground">{{ settings.t("settings.subtitle") }}</p>
+      <p class="mt-1 text-sm text-muted-foreground">
+        {{ settings.t("settings.subtitle") }}
+        <span v-if="configSaving" class="text-foreground">· {{ settings.t("settings.saving") }}</span>
+      </p>
     </header>
 
     <Card size="sm">
@@ -595,7 +602,12 @@ onUnmounted(stopListening);
           </li>
         </ul>
         <div class="flex flex-wrap items-center gap-2">
-          <Button size="sm" variant="outline" :disabled="cacheLoading" @click="void cleanCache(false)">
+          <Button
+            size="sm"
+            variant="outline"
+            :disabled="cacheLoading || !cache?.entries.some((entry) => entry.partial)"
+            @click="void cleanCache(false)"
+          >
             {{ settings.t("settings.cache.cleanPartial") }}
           </Button>
           <Button size="sm" variant="destructive" :disabled="cacheLoading" @click="pendingPurge = true">

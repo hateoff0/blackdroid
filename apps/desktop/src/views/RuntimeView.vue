@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
-import { AlertTriangle, Download, Loader2, PackagePlus, RefreshCw, X } from "@lucide/vue";
+import { AlertTriangle, Boxes, Download, Loader2, PackagePlus, RefreshCw, X } from "@lucide/vue";
 import ErrorBanner from "@/components/ErrorBanner.vue";
+import StateCard from "@/components/StateCard.vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -23,13 +24,18 @@ const toasts = useToastStore();
 const busyRuntime = ref<string | null>(null);
 
 async function makeDefault(runtimeId: string): Promise<void> {
+  if (busyRuntime.value) return;
   busyRuntime.value = runtimeId;
-  await host.setDefaultRuntime(runtimeId);
-  busyRuntime.value = null;
+  try {
+    await host.setDefaultRuntime(runtimeId);
+  } finally {
+    busyRuntime.value = null;
+  }
 }
 
 const catalog = ref<RuntimeCatalogEntry[] | null>(null);
 const catalogLoading = ref(false);
+const catalogError = ref<string | null>(null);
 const catalogSource = ref("");
 const downloadOp = ref<string | null>(null);
 const downloadId = ref<string | null>(null);
@@ -43,8 +49,10 @@ async function loadCatalog(): Promise<void> {
     });
     catalogSource.value = result.source;
     catalog.value = result.runtimes;
-  } catch {
+    catalogError.value = null;
+  } catch (reason) {
     catalog.value = null;
+    catalogError.value = errorText(reason);
   } finally {
     catalogLoading.value = false;
   }
@@ -78,20 +86,27 @@ async function download(id: string): Promise<void> {
     });
     downloadOp.value = started.op_id;
     downloadId.value = id;
-  } catch {
-    // The toast store already surfaces the daemon error.
+  } catch (reason) {
+    toasts.push(errorText(reason));
   }
 }
 
 const translators = ref<TranslatorList | null>(null);
+const translatorsLoading = ref(false);
+const translatorError = ref<string | null>(null);
 const translatorOp = ref<string | null>(null);
 const translatorName = ref<string | null>(null);
 
 async function loadTranslators(): Promise<void> {
+  translatorsLoading.value = true;
   try {
     translators.value = await invoke<TranslatorList>("rpc", { method: "translator.list", params: {} });
-  } catch {
+    translatorError.value = null;
+  } catch (reason) {
     translators.value = null;
+    translatorError.value = errorText(reason);
+  } finally {
+    translatorsLoading.value = false;
   }
 }
 
@@ -104,9 +119,22 @@ async function downloadTranslator(name: string): Promise<void> {
     });
     translatorOp.value = started.op_id;
     translatorName.value = name;
-  } catch {
-    // The toast store already surfaces the daemon error.
+  } catch (reason) {
+    toasts.push(errorText(reason));
   }
+}
+
+const refreshing = computed(() => host.loading || catalogLoading.value || translatorsLoading.value);
+
+async function refreshAll(): Promise<void> {
+  await Promise.all([host.load(true), loadCatalog(), loadTranslators()]);
+}
+
+function downloadProgress(id: string): string | null {
+  if (downloadId.value !== id || !downloadOp.value) return null;
+  const op = daemon.ops[downloadOp.value];
+  if (!op) return null;
+  return op.total ? `${Math.round((op.done / op.total) * 100)}%` : op.phase;
 }
 
 const installBusy = ref<string | null>(null);
@@ -160,8 +188,8 @@ onMounted(() => {
         <h1 class="text-2xl font-semibold tracking-tight">{{ settings.t("runtime.title") }}</h1>
         <p class="mt-1 text-sm text-muted-foreground">{{ settings.t("runtime.subtitle") }}</p>
       </div>
-      <Button variant="outline" size="sm" :disabled="host.loading" @click="host.load(true)">
-        <RefreshCw :class="{ 'animate-spin': host.loading }" />
+      <Button variant="outline" size="sm" :disabled="refreshing" @click="refreshAll">
+        <RefreshCw :class="{ 'animate-spin': refreshing }" />
         {{ settings.t("common.refresh") }}
       </Button>
     </header>
@@ -172,9 +200,11 @@ onMounted(() => {
       <Skeleton v-for="index in 4" :key="index" class="h-40 rounded-xl" />
     </div>
 
-    <div v-else-if="!host.runtimes.length" class="rounded-xl border border-dashed px-6 py-12 text-center text-sm text-muted-foreground">
-      {{ settings.t("runtime.empty") }}
-    </div>
+    <StateCard
+      v-else-if="!host.runtimes.length"
+      :icon="Boxes"
+      :title="settings.t('runtime.empty')"
+    />
 
     <section v-for="[family, runtimes] in groups" :key="family" class="space-y-3">
       <h2 class="text-sm font-medium text-muted-foreground">{{ familyLabel(family) }}</h2>
@@ -232,9 +262,10 @@ onMounted(() => {
               size="sm"
               variant="outline"
               class="w-full"
-              :disabled="busyRuntime === runtime.id"
+              :disabled="busyRuntime !== null"
               @click="makeDefault(runtime.id)"
             >
+              <Loader2 v-if="busyRuntime === runtime.id" class="animate-spin" />
               {{ settings.t("runtime.makeDefault") }}
             </Button>
           </CardContent>
@@ -242,12 +273,24 @@ onMounted(() => {
       </div>
     </section>
 
-    <section v-if="catalog && downloadable.length" class="space-y-3">
+    <section class="space-y-3">
       <h2 class="text-sm font-medium text-muted-foreground">
         {{ settings.t("runtime.catalog.title") }}
-        <span class="font-normal">· {{ catalogSource }}</span>
+        <span v-if="catalogSource" class="font-normal">· {{ catalogSource }}</span>
       </h2>
-      <div class="space-y-1.5">
+      <div v-if="catalogLoading && !catalog" class="space-y-1.5">
+        <Skeleton v-for="index in 3" :key="index" class="h-14 rounded-xl" />
+      </div>
+      <ErrorBanner v-else-if="catalogError" :message="catalogError">
+        <Button size="sm" variant="outline" class="mt-2" @click="loadCatalog">
+          <RefreshCw />
+          {{ settings.t("common.retry") }}
+        </Button>
+      </ErrorBanner>
+      <p v-else-if="catalog && !downloadable.length" class="text-sm text-muted-foreground">
+        {{ settings.t("runtime.catalog.empty") }}
+      </p>
+      <div v-else-if="downloadable.length" class="space-y-1.5">
         <div
           v-for="entry in downloadable"
           :key="entry.id"
@@ -259,6 +302,7 @@ onMounted(() => {
               {{ settings.t("runtime.meta", { version: entry.waydroid_version, features: Object.keys(entry.features).length }) }}
               · {{ formatBytes(entry.size) }}
               <span v-for="mode in entry.modes" :key="mode"> · {{ mode }}</span>
+              <span v-if="downloadProgress(entry.id)"> · {{ downloadProgress(entry.id) }}</span>
             </p>
           </div>
           <Button
@@ -275,12 +319,25 @@ onMounted(() => {
         </div>
       </div>
     </section>
-    <section v-if="translators" class="space-y-3">
+
+    <section class="space-y-3">
       <h2 class="text-sm font-medium text-muted-foreground">
         {{ settings.t("runtime.translators.title") }}
-        <span class="font-normal">· {{ settings.t("runtime.translators.autoLabel") }}: {{ translators.auto }} — {{ translators.auto_reason }}</span>
+        <span v-if="translators" class="font-normal">· {{ settings.t("runtime.translators.autoLabel") }}: {{ translators.auto }} — {{ translators.auto_reason }}</span>
       </h2>
-      <div class="space-y-1.5">
+      <div v-if="translatorsLoading && !translators" class="space-y-1.5">
+        <Skeleton v-for="index in 2" :key="index" class="h-14 rounded-xl" />
+      </div>
+      <ErrorBanner v-else-if="translatorError" :message="translatorError">
+        <Button size="sm" variant="outline" class="mt-2" @click="loadTranslators">
+          <RefreshCw />
+          {{ settings.t("common.retry") }}
+        </Button>
+      </ErrorBanner>
+      <p v-else-if="translators && !translators.translators.length" class="text-sm text-muted-foreground">
+        {{ settings.t("runtime.translators.empty") }}
+      </p>
+      <div v-else-if="translators" class="space-y-1.5">
         <div
           v-for="translator in translators.translators"
           :key="translator.name"

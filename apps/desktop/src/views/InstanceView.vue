@@ -534,9 +534,13 @@ const serialCopied = ref(false);
 async function copySerial(): Promise<void> {
   const serial = status.value?.adb_serial;
   if (!serial) return;
-  await navigator.clipboard.writeText(serial);
-  serialCopied.value = true;
-  setTimeout(() => (serialCopied.value = false), 1500);
+  try {
+    await navigator.clipboard.writeText(serial);
+    serialCopied.value = true;
+    setTimeout(() => (serialCopied.value = false), 1500);
+  } catch (reason) {
+    toasts.push(errorText(reason));
+  }
 }
 
 async function sendKey(code: string): Promise<void> {
@@ -610,9 +614,13 @@ async function loadTree(): Promise<void> {
 }
 
 async function copyTap(node: UITreeNode, index: number): Promise<void> {
-  await navigator.clipboard.writeText(Number.isFinite(node.cx) ? `${node.cx} ${node.cy}` : node.label);
-  treeCopied.value = index;
-  setTimeout(() => (treeCopied.value = -1), 1200);
+  try {
+    await navigator.clipboard.writeText(Number.isFinite(node.cx) ? `${node.cx} ${node.cy}` : node.label);
+    treeCopied.value = index;
+    setTimeout(() => (treeCopied.value = -1), 1200);
+  } catch (reason) {
+    toasts.push(errorText(reason));
+  }
 }
 
 async function saveTree(): Promise<void> {
@@ -1121,7 +1129,10 @@ useIntervalFn(loadStatus, 5000);
 function confirmDelete(): void {
   const target = pendingDelete.value;
   pendingDelete.value = null;
-  if (target) void daemon.remove(target.id).then(() => router.push("/instances"));
+  if (!target) return;
+  void daemon.remove(target.id).then((result) => {
+    if (result) void router.push("/instances");
+  });
 }
 
 function confirmReset(): void {
@@ -1148,7 +1159,12 @@ onMounted(() => {
       </Button>
     </div>
 
-    <ErrorBanner v-if="error" :message="error" />
+    <ErrorBanner v-if="error" :message="error">
+      <Button size="sm" variant="outline" class="mt-2" :disabled="loading" @click="loadStatus">
+        <RefreshCw :class="{ 'animate-spin': loading }" />
+        {{ settings.t("common.retry") }}
+      </Button>
+    </ErrorBanner>
 
     <div v-if="!instance && !daemon.loading" class="rounded-xl border border-dashed px-6 py-12 text-center">
       <p class="font-medium">{{ settings.t("instance.notFound") }}</p>
@@ -1168,8 +1184,12 @@ onMounted(() => {
             <Loader2 class="animate-spin" />
             {{ busyLabel }}
           </Button>
-          <template v-else-if="instance">
-            <Button v-if="instance.state === 'stopped'" size="sm" @click="daemon.start(instance.id)">
+          <template v-else>
+            <Button v-if="instance.state === 'starting' || instance.state === 'stopping'" size="sm" disabled>
+              <Loader2 class="animate-spin" />
+              {{ instance.state === "starting" ? settings.t("instance.action.starting") : settings.t("instance.action.stopping") }}
+            </Button>
+            <Button v-else-if="instance.state === 'stopped'" size="sm" @click="daemon.start(instance.id)">
               <Play />
               {{ settings.t("instance.action.start") }}
             </Button>

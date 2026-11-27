@@ -90,6 +90,11 @@ Next tag: `0.1.0`, the first GitHub Release.
 
 ### Fixed
 
+- **Launcher failures are visible and retryable.** Catalog and translator errors show a retry
+  instead of an empty section, failed downloads and clipboard writes surface a toast, deleting
+  an instance leaves the page only on success, a dead daemon clears the stale online badge, and
+  the list, palette and instance header gained clearer empty, loading, keyboard and
+  accessibility states.
 - **Image and runtime ids cannot escape their store.** Every manifest load now refuses an
   id that is empty, hidden or contains a path separator, so `bdroid image use` and direct
   RPC calls cannot join a path outside `/var/lib/bdroid`; install and remove share the

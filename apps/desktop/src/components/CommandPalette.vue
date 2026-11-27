@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch, type Component } from "vue";
+import { computed, nextTick, ref, watch, type Component } from "vue";
 import { useRouter } from "vue-router";
 import { Boxes, Images, MonitorSmartphone, Plus, Search, Settings, Stethoscope } from "@lucide/vue";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -16,6 +16,7 @@ const daemon = useDaemonStore();
 const settings = useSettingsStore();
 const query = ref("");
 const active = ref(0);
+const list = ref<HTMLElement | null>(null);
 
 type Item = { key: string; label: string; hint?: string; icon: Component; run: () => void };
 
@@ -77,6 +78,7 @@ function move(step: number): void {
   const total = flat.value.length;
   if (!total) return;
   active.value = (active.value + step + total) % total;
+  void nextTick(() => list.value?.querySelector('[data-active="true"]')?.scrollIntoView({ block: "nearest" }));
 }
 
 function run(item: Item | undefined): void {
@@ -110,12 +112,13 @@ function indexOf(item: Item): number {
         <Input
           v-model="query"
           :placeholder="settings.t('palette.placeholder')"
+          :aria-label="settings.t('palette.placeholder')"
           class="h-11 border-0 bg-transparent px-0 shadow-none focus-visible:ring-0"
           autofocus
           @keydown="onKeydown"
         />
       </div>
-      <div class="max-h-80 overflow-auto p-1.5">
+      <div ref="list" class="max-h-80 overflow-auto p-1.5">
         <p v-if="!flat.length" class="px-3 py-6 text-center text-sm text-muted-foreground">
           {{ settings.t("palette.noResults") }}
         </p>
@@ -131,6 +134,7 @@ function indexOf(item: Item): number {
               type="button"
               class="flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-sm outline-none"
               :class="indexOf(item) === active ? 'bg-accent text-accent-foreground' : ''"
+              :data-active="indexOf(item) === active"
               @mouseenter="active = indexOf(item)"
               @click="run(item)"
             >

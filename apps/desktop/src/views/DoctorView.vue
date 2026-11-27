@@ -62,9 +62,13 @@ async function copy(): Promise<void> {
     doctor: host.doctor,
     gpu: host.gpu,
   };
-  await navigator.clipboard.writeText(JSON.stringify(report, null, 2));
-  copied.value = true;
-  setTimeout(() => (copied.value = false), 1500);
+  try {
+    await navigator.clipboard.writeText(JSON.stringify(report, null, 2));
+    copied.value = true;
+    setTimeout(() => (copied.value = false), 1500);
+  } catch (reason) {
+    toasts.push(errorText(reason));
+  }
 }
 
 function onLogToggle(event: Event): void {
@@ -101,8 +105,18 @@ onMounted(() => {
       </div>
     </header>
 
-    <ErrorBanner v-if="daemon.error" :message="daemon.error" />
-    <ErrorBanner v-if="host.error" :message="host.error" />
+    <ErrorBanner v-if="daemon.error" :message="daemon.error">
+      <Button size="sm" variant="outline" class="mt-2" :disabled="daemon.loading" @click="daemon.refresh">
+        <RefreshCw :class="{ 'animate-spin': daemon.loading }" />
+        {{ settings.t("common.retry") }}
+      </Button>
+    </ErrorBanner>
+    <ErrorBanner v-if="host.error" :message="host.error">
+      <Button size="sm" variant="outline" class="mt-2" :disabled="host.loading" @click="host.load(true)">
+        <RefreshCw :class="{ 'animate-spin': host.loading }" />
+        {{ settings.t("common.retry") }}
+      </Button>
+    </ErrorBanner>
 
     <Card size="sm">
       <CardHeader>
@@ -150,36 +164,44 @@ onMounted(() => {
           <CardTitle>{{ settings.t("doctor.gpu") }}</CardTitle>
         </CardHeader>
         <CardContent class="space-y-3 text-sm">
-          <div>
-            <p class="text-xs text-muted-foreground">{{ settings.t("doctor.renderers") }}</p>
-            <p v-if="!host.gpu?.renderers.length" class="text-muted-foreground">{{ settings.t("common.none") }}</p>
-            <ul v-else class="mt-1 space-y-0.5">
-              <li v-for="renderer in host.gpu.renderers" :key="renderer.node" class="font-mono text-xs">
-                {{ renderer.node }}
-                <span class="text-muted-foreground">· {{ renderer.driver ?? settings.t("common.unknown") }}</span>
-              </li>
-            </ul>
+          <div v-if="host.loading && !host.gpu" class="space-y-2">
+            <Skeleton v-for="index in 3" :key="index" class="h-6 w-full" />
           </div>
-          <div v-if="host.gpu">
-            <p class="text-xs text-muted-foreground">{{ settings.t("doctor.recommended") }}</p>
-            <p class="mt-0.5 flex flex-wrap items-center gap-2">
-              <Badge v-if="host.gpu.recommended">{{ host.gpu.recommended }}</Badge>
-              <span v-else class="text-muted-foreground">{{ settings.t("common.none") }}</span>
-              <span class="text-xs text-muted-foreground">{{ host.gpu.recommended_reason }}</span>
-            </p>
-          </div>
-          <div v-if="host.gpu">
-            <p class="text-xs text-muted-foreground">{{ settings.t("doctor.modes") }}</p>
-            <ul class="mt-1 space-y-1">
-              <li v-for="mode in host.gpu.modes" :key="mode.mode" class="text-xs">
-                <span class="font-mono">{{ mode.mode }}</span>
-                <Badge :variant="mode.state === 'ready' ? 'secondary' : 'outline'" class="ml-1">
-                  {{ mode.state }}
-                </Badge>
-                <span class="ml-1 text-muted-foreground">{{ mode.detail }}</span>
-              </li>
-            </ul>
-          </div>
+          <p v-else-if="!host.gpu" class="text-sm text-muted-foreground">
+            {{ settings.t("doctor.unavailable") }}
+          </p>
+          <template v-else>
+            <div>
+              <p class="text-xs text-muted-foreground">{{ settings.t("doctor.renderers") }}</p>
+              <p v-if="!host.gpu.renderers.length" class="text-muted-foreground">{{ settings.t("common.none") }}</p>
+              <ul v-else class="mt-1 space-y-0.5">
+                <li v-for="renderer in host.gpu.renderers" :key="renderer.node" class="font-mono text-xs">
+                  {{ renderer.node }}
+                  <span class="text-muted-foreground">· {{ renderer.driver ?? settings.t("common.unknown") }}</span>
+                </li>
+              </ul>
+            </div>
+            <div>
+              <p class="text-xs text-muted-foreground">{{ settings.t("doctor.recommended") }}</p>
+              <p class="mt-0.5 flex flex-wrap items-center gap-2">
+                <Badge v-if="host.gpu.recommended">{{ host.gpu.recommended }}</Badge>
+                <span v-else class="text-muted-foreground">{{ settings.t("common.none") }}</span>
+                <span class="text-xs text-muted-foreground">{{ host.gpu.recommended_reason }}</span>
+              </p>
+            </div>
+            <div>
+              <p class="text-xs text-muted-foreground">{{ settings.t("doctor.modes") }}</p>
+              <ul class="mt-1 space-y-1">
+                <li v-for="mode in host.gpu.modes" :key="mode.mode" class="text-xs">
+                  <span class="font-mono">{{ mode.mode }}</span>
+                  <Badge :variant="mode.state === 'ready' ? 'secondary' : 'outline'" class="ml-1">
+                    {{ mode.state }}
+                  </Badge>
+                  <span class="ml-1 text-muted-foreground">{{ mode.detail }}</span>
+                </li>
+              </ul>
+            </div>
+          </template>
         </CardContent>
       </Card>
 

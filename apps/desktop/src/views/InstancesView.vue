@@ -9,6 +9,7 @@ import {
   Loader2,
   MonitorSmartphone,
   Plus,
+  RefreshCw,
   Search,
   X,
 } from "@lucide/vue";
@@ -96,6 +97,11 @@ function setGrid(value: boolean): void {
   localStorage.setItem("bdroid.instances-grid", value ? "1" : "0");
 }
 
+function clearFilters(): void {
+  search.value = "";
+  filter.value = "all";
+}
+
 function confirmDelete(): void {
   const instance = pendingDelete.value;
   pendingDelete.value = null;
@@ -139,12 +145,22 @@ onMounted(() => {
       </Button>
     </header>
 
-    <ErrorBanner v-if="daemon.error" :message="daemon.error" />
+    <ErrorBanner v-if="daemon.error" :message="daemon.error">
+      <Button size="sm" variant="outline" class="mt-2" :disabled="daemon.loading" @click="daemon.refresh">
+        <RefreshCw :class="{ 'animate-spin': daemon.loading }" />
+        {{ settings.t("common.retry") }}
+      </Button>
+    </ErrorBanner>
 
     <div class="flex flex-wrap items-center gap-2">
       <div class="relative min-w-48 flex-1">
         <Search class="absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-        <Input v-model="search" :placeholder="settings.t('instances.search')" class="pl-8" />
+        <Input
+          v-model="search"
+          :placeholder="settings.t('instances.search')"
+          :aria-label="settings.t('instances.search')"
+          class="pl-8"
+        />
         <button
           v-if="search"
           type="button"
@@ -163,6 +179,7 @@ onMounted(() => {
           :variant="filter === value ? 'secondary' : 'ghost'"
           size="sm"
           class="h-7 px-2.5"
+          :aria-pressed="filter === value"
           @click="filter = value"
         >
           {{ filterLabel(value) }}
@@ -217,7 +234,7 @@ onMounted(() => {
     </div>
 
     <StateCard
-      v-else-if="!daemon.instances.length"
+      v-else-if="!daemon.instances.length && !daemon.error"
       :icon="MonitorSmartphone"
       :title="settings.t('instances.empty.title')"
       :body="settings.t('instances.empty.body')"
@@ -230,9 +247,12 @@ onMounted(() => {
       </template>
     </StateCard>
 
-    <p v-else-if="!visible.length" class="rounded-xl border border-dashed px-6 py-10 text-center text-sm text-muted-foreground">
-      {{ settings.t("palette.noResults") }}
-    </p>
+    <div v-else-if="!visible.length" class="rounded-xl border border-dashed px-6 py-10 text-center text-sm text-muted-foreground">
+      <p>{{ settings.t("palette.noResults") }}</p>
+      <Button size="sm" variant="outline" class="mt-3" @click="clearFilters">
+        {{ settings.t("instances.filter.clear") }}
+      </Button>
+    </div>
 
     <div v-else-if="grid" class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
       <div
