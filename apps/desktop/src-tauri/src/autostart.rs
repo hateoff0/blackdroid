@@ -20,7 +20,8 @@ fn exec_arg(path: &Path) -> String {
         .replace('\\', "\\\\")
         .replace('"', "\\\"")
         .replace('`', "\\`")
-        .replace('$', "\\$");
+        .replace('$', "\\$")
+        .replace('%', "%%");
     format!("\"{escaped}\"")
 }
 
@@ -79,6 +80,7 @@ mod tests {
             exec_arg(Path::new("/tmp/a\"b")),
             "\"/tmp/a\\\"b\""
         );
+        assert_eq!(exec_arg(Path::new("/tmp/100%")), "\"/tmp/100%%\"");
     }
 
     #[test]
