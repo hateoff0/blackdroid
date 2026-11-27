@@ -1,6 +1,6 @@
 # Implementation status
 
-> Snapshot: 2026-11-26 · `main`. This page is the only implementation-status claim. Target
+> Snapshot: 2026-11-27 · `main`. This page is the only implementation-status claim. Target
 > contract: [`architecture.md`](architecture.md); plan: [`roadmap.md`](roadmap.md); budgets:
 > [`development.md`](development.md). Decisions: [`adr/`](adr/).
 
@@ -15,7 +15,7 @@
 | Core | paths, instance names, `instance.toml` schema 3, registry, runtime/image manifests, scrcpy-mask keymap profiles and bindings | `crates/bdroid-core` |
 | GPU | product renderer names (`mesa`, `nvidia-prolapse`, `glibc-shim`, `venus`) with `native_gl` split out, `--gpu-mode auto`, legacy letter-name migration, host asset report | proto + core + rootd + CLI |
 | Client | sync NDJSON client with socket-startup retry and a 900 s read timeout (overridable per call); `subscribe()` turns one connection into a push stream; blocking `download_*` waits on `op.done`, `start_*_download` + `Subscription` expose progress | `crates/bdroid-client` |
-| Setup | privileged allowlist/dirs/systemd units, udmabuf udev rule, rootd activation with a non-zero exit when inactive, first-run `next:` commands, journaled `setup` with `--dry-run` and rollback, `uninstall [--purge] [--yes]`, expanded `doctor` (binderfs registration, Wayland socket, GPU render node); host setup only | rootd admin + CLI |
+| Setup | privileged allowlist/dirs/systemd units, udmabuf udev rule, rootd activation with a non-zero exit when inactive, journaled `setup` with `--dry-run` and rollback, GPU-matched runtime provisioning (newest catalog bundle of the detected family, `--no-runtime`/`--runtime-family`/`--runtime` overrides, automatic failures keep host setup), first-run `next:` commands after provisioning, `uninstall [--purge] [--yes]` (purge also drops the user cache, logs and config), expanded `doctor` (binderfs registration, Wayland socket, GPU render node) | rootd admin + CLI |
 | ADB | per-instance server on a port allocated while the instance runs (5555–5599) and released on stop, `--no-adb`, DHCP guest IP via rootd with a waited static fallback, automatic key staging, `-s <ip>:5555`, install/uninstall/shell/pull/push/screenshot/ui-dump; a guest non-zero exit is a result with stdout+stderr+`exit_code`, not an RPC error; binary and XML artifacts go to host files with `bytes` + `sha256` | rootd + daemon + CLI |
 | Translators | create-time default `auto` (Intel x86_64 → libhoudini, other x86_64 → libndk, ARM → none) stored as a concrete value; `list` shows the compiled pin table, SHA-256/size, cache state, instance bindings and the host `auto` reason; `download` caches libndk/libhoudini without touching an instance; `use auto|none|…` applies a cached payload or a local source; props in `waydroid.cfg` **and** `waydroid_base.prop`; verify ABI; remove | rootd + daemon + CLI |
 | Runtime registry | static `runtimes.toml` catalog (public `blackdroid-runtimes` default, `--base-url` mirror or `file://`, `BDROID_CATALOG_DIR`), cached index, `runtime download` of a verified archive or file-by-file tree into the user cache (archive hash, traversal/symlink checks, bounded unpack), admin install/remove with hashes/atomic staging, local-first list with installed/cached/available states, per-instance `use`/`rollback` | rootd + daemon + CLI |
@@ -28,6 +28,28 @@
 
 Host: 2026-11-04, example-gpu, LXC 7, WDN 0.2.0-1 (`nvidia-prolapse` vendor image
 v0.2.0), one Waydroid runtime bundle + image set.
+
+### 2026-11-27
+
+- `runtime-0.1.0` is published in the public `blackdroid-runtimes` repo with Mesa and NVIDIA
+  archives, `runtimes.toml` and `SHA256SUMS`; the HTTPS catalog and both archive hashes were
+  checked against the release. `bdroid runtime list --available`, `runtime download` and
+  `runtime install` were exercised against it, and the installed bundle landed under
+  `/var/lib/bdroid/runtimes`.
+- `bdroid setup` now provisions the matching runtime after host setup: it maps the detected
+  GPU family with the `--gpu-mode auto` policy, downloads the newest catalog bundle through
+  the user daemon, installs it via rootd and makes it the default. `--no-runtime`,
+  `--runtime-family mesa|nvidia` and `--runtime <id>` override; an automatic catalog/network
+  failure leaves host setup intact and prints the retry command, while an explicit id fails.
+  `--check` reports the family, installed bundles and default without using the network;
+  `--dry-run` prints the runtime plan. `next_steps` moved to bdroid-core so the CLI prints
+  first-run steps after provisioning. Live: `setup --check` and `--dry-run` on the host
+  report the NVIDIA family and the installed default; the end-to-end first-run provisioning
+  still needs a fresh-host check.
+- `bdroid uninstall` stops the user daemon before its binary disappears and reloads the
+  removed unit; `--purge` also removes `~/.local/share/bdroid/cache`, instance logs and
+  `~/.config/bdroid`. `install.sh` now requires `tar` and restarts the invoking user's
+  `bdroidd` after an upgrade.
 
 ### 2026-11-25
 
