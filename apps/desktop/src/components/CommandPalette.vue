@@ -17,6 +17,7 @@ import { Input } from "@/components/ui/input";
 import { createOpen } from "@/lib/ui";
 import { useDaemonStore } from "@/stores/daemon";
 import { useSettingsStore } from "@/stores/settings";
+import { useToastStore } from "@/stores/toasts";
 
 const props = defineProps<{ open: boolean }>();
 const emit = defineEmits<{ "update:open": [value: boolean] }>();
@@ -24,6 +25,7 @@ const emit = defineEmits<{ "update:open": [value: boolean] }>();
 const router = useRouter();
 const daemon = useDaemonStore();
 const settings = useSettingsStore();
+const toasts = useToastStore();
 const query = ref("");
 const active = ref(0);
 const list = ref<HTMLElement | null>(null);
@@ -73,6 +75,7 @@ const actionItems = computed<Item[]>(() => {
         hint: instance.name,
         icon: Play,
         run: () => {
+          toasts.push(settings.t("palette.starting", { name: instance.name }), "info");
           daemon.start(instance.id);
           close();
         },
@@ -85,6 +88,7 @@ const actionItems = computed<Item[]>(() => {
         hint: instance.name,
         icon: Square,
         run: () => {
+          toasts.push(settings.t("palette.stopping", { name: instance.name }), "info");
           void daemon.stop(instance.id);
           close();
         },

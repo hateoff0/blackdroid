@@ -431,6 +431,8 @@ const en = {
   "palette.pages": "Go to",
   "palette.instances": "Instances",
   "palette.actions": "Actions",
+  "palette.starting": "Starting {name}…",
+  "palette.stopping": "Stopping {name}…",
   "palette.noResults": "No matches",
 } as const;
 
@@ -869,6 +871,8 @@ const ru: Record<MessageKey, string> = {
   "palette.pages": "Перейти",
   "palette.instances": "Инстансы",
   "palette.actions": "Действия",
+  "palette.starting": "Запуск {name}…",
+  "palette.stopping": "Остановка {name}…",
   "palette.noResults": "Ничего не найдено",
 };
 
