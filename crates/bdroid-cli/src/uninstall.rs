@@ -50,3 +50,21 @@ fn say(json: bool, message: &str) {
         println!("{message}");
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::remove;
+
+    #[test]
+    fn remove_reports_only_directories_it_deleted() {
+        let root = std::env::temp_dir().join(format!("bdroid-uninstall-{}", std::process::id()));
+        let cache = root.join("cache");
+        std::fs::create_dir_all(&cache).unwrap();
+        let mut removed = Vec::new();
+        remove(&cache, &mut removed);
+        assert_eq!(removed, vec![cache.display().to_string()]);
+        remove(&cache, &mut removed);
+        assert_eq!(removed.len(), 1);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+}
