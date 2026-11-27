@@ -29,7 +29,9 @@ mod logs;
 mod preflight;
 mod runtime;
 mod schema;
+mod setup;
 mod translator;
+mod uninstall;
 
 use bdroid_proto::{
     ArmTranslator, DisplayMode, ErrorKind, GpuMode, TranslatorChoice, WaydroidOptions, WindowScale,
@@ -111,7 +113,7 @@ enum CliCommand {
         #[arg(long)]
         preflight: bool,
     },
-    /// One-time privileged setup: allowlist, directories and systemd units.
+    /// One-time privileged setup: allowlist, directories, systemd units and a matching runtime.
     Setup {
         /// Check the host without changing anything.
         #[arg(long, conflicts_with = "dry_run")]
@@ -119,6 +121,15 @@ enum CliCommand {
         /// Print the changes setup would make without writing them.
         #[arg(long)]
         dry_run: bool,
+        /// Skip runtime provisioning; images and runtimes stay explicit commands.
+        #[arg(long, conflicts_with_all = ["runtime_family", "runtime"])]
+        no_runtime: bool,
+        /// Runtime family to install (default: detected from the GPU).
+        #[arg(long, value_name = "FAMILY", conflicts_with = "runtime")]
+        runtime_family: Option<setup::Family>,
+        /// Exact catalog runtime id to install and make the default.
+        #[arg(long, value_name = "ID")]
+        runtime: Option<String>,
     },
     /// Remove units and allowlist; keep runtimes/images/instances by default.
     Uninstall {
@@ -886,25 +897,43 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
             preflight: host_only,
         } => {
             if host_only {
-                preflight(cli.json)
+                preflight(cli.json, None)
             } else {
                 doctor(&socket, cli.json)
             }
         }
-        CliCommand::Setup { check, dry_run } => {
+        CliCommand::Setup {
+            check,
+            dry_run,
+            no_runtime,
+            runtime_family,
+            runtime,
+        } => {
             if check {
-                preflight(cli.json)
+                preflight(cli.json, runtime_family)
             } else if dry_run {
-                admin_args(&["setup", "--dry-run"], AdminOutput::from_json(cli.json))
-            } else {
-                let status = admin_args(&["setup"], AdminOutput::from_json(cli.json))?;
-                refresh_menu_cache();
+                let status = admin_args(&["setup", "--dry-run"], AdminOutput::from_json(cli.json))?;
+                setup::plan(no_runtime, runtime_family, runtime.as_deref(), cli.json);
                 Ok(status)
+            } else {
+                let status =
+                    admin_args(&["setup", "--quiet-next"], AdminOutput::from_json(cli.json))?;
+                refresh_menu_cache();
+                if no_runtime {
+                    setup::next_steps(cli.json);
+                    Ok(status)
+                } else {
+                    setup::provision(&socket, runtime_family, runtime.as_deref(), cli.json)
+                }
             }
         }
         CliCommand::Uninstall { purge, yes } => {
             if purge {
-                confirm_destructive(cli.json, yes, "purge runtimes, images and instances")?;
+                confirm_destructive(
+                    cli.json,
+                    yes,
+                    "purge runtimes, images, instances and the user cache",
+                )?;
             }
             if let Ok(mut client) = bdroid_client::Client::connect(&socket)
                 && let Ok(list) = client.list_instances()
@@ -915,11 +944,13 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
                     }
                 }
             }
+            uninstall::stop_daemon();
             let status = if purge {
                 admin_args(&["uninstall", "--purge"], AdminOutput::from_json(cli.json))?
             } else {
                 admin_args(&["uninstall"], AdminOutput::from_json(cli.json))?
             };
+            uninstall::finish(purge, cli.json);
             refresh_menu_cache();
             Ok(status)
         }
@@ -1303,7 +1334,8 @@ mod tests {
             cli.command,
             CliCommand::Setup {
                 check: true,
-                dry_run: false
+                dry_run: false,
+                ..
             }
         ));
     }
@@ -1315,9 +1347,41 @@ mod tests {
             cli.command,
             CliCommand::Setup {
                 check: false,
-                dry_run: true
+                dry_run: true,
+                ..
             }
         ));
+    }
+
+    #[test]
+    fn parser_accepts_setup_runtime_selection() {
+        let cli = Cli::try_parse_from(["bdroid", "setup", "--runtime-family", "nvidia"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            CliCommand::Setup {
+                runtime_family: Some(setup::Family::Nvidia),
+                ..
+            }
+        ));
+        let cli =
+            Cli::try_parse_from(["bdroid", "setup", "--runtime", "blackdroid-mesa-0.1.0"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            CliCommand::Setup {
+                runtime: Some(id),
+                ..
+            } if id == "blackdroid-mesa-0.1.0"
+        ));
+        assert!(
+            Cli::try_parse_from([
+                "bdroid",
+                "setup",
+                "--no-runtime",
+                "--runtime-family",
+                "mesa"
+            ])
+            .is_err()
+        );
     }
 
     #[test]

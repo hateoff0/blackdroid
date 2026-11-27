@@ -93,21 +93,26 @@ cd bdroid-0.1.0-x86_64-unknown-linux-gnu
 ### Настройка хоста
 
 ```sh
-bdroid setup --check          # read-only: binder в ядре, LXC, Wayland, GPU, диск
+bdroid setup --check          # read-only: binder в ядре, LXC, Wayland, GPU, диск, рантайм
 bdroid setup --dry-run        # напечатать план, ничего не записывая
-bdroid setup                  # allowlist, /var/lib/bdroid, unit-файлы systemd, правило udev
+bdroid setup                  # файлы хоста + рантайм под обнаруженный GPU
+bdroid setup --no-runtime     # только файлы хоста; рантайм ставится вручную
 bdroid doctor                 # на каждую упавшую проверку — одно конкретное лечение
 ```
 
 `bdroid setup` перезапускается через `pkexec`; вариант `sudo bdroid setup` тоже работает.
 Повторный setup безопасен, упавший — откатывается, а каждый изменённый файл записывается в
-`/var/lib/bdroid/setup-journal.json`.
+`/var/lib/bdroid/setup-journal.json`. Шаг рантайма скачивает самый новый бандл каталога для
+обнаруженного семейства (`mesa` или `nvidia`), ставит его через rootd и делает дефолтным.
+`--runtime-family mesa|nvidia` перекрывает автоопределение; `--runtime <id>` выбирает точный
+id из каталога. Ошибка каталога или сети не отменяет настройку хоста — печатается команда
+для повтора.
 
 ### Удаление
 
 ```sh
 bdroid uninstall              # unit-файлы, allowlist, бинарники и ярлыки; /var/lib/bdroid сохраняется
-bdroid uninstall --purge      # удаляет и данные, спрашивая предварительно
+bdroid uninstall --purge      # ещё рантаймы, образы, инстансы, кэш, логи и конфиг пользователя
 ```
 
 ## Что добавляет blackdroid
@@ -293,7 +298,7 @@ apps/desktop            лаунчер на Tauri 2 + Vue 3
 Android, запустить сессию рабочего стола и подключить ADB. Повторять безопасно.
 
 ```text
-bdroid runtime install ./runtime-bundle            # закреплённый Waydroid и наш набор патчей
+bdroid runtime list --installed                    # setup уже поставил бандл под обнаруженный GPU
 bdroid image list --installed                      # official-a13, если setup нашёл образы стокового Waydroid
 
 bdroid create gaming --scale fit --gpu-mode auto   # --translator auto выбирается по CPU

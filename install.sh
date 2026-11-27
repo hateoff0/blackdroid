@@ -8,8 +8,8 @@
 #   ./install.sh --from-release  download the newest v* package release and install it
 #   curl -fsSL .../install.sh | sh -s -- --from-release
 #
-# `bdroid setup` remains the only host-setup entry point; this script only installs
-# the package files. Runtime bundles and images are separate admin-installed artifacts.
+# `bdroid setup` remains the only host-setup entry point; this script only installs the
+# package files. `bdroid setup` then downloads the GPU-matched runtime; images stay explicit.
 
 set -eu
 
@@ -30,6 +30,7 @@ usage: ./install.sh [--check] [--prefix DIR] [--from-release [TAG]]
                  verify its SHA256, then install from the extracted artifact
 
 The host setup is a separate step: run `bdroid setup --check`, then `bdroid setup`.
+`bdroid setup` also downloads the runtime that matches the detected GPU.
 EOF
 }
 
@@ -169,6 +170,7 @@ if [ "$check_only" -eq 1 ]; then
 fi
 
 command -v install >/dev/null 2>&1 || die "install is required (coreutils)"
+command -v tar >/dev/null 2>&1 || die "tar is required to extract runtime bundles"
 command -v systemctl >/dev/null 2>&1 || die "systemd is required; install a systemd host first"
 
 # Re-exec through pkexec only when the target is not writable by this user. A staging
@@ -234,8 +236,22 @@ mv -f "$lib_dir/manifest.toml.tmp" "$lib_dir/manifest.toml"
 # rootd keeps its RPC schema in memory; a replaced binary must be restarted or the
 # daemon keeps reading the previous field set after an upgrade. Running guests
 # survive: the unit uses KillMode=process and the new rootd re-adopts them.
-if [ "$prefix" = "/usr" ] && systemctl is-active --quiet bdroid-rootd.service; then
-    systemctl restart bdroid-rootd.service
+if [ "$prefix" = "/usr" ]; then
+    if systemctl is-active --quiet bdroid-rootd.service; then
+        systemctl restart bdroid-rootd.service
+    fi
+    # The user daemon also keeps the replaced binary mapped. Restart it for the user who
+    # invoked pkexec/sudo; try-restart leaves a stopped unit alone.
+    uid=${PKEXEC_UID:-${SUDO_UID:-}}
+    if [ -n "$uid" ] && [ -d "/run/user/$uid" ] && command -v runuser >/dev/null 2>&1; then
+        name=$(id -nu "$uid" 2>/dev/null) || name=""
+        if [ -n "$name" ]; then
+            runuser -u "$name" -- env \
+                XDG_RUNTIME_DIR="/run/user/$uid" \
+                DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
+                systemctl --user try-restart bdroidd.service >/dev/null 2>&1 || true
+        fi
+    fi
 fi
 
 echo "installed bdroid $version ($target) under $prefix"

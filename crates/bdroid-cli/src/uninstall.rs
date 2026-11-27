@@ -1,0 +1,52 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Uninstall cleanup owned by the user session.
+//!
+//! Rootd removes the units and binaries. The user daemon must be stopped before its binary
+//! disappears, and `--purge` also removes the user cache and config that rootd cannot see.
+
+use std::ffi::OsStr;
+use std::path::Path;
+use std::process::Command;
+
+/// Stop the user daemon so it does not keep running from a deleted binary.
+pub(crate) fn stop_daemon() {
+    let _ = Command::new("systemctl")
+        .args(["--user", "stop", "bdroidd.service"])
+        .status();
+}
+
+/// Reload the removed user unit and, with `--purge`, drop the user-side state.
+pub(crate) fn finish(purge: bool, json: bool) {
+    let _ = Command::new("systemctl")
+        .args(["--user", "daemon-reload"])
+        .status();
+    if !purge {
+        return;
+    }
+    let mut removed = Vec::new();
+    let home = bdroid_core::home();
+    remove(&bdroid_core::cache_dir(&home), &mut removed);
+    remove(&home.join("logs"), &mut removed);
+    if let Some(config) = bdroid_core::config_path().parent()
+        && config.file_name() == Some(OsStr::new("bdroid"))
+    {
+        remove(config, &mut removed);
+    }
+    for path in removed {
+        say(json, &format!("purged {path}"));
+    }
+}
+
+fn remove(path: &Path, removed: &mut Vec<String>) {
+    if path.is_dir() && std::fs::remove_dir_all(path).is_ok() {
+        removed.push(path.display().to_string());
+    }
+}
+
+fn say(json: bool, message: &str) {
+    if json {
+        eprintln!("{message}");
+    } else {
+        println!("{message}");
+    }
+}

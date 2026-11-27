@@ -134,6 +134,7 @@ fn admin(argv: &[String]) -> ExitCode {
     let mut uid: Option<u32> = None;
     let mut purge = false;
     let mut dry_run = false;
+    let mut quiet_next = false;
     let mut cli: Option<PathBuf> = None;
     let mut args = argv.iter().skip(1);
     while let Some(arg) = args.next() {
@@ -156,6 +157,7 @@ fn admin(argv: &[String]) -> ExitCode {
             },
             "--purge" => purge = true,
             "--dry-run" => dry_run = true,
+            "--quiet-next" => quiet_next = true,
             "--cli" => match args.next() {
                 Some(value) => cli = Some(PathBuf::from(value)),
                 None => return admin_usage(),
@@ -275,8 +277,10 @@ fn admin(argv: &[String]) -> ExitCode {
                         eprintln!("next: {}", steps[1]);
                     }
                 }
-                for step in next_steps(&home, &runtimes, &images) {
-                    println!("next: {step}");
+                if !quiet_next {
+                    for step in next_steps(&home, &runtimes, &images) {
+                        println!("next: {step}");
+                    }
                 }
             }
             if command == "uninstall" {
@@ -332,7 +336,7 @@ fn admin_usage() -> ExitCode {
          bdroid-rootd admin runtime.remove <id> [--runtimes-dir DIR] [--home DIR]\n\
          bdroid-rootd admin image.install <bundle> [--images-dir DIR] [--home DIR]\n\
          bdroid-rootd admin image.remove <id> [--images-dir DIR] [--home DIR]\n\
-         bdroid-rootd admin setup [--uid UID] [--cli PATH] [--dry-run]\n\
+         bdroid-rootd admin setup [--uid UID] [--cli PATH] [--dry-run] [--quiet-next]\n\
          bdroid-rootd admin uninstall [--purge]"
     );
     ExitCode::from(2)

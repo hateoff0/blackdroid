@@ -93,21 +93,25 @@ carries one archive plus its checksums. Runtime bundles live in
 ### Host setup
 
 ```sh
-bdroid setup --check          # read-only: kernel binder, LXC, Wayland, GPU, disk
+bdroid setup --check          # read-only: kernel binder, LXC, Wayland, GPU, disk, runtime
 bdroid setup --dry-run        # print the plan, write nothing
-bdroid setup                  # allowlist, /var/lib/bdroid, systemd units, udev rule
+bdroid setup                  # host files + the runtime matching the GPU
+bdroid setup --no-runtime     # host files only; install a runtime yourself
 bdroid doctor                 # one remedy per failed check
 ```
 
 `bdroid setup` re-execs through `pkexec`; `sudo bdroid setup` works too. Repeat setup is safe,
 a failed one rolls back, and every changed file is recorded in
-`/var/lib/bdroid/setup-journal.json`.
+`/var/lib/bdroid/setup-journal.json`. The runtime step downloads the newest catalog bundle for
+the detected family (`mesa` or `nvidia`), installs it through rootd and makes it the default.
+`--runtime-family mesa|nvidia` overrides the detection; `--runtime <id>` picks an exact catalog
+id. A catalog or network failure leaves host setup intact and prints the retry command.
 
 ### Remove
 
 ```sh
 bdroid uninstall              # units, allowlist, binaries and desktop entries; keeps /var/lib/bdroid
-bdroid uninstall --purge      # also removes the data, asking first
+bdroid uninstall --purge      # also removes runtimes, images, instances, user cache, logs and config
 ```
 
 ## What blackdroid adds
@@ -291,7 +295,7 @@ apps/desktop            Tauri 2 + Vue 3 launcher
 to boot, starts the desktop session and connects ADB. It is safe to repeat.
 
 ```text
-bdroid runtime install ./runtime-bundle            # pinned Waydroid + our patch set
+bdroid runtime list --installed                    # setup already installed the GPU-matched bundle
 bdroid image list --installed                      # official-a13 when setup found stock images
 
 bdroid create gaming --scale fit --gpu-mode auto   # --translator auto resolves by CPU

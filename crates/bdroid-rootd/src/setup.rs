@@ -13,7 +13,8 @@ mod desktop;
 mod result;
 mod transaction;
 
-pub use result::{activate_rootd, next_steps, user_daemon_steps};
+pub use bdroid_core::next_steps;
+pub use result::{activate_rootd, user_daemon_steps};
 
 use transaction::Transaction;
 

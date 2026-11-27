@@ -94,6 +94,12 @@ into `.partial/<id>`, then checks the manifest against the catalog, `SHA256SUMS`
 catalog rows (`--available`, `--installed`, `--refresh`), and `runtime install <id>` hands the
 verified cache directory to the same admin installer as a local path.
 
+`bdroid setup` uses that path on a normal first run: it selects the family with the same policy
+as `--gpu-mode auto` (NVIDIA render node → `nvidia`, otherwise `mesa`), downloads the newest
+catalog entry for the family, installs it through rootd and writes the default. `--no-runtime`
+skips the step, `--runtime-family mesa|nvidia` overrides the detection and `--runtime <id>`
+picks an exact catalog entry. A catalog or network failure does not roll back host setup.
+
 ## Binding (C3)
 
 Instance records `runtime_id`; resolution is requested → default → host recommendation.

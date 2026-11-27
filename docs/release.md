@@ -52,7 +52,8 @@ and `--base-url` selects a mirror or a local tree.
 5. `cargo xtask package`.
 6. Smoke-test the artifact on a clean host, not the build host:
    `./install.sh --check`, `./install.sh`, `bdroid --version`, `bdroid setup --check`,
-   `bdroid setup`, `bdroid doctor`, then `bdroid create` + `bdroid start` once.
+   `bdroid setup` (which downloads the GPU-matched runtime), `bdroid runtime list --installed`,
+   `bdroid doctor`, then `bdroid create` + `bdroid start` once.
 7. `bdroid uninstall` on that host to prove removal still works from this artifact.
 
 Step 6 is the one that catches real regressions; do not skip it because CI is green.

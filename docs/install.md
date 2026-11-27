@@ -156,6 +156,26 @@ Then run setup:
 bdroid setup
 ```
 
+Setup also provisions the runtime that matches the host GPU. It uses the same policy as
+`--gpu-mode auto`: an NVIDIA render node selects the `nvidia` family, every other renderer
+selects `mesa`. The daemon downloads the newest catalog bundle for that family, rootd installs
+it and the daemon makes it the default. Override the choice with:
+
+```sh
+bdroid setup --runtime-family mesa      # hybrid GPU or a deliberate Mesa run
+bdroid setup --runtime-family nvidia
+bdroid setup --runtime blackdroid-nvidia-0.1.0
+bdroid setup --no-runtime               # host files only
+```
+
+`--check` reports the detected family, installed runtimes and the current default without
+using the network. `--dry-run` prints the runtime plan next to the host changes. A catalog,
+network or daemon failure does not undo host setup; setup prints the exact retry command and
+exits successfully. An explicit `--runtime <id>` failure is an error.
+
+On an NVIDIA host without the `waydroid-nvidia` host stack, setup still installs the runtime
+and prints the missing vendor-image prerequisite. It does not silently fall back to Mesa.
+
 To see the writes first without changing the host:
 
 ```sh
@@ -188,23 +208,23 @@ Activation is part of the result: if rootd never reports `active`, setup exits n
 prints `systemctl status`/`journalctl` commands. If the user daemon cannot be reached, setup
 prints the exact `systemctl --user enable --now bdroidd.service` and
 `loginctl enable-linger <user>` commands. Repeat setup is safe; existing allowlist entries and
-data are preserved.
+data are preserved. Runtime provisioning runs after this activation, through the user daemon.
 
 On success, setup prints the remaining first-run commands with a `next:` prefix, for example:
 
 ```text
-next: bdroid runtime install ./runtime-bundle
 next: bdroid image download --official --android-version 13
-next: bdroid create android --runtime <runtime-id>
+next: bdroid create android --runtime blackdroid-nvidia-0.1.0
 next: bdroid image use android <image-id>
 next: bdroid start android
 ```
 
 Installed runtime/image ids replace the placeholders, and an existing instance reduces the list
-to its `start` command. Setup does not install a runtime, image or instance itself.
+to its `start` command. Images and instances remain explicit commands; setup installs only the
+runtime.
 
 Current limit: rollback covers only the files setup writes; host packages, Waydroid/WDN assets
-and an existing runtime/image set are never modified or restored. Run `bdroid doctor`
+and the runtime provisioning step are never rolled back. Run `bdroid doctor`
 immediately afterwards and treat a failure as a setup failure.
 
 ## 4. Verify
@@ -320,11 +340,14 @@ setup path.
 
 ```sh
 bdroid uninstall          # removes owned units, allowlist, binaries, desktop entries/icons; keeps /var/lib/bdroid
-bdroid uninstall --purge  # also removes runtimes, images and instances (asks first)
+bdroid uninstall --purge  # also removes runtimes, images, instances, user cache, logs and config (asks first)
 ```
 
 `--purge` asks for confirmation before stopping instances; add `--yes` for
-non-interactive runs.
+non-interactive runs. The user cache is `$BDROID_HOME/cache` (normally
+`~/.local/share/bdroid/cache`); instance logs are `$BDROID_HOME/logs`; the config is
+`~/.config/bdroid` (keymaps included).
+Plain uninstall stops the user daemon before removing its binary and reloads the removed unit.
 
 Plain uninstall and `--purge` are live-tested. Review the printed actions before confirming
 if the host also uses stock Waydroid.

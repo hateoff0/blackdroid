@@ -67,7 +67,8 @@ shell does not.
 - `~/.config/bdroid/keymaps` — keymap profiles.
 
 `bdroid uninstall` keeps `/var/lib/bdroid`; `bdroid uninstall --purge` removes runtimes, images
-and instances after confirmation. `--yes` skips the prompt.
+and instances, plus the user cache (`~/.local/share/bdroid/cache`), instance logs and
+`~/.config/bdroid`, after confirmation. `--yes` skips the prompt.
 
 ## Why is `venus.sock` missing?
 
@@ -111,7 +112,7 @@ commands.
 
 ```sh
 bdroid uninstall          # units, allowlist, binaries and desktop entries; keeps /var/lib/bdroid
-bdroid uninstall --purge  # also removes runtimes, images and instances; asks first
+bdroid uninstall --purge  # also removes runtimes, images, instances, user cache, logs and config; asks first
 ```
 
 `--purge --yes` is the non-interactive form. Review the printed actions before confirming if

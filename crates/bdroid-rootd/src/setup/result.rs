@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! First-run result: unit activation and the exact commands that follow setup.
 //!
-//! Setup cannot install a runtime, download an image or create an instance. The commands
-//! printed here are the product-owned path through those steps; a step whose prerequisite is
-//! already present is omitted instead of repeating a command that would fail.
+//! Setup provisions the host and, when the CLI asks for it, a runtime. Images and instances
+//! stay explicit steps; [`bdroid_core::next_steps`] names them.
 
 use std::path::Path;
 use std::process::Command;
@@ -81,49 +80,6 @@ pub fn user_daemon_steps(user: &str) -> [String; 2] {
     ]
 }
 
-/// The remaining first-run commands for this host.
-///
-/// An existing instance already implies a runtime and image were chosen, so only the launch
-/// command is printed for it. Otherwise the runtime, image and instance steps are printed in
-/// order, using the installed ids when they exist and a placeholder when the user still has to
-/// choose the bundle or image.
-pub fn next_steps(home: &Path, runtimes: &Path, images: &Path) -> Vec<String> {
-    if let Some(name) = first_instance(home) {
-        return vec![format!("bdroid start {name}")];
-    }
-    let runtime = first_manifest(bdroid_core::list_runtime_manifests(runtimes).unwrap_or_default());
-    let image = first_manifest(bdroid_core::list_image_manifests(images).unwrap_or_default());
-    let mut steps = Vec::new();
-    if runtime.is_none() {
-        steps.push("bdroid runtime install ./runtime-bundle".to_owned());
-    }
-    if image.is_none() {
-        steps.push("bdroid image download --official --android-version 13".to_owned());
-    }
-    let runtime = runtime.unwrap_or_else(|| "<runtime-id>".to_owned());
-    steps.push(format!("bdroid create android --runtime {runtime}"));
-    let image = image.unwrap_or_else(|| "<image-id>".to_owned());
-    steps.push(format!("bdroid image use android {image}"));
-    steps.push("bdroid start android".to_owned());
-    steps
-}
-
-fn first_manifest<T>(entries: Vec<(String, Result<T, String>)>) -> Option<String> {
-    entries
-        .into_iter()
-        .find(|(_, manifest)| manifest.is_ok())
-        .map(|(id, _)| id)
-}
-
-fn first_instance(home: &Path) -> Option<String> {
-    bdroid_core::list_instances(home)
-        .ok()?
-        .instances
-        .into_iter()
-        .find(|instance| instance.broken.is_none())
-        .map(|instance| instance.id)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -148,33 +104,6 @@ mod tests {
             }
         }
         panic!("the fake systemctl stayed busy: {}", path.display());
-    }
-
-    fn write_instance(home: &Path, name: &str) {
-        let dir = home.join("instances").join(name);
-        std::fs::create_dir_all(&dir).unwrap();
-        let name = bdroid_core::InstanceName::new(name).unwrap();
-        let config = bdroid_core::default_config(&name);
-        std::fs::write(dir.join("instance.toml"), toml::to_string(&config).unwrap()).unwrap();
-    }
-
-    fn write_image(home: &Path, id: &str) {
-        let dir = home.join("images").join(id);
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(
-            dir.join("image.toml"),
-            format!(
-                "schema_version = 1\nid = \"{id}\"\nandroid = \"13\"\nvariant = \"VANILLA\"\n\
-                 channel = \"local\"\nsystem_sha256 = \"s\"\nvendor_sha256 = \"v\"\n"
-            ),
-        )
-        .unwrap();
-    }
-
-    fn write_runtime(home: &Path) -> String {
-        let bundle = crate::test_support::write_bundle(home, "runtime-a", false);
-        crate::install::install_runtime(&bundle, &home.join("runtimes")).unwrap();
-        "runtime-a".to_owned()
     }
 
     #[test]
@@ -222,58 +151,5 @@ mod tests {
                 "loginctl enable-linger alice".to_owned(),
             ]
         );
-    }
-
-    #[test]
-    fn empty_host_gets_the_full_first_run_sequence() {
-        let dir = tempfile::tempdir().unwrap();
-        let home = dir.path().join("home");
-        let steps = next_steps(&home, &home.join("runtimes"), &home.join("images"));
-        assert_eq!(
-            steps,
-            [
-                "bdroid runtime install ./runtime-bundle",
-                "bdroid image download --official --android-version 13",
-                "bdroid create android --runtime <runtime-id>",
-                "bdroid image use android <image-id>",
-                "bdroid start android",
-            ]
-        );
-    }
-
-    #[test]
-    fn installed_runtime_and_image_are_not_repeated() {
-        let dir = tempfile::tempdir().unwrap();
-        let home = dir.path().join("home");
-        std::fs::create_dir_all(&home).unwrap();
-        let runtime = write_runtime(&home);
-        assert_eq!(runtime, "runtime-a");
-        write_image(&home, "image-a");
-        let steps = next_steps(&home, &home.join("runtimes"), &home.join("images"));
-        assert_eq!(
-            steps,
-            [
-                "bdroid create android --runtime runtime-a",
-                "bdroid image use android image-a",
-                "bdroid start android",
-            ]
-        );
-    }
-
-    #[test]
-    fn an_existing_instance_only_needs_up() {
-        let dir = tempfile::tempdir().unwrap();
-        let home = dir.path().join("home");
-        write_instance(&home, "gaming");
-        let steps = next_steps(&home, &home.join("runtimes"), &home.join("images"));
-        assert_eq!(steps, ["bdroid start gaming"]);
-        std::fs::create_dir_all(home.join("instances/broken")).unwrap();
-        std::fs::write(
-            home.join("instances/broken/instance.toml"),
-            "schema_version = 1\n",
-        )
-        .unwrap();
-        let steps = next_steps(&home, &home.join("runtimes"), &home.join("images"));
-        assert_eq!(steps, ["bdroid start gaming"]);
     }
 }

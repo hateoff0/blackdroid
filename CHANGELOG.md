@@ -23,6 +23,11 @@ Next tag: `0.1.0`, the first GitHub Release.
   default catalog is the public `blackdroid-runtimes` release; `runtime download` verifies one
   `.tar.gz` (`archive_sha256`), rejects traversal and symlinks, checks the inner `SHA256SUMS`,
   and extracts into the user cache. File-by-file mirrors and `file://` catalogs still work.
+- **Setup provisions the runtime.** `bdroid setup` detects the GPU family and downloads the
+  newest matching catalog bundle, installs it through rootd and makes it the default;
+  `--no-runtime`, `--runtime-family mesa|nvidia` and `--runtime <id>` override. `install.sh`
+  now requires `tar` and restarts the user daemon on upgrade; `bdroid uninstall --purge` also
+  removes the user cache and config.
 - **Official image catalog.** `image list/download/install/use/remove` against the upstream OTA
   channels, resumable downloads, sha256 checks, `--base-url` for a mirror or an offline tree,
   per-instance system/vendor binding, disk preflight.

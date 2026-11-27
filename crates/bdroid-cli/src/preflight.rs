@@ -34,8 +34,11 @@ impl Report {
     }
 }
 
-pub(crate) fn run(json: bool) -> Result<ExitCode, Box<dyn std::error::Error>> {
-    let report = Report::new(checks());
+pub(crate) fn run(
+    json: bool,
+    family: Option<crate::setup::Family>,
+) -> Result<ExitCode, Box<dyn std::error::Error>> {
+    let report = Report::new(checks(family));
     if json {
         println!("{}", serde_json::to_string_pretty(&report)?);
     } else {
@@ -74,7 +77,7 @@ pub(crate) fn run(json: bool) -> Result<ExitCode, Box<dyn std::error::Error>> {
     })
 }
 
-fn checks() -> Vec<Check> {
+fn checks(family: Option<crate::setup::Family>) -> Vec<Check> {
     let mut checks = vec![Check {
         name: "binder",
         required: true,
@@ -89,6 +92,7 @@ fn checks() -> Vec<Check> {
         ("python3", "python3", "--version"),
         ("curl", "curl", "--version"),
         ("unzip", "unzip", "-v"),
+        ("tar", "tar", "--version"),
         ("adb", "adb", "version"),
         ("busctl", "busctl", "--version"),
     ] {
@@ -96,6 +100,7 @@ fn checks() -> Vec<Check> {
     }
     checks.push(wayland_check());
     checks.push(gpu_check());
+    checks.push(runtime_check(family));
     checks.push(runtime_dir_check());
     checks.push(systemd_user_check());
     checks.push(root_helper_check());
@@ -162,6 +167,58 @@ fn gpu_check() -> Check {
         ok,
         detail,
         remedy: "install the GPU driver so /dev/dri/renderD* appears".to_owned(),
+    }
+}
+
+fn runtime_check(family: Option<crate::setup::Family>) -> Check {
+    let requested = family.is_some();
+    let Some(family) = family
+        .map(crate::setup::Family::runtime)
+        .or_else(crate::setup::detected_family)
+    else {
+        return Check {
+            name: "runtime",
+            required: false,
+            ok: false,
+            detail: "no GPU renderer detected".to_owned(),
+            remedy: "bdroid doctor".to_owned(),
+        };
+    };
+    let installed = crate::setup::installed_family(family);
+    let default = bdroid_core::load_user_config(&bdroid_core::config_path())
+        .ok()
+        .and_then(|config| config.runtime_default);
+    let default_installed = default
+        .as_ref()
+        .is_some_and(|id| installed.iter().any(|(installed, _)| installed == id));
+    let detail = format!(
+        "{} {}; installed {}, default {}",
+        crate::setup::family_name(family),
+        if requested { "requested" } else { "detected" },
+        if installed.is_empty() {
+            "none".to_owned()
+        } else {
+            installed
+                .iter()
+                .map(|(id, _)| id.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        },
+        default.as_deref().unwrap_or("none")
+    );
+    Check {
+        name: "runtime",
+        required: false,
+        ok: default_installed,
+        detail,
+        remedy: if default_installed {
+            String::new()
+        } else {
+            format!(
+                "bdroid setup --runtime-family {}",
+                crate::setup::family_name(family)
+            )
+        },
     }
 }
 

@@ -25,6 +25,7 @@ mod image;
 mod instance;
 pub mod keymap;
 mod logs;
+mod next;
 mod paths;
 mod runtime;
 #[cfg(feature = "schema")]
@@ -59,6 +60,7 @@ pub use instance::{
     instance_bridge, list_instances, load_instance,
 };
 pub use logs::{TAIL_BYTES, instance_log, rootd_log, tail};
+pub use next::next_steps;
 pub use paths::{
     HOST_DRI, HOST_DRM, NATIVE_GL_FRONT, NVIDIA_GLIBC_SHIM, NVIDIA_GUEST, NVIDIA_VERSION,
     ROOT_HOME, VENUS_SOCKET, cache_dir, ensure_disk_space, ensure_private_dir,
