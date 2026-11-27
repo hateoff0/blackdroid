@@ -4,7 +4,6 @@
 //! Rootd removes the units and binaries. The user daemon must be stopped before its binary
 //! disappears, and `--purge` also removes the user cache and config that rootd cannot see.
 
-use std::ffi::OsStr;
 use std::path::Path;
 use std::process::Command;
 
@@ -27,9 +26,7 @@ pub(crate) fn finish(purge: bool, json: bool) {
     let home = bdroid_core::home();
     remove(&bdroid_core::cache_dir(&home), &mut removed);
     remove(&home.join("logs"), &mut removed);
-    if let Some(config) = bdroid_core::config_path().parent()
-        && config.file_name() == Some(OsStr::new("bdroid"))
-    {
+    if let Some(config) = bdroid_core::keymap_dir().parent() {
         remove(config, &mut removed);
     }
     for path in removed {
