@@ -1,7 +1,17 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch, type Component } from "vue";
 import { useRouter } from "vue-router";
-import { Boxes, Images, MonitorSmartphone, Plus, Search, Settings, Stethoscope } from "@lucide/vue";
+import {
+  Boxes,
+  Images,
+  MonitorSmartphone,
+  Play,
+  Plus,
+  Search,
+  Settings,
+  Square,
+  Stethoscope,
+} from "@lucide/vue";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { createOpen } from "@/lib/ui";
@@ -52,16 +62,50 @@ const instanceItems = computed<Item[]>(() =>
   })),
 );
 
+const actionItems = computed<Item[]>(() => {
+  if (daemon.error) return [];
+  return daemon.instances.flatMap((instance) => {
+    const close = (): void => emit("update:open", false);
+    if (instance.state === "stopped") {
+      return [{
+        key: `start:${instance.id}`,
+        label: settings.t("instance.action.start"),
+        hint: instance.name,
+        icon: Play,
+        run: () => {
+          daemon.start(instance.id);
+          close();
+        },
+      }];
+    }
+    if (instance.state === "running" || instance.state === "frozen") {
+      return [{
+        key: `stop:${instance.id}`,
+        label: settings.t("instance.action.stop"),
+        hint: instance.name,
+        icon: Square,
+        run: () => {
+          void daemon.stop(instance.id);
+          close();
+        },
+      }];
+    }
+    return [];
+  });
+});
+
 const items = computed(() => {
   const needle = query.value.trim().toLowerCase();
-  const matches = (item: Item) => item.label.toLowerCase().includes(needle);
+  const matches = (item: Item) =>
+    item.label.toLowerCase().includes(needle) || (item.hint?.toLowerCase().includes(needle) ?? false);
   return {
     pages: pages.value.filter(matches),
     instances: instanceItems.value.filter(matches),
+    actions: actionItems.value.filter(matches),
   };
 });
 
-const flat = computed(() => [...items.value.pages, ...items.value.instances]);
+const flat = computed(() => [...items.value.pages, ...items.value.instances, ...items.value.actions]);
 
 watch(query, () => (active.value = 0));
 watch(
@@ -125,6 +169,7 @@ function indexOf(item: Item): number {
         <template v-for="group in [
           { title: settings.t('palette.pages'), items: items.pages },
           { title: settings.t('palette.instances'), items: items.instances },
+          { title: settings.t('palette.actions'), items: items.actions },
         ]" :key="group.title">
           <template v-if="group.items.length">
             <p class="px-2.5 pb-1 pt-2 text-xs font-medium text-muted-foreground">{{ group.title }}</p>

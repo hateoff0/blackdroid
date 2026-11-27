@@ -430,6 +430,7 @@ const en = {
   "palette.placeholder": "Type a command or instance…",
   "palette.pages": "Go to",
   "palette.instances": "Instances",
+  "palette.actions": "Actions",
   "palette.noResults": "No matches",
 } as const;
 
@@ -867,6 +868,7 @@ const ru: Record<MessageKey, string> = {
   "palette.placeholder": "Команда или имя инстанса…",
   "palette.pages": "Перейти",
   "palette.instances": "Инстансы",
+  "palette.actions": "Действия",
   "palette.noResults": "Ничего не найдено",
 };
 
