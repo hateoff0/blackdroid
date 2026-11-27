@@ -94,6 +94,9 @@ Next tag: `0.1.0`, the first GitHub Release.
 
 ### Fixed
 
+- **Launcher errors and validation.** Unhandled Vue errors now surface as a toast instead of only
+  the console, toast dismiss buttons are labelled for screen readers, and the advanced display
+  limits are checked by one tested helper shared with the form.
 - **Launcher failures are visible and retryable.** Catalog and translator errors show a retry
   instead of an empty section, failed downloads and clipboard writes surface a toast, deleting
   an instance leaves the page only on success, a dead daemon clears the stale online badge, and

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mergeWaydroidOptions } from "./instance-settings";
+import { advancedProblems, memoryMin, mergeWaydroidOptions } from "./instance-settings";
 
 const base = {
   memory_limit_mib: 2048,
@@ -34,4 +34,24 @@ test("disabled ADB and native GL are stored as explicit overrides", () => {
   expect(merged.native_gl).toBe(true);
   expect(merged.adb).toBe(false);
   expect(merged.gpu_mode).toBe("nvidia-prolapse");
+});
+
+test("empty advanced fields are valid", () => {
+  expect(advancedProblems({})).toEqual([]);
+});
+
+test("out-of-range and fractional advanced values are reported", () => {
+  expect(advancedProblems({ width: "0", lcd_density: "72.5", refresh_hz: "1001" })).toEqual([
+    "instance.adv.width",
+    "instance.adv.density",
+    "instance.adv.refresh",
+  ]);
+  expect(advancedProblems({ memory_limit_mib: String(memoryMin - 1) })).toEqual(["instance.adv.mem"]);
+});
+
+test("the soft memory limit may not exceed the hard one", () => {
+  expect(advancedProblems({ memory_limit_mib: "2048", memory_high_mib: "4096" })).toEqual([
+    "instance.adv.memHigh",
+  ]);
+  expect(advancedProblems({ memory_limit_mib: "4096", memory_high_mib: "4096" })).toEqual([]);
 });

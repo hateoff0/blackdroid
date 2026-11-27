@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { CircleAlert, Info, X } from "@lucide/vue";
 import { Button } from "@/components/ui/button";
+import { useSettingsStore } from "@/stores/settings";
 import { useToastStore } from "@/stores/toasts";
 
+const settings = useSettingsStore();
 const toasts = useToastStore();
 </script>
 
@@ -17,7 +19,13 @@ const toasts = useToastStore();
       <CircleAlert v-if="toast.tone === 'error'" class="mt-0.5 size-4 shrink-0 text-destructive" />
       <Info v-else class="mt-0.5 size-4 shrink-0 text-muted-foreground" />
       <p class="min-w-0 flex-1 break-words">{{ toast.text }}</p>
-      <Button variant="ghost" size="icon-sm" class="size-6 shrink-0" :aria-label="toast.text" @click="toasts.dismiss(toast.id)">
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        class="size-6 shrink-0"
+        :aria-label="settings.t('common.close')"
+        @click="toasts.dismiss(toast.id)"
+      >
         <X class="size-3.5" />
       </Button>
     </div>

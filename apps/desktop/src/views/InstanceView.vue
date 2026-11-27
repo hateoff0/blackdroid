@@ -56,7 +56,13 @@ import { Switch } from "@/components/ui/switch";
 import { Skeleton } from "@/components/ui/skeleton";
 import { errorText, rpc } from "@/api/daemon";
 import { formatBytes } from "@/lib/format";
-import { instanceNumberFields as advFields, mergeWaydroidOptions } from "@/lib/instance-settings";
+import {
+  advancedProblems,
+  instanceNumberFields as advFields,
+  memoryMax,
+  memoryMin,
+  mergeWaydroidOptions,
+} from "@/lib/instance-settings";
 import type { MessageKey } from "@/lib/i18n";
 import type {
   AdbOutput,
@@ -185,9 +191,6 @@ const portraitPresets = [
 ] as const;
 const densityPresets = [120, 160, 240, 320, 480, 720] as const;
 const refreshPresets = [60, 90, 120, 144, 240, 360] as const;
-// A 1 GiB hard cap crashed system_server at boot; 2 GiB is the tested floor.
-const memoryMin = 2048;
-const memoryMax = 32768;
 const memoryStep = 256;
 const cpuMax = Math.max(2, Math.min(32, navigator.hardwareConcurrency || 8));
 
@@ -226,45 +229,7 @@ function advValue(key: string): number | null {
   return Number.isFinite(value) && value > 0 ? value : null;
 }
 
-const advRules: Record<string, { min: number; max?: number }> = {
-  width: { min: 1 },
-  height: { min: 1 },
-  lcd_density: { min: 72 },
-  refresh_hz: { min: 1, max: 1000 },
-  memory_limit_mib: { min: memoryMin },
-  memory_high_mib: { min: memoryMin },
-  cpu_limit: { min: 1 },
-  pids_limit: { min: 1 },
-  io_limit_mib: { min: 1 },
-  data_size_mib: { min: 1 },
-};
-
-const advProblems = computed<MessageKey[]>(() => {
-  const out: MessageKey[] = [];
-  for (const [key, label] of advFields) {
-    const raw = adv[key]?.trim();
-    if (!raw) continue;
-    const value = Number(raw);
-    const rule = advRules[key];
-    if (!rule) continue;
-    if (!Number.isInteger(value) || value < rule.min || (rule.max != null && value > rule.max)) {
-      out.push(label);
-    }
-  }
-  const limit = Number(adv.memory_limit_mib);
-  const high = Number(adv.memory_high_mib);
-  if (
-    adv.memory_limit_mib?.trim() &&
-    adv.memory_high_mib?.trim() &&
-    Number.isInteger(limit) &&
-    Number.isInteger(high) &&
-    high > limit &&
-    !out.includes("instance.adv.memHigh")
-  ) {
-    out.push("instance.adv.memHigh");
-  }
-  return out;
-});
+const advProblems = computed(() => advancedProblems(adv));
 
 function sliderValue(key: string, fallback: number): number {
   const value = advValue(key);
