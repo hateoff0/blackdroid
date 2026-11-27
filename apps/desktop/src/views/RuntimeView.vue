@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
-import { AlertTriangle, Boxes, Download, Loader2, PackagePlus, RefreshCw, X } from "@lucide/vue";
+import { AlertTriangle, Boxes, Download, Loader2, PackagePlus, RefreshCw, Trash2, X } from "@lucide/vue";
+import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import ErrorBanner from "@/components/ErrorBanner.vue";
 import StateCard from "@/components/StateCard.vue";
 import { Badge } from "@/components/ui/badge";
@@ -30,6 +31,24 @@ async function makeDefault(runtimeId: string): Promise<void> {
     await host.setDefaultRuntime(runtimeId);
   } finally {
     busyRuntime.value = null;
+  }
+}
+
+const pendingRemove = ref<RuntimeInfo | null>(null);
+const removeBusy = ref<string | null>(null);
+
+async function removeRuntime(): Promise<void> {
+  const runtime = pendingRemove.value;
+  if (!runtime || removeBusy.value) return;
+  removeBusy.value = runtime.id;
+  try {
+    await invoke("remove_artifact", { kind: "runtime", id: runtime.id });
+    toasts.push(settings.t("runtime.removed", { id: runtime.id }));
+    await host.load(true);
+  } catch (reason) {
+    toasts.push(errorText(reason));
+  } finally {
+    removeBusy.value = null;
   }
 }
 
@@ -153,6 +172,8 @@ async function install(kind: string, id: string): Promise<void> {
   }
 }
 
+const installedCount = computed(() => host.runtimes.filter((runtime) => runtime.installed).length);
+
 const groups = computed(() => {
   const map = new Map<string, RuntimeInfo[]>();
   for (const runtime of host.runtimes) {
@@ -268,6 +289,18 @@ onMounted(() => {
               <Loader2 v-if="busyRuntime === runtime.id" class="animate-spin" />
               {{ settings.t("runtime.makeDefault") }}
             </Button>
+            <Button
+              v-if="runtime.installed && !runtime.default && !runtime.instances && installedCount > 1"
+              size="sm"
+              variant="outline"
+              class="w-full text-destructive hover:text-destructive"
+              :disabled="removeBusy !== null"
+              @click="pendingRemove = runtime"
+            >
+              <Loader2 v-if="removeBusy === runtime.id" class="animate-spin" />
+              <Trash2 v-else />
+              {{ settings.t("runtime.remove") }}
+            </Button>
           </CardContent>
         </Card>
       </div>
@@ -366,5 +399,15 @@ onMounted(() => {
         </div>
       </div>
     </section>
+
+    <ConfirmDialog
+      :open="!!pendingRemove"
+      :title="settings.t('runtime.removeTitle', { id: pendingRemove?.id ?? '' })"
+      :description="settings.t('runtime.removeBody')"
+      :confirm-label="settings.t('runtime.remove')"
+      destructive
+      @update:open="pendingRemove = null"
+      @confirm="removeRuntime"
+    />
   </section>
 </template>

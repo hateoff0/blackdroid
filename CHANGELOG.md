@@ -70,6 +70,10 @@ Next tag: `0.1.0`, the first GitHub Release.
 - **Launcher.** `bdroid-desktop`, a packaged Tauri 2 + Vue 3 window: instances, runtime,
   images, doctor and settings; live state and download progress over the daemon's event stream;
   English and Russian UI.
+- **Launcher recovery and cleanup.** A stopped daemon is explained on the instances screen with
+  copyable setup, start and log commands plus a Doctor link; installed runtimes and images can
+  be removed from their pages through the CLI's pkexec path, with in-use and default entries
+  blocked.
 - **Setup and removal.** `bdroid setup --check` (read-only preflight), journaled
   `bdroid setup --dry-run` with rollback, per-bridge firewall rules with UFW/iptables backend
   selection, udmabuf udev rule, `bdroid doctor` with one remedy per failed check,

@@ -4,6 +4,8 @@ import { RouterLink, useRoute, useRouter } from "vue-router";
 import { useDebounceFn } from "@vueuse/core";
 import {
   AlertTriangle,
+  Check,
+  Copy,
   LayoutGrid,
   List,
   Loader2,
@@ -11,30 +13,52 @@ import {
   Plus,
   RefreshCw,
   Search,
+  ServerOff,
+  Stethoscope,
   X,
 } from "@lucide/vue";
 import ConfirmDialog from "@/components/ConfirmDialog.vue";
-import ErrorBanner from "@/components/ErrorBanner.vue";
 import InstanceActions from "@/components/InstanceActions.vue";
 import StateBadge from "@/components/StateBadge.vue";
 import StateCard from "@/components/StateCard.vue";
 import WindowBadge from "@/components/WindowBadge.vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import { errorText } from "@/api/daemon";
 import type { InstanceSummary } from "@/api/generated";
 import type { MessageKey } from "@/lib/i18n";
 import { createOpen } from "@/lib/ui";
 import { useDaemonStore } from "@/stores/daemon";
 import { useHostStore } from "@/stores/host";
 import { useSettingsStore } from "@/stores/settings";
+import { useToastStore } from "@/stores/toasts";
 
 type Filter = "all" | "running" | "stopped" | "broken";
 
 const daemon = useDaemonStore();
 const host = useHostStore();
 const settings = useSettingsStore();
+const toasts = useToastStore();
+
+const copied = ref(false);
+const OFFLINE_COMMANDS = [
+  "bdroid setup",
+  "systemctl --user start bdroidd",
+  "journalctl --user -u bdroidd -n 50",
+].join("\n");
+
+async function copyCommands(): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(OFFLINE_COMMANDS);
+    copied.value = true;
+    setTimeout(() => (copied.value = false), 1500);
+  } catch (reason) {
+    toasts.push(errorText(reason));
+  }
+}
 
 const route = useRoute();
 const router = useRouter();
@@ -77,6 +101,9 @@ const visible = computed(() => {
 });
 
 const health = computed(() => {
+  if (daemon.error) {
+    return { issues: 0, text: settings.t("daemon.offline") };
+  }
   if (host.issues.length) {
     return {
       issues: host.issues.length,
@@ -135,23 +162,55 @@ onMounted(() => {
             {{ health.text }} · {{ settings.t("health.openDoctor") }}
           </RouterLink>
           <span v-else>{{ health.text }}</span>
-          <span class="px-1">·</span>
-          {{ settings.t("instances.count", { running, total: daemon.instances.length }) }}
+          <template v-if="!daemon.error">
+            <span class="px-1">·</span>
+            {{ settings.t("instances.count", { running, total: daemon.instances.length }) }}
+          </template>
         </p>
       </div>
-      <Button @click="createOpen = true">
+      <Button
+        :disabled="!!daemon.error"
+        :title="daemon.error ? settings.t('daemon.offlineTitle') : undefined"
+        @click="createOpen = true"
+      >
         <Plus />
         {{ settings.t("nav.new") }}
       </Button>
     </header>
 
-    <ErrorBanner v-if="daemon.error" :message="daemon.error">
-      <Button size="sm" variant="outline" class="mt-2" :disabled="daemon.loading" @click="daemon.refresh">
-        <RefreshCw :class="{ 'animate-spin': daemon.loading }" />
-        {{ settings.t("common.retry") }}
-      </Button>
-    </ErrorBanner>
+    <Card v-if="daemon.error" size="sm">
+      <CardHeader>
+        <CardTitle class="flex items-center gap-2 text-base">
+          <ServerOff class="size-4 text-destructive" />
+          {{ settings.t("daemon.offlineTitle") }}
+        </CardTitle>
+        <CardDescription>{{ settings.t("daemon.offlineBody") }}</CardDescription>
+      </CardHeader>
+      <CardContent class="space-y-3">
+        <pre class="overflow-x-auto rounded-lg bg-muted p-3 font-mono text-xs leading-relaxed">{{ OFFLINE_COMMANDS }}</pre>
+        <div class="flex flex-wrap items-center gap-2">
+          <Button size="sm" variant="outline" @click="copyCommands">
+            <Check v-if="copied" />
+            <Copy v-else />
+            {{ copied ? settings.t("common.copied") : settings.t("common.copy") }}
+          </Button>
+          <Button size="sm" variant="outline" :disabled="daemon.loading" @click="daemon.refresh">
+            <RefreshCw :class="{ 'animate-spin': daemon.loading }" />
+            {{ settings.t("common.retry") }}
+          </Button>
+          <RouterLink
+            to="/doctor"
+            class="inline-flex items-center gap-1.5 text-sm text-muted-foreground underline decoration-border underline-offset-4 hover:text-foreground hover:decoration-foreground"
+          >
+            <Stethoscope class="size-4" />
+            {{ settings.t("nav.doctor") }}
+          </RouterLink>
+        </div>
+        <p class="break-all font-mono text-xs text-muted-foreground">{{ daemon.error }}</p>
+      </CardContent>
+    </Card>
 
+    <template v-else>
     <div class="flex flex-wrap items-center gap-2">
       <div class="relative min-w-48 flex-1">
         <Search class="absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -323,6 +382,7 @@ onMounted(() => {
         />
       </div>
     </div>
+    </template>
 
     <ConfirmDialog
       :open="!!pendingDelete"

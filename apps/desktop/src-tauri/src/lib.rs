@@ -42,6 +42,37 @@ fn bugreport(app: tauri::AppHandle) -> Result<String, String> {
     Ok(out.display().to_string())
 }
 
+/// Installed runtimes and images live under root-owned `/var/lib/bdroid`, so the
+/// launcher removes them through the CLI, which elevates with pkexec.
+#[tauri::command(async)]
+fn remove_artifact(kind: String, id: String) -> Result<(), String> {
+    if !matches!(kind.as_str(), "runtime" | "image") {
+        return Err(format!("unknown artifact kind {kind:?}"));
+    }
+    if id.is_empty() || id.starts_with('-') {
+        return Err(format!("invalid artifact id {id:?}"));
+    }
+    let output = std::process::Command::new("bdroid")
+        .args(["--json", &kind, "remove", &id])
+        .output()
+        .map_err(|error| format!("cannot run bdroid {kind} remove: {error}"))?;
+    if output.status.success() {
+        return Ok(());
+    }
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let message = stderr.trim();
+    if !message.is_empty() {
+        return Err(message.to_owned());
+    }
+    // `--json` failures print `{"message": ...}` on stdout.
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let value: Value = serde_json::from_str(stdout.trim()).unwrap_or(Value::Null);
+    Err(value["message"]
+        .as_str()
+        .unwrap_or("the artifact could not be removed")
+        .to_owned())
+}
+
 /// Temporary doctor bridge: the daemon has no doctor RPC yet, so the launcher runs
 /// the CLI and reads its JSON. Remove when `doctor` becomes a daemon method.
 #[tauri::command(async)]
@@ -399,6 +430,7 @@ pub fn run() -> tauri::Result<()> {
         .invoke_handler(tauri::generate_handler![
             rpc,
             doctor,
+            remove_artifact,
             read_file_b64,
             subscribe,
             language,
@@ -452,6 +484,13 @@ pub fn run() -> tauri::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn remove_artifact_rejects_unknown_kinds_and_option_ids() {
+        assert!(remove_artifact("kernel".to_owned(), "x".to_owned()).is_err());
+        assert!(remove_artifact("runtime".to_owned(), String::new()).is_err());
+        assert!(remove_artifact("image".to_owned(), "-rf".to_owned()).is_err());
+    }
 
     /// The keymap paths follow `$XDG_CONFIG_HOME`, so the environment tweak lives
     /// in this single sequential test.

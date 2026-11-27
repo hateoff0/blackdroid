@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
-import { AlertTriangle, Download, Globe, Images, Loader2, PackagePlus, RefreshCw, X } from "@lucide/vue";
+import { AlertTriangle, Download, Globe, Images, Loader2, PackagePlus, RefreshCw, Trash2, X } from "@lucide/vue";
+import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import ErrorBanner from "@/components/ErrorBanner.vue";
 import StateCard from "@/components/StateCard.vue";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -19,6 +20,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { errorText } from "@/api/daemon";
+import type { ImageInfo } from "@/api/generated";
 import { formatBytes } from "@/lib/format";
 import { useDaemonStore } from "@/stores/daemon";
 import { useHostStore } from "@/stores/host";
@@ -100,6 +102,24 @@ async function install(id: string): Promise<void> {
     toasts.push(errorText(reason));
   } finally {
     installBusy.value = null;
+  }
+}
+
+const pendingRemove = ref<ImageInfo | null>(null);
+const removeBusy = ref<string | null>(null);
+
+async function removeImage(): Promise<void> {
+  const image = pendingRemove.value;
+  if (!image || removeBusy.value) return;
+  removeBusy.value = image.id;
+  try {
+    await invoke("remove_artifact", { kind: "image", id: image.id });
+    toasts.push(settings.t("images.removed", { id: image.id }));
+    await host.load(true);
+  } catch (reason) {
+    toasts.push(errorText(reason));
+  } finally {
+    removeBusy.value = null;
   }
 }
 
@@ -229,10 +249,32 @@ onMounted(() => host.load());
               <Download v-else />
               {{ downloadId === image.id && downloadOp ? settings.t("common.cancel") : downloadId === image.id ? opLabel() : settings.t("images.download") }}
             </Button>
+            <Button
+              v-if="image.installed && !image.used_by.length"
+              size="sm"
+              variant="outline"
+              class="w-full text-destructive hover:text-destructive"
+              :disabled="removeBusy !== null"
+              @click="pendingRemove = image"
+            >
+              <Loader2 v-if="removeBusy === image.id" class="animate-spin" />
+              <Trash2 v-else />
+              {{ settings.t("images.remove") }}
+            </Button>
           </CardContent>
         </Card>
       </div>
     </section>
+
+    <ConfirmDialog
+      :open="!!pendingRemove"
+      :title="settings.t('images.removeTitle', { id: pendingRemove?.id ?? '' })"
+      :description="settings.t('images.removeBody')"
+      :confirm-label="settings.t('images.remove')"
+      destructive
+      @update:open="pendingRemove = null"
+      @confirm="removeImage"
+    />
 
     <Dialog :open="urlOpen" @update:open="urlOpen = $event">
       <DialogContent class="sm:max-w-lg">

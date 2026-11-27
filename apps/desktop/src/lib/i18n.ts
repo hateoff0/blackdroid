@@ -11,6 +11,9 @@ const en = {
   "daemon.online": "Online",
   "daemon.offline": "Daemon offline",
   "daemon.connecting": "Connecting…",
+  "daemon.offlineTitle": "The daemon is not running",
+  "daemon.offlineBody":
+    "The launcher reads all state from bdroidd. On a fresh host run setup; on a configured host start the user service, then retry.",
 
   "common.refresh": "Refresh",
   "common.cancel": "Cancel",
@@ -310,8 +313,18 @@ const en = {
   "runtime.makeDefault": "Make default",
   "runtime.install": "Install",
   "runtime.installed": "{id} installed.",
+  "runtime.remove": "Remove",
+  "runtime.removeTitle": "Remove runtime {id}?",
+  "runtime.removeBody":
+    "The installed bundle is deleted from /var/lib/bdroid. Administrator authentication is required.",
+  "runtime.removed": "{id} removed.",
   "images.install": "Install",
   "images.installed": "{id} installed.",
+  "images.remove": "Remove",
+  "images.removeTitle": "Remove image {id}?",
+  "images.removeBody":
+    "The installed system and vendor images are deleted from /var/lib/bdroid. Administrator authentication is required.",
+  "images.removed": "{id} removed.",
 
   "images.title": "Images",
   "images.subtitle": "Installed, cached and catalog system/vendor pairs.",
@@ -435,6 +448,9 @@ const ru: Record<MessageKey, string> = {
   "daemon.online": "В сети",
   "daemon.offline": "Демон недоступен",
   "daemon.connecting": "Подключение…",
+  "daemon.offlineTitle": "Демон не запущен",
+  "daemon.offlineBody":
+    "Лаунчер читает состояние через bdroidd. На новой машине выполните setup, на настроенной — запустите пользовательский сервис и повторите.",
 
   "common.refresh": "Обновить",
   "common.cancel": "Отмена",
@@ -734,8 +750,18 @@ const ru: Record<MessageKey, string> = {
   "runtime.makeDefault": "Сделать по умолчанию",
   "runtime.install": "Установить",
   "runtime.installed": "{id} установлен.",
+  "runtime.remove": "Удалить",
+  "runtime.removeTitle": "Удалить рантайм {id}?",
+  "runtime.removeBody":
+    "Установленная сборка будет удалена из /var/lib/bdroid. Потребуется подтверждение администратора.",
+  "runtime.removed": "{id} удалён.",
   "images.install": "Установить",
   "images.installed": "{id} установлен.",
+  "images.remove": "Удалить",
+  "images.removeTitle": "Удалить образ {id}?",
+  "images.removeBody":
+    "Установленные образы system и vendor будут удалены из /var/lib/bdroid. Потребуется подтверждение администратора.",
+  "images.removed": "{id} удалён.",
 
   "images.title": "Образы",
   "images.subtitle": "Установленные, кэшированные и каталожные пары system/vendor.",
