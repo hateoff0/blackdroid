@@ -23,11 +23,9 @@ import InstanceControlsCard from "@/components/InstanceControlsCard.vue";
 import InstanceKeymapCard from "@/components/InstanceKeymapCard.vue";
 import InstanceLogsCard from "@/components/InstanceLogsCard.vue";
 import InstancePlanCard from "@/components/InstancePlanCard.vue";
+import InstanceStatusCard from "@/components/InstanceStatusCard.vue";
 import StateBadge from "@/components/StateBadge.vue";
-import WindowBadge from "@/components/WindowBadge.vue";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Skeleton } from "@/components/ui/skeleton";
 import { errorText, rpc } from "@/api/daemon";
 import { useAdvancedSettings } from "@/lib/advanced-settings";
 import { mergeWaydroidOptions } from "@/lib/instance-settings";
@@ -256,26 +254,7 @@ onMounted(() => {
       </p>
 
       <div class="grid gap-4 md:grid-cols-2">
-        <Card size="sm">
-          <CardHeader>
-            <CardTitle>{{ settings.t("instance.section.status") }}</CardTitle>
-          </CardHeader>
-          <CardContent class="space-y-2.5">
-            <div class="flex items-center justify-between gap-3">
-              <span class="text-muted-foreground">{{ settings.t("instance.field.boot") }}</span>
-              <span>{{ status?.boot_completed ? settings.t("instance.yes") : settings.t("instance.no") }}</span>
-            </div>
-            <div class="flex items-center justify-between gap-3">
-              <span class="text-muted-foreground">{{ settings.t("instance.field.foreground") }}</span>
-              <span class="truncate font-mono text-xs">{{ status?.foreground ?? "—" }}</span>
-            </div>
-            <div class="flex items-center justify-between gap-3">
-              <span class="text-muted-foreground">{{ settings.t("instance.field.window") }}</span>
-              <WindowBadge :instance="instance" />
-            </div>
-            <Skeleton v-if="!status" class="h-4 w-32" />
-          </CardContent>
-        </Card>
+        <InstanceStatusCard :instance="instance" :status="status" />
 
         <InstanceAdbCard
           :id="instance.id"
