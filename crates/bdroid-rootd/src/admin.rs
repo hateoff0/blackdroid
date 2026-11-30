@@ -56,6 +56,7 @@ pub fn remove_runtime(
     }
     let target = fs::canonicalize(&target)?;
     let instances = home.join("instances");
+    let mut rollback_refs = Vec::new();
     if let Ok(entries) = fs::read_dir(&instances) {
         for entry in entries.flatten() {
             let Some(instance_id) = entry.file_name().to_str().map(str::to_owned) else {
@@ -64,25 +65,34 @@ pub fn remove_runtime(
             let Ok(record) = bdroid_core::load_instance(home, &instance_id) else {
                 continue;
             };
-            if record.config.runtime_id.as_deref() == Some(id)
-                || record.config.previous_runtime_id.as_deref() == Some(id)
-            {
+            if record.config.runtime_id.as_deref() == Some(id) {
                 return Err(bdroid_core::CoreError::Config(format!(
                     "runtime {id} is in use by {instance_id}"
                 )));
             }
-            if let Some(runtime) = record.config.runtime {
+            if let Some(runtime) = &record.config.runtime {
                 let path = fs::canonicalize(&runtime.waydroid)
-                    .unwrap_or_else(|_| PathBuf::from(runtime.waydroid));
+                    .unwrap_or_else(|_| PathBuf::from(&runtime.waydroid));
                 if path.starts_with(&target) {
                     return Err(bdroid_core::CoreError::Config(format!(
                         "runtime {id} is in use by {instance_id}"
                     )));
                 }
             }
+            // A rollback target is not an active binding; deleting it just drops rollback.
+            if record.config.previous_runtime_id.as_deref() == Some(id) {
+                rollback_refs.push((instance_id, record.config));
+            }
         }
     }
     bdroid_core::ensure_not_last_runtime(runtimes, id)?;
+    for (instance_id, mut config) in rollback_refs {
+        config.previous_runtime_id = None;
+        fs::write(
+            bdroid_core::instance_file(home, &instance_id),
+            toml::to_string(&config).map_err(|e| bdroid_core::CoreError::Toml(e.to_string()))?,
+        )?;
+    }
     fs::remove_dir_all(&target)?;
     Ok(())
 }
@@ -132,6 +142,34 @@ mod tests {
         let error = remove_runtime("test-runtime", &runtimes, &home).unwrap_err();
         assert!(error.to_string().contains("in use"));
         assert!(runtimes.join("test-runtime").exists());
+    }
+
+    #[test]
+    fn removal_drops_a_stale_rollback_reference() {
+        let dir = tempfile::tempdir().unwrap();
+        let runtimes = dir.path().join("runtimes");
+        let home = dir.path().join("home");
+        std::fs::create_dir_all(home.join("instances/gaming")).unwrap();
+        install_runtime(&write_bundle(dir.path(), "old", false), &runtimes).unwrap();
+        install_runtime(&write_bundle(dir.path(), "new", false), &runtimes).unwrap();
+        let mut cfg =
+            bdroid_core::default_config(&bdroid_core::InstanceName::new("gaming").unwrap());
+        cfg.runtime_id = Some("new".to_owned());
+        cfg.previous_runtime_id = Some("old".to_owned());
+        std::fs::write(
+            home.join("instances/gaming/instance.toml"),
+            toml::to_string(&cfg).unwrap(),
+        )
+        .unwrap();
+
+        let error = remove_runtime("new", &runtimes, &home).unwrap_err();
+        assert!(error.to_string().contains("in use"));
+
+        remove_runtime("old", &runtimes, &home).unwrap();
+        let record = bdroid_core::load_instance(&home, "gaming").unwrap();
+        assert_eq!(record.config.runtime_id.as_deref(), Some("new"));
+        assert!(record.config.previous_runtime_id.is_none());
+        assert!(!runtimes.join("old").exists());
     }
 
     #[test]

@@ -109,6 +109,9 @@ Next tag: `0.1.0`, the first GitHub Release.
 
 ### Fixed
 
+- **Runtime removal ignores a stale rollback target.** `bdroid runtime remove` clears
+  `previous_runtime_id` on instances that only kept the bundle for rollback; an active
+  binding or a resolved runtime path still blocks removal.
 - **Launcher UI states and recovery.** Route changes reset the page scroll; delete/reset show
   their own busy labels; starting/stopping instances stay in the running/stopped filters;
   cached images and runtimes can be removed; URL and translator downloads show
