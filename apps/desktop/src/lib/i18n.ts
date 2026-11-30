@@ -544,7 +544,7 @@ const ru: Record<MessageKey, string> = {
   "instance.notFound": "Этого инстанса больше нет в списке.",
   "instance.section.status": "Состояние",
   "instance.group.overview": "Обзор",
-  "instance.group.config": "Настройки",
+  "instance.group.config": "Конфигурация",
   "instance.group.diagnostics": "Диагностика",
   "instance.section.bindings": "Рантайм и сессия",
   "instance.section.adb": "ADB",
