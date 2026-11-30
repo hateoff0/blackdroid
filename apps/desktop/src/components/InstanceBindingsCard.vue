@@ -326,6 +326,7 @@ async function confirmPrepare(): Promise<void> {
           variant="ghost"
           class="shrink-0 text-muted-foreground hover:text-foreground"
           :disabled="runtimeBusy"
+          :aria-label="settings.t('instance.runtime.rollback')"
           :title="settings.t('instance.runtime.rollback')"
           @click="pendingRollback = true"
         >
@@ -394,6 +395,7 @@ async function confirmPrepare(): Promise<void> {
             variant="ghost"
             class="shrink-0 text-muted-foreground hover:text-foreground"
             :disabled="verifyBusy"
+            :aria-label="settings.t('instance.translator.verify')"
             :title="settings.t('instance.translator.verify')"
             @click="void verifyTranslator()"
           >
@@ -404,8 +406,9 @@ async function confirmPrepare(): Promise<void> {
             v-if="stoppedOrBroken && instance.translator !== 'none'"
             size="icon-sm"
             variant="ghost"
-            class="shrink-0 text-muted-foreground hover:text-foreground"
+            class="shrink-0 text-muted-foreground hover:text-destructive"
             :disabled="translatorBusy"
+            :aria-label="settings.t('instance.translator.remove')"
             :title="settings.t('instance.translator.remove')"
             @click="pendingTranslatorRemove = true"
           >
@@ -430,14 +433,6 @@ async function confirmPrepare(): Promise<void> {
           </Select>
           <span v-else>{{ instance.translator }}</span>
         </div>
-      </div>
-      <div class="flex items-center justify-between gap-3">
-        <span class="text-muted-foreground">{{ settings.t("instance.field.gpu") }}</span>
-        <span>{{ instance.gpu_mode ?? settings.t("common.auto") }}</span>
-      </div>
-      <div class="flex items-center justify-between gap-3">
-        <span class="text-muted-foreground">{{ settings.t("instance.field.nativeGl") }}</span>
-        <span>{{ instance.native_gl ? settings.t("instance.yes") : settings.t("instance.no") }}</span>
       </div>
     </CardContent>
     <div v-if="stoppedOrBroken" class="flex flex-wrap items-center gap-2 border-t px-4 py-2.5">

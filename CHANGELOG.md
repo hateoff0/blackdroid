@@ -89,6 +89,11 @@ Next tag: `0.1.0`, the first GitHub Release.
 
 ### Changed
 
+- **Instance page reads top to bottom.** Status, configuration and diagnostics are grouped,
+  the header and its actions stay visible while scrolling, Advanced saves from a footer, the
+  status card shows a dash while stopped, disclosure cards share one chevron, logs use a
+  segmented switch, GPU and Native GL are listed once, and the ADB controls have clearer
+  labels and screen-reader text.
 - **Launcher actions follow one hierarchy.** The instance page reuses the list's action menu,
   so Reset and Delete are no longer primary buttons; a broken instance shows Reset first;
   image and runtime removal moved to a card icon; Make default is the primary runtime action;

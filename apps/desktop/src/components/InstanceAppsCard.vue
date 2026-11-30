@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from "vue";
-import { Loader2, PackagePlus, RefreshCw, Trash2 } from "@lucide/vue";
+import { ChevronRight, Loader2, PackagePlus, RefreshCw, Trash2 } from "@lucide/vue";
 import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import { Button } from "@/components/ui/button";
 import { errorText, rpc } from "@/api/daemon";
@@ -92,8 +92,9 @@ async function confirmUninstall(): Promise<void> {
 </script>
 
 <template>
-  <details class="rounded-xl border bg-card" @toggle="onToggle">
-    <summary class="flex cursor-pointer items-center gap-2 px-4 py-3 text-sm font-medium">
+  <details class="group rounded-xl border bg-card" @toggle="onToggle">
+    <summary class="flex cursor-pointer list-none items-center gap-2 px-4 py-3 text-sm font-medium [&::-webkit-details-marker]:hidden">
+      <ChevronRight class="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" />
       {{ settings.t("instance.apps.title") }}
       <span v-if="apps" class="font-normal text-muted-foreground">· {{ apps.length }}</span>
       <span class="font-normal text-muted-foreground">· {{ settings.t("instance.apps.hint") }}</span>

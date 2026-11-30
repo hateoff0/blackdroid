@@ -73,7 +73,7 @@ async function stopAdb(): Promise<void> {
       <div class="flex items-center justify-between gap-3">
         <span class="text-muted-foreground">{{ settings.t("instance.field.adbPort") }}</span>
         <Button
-          v-if="running && !status?.adb_port"
+          v-if="running && status && !status.adb_port"
           size="sm"
           variant="outline"
           class="h-6 px-2 text-xs"
@@ -92,6 +92,7 @@ async function stopAdb(): Promise<void> {
             class="h-6 px-2 text-xs"
             :disabled="adbBusy"
             :title="settings.t('instance.adb.stopHint')"
+            :aria-label="settings.t('instance.adb.stopHint')"
             @click="void stopAdb()"
           >
             <Loader2 v-if="adbBusy" class="size-3 animate-spin" />

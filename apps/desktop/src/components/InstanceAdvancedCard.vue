@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { Loader2 } from "@lucide/vue";
+import { ChevronRight, Loader2 } from "@lucide/vue";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -10,6 +10,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import type { AdvancedSettings } from "@/lib/advanced-settings";
 import { memoryMax, memoryMin } from "@/lib/instance-settings";
 import { useSettingsStore } from "@/stores/settings";
@@ -56,35 +57,8 @@ const {
 
 <template>
       <Card size="sm">
-        <CardHeader class="flex flex-row items-center justify-between space-y-0">
+        <CardHeader>
           <CardTitle>{{ settings.t("instance.adv.title") }}</CardTitle>
-          <div class="flex items-center gap-2">
-            <span v-if="advDirty" class="text-xs text-warning">{{ settings.t("instance.adv.dirty") }}</span>
-            <Button
-              v-if="canEdit && advDirty"
-              size="sm"
-              variant="ghost"
-              :disabled="applying"
-              @click="emit('reset')"
-            >
-              {{ settings.t("common.cancel") }}
-            </Button>
-            <Button
-              size="sm"
-              :disabled="!canEdit || !advDirty || applying || advProblems.length > 0"
-              :title="
-                !canEdit
-                  ? settings.t('instance.adv.startingHint')
-                  : advProblems.length
-                    ? settings.t('instance.adv.invalid', { fields: advProblems.map((key) => settings.t(key)).join(', ') })
-                    : undefined
-              "
-              @click="emit('apply')"
-            >
-              <Loader2 v-if="applying" class="animate-spin" />
-              {{ applying ? settings.t("instance.adv.applying") : settings.t("instance.adv.apply") }}
-            </Button>
-          </div>
         </CardHeader>
         <CardContent class="space-y-5">
           <p class="text-xs text-muted-foreground">
@@ -359,8 +333,11 @@ const {
               </div>
             </div>
 
-            <details class="rounded-lg border px-3 py-2">
-              <summary class="cursor-pointer text-sm font-medium">{{ settings.t("instance.adv.advanced") }}</summary>
+            <details class="group rounded-lg border px-3 py-2">
+              <summary class="flex cursor-pointer list-none items-center gap-2 text-sm font-medium [&::-webkit-details-marker]:hidden">
+                <ChevronRight class="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" />
+                {{ settings.t("instance.adv.advanced") }}
+              </summary>
               <div class="grid gap-3 pt-3 sm:grid-cols-3">
                 <label class="space-y-1.5">
                   <span class="text-xs text-muted-foreground">{{ settings.t("instance.adv.pids") }}</span>
@@ -423,56 +400,51 @@ const {
               </div>
               <div class="flex items-center justify-between gap-3" :title="canEdit ? undefined : settings.t('instance.adv.startingHint')">
                 <span class="text-sm font-medium">{{ settings.t("instance.adv.nativeGl") }}</span>
-                <div class="flex items-center gap-0.5 rounded-md border p-0.5">
-                  <Button
-                    type="button"
-                    size="sm"
-                    class="h-7 px-2.5 text-xs"
-                    :variant="advNativeGl ? 'ghost' : 'secondary'"
-                    :aria-pressed="!advNativeGl"
-                    @click="advNativeGl = false; advMark()"
-                  >
-                    {{ settings.t("common.off") }}
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    class="h-7 px-2.5 text-xs"
-                    :variant="advNativeGl ? 'secondary' : 'ghost'"
-                    :aria-pressed="advNativeGl"
-                    @click="advNativeGl = true; advMark()"
-                  >
-                    {{ settings.t("common.on") }}
-                  </Button>
-                </div>
+                <Switch
+                  :model-value="advNativeGl"
+                  :disabled="!canEdit"
+                  :aria-label="settings.t('instance.adv.nativeGl')"
+                  @update:model-value="advNativeGl = $event; advMark()"
+                />
               </div>
               <div class="flex items-center justify-between gap-3" :title="canEdit ? undefined : settings.t('instance.adv.startingHint')">
                 <span class="text-sm font-medium">{{ settings.t("instance.adv.adb") }}</span>
-                <div class="flex items-center gap-0.5 rounded-md border p-0.5">
-                  <Button
-                    type="button"
-                    size="sm"
-                    class="h-7 px-2.5 text-xs"
-                    :variant="advAdb ? 'ghost' : 'secondary'"
-                    :aria-pressed="!advAdb"
-                    @click="advAdb = false; advMark()"
-                  >
-                    {{ settings.t("common.off") }}
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    class="h-7 px-2.5 text-xs"
-                    :variant="advAdb ? 'secondary' : 'ghost'"
-                    :aria-pressed="advAdb"
-                    @click="advAdb = true; advMark()"
-                  >
-                    {{ settings.t("common.on") }}
-                  </Button>
-                </div>
+                <Switch
+                  :model-value="advAdb"
+                  :disabled="!canEdit"
+                  :aria-label="settings.t('instance.adv.adb')"
+                  @update:model-value="advAdb = $event; advMark()"
+                />
               </div>
             </div>
           </fieldset>
         </CardContent>
+        <CardFooter class="flex-wrap justify-end gap-2 border-t">
+          <span v-if="advDirty" class="mr-auto text-xs text-warning">{{ settings.t("instance.adv.dirty") }}</span>
+          <Button
+            v-if="canEdit && advDirty"
+            size="sm"
+            variant="ghost"
+            :disabled="applying"
+            @click="emit('reset')"
+          >
+            {{ settings.t("common.cancel") }}
+          </Button>
+          <Button
+            size="sm"
+            :disabled="!canEdit || !advDirty || applying || advProblems.length > 0"
+            :title="
+              !canEdit
+                ? settings.t('instance.adv.startingHint')
+                : advProblems.length
+                  ? settings.t('instance.adv.invalid', { fields: advProblems.map((key) => settings.t(key)).join(', ') })
+                  : undefined
+            "
+            @click="emit('apply')"
+          >
+            <Loader2 v-if="applying" class="animate-spin" />
+            {{ applying ? settings.t("instance.adv.applying") : settings.t("instance.adv.apply") }}
+          </Button>
+        </CardFooter>
       </Card>
 </template>

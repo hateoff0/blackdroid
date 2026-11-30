@@ -6,6 +6,7 @@ import { useIntervalFn } from "@vueuse/core";
 import {
   ArrowLeft,
   Check,
+  ChevronRight,
   Download,
   Eraser,
   Home,
@@ -378,7 +379,7 @@ async function onPushPicked(event: Event): Promise<void> {
             <Loader2 v-if="shellBusy" class="animate-spin" />
             {{ settings.t("instance.controls.shellRun") }}
           </Button>
-          <Button v-if="shellLog.length" size="icon-sm" variant="ghost" class="shrink-0 text-muted-foreground hover:text-foreground" :title="settings.t('instance.controls.shellClear')" @click="shellLog = []">
+          <Button v-if="shellLog.length" size="icon-sm" variant="ghost" class="shrink-0 text-muted-foreground hover:text-foreground" :aria-label="settings.t('instance.controls.shellClear')" :title="settings.t('instance.controls.shellClear')" @click="shellLog = []">
             <Eraser />
           </Button>
         </div>
@@ -393,8 +394,9 @@ async function onPushPicked(event: Event): Promise<void> {
     </CardContent>
   </Card>
 
-  <details v-if="inTauri" class="rounded-xl border bg-card" @toggle="onScreenToggle">
-    <summary class="flex cursor-pointer items-center gap-2 px-4 py-3 text-sm font-medium">
+  <details v-if="inTauri" class="group rounded-xl border bg-card" @toggle="onScreenToggle">
+    <summary class="flex cursor-pointer list-none items-center gap-2 px-4 py-3 text-sm font-medium [&::-webkit-details-marker]:hidden">
+      <ChevronRight class="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" />
       {{ settings.t("instance.screen.title") }}
       <span class="font-normal text-muted-foreground">· {{ settings.t("instance.screen.hint") }}</span>
       <Loader2 v-if="screenLoading" class="size-3.5 animate-spin text-muted-foreground" />
@@ -459,7 +461,7 @@ async function onPushPicked(event: Event): Promise<void> {
         <span class="shrink-0 text-xs text-muted-foreground">
           {{ treeFiltered.length }} / {{ treeNodes.length }}
         </span>
-        <Button size="sm" variant="outline" :disabled="treeBusy || !treeNodes.length" @click="void loadTree()">
+        <Button size="sm" variant="outline" :disabled="treeBusy || !treeNodes.length" :aria-label="settings.t('instance.controls.treeRefresh')" :title="settings.t('instance.controls.treeRefresh')" @click="void loadTree()">
           <Loader2 v-if="treeBusy" class="animate-spin" />
           <RefreshCw v-else />
         </Button>

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from "vue";
 import { invoke } from "@tauri-apps/api/core";
-import { AlertTriangle, Mouse, RefreshCw, Trash2, Upload } from "@lucide/vue";
+import { AlertTriangle, ChevronRight, Mouse, RefreshCw, Trash2, Upload } from "@lucide/vue";
 import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -156,8 +156,9 @@ async function confirmKeymapDelete(): Promise<void> {
 </script>
 
 <template>
-  <details class="rounded-xl border bg-card" @toggle="onToggle">
-    <summary class="flex cursor-pointer items-center gap-2 px-4 py-3 text-sm font-medium">
+  <details class="group rounded-xl border bg-card" @toggle="onToggle">
+    <summary class="flex cursor-pointer list-none items-center gap-2 px-4 py-3 text-sm font-medium [&::-webkit-details-marker]:hidden">
+      <ChevronRight class="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" />
       {{ settings.t("instance.keymap.title") }}
       <span v-if="keymap" class="font-normal text-muted-foreground">· {{ keymap.length }}</span>
       <span class="font-normal text-muted-foreground">· {{ settings.t("instance.keymap.hint") }}</span>

@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import { useIntervalFn } from "@vueuse/core";
-import { AlertTriangle, ArrowLeft, RefreshCw } from "@lucide/vue";
+import { AlertTriangle, ArrowLeft, ChevronRight, RefreshCw } from "@lucide/vue";
 import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import ErrorBanner from "@/components/ErrorBanner.vue";
 import InstanceAdbCard from "@/components/InstanceAdbCard.vue";
@@ -177,7 +177,7 @@ onMounted(() => {
     </div>
 
     <template v-else-if="instance">
-      <header class="flex flex-wrap items-center justify-between gap-3">
+      <header class="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-3 bg-background py-2">
         <div class="flex min-w-0 items-center gap-3">
           <h1 class="truncate text-2xl font-semibold tracking-tight">{{ instance.name }}</h1>
           <StateBadge :state="instance.state" />
@@ -205,6 +205,10 @@ onMounted(() => {
         {{ instance.broken }}
       </p>
 
+      <h2 class="pt-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+        {{ settings.t("instance.group.overview") }}
+      </h2>
+
       <div class="grid gap-4 md:grid-cols-2">
         <InstanceStatusCard :instance="instance" :status="status" />
 
@@ -225,12 +229,9 @@ onMounted(() => {
 
       <InstanceAppsCard v-if="running" :key="instance.id" :id="instance.id" />
 
-      <InstanceKeymapCard
-        v-if="instance.display_mode === 'shell'"
-        :key="instance.id"
-        :id="instance.id"
-        :name="instance.name"
-      />
+      <h2 class="pt-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+        {{ settings.t("instance.group.config") }}
+      </h2>
 
       <InstanceBindingsCard
         :key="instance.id"
@@ -248,12 +249,24 @@ onMounted(() => {
         @reset="advInit"
       />
 
+      <InstanceKeymapCard
+        v-if="instance.display_mode === 'shell'"
+        :key="instance.id"
+        :id="instance.id"
+        :name="instance.name"
+      />
+
+      <h2 class="pt-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+        {{ settings.t("instance.group.diagnostics") }}
+      </h2>
+
       <InstancePlanCard :key="instance.id" :instance="instance" />
 
       <InstanceLogsCard :key="instance.id" :id="instance.id" />
 
-      <details class="rounded-xl border bg-card px-4 py-3">
-        <summary class="cursor-pointer text-sm font-medium">
+      <details class="group rounded-xl border bg-card px-4 py-3">
+        <summary class="flex cursor-pointer list-none items-center gap-2 text-sm font-medium [&::-webkit-details-marker]:hidden">
+          <ChevronRight class="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" />
           {{ settings.t("instance.section.details") }}
           <span class="font-normal text-muted-foreground">· {{ settings.t("instance.details.hint") }}</span>
         </summary>

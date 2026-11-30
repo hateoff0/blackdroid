@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { nextTick, ref } from "vue";
-import { Copy, RefreshCw } from "@lucide/vue";
+import { ChevronRight, Copy, RefreshCw } from "@lucide/vue";
 import { Button } from "@/components/ui/button";
 import { errorText, rpc } from "@/api/daemon";
 import type { LogTailResult } from "@/api/generated";
@@ -54,8 +54,9 @@ async function copyLogs(): Promise<void> {
 </script>
 
 <template>
-  <details class="rounded-xl border bg-card" @toggle="onToggle">
-    <summary class="flex cursor-pointer items-center gap-2 px-4 py-3 text-sm font-medium">
+  <details class="group rounded-xl border bg-card" @toggle="onToggle">
+    <summary class="flex cursor-pointer list-none items-center gap-2 px-4 py-3 text-sm font-medium [&::-webkit-details-marker]:hidden">
+      <ChevronRight class="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" />
       {{ settings.t("instance.section.logs") }}
       <span class="font-normal text-muted-foreground">
         · {{ logsShell ? settings.t("instance.logs.shell") : settings.t("instance.logs.session") }}
@@ -63,26 +64,30 @@ async function copyLogs(): Promise<void> {
     </summary>
     <div class="space-y-2 px-4 pb-4">
       <div class="flex flex-wrap items-center gap-1.5">
-        <Button
-          size="sm"
-          variant="ghost"
-          class="h-7 px-2 text-xs"
-          :class="!logsShell && 'bg-muted font-medium'"
-          :disabled="logsLoading"
-          @click="logsShell = false; void loadLogs()"
-        >
-          {{ settings.t("instance.logs.session") }}
-        </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          class="h-7 px-2 text-xs"
-          :class="logsShell && 'bg-muted font-medium'"
-          :disabled="logsLoading"
-          @click="logsShell = true; void loadLogs()"
-        >
-          {{ settings.t("instance.logs.shell") }}
-        </Button>
+        <div class="flex items-center gap-0.5 rounded-md bg-muted p-0.5" role="group" :aria-label="settings.t('instance.section.logs')">
+          <Button
+            size="sm"
+            variant="ghost"
+            class="h-7 px-2 text-xs"
+            :class="!logsShell && 'bg-background text-foreground shadow-xs'"
+            :aria-pressed="!logsShell"
+            :disabled="logsLoading"
+            @click="logsShell = false; void loadLogs()"
+          >
+            {{ settings.t("instance.logs.session") }}
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            class="h-7 px-2 text-xs"
+            :class="logsShell && 'bg-background text-foreground shadow-xs'"
+            :aria-pressed="logsShell"
+            :disabled="logsLoading"
+            @click="logsShell = true; void loadLogs()"
+          >
+            {{ settings.t("instance.logs.shell") }}
+          </Button>
+        </div>
         <Button
           size="icon-sm"
           variant="ghost"
