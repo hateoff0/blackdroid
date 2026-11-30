@@ -4,6 +4,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { getVersion } from "@tauri-apps/api/app";
 import { Copy, HardDriveDownload, RefreshCw, Trash2 } from "@lucide/vue";
 import ConfirmDialog from "@/components/ConfirmDialog.vue";
+import ErrorBanner from "@/components/ErrorBanner.vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -18,7 +19,7 @@ import { useDaemonStore } from "@/stores/daemon";
 import { useHostStore } from "@/stores/host";
 import { useSettingsStore, type Language, type Theme } from "@/stores/settings";
 import type { MessageKey } from "@/lib/i18n";
-import { shortcutFromEvent } from "@/lib/shortcut";
+import { shortcutFromEvent, isModifierKey } from "@/lib/shortcut";
 import { useShortcutsStore } from "@/stores/shortcuts";
 import { useToastStore } from "@/stores/toasts";
 
@@ -42,9 +43,11 @@ interface ConfigRow {
 
 const configRows = ref<ConfigRow[] | null>(null);
 const configLoading = ref(false);
+const configError = ref<string | null>(null);
 const configSaving = ref(false);
 const autostart = ref(false);
 const autostartBusy = ref(false);
+const autostartLoading = ref(true);
 
 const modeOptions: { value: string; label: MessageKey }[] = [
   { value: "shell", label: "create.mode.shell" },
@@ -83,6 +86,7 @@ const managedKeys = new Set([
 ]);
 const otherRows = computed(() => (configRows.value ?? []).filter((row) => !managedKeys.has(row.key)));
 const listening = ref<string | null>(null);
+const shortcutCard = ref<HTMLElement | null>(null);
 
 function configValue(key: string): unknown {
   return configRows.value?.find((row) => row.key === key)?.value;
@@ -111,20 +115,25 @@ async function loadConfig(): Promise<void> {
   configLoading.value = true;
   try {
     configRows.value = await invoke<ConfigRow[]>("config_list");
+    configError.value = null;
   } catch (reason) {
-    configRows.value = [];
-    toasts.push(errorText(reason));
+    configError.value = errorText(reason);
   } finally {
     configLoading.value = false;
   }
 }
 
 async function loadAutostart(): Promise<void> {
-  if (!isTauri()) return;
+  if (!isTauri()) {
+    autostartLoading.value = false;
+    return;
+  }
   try {
     autostart.value = await invoke<boolean>("autostart_enabled");
   } catch (reason) {
     toasts.push(errorText(reason));
+  } finally {
+    autostartLoading.value = false;
   }
 }
 
@@ -244,16 +253,28 @@ function setLimit(raw: string): void {
 function stopListening(): void {
   listening.value = null;
   window.removeEventListener("keydown", onShortcutKey, true);
+  window.removeEventListener("pointerdown", onShortcutOutside, true);
+}
+
+function onShortcutOutside(event: PointerEvent): void {
+  if (shortcutCard.value?.contains(event.target as Node)) return;
+  stopListening();
 }
 
 function startListening(key: string): void {
   stopListening();
   listening.value = key;
   window.addEventListener("keydown", onShortcutKey, true);
+  window.addEventListener("pointerdown", onShortcutOutside, true);
+}
+
+function toggleListening(key: string): void {
+  if (listening.value === key) stopListening();
+  else startListening(key);
 }
 
 function onShortcutKey(event: KeyboardEvent): void {
-  if (!listening.value) return;
+  if (!listening.value || isModifierKey(event.key)) return;
   event.preventDefault();
   event.stopImmediatePropagation();
   if (event.key === "Escape") {
@@ -289,6 +310,8 @@ async function saveShortcut(key: string, value: string): Promise<void> {
 
 const cache = ref<CacheList | null>(null);
 const cacheLoading = ref(false);
+const cacheBusy = ref(false);
+const cacheError = ref<string | null>(null);
 const pendingPurge = ref(false);
 
 async function loadCache(): Promise<void> {
@@ -296,21 +319,26 @@ async function loadCache(): Promise<void> {
   cacheLoading.value = true;
   try {
     cache.value = await rpc<CacheList>("cache.list");
+    cacheError.value = null;
   } catch (reason) {
-    toasts.push(errorText(reason));
+    cacheError.value = errorText(reason);
   } finally {
     cacheLoading.value = false;
   }
 }
 
 async function cleanCache(all: boolean): Promise<void> {
+  if (cacheBusy.value) return;
+  cacheBusy.value = true;
   try {
     const result = await rpc<CacheCleanResult>("cache.clean", { kind: null, id: null, all });
     toasts.push(settings.t("settings.cache.freed", { n: result.removed, size: formatBytes(result.bytes) }));
   } catch (reason) {
     toasts.push(errorText(reason));
+  } finally {
+    cacheBusy.value = false;
+    await loadCache();
   }
-  await loadCache();
 }
 
 const themes: Theme[] = ["system", "light", "dark"];
@@ -438,7 +466,7 @@ onUnmounted(stopListening);
               class="h-7 px-2.5 text-xs"
               :variant="autostart ? 'ghost' : 'secondary'"
               :aria-pressed="!autostart"
-              :disabled="autostartBusy"
+              :disabled="autostartBusy || autostartLoading"
               @click="void setAutostart(false)"
             >
               {{ settings.t("common.off") }}
@@ -449,7 +477,7 @@ onUnmounted(stopListening);
               class="h-7 px-2.5 text-xs"
               :variant="autostart ? 'secondary' : 'ghost'"
               :aria-pressed="autostart"
-              :disabled="autostartBusy"
+              :disabled="autostartBusy || autostartLoading"
               @click="void setAutostart(true)"
             >
               {{ settings.t("common.on") }}
@@ -601,7 +629,13 @@ onUnmounted(stopListening);
       </CardHeader>
       <CardContent class="space-y-1">
         <p class="pb-1 text-xs text-muted-foreground">{{ settings.t("settings.system.hint") }}</p>
-        <div v-if="configLoading && !configRows" class="space-y-2">
+        <ErrorBanner v-if="configError" :message="configError">
+          <Button size="sm" variant="outline" class="mt-2" :disabled="configLoading" @click="loadConfig">
+            <RefreshCw :class="{ 'animate-spin': configLoading }" />
+            {{ settings.t("common.retry") }}
+          </Button>
+        </ErrorBanner>
+        <div v-else-if="configLoading && !configRows" class="space-y-2">
           <Skeleton v-for="index in 3" :key="index" class="h-10 w-full rounded-lg" />
         </div>
         <div v-for="row in otherRows" :key="row.key" class="flex items-center gap-3 border-t py-2">
@@ -630,9 +664,18 @@ onUnmounted(stopListening);
               </SelectItem>
             </SelectContent>
           </Select>
-          <Button v-else-if="row.root" size="icon-sm" variant="ghost" :title="row.applies" @click="copySetCommand(row)">
-            <Copy />
-          </Button>
+          <template v-else-if="row.root">
+            <span class="font-mono text-xs text-muted-foreground">{{ configText(row.value) }}</span>
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              :title="settings.t('settings.system.copy')"
+              :aria-label="settings.t('settings.system.copy')"
+              @click="copySetCommand(row)"
+            >
+              <Copy />
+            </Button>
+          </template>
           <span v-else class="font-mono text-xs text-muted-foreground">{{ configText(row.value) }}</span>
         </div>
       </CardContent>
@@ -644,7 +687,13 @@ onUnmounted(stopListening);
         <span v-if="cache" class="text-xs text-muted-foreground">{{ formatBytes(cache.total_bytes) }}</span>
       </CardHeader>
       <CardContent class="space-y-3">
-        <div v-if="cacheLoading && !cache" class="space-y-2">
+        <ErrorBanner v-if="cacheError" :message="cacheError">
+          <Button size="sm" variant="outline" class="mt-2" :disabled="cacheLoading" @click="loadCache">
+            <RefreshCw :class="{ 'animate-spin': cacheLoading }" />
+            {{ settings.t("common.retry") }}
+          </Button>
+        </ErrorBanner>
+        <div v-else-if="cacheLoading && !cache" class="space-y-2">
           <Skeleton v-for="index in 2" :key="index" class="h-8 w-full rounded-lg" />
         </div>
         <p v-else-if="!cache?.entries.length" class="text-sm text-muted-foreground">
@@ -664,12 +713,17 @@ onUnmounted(stopListening);
           <Button
             size="sm"
             variant="outline"
-            :disabled="cacheLoading || !cache?.entries.some((entry) => entry.partial)"
+            :disabled="cacheLoading || cacheBusy || !cache?.entries.some((entry) => entry.partial)"
             @click="void cleanCache(false)"
           >
             {{ settings.t("settings.cache.cleanPartial") }}
           </Button>
-          <Button size="sm" variant="destructive" :disabled="cacheLoading" @click="pendingPurge = true">
+          <Button
+            size="sm"
+            variant="destructive"
+            :disabled="cacheLoading || cacheBusy || !cache?.entries.length"
+            @click="pendingPurge = true"
+          >
             <Trash2 />
             {{ settings.t("settings.cache.cleanAll") }}
           </Button>
@@ -717,26 +771,29 @@ onUnmounted(stopListening);
       </CardContent>
     </Card>
 
-    <Card size="sm">
-      <CardHeader>
-        <CardTitle>{{ settings.t("settings.shortcuts") }}</CardTitle>
-      </CardHeader>
-      <CardContent class="space-y-2.5 text-sm">
-        <p class="text-xs text-muted-foreground">{{ settings.t("settings.shortcut.hint") }}</p>
-        <div v-for="row in shortcutRows" :key="row.key" class="flex items-center justify-between gap-3">
-          <span class="text-muted-foreground">{{ settings.t(row.label) }}</span>
-          <Button
-            size="sm"
-            variant="outline"
-            class="min-w-28 font-mono text-xs"
-            :disabled="configSaving"
-            :aria-label="settings.t(row.label)"
-            @click="startListening(row.key)"
-          >
-            {{ listening === row.key ? settings.t("settings.shortcut.listening") : shortcutValue(row.key) }}
-          </Button>
-        </div>
-      </CardContent>
-    </Card>
+    <div ref="shortcutCard">
+      <Card size="sm">
+        <CardHeader>
+          <CardTitle>{{ settings.t("settings.shortcuts") }}</CardTitle>
+        </CardHeader>
+        <CardContent class="space-y-2.5 text-sm">
+          <p class="text-xs text-muted-foreground">{{ settings.t("settings.shortcut.hint") }}</p>
+          <div v-for="row in shortcutRows" :key="row.key" class="flex items-center justify-between gap-3">
+            <span class="text-muted-foreground">{{ settings.t(row.label) }}</span>
+            <Button
+              size="sm"
+              variant="outline"
+              class="min-w-28 font-mono text-xs"
+              :disabled="configSaving"
+              :aria-label="settings.t(row.label)"
+              :aria-pressed="listening === row.key"
+              @click="toggleListening(row.key)"
+            >
+              {{ listening === row.key ? settings.t("settings.shortcut.listening") : shortcutValue(row.key) }}
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+    </div>
   </section>
 </template>

@@ -25,6 +25,8 @@ const settings = useSettingsStore();
 const toasts = useToastStore();
 
 const apps = ref<string[] | null>(null);
+const appsLoading = ref(false);
+const appsError = ref(false);
 
 type KeymapRow = {
   package: string | null;
@@ -63,11 +65,19 @@ function onToggle(event: Event): void {
 }
 
 async function loadApps(): Promise<void> {
+  if (appsLoading.value) return;
+  appsLoading.value = true;
   try {
     const result = await listApps(props.id);
-    if (!result.failed) apps.value = result.apps;
+    if (result.failed) appsError.value = true;
+    else {
+      apps.value = result.apps;
+      appsError.value = false;
+    }
   } catch {
-    // The overlay package select stays empty; the keymap list still works.
+    appsError.value = true;
+  } finally {
+    appsLoading.value = false;
   }
 }
 
@@ -175,25 +185,34 @@ async function confirmKeymapDelete(): Promise<void> {
         </Button>
         <div class="flex min-w-0 items-center gap-2">
           <span class="text-xs text-muted-foreground">{{ settings.t("instance.keymap.overlay") }}</span>
-          <Select v-model="keymapOverlayPackage">
-            <SelectTrigger class="h-7 w-44 text-xs" :aria-label="settings.t('instance.keymap.overlay')">
-              <SelectValue :placeholder="settings.t('instance.keymap.overlayPlaceholder')" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem v-for="pkg in apps" :key="pkg" :value="pkg">
-                <span class="font-mono">{{ pkg }}</span>
-              </SelectItem>
-            </SelectContent>
-          </Select>
-          <Button
-            size="sm"
-            variant="outline"
-            class="h-7 px-2 text-xs"
-            :disabled="keymapBusy || !keymapOverlayPackage"
-            @click="pickKeymapFile(keymapOverlayPackage)"
-          >
-            {{ settings.t("instance.keymap.import") }}
-          </Button>
+          <template v-if="appsError">
+            <span class="text-xs text-muted-foreground">{{ settings.t("instance.keymap.overlayUnavailable") }}</span>
+            <Button size="sm" variant="ghost" class="h-7 px-2 text-xs" :disabled="appsLoading" @click="void loadApps()">
+              <RefreshCw class="size-3.5" :class="appsLoading && 'animate-spin'" />
+              {{ settings.t("common.retry") }}
+            </Button>
+          </template>
+          <template v-else>
+            <Select v-model="keymapOverlayPackage">
+              <SelectTrigger class="h-7 w-44 text-xs" :disabled="appsLoading" :aria-label="settings.t('instance.keymap.overlay')">
+                <SelectValue :placeholder="settings.t(appsLoading ? 'common.loading' : 'instance.keymap.overlayPlaceholder')" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem v-for="pkg in apps" :key="pkg" :value="pkg">
+                  <span class="font-mono">{{ pkg }}</span>
+                </SelectItem>
+              </SelectContent>
+            </Select>
+            <Button
+              size="sm"
+              variant="outline"
+              class="h-7 px-2 text-xs"
+              :disabled="keymapBusy || !keymapOverlayPackage"
+              @click="pickKeymapFile(keymapOverlayPackage)"
+            >
+              {{ settings.t("instance.keymap.import") }}
+            </Button>
+          </template>
         </div>
       </div>
       <input

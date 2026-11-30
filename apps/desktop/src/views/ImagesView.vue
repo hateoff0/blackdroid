@@ -19,7 +19,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { errorText } from "@/api/daemon";
+import { errorText, rpc } from "@/api/daemon";
 import type { ImageInfo } from "@/api/generated";
 import { formatBytes } from "@/lib/format";
 import { useDaemonStore } from "@/stores/daemon";
@@ -123,6 +123,25 @@ async function removeImage(): Promise<void> {
   }
 }
 
+const pendingCacheRemove = ref<ImageInfo | null>(null);
+const cacheBusy = ref<string | null>(null);
+
+async function removeCachedImage(): Promise<void> {
+  const image = pendingCacheRemove.value;
+  pendingCacheRemove.value = null;
+  if (!image || cacheBusy.value) return;
+  cacheBusy.value = image.id;
+  try {
+    await rpc("cache.clean", { kind: "image", id: image.id, all: true });
+    toasts.push(settings.t("images.removed", { id: image.id }));
+    await host.load(true);
+  } catch (reason) {
+    toasts.push(errorText(reason));
+  } finally {
+    cacheBusy.value = null;
+  }
+}
+
 const images = computed(() => host.images?.images ?? []);
 const channels = computed(() => {
   const map = new Map<string, typeof images.value>();
@@ -153,7 +172,7 @@ onMounted(() => host.load());
         >
           <X v-if="downloadOp && !downloadId" />
           <Globe v-else class="size-4" />
-          {{ downloadOp && !downloadId ? settings.t("common.cancel") : settings.t("images.downloadUrl") }}
+          {{ downloadOp && !downloadId ? `${opLabel()} · ${settings.t("common.cancel")}` : settings.t("images.downloadUrl") }}
         </Button>
         <Button variant="outline" size="sm" :disabled="host.loading" @click="host.load(true)">
           <RefreshCw :class="{ 'animate-spin': host.loading }" />
@@ -162,7 +181,7 @@ onMounted(() => host.load());
       </div>
     </header>
 
-    <ErrorBanner v-if="host.error" :message="host.error" />
+    <ErrorBanner v-if="host.errors.image" :message="host.errors.image" />
 
     <Alert v-if="host.images?.catalog_error">
       <AlertTitle>{{ settings.t("images.catalog.error") }}</AlertTitle>
@@ -237,6 +256,18 @@ onMounted(() => host.load());
               {{ settings.t("images.install") }}
             </Button>
             <Button
+              v-if="image.cached && !image.installed && image.broken"
+              size="sm"
+              variant="outline"
+              class="w-full text-destructive hover:text-destructive"
+              :disabled="cacheBusy !== null"
+              @click="pendingCacheRemove = image"
+            >
+              <Loader2 v-if="cacheBusy === image.id" class="animate-spin" />
+              <Trash2 v-else />
+              {{ settings.t("images.remove") }}
+            </Button>
+            <Button
               v-if="image.available && !image.cached && !image.installed && !image.broken"
               size="sm"
               :variant="downloadId === image.id ? 'secondary' : 'outline'"
@@ -274,6 +305,16 @@ onMounted(() => host.load());
       destructive
       @update:open="pendingRemove = null"
       @confirm="removeImage"
+    />
+
+    <ConfirmDialog
+      :open="!!pendingCacheRemove"
+      :title="settings.t('images.removeCachedTitle', { id: pendingCacheRemove?.id ?? '' })"
+      :description="settings.t('images.removeCachedBody')"
+      :confirm-label="settings.t('images.remove')"
+      destructive
+      @update:open="pendingCacheRemove = null"
+      @confirm="removeCachedImage"
     />
 
     <Dialog :open="urlOpen" @update:open="urlOpen = $event">

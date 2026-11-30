@@ -8,6 +8,11 @@ export interface Shortcut {
 
 const FUNCTION_KEY = /^f([1-9]|1[0-2])$/;
 const MODIFIERS = new Set(["ctrl", "control", "alt", "shift", "meta", "super", "win"]);
+const MODIFIER_KEYS = new Set(["Control", "Shift", "Alt", "Meta", "AltGraph"]);
+
+export function isModifierKey(key: string): boolean {
+  return MODIFIER_KEYS.has(key);
+}
 
 export function parseShortcut(raw: string): Shortcut | null {
   const parts = raw.split("+").map((part) => part.trim());
@@ -40,7 +45,7 @@ export function matchesShortcut(event: KeyboardEvent, raw: string): boolean {
 /// launcher keys need Ctrl, Alt or Meta so they cannot fire while typing.
 export function shortcutFromEvent(event: KeyboardEvent, shellOnly: boolean): string | null {
   const key = event.key;
-  if (["Control", "Shift", "Alt", "Meta", "AltGraph"].includes(key)) return null;
+  if (isModifierKey(key)) return null;
   const lower = key.toLowerCase();
   const functionKey = FUNCTION_KEY.test(lower);
   if (shellOnly) {

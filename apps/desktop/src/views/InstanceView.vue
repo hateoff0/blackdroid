@@ -26,6 +26,7 @@ import InstancePlanCard from "@/components/InstancePlanCard.vue";
 import InstanceStatusCard from "@/components/InstanceStatusCard.vue";
 import StateBadge from "@/components/StateBadge.vue";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { errorText, rpc } from "@/api/daemon";
 import { useAdvancedSettings } from "@/lib/advanced-settings";
 import { mergeWaydroidOptions } from "@/lib/instance-settings";
@@ -120,6 +121,8 @@ const canEditAdvanced = computed(() => stoppedOrBroken.value || running.value);
 const busyLabel = computed(() => {
   if (busy.value === "stop") return settings.t("instance.action.stopping");
   if (busy.value === "open") return settings.t("instance.action.opening");
+  if (busy.value === "delete") return settings.t("instance.action.deleting");
+  if (busy.value === "reset") return settings.t("instance.action.resetting");
   return settings.t("instance.action.starting");
 });
 
@@ -179,7 +182,12 @@ onMounted(() => {
       </Button>
     </ErrorBanner>
 
-    <div v-if="!instance && !daemon.loading" class="rounded-xl border border-dashed px-6 py-12 text-center">
+    <div v-if="!instance && daemon.loading" class="space-y-4">
+      <Skeleton class="h-8 w-52" />
+      <Skeleton class="h-40 w-full rounded-xl" />
+    </div>
+
+    <div v-else-if="!instance" class="rounded-xl border border-dashed px-6 py-12 text-center">
       <p class="font-medium">{{ settings.t("instance.notFound") }}</p>
       <Button as-child variant="outline" class="mt-4">
         <RouterLink to="/instances">{{ settings.t("instance.back") }}</RouterLink>

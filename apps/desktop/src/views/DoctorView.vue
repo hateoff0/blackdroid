@@ -111,7 +111,7 @@ onMounted(() => {
         {{ settings.t("common.retry") }}
       </Button>
     </ErrorBanner>
-    <ErrorBanner v-if="host.error" :message="host.error">
+    <ErrorBanner v-if="host.errors.doctor || host.errors.gpu" :message="host.errors.doctor ?? host.errors.gpu ?? ''">
       <Button size="sm" variant="outline" class="mt-2" :disabled="host.loading" @click="host.load(true)">
         <RefreshCw :class="{ 'animate-spin': host.loading }" />
         {{ settings.t("common.retry") }}
@@ -148,7 +148,7 @@ onMounted(() => {
             </span>
             <div class="min-w-0 flex-1">
               <p class="font-mono text-xs font-medium">{{ check.name }}</p>
-              <p class="truncate text-xs text-muted-foreground">{{ check.detail }}</p>
+              <p class="truncate text-xs text-muted-foreground" :title="check.detail">{{ check.detail }}</p>
               <p v-if="!check.ok" class="mt-0.5 text-xs text-muted-foreground">
                 {{ settings.t("doctor.remedy", { text: check.remedy }) }}
               </p>

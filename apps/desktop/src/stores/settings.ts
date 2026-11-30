@@ -2,7 +2,9 @@ import { computed, ref, watch } from "vue";
 import { defineStore } from "pinia";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { usePreferredDark } from "@vueuse/core";
+import { errorText } from "@/api/daemon";
 import { translate, type Locale, type MessageKey, type Params, type PluralKey } from "@/lib/i18n";
+import { useToastStore } from "@/stores/toasts";
 
 export type Theme = "system" | "light" | "dark";
 export type Language = "system" | "en" | "ru";
@@ -89,7 +91,7 @@ export const useSettingsStore = defineStore("settings", () => {
     localStorage.setItem(LANGUAGE_KEY, value);
     if (applyingLanguage || !isTauri()) return;
     void invoke("config_set", { key: "user.language", value }).catch((reason) => {
-      console.error("cannot save the shared language", reason);
+      useToastStore().push(errorText(reason));
     });
   });
   watch(rememberWindow, (value) => localStorage.setItem(WINDOW_KEY, value ? "1" : "0"));

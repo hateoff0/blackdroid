@@ -38,6 +38,10 @@ const busyLabel = computed(() => {
       return settings.t("instance.action.stopping");
     case "open":
       return settings.t("instance.action.opening");
+    case "delete":
+      return settings.t("instance.action.deleting");
+    case "reset":
+      return settings.t("instance.action.resetting");
     default:
       return settings.t("instance.action.starting");
   }
@@ -88,7 +92,7 @@ function details(): void {
           {{ settings.t("common.details") }}
         </DropdownMenuItem>
         <DropdownMenuSeparator v-if="stopped || broken" />
-        <DropdownMenuItem v-if="stopped" @select="emit('reset', instance)">
+        <DropdownMenuItem v-if="stopped || broken" @select="emit('reset', instance)">
           <RotateCcw />
           {{ settings.t("instance.action.reset") }}
         </DropdownMenuItem>

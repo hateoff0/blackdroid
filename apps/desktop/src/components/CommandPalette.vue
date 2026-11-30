@@ -110,6 +110,7 @@ const items = computed(() => {
 });
 
 const flat = computed(() => [...items.value.pages, ...items.value.instances, ...items.value.actions]);
+const activeId = computed(() => (flat.value.length ? `palette-option-${active.value}` : undefined));
 
 watch(query, () => (active.value = 0));
 watch(
@@ -161,12 +162,23 @@ function indexOf(item: Item): number {
           v-model="query"
           :placeholder="settings.t('palette.placeholder')"
           :aria-label="settings.t('palette.placeholder')"
+          role="combobox"
+          aria-autocomplete="list"
+          aria-controls="palette-list"
+          :aria-expanded="open"
+          :aria-activedescendant="activeId"
           class="h-11 border-0 bg-transparent px-0 shadow-none focus-visible:ring-0"
           autofocus
           @keydown="onKeydown"
         />
       </div>
-      <div ref="list" class="max-h-80 overflow-auto p-1.5">
+      <div
+        id="palette-list"
+        ref="list"
+        class="max-h-80 overflow-auto p-1.5"
+        role="listbox"
+        :aria-label="settings.t('palette.placeholder')"
+      >
         <p v-if="!flat.length" class="px-3 py-6 text-center text-sm text-muted-foreground">
           {{ settings.t("palette.noResults") }}
         </p>
@@ -179,10 +191,14 @@ function indexOf(item: Item): number {
             <p class="px-2.5 pb-1 pt-2 text-xs font-medium text-muted-foreground">{{ group.title }}</p>
             <button
               v-for="item in group.items"
+              :id="`palette-option-${indexOf(item)}`"
               :key="item.key"
               type="button"
-              class="flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-sm outline-none"
+              role="option"
+              tabindex="-1"
+              class="flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
               :class="indexOf(item) === active ? 'bg-accent text-accent-foreground' : ''"
+              :aria-selected="indexOf(item) === active"
               :data-active="indexOf(item) === active"
               @mouseenter="active = indexOf(item)"
               @click="run(item)"

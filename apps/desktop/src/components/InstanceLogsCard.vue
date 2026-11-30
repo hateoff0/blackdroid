@@ -68,6 +68,7 @@ async function copyLogs(): Promise<void> {
           variant="ghost"
           class="h-7 px-2 text-xs"
           :class="!logsShell && 'bg-muted font-medium'"
+          :disabled="logsLoading"
           @click="logsShell = false; void loadLogs()"
         >
           {{ settings.t("instance.logs.session") }}
@@ -77,6 +78,7 @@ async function copyLogs(): Promise<void> {
           variant="ghost"
           class="h-7 px-2 text-xs"
           :class="logsShell && 'bg-muted font-medium'"
+          :disabled="logsLoading"
           @click="logsShell = true; void loadLogs()"
         >
           {{ settings.t("instance.logs.shell") }}

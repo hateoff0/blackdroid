@@ -14,7 +14,7 @@ const toasts = useToastStore();
       v-for="toast in toasts.toasts"
       :key="toast.id"
       class="pointer-events-auto flex items-start gap-2.5 rounded-lg border bg-popover p-3 text-sm shadow-lg"
-      role="status"
+      :role="toast.tone === 'error' ? 'alert' : 'status'"
     >
       <CircleAlert v-if="toast.tone === 'error'" class="mt-0.5 size-4 shrink-0 text-destructive" />
       <Info v-else class="mt-0.5 size-4 shrink-0 text-muted-foreground" />

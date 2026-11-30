@@ -13,7 +13,12 @@ export const useHostStore = defineStore("host", () => {
   const images = ref<ImageView | null>(null);
   const loaded = ref(false);
   const loading = ref(false);
-  const error = ref<string | null>(null);
+  const errors = ref<{ doctor: string | null; gpu: string | null; runtime: string | null; image: string | null }>({
+    doctor: null,
+    gpu: null,
+    runtime: null,
+    image: null,
+  });
   const toasts = useToastStore();
 
   const issues = computed(() => doctor.value?.checks.filter((check) => !check.ok) ?? []);
@@ -24,7 +29,6 @@ export const useHostStore = defineStore("host", () => {
   async function load(force = false): Promise<void> {
     if (loading.value || (loaded.value && !force)) return;
     loading.value = true;
-    const failing: unknown[] = [];
     const [doctorResult, gpuResult, runtimeResult, imageResult] = await Promise.allSettled([
       invoke<DoctorReport>("doctor"),
       rpc<GpuReport>("gpu.status"),
@@ -32,14 +36,14 @@ export const useHostStore = defineStore("host", () => {
       rpc<ImageView>("image.view", {}),
     ]);
     if (doctorResult.status === "fulfilled") doctor.value = doctorResult.value;
-    else failing.push(doctorResult.reason);
+    errors.value.doctor = doctorResult.status === "rejected" ? errorText(doctorResult.reason) : null;
     if (gpuResult.status === "fulfilled") gpu.value = gpuResult.value;
-    else failing.push(gpuResult.reason);
+    errors.value.gpu = gpuResult.status === "rejected" ? errorText(gpuResult.reason) : null;
     if (runtimeResult.status === "fulfilled") runtimes.value = runtimeResult.value.runtimes;
-    else failing.push(runtimeResult.reason);
+    errors.value.runtime = runtimeResult.status === "rejected" ? errorText(runtimeResult.reason) : null;
     if (imageResult.status === "fulfilled") images.value = imageResult.value;
-    else failing.push(imageResult.reason);
-    error.value = failing.length ? errorText(failing[0]) : null;
+    errors.value.image = imageResult.status === "rejected" ? errorText(imageResult.reason) : null;
+    loaded.value = true;
     loading.value = false;
   }
 
@@ -59,7 +63,7 @@ export const useHostStore = defineStore("host", () => {
     images,
     loaded,
     loading,
-    error,
+    errors,
     issues,
     installedRuntimes,
     installedImages,

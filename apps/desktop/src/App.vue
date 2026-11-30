@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
-import { RouterLink, RouterView } from "vue-router";
+import { RouterLink, RouterView, useRoute } from "vue-router";
 import { useDebounceFn, useIntervalFn } from "@vueuse/core";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import {
@@ -26,6 +26,8 @@ import { useShortcutsStore } from "@/stores/shortcuts";
 const daemon = useDaemonStore();
 const settings = useSettingsStore();
 const shortcuts = useShortcutsStore();
+const route = useRoute();
+const main = ref<HTMLElement | null>(null);
 const paletteOpen = ref(false);
 const resizing = ref(false);
 const WINDOW_KEY = "bdroid.window";
@@ -85,6 +87,24 @@ watch(
     if (isTauri() && !remember) void invoke("window_state_reset");
   },
 );
+
+// The page scroller outlives the route, so reset it when the view changes.
+watch(
+  () => route.fullPath,
+  () => main.value?.scrollTo({ top: 0 }),
+);
+
+function resizeKey(event: KeyboardEvent): void {
+  if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+  event.preventDefault();
+  if (settings.sidebarCollapsed) {
+    if (event.key === "ArrowRight") settings.sidebarCollapsed = false;
+    return;
+  }
+  const next = settings.sidebarWidth + (event.key === "ArrowRight" ? 16 : -16);
+  if (next < 180) settings.sidebarCollapsed = true;
+  else settings.sidebarWidth = clampSidebarWidth(next);
+}
 
 function startResize(event: PointerEvent): void {
   event.preventDefault();
@@ -222,16 +242,33 @@ const daemonLabel = computed(() => {
       </div>
 
       <div
-        class="absolute inset-y-0 -right-1 z-10 w-2 cursor-col-resize hover:bg-border/60"
+        class="absolute inset-y-0 -right-1 z-10 w-2 cursor-col-resize hover:bg-border/60 focus-visible:bg-border/60 focus-visible:outline-none"
         role="separator"
+        tabindex="0"
         aria-orientation="vertical"
+        aria-valuemin="64"
+        aria-valuemax="360"
+        :aria-valuenow="width"
         :aria-label="settings.sidebarCollapsed ? settings.t('sidebar.expand') : settings.t('sidebar.collapse')"
         @pointerdown="startResize"
+        @keydown="resizeKey"
       />
     </aside>
 
-    <main class="min-w-0 flex-1 overflow-auto">
+    <main ref="main" class="min-w-0 flex-1 overflow-auto">
       <div class="p-6 lg:p-8">
+        <div
+          v-if="daemon.error && !daemon.daemon && route.path !== '/instances'"
+          class="mb-5 flex flex-wrap items-center gap-2 rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm"
+        >
+          <span class="min-w-0 flex-1 text-destructive">{{ settings.t("daemon.offlineTitle") }}</span>
+          <RouterLink
+            to="/doctor"
+            class="text-sm underline decoration-border underline-offset-4 hover:decoration-foreground"
+          >
+            {{ settings.t("nav.doctor") }}
+          </RouterLink>
+        </div>
         <RouterView />
       </div>
     </main>

@@ -84,14 +84,17 @@ const syncUrl = useDebounceFn(() => {
 watch([search, filter], syncUrl);
 
 const running = computed(
-  () => daemon.instances.filter((instance) => instance.state === "running" || instance.state === "frozen").length,
+  () =>
+    daemon.instances.filter((instance) =>
+      ["starting", "running", "frozen"].includes(instance.state),
+    ).length,
 );
 
 const visible = computed(() => {
   const needle = search.value.trim().toLowerCase();
   return daemon.instances.filter((instance) => {
-    if (filter.value === "running" && !["running", "frozen"].includes(instance.state)) return false;
-    if (filter.value === "stopped" && instance.state !== "stopped") return false;
+    if (filter.value === "running" && !["starting", "running", "frozen"].includes(instance.state)) return false;
+    if (filter.value === "stopped" && !["stopping", "stopped"].includes(instance.state)) return false;
     if (filter.value === "broken" && instance.state !== "broken") return false;
     if (!needle) return true;
     return [instance.name, instance.runtime_id, instance.image_system]
@@ -103,6 +106,12 @@ const visible = computed(() => {
 const health = computed(() => {
   if (daemon.error) {
     return { issues: 0, text: settings.t("daemon.offline") };
+  }
+  if (host.errors.doctor) {
+    return { issues: 0, text: settings.t("health.unknown") };
+  }
+  if (host.loading && !host.loaded) {
+    return { issues: 0, text: settings.t("common.loading") };
   }
   if (host.issues.length) {
     return {
@@ -250,6 +259,7 @@ onMounted(() => {
           :variant="!grid ? 'secondary' : 'ghost'"
           size="icon-sm"
           :aria-label="settings.t('instances.view.list')"
+          :aria-pressed="!grid"
           @click="setGrid(false)"
         >
           <List />
@@ -258,6 +268,7 @@ onMounted(() => {
           :variant="grid ? 'secondary' : 'ghost'"
           size="icon-sm"
           :aria-label="settings.t('instances.view.grid')"
+          :aria-pressed="grid"
           @click="setGrid(true)"
         >
           <LayoutGrid />

@@ -18,6 +18,7 @@ const apps = ref<string[] | null>(null);
 const appsLoading = ref(false);
 const appsError = ref<string | null>(null);
 const pendingUninstall = ref<string | null>(null);
+const uninstallBusy = ref(false);
 const apkInput = ref<HTMLInputElement | null>(null);
 const apkBusy = ref(false);
 
@@ -73,7 +74,8 @@ async function onApkPicked(event: Event): Promise<void> {
 async function confirmUninstall(): Promise<void> {
   const pkg = pendingUninstall.value;
   pendingUninstall.value = null;
-  if (!pkg) return;
+  if (!pkg || uninstallBusy.value) return;
+  uninstallBusy.value = true;
   try {
     const result = await rpc<{ state: string; output?: string | null }>("adb.uninstall", { name: props.id, package: pkg });
     if (result.state !== "uninstalled") {
@@ -83,6 +85,8 @@ async function confirmUninstall(): Promise<void> {
     if (apps.value) apps.value = apps.value.filter((entry) => entry !== pkg);
   } catch (reason) {
     toasts.push(errorText(reason));
+  } finally {
+    uninstallBusy.value = false;
   }
 }
 </script>
@@ -136,6 +140,7 @@ async function confirmUninstall(): Promise<void> {
             size="icon-sm"
             variant="ghost"
             class="size-7 shrink-0 text-muted-foreground hover:text-destructive"
+            :disabled="uninstallBusy"
             :aria-label="settings.t('instance.apps.uninstall')"
             @click="pendingUninstall = pkg"
           >

@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { RuntimeCatalogEntry, RuntimeInfo, TranslatorInfo, TranslatorList } from "@/api/generated";
-import { errorText } from "@/api/daemon";
+import { errorText, rpc } from "@/api/daemon";
 import { formatBytes } from "@/lib/format";
 import type { MessageKey } from "@/lib/i18n";
 import { useDaemonStore } from "@/stores/daemon";
@@ -49,6 +49,25 @@ async function removeRuntime(): Promise<void> {
     toasts.push(errorText(reason));
   } finally {
     removeBusy.value = null;
+  }
+}
+
+const pendingCacheRemove = ref<RuntimeInfo | null>(null);
+const cacheBusy = ref<string | null>(null);
+
+async function removeCachedRuntime(): Promise<void> {
+  const runtime = pendingCacheRemove.value;
+  pendingCacheRemove.value = null;
+  if (!runtime || cacheBusy.value) return;
+  cacheBusy.value = runtime.id;
+  try {
+    await rpc("cache.clean", { kind: "runtime", id: runtime.id, all: true });
+    toasts.push(settings.t("runtime.removed", { id: runtime.id }));
+    await host.load(true);
+  } catch (reason) {
+    toasts.push(errorText(reason));
+  } finally {
+    cacheBusy.value = null;
   }
 }
 
@@ -149,11 +168,20 @@ async function refreshAll(): Promise<void> {
   await Promise.all([host.load(true), loadCatalog(), loadTranslators()]);
 }
 
-function downloadProgress(id: string): string | null {
-  if (downloadId.value !== id || !downloadOp.value) return null;
-  const op = daemon.ops[downloadOp.value];
+function opProgress(opId: string | null): string | null {
+  const op = opId ? daemon.ops[opId] : undefined;
   if (!op) return null;
   return op.total ? `${Math.round((op.done / op.total) * 100)}%` : op.phase;
+}
+
+function cancelLabel(opId: string | null): string {
+  const progress = opProgress(opId);
+  return progress ? `${progress} · ${settings.t("common.cancel")}` : settings.t("common.cancel");
+}
+
+function downloadProgress(id: string): string | null {
+  if (downloadId.value !== id) return null;
+  return opProgress(downloadOp.value);
 }
 
 const installBusy = ref<string | null>(null);
@@ -215,7 +243,7 @@ onMounted(() => {
       </Button>
     </header>
 
-    <ErrorBanner v-if="host.error" :message="host.error" />
+    <ErrorBanner v-if="host.errors.runtime" :message="host.errors.runtime" />
 
     <div v-if="host.loading && !host.runtimes.length" class="grid gap-3 sm:grid-cols-2">
       <Skeleton v-for="index in 4" :key="index" class="h-40 rounded-xl" />
@@ -267,7 +295,7 @@ onMounted(() => {
               {{ runtime.broken }}
             </p>
             <Button
-              v-if="runtime.cached && !runtime.installed"
+              v-if="runtime.cached && !runtime.installed && !runtime.broken"
               size="sm"
               variant="outline"
               class="w-full"
@@ -277,6 +305,18 @@ onMounted(() => {
               <Loader2 v-if="installBusy === runtime.id" class="animate-spin" />
               <PackagePlus v-else />
               {{ settings.t("runtime.install") }}
+            </Button>
+            <Button
+              v-if="runtime.cached && !runtime.installed && runtime.broken"
+              size="sm"
+              variant="outline"
+              class="w-full text-destructive hover:text-destructive"
+              :disabled="cacheBusy !== null"
+              @click="pendingCacheRemove = runtime"
+            >
+              <Loader2 v-if="cacheBusy === runtime.id" class="animate-spin" />
+              <Trash2 v-else />
+              {{ settings.t("runtime.remove") }}
             </Button>
             <Button
               v-if="runtime.installed && !runtime.default"
@@ -394,7 +434,7 @@ onMounted(() => {
             <X v-if="translatorName === translator.name && translatorOp" />
             <Loader2 v-else-if="translatorName === translator.name" class="animate-spin" />
             <Download v-else />
-            {{ translatorName === translator.name && translatorOp ? settings.t("common.cancel") : settings.t("runtime.catalog.download") }}
+            {{ translatorName === translator.name && translatorOp ? cancelLabel(translatorOp) : settings.t("runtime.catalog.download") }}
           </Button>
         </div>
       </div>
@@ -408,6 +448,16 @@ onMounted(() => {
       destructive
       @update:open="pendingRemove = null"
       @confirm="removeRuntime"
+    />
+
+    <ConfirmDialog
+      :open="!!pendingCacheRemove"
+      :title="settings.t('runtime.removeCachedTitle', { id: pendingCacheRemove?.id ?? '' })"
+      :description="settings.t('runtime.removeCachedBody')"
+      :confirm-label="settings.t('runtime.remove')"
+      destructive
+      @update:open="pendingCacheRemove = null"
+      @confirm="removeCachedRuntime"
     />
   </section>
 </template>

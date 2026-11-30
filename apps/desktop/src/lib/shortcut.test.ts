@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { matchesShortcut, parseShortcut, shortcutFromEvent } from "./shortcut";
+import { isModifierKey, matchesShortcut, parseShortcut, shortcutFromEvent } from "./shortcut";
 
 function key(init: KeyboardEventInit): KeyboardEvent {
   return { altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, ...init } as KeyboardEvent;
@@ -23,6 +23,9 @@ test("shortcut matching respects every modifier", () => {
 });
 
 test("recording rejects bare launcher keys and modifier-only shell keys", () => {
+  expect(isModifierKey("Control")).toBe(true);
+  expect(isModifierKey("AltGraph")).toBe(true);
+  expect(isModifierKey("k")).toBe(false);
   expect(shortcutFromEvent(key({ key: "n" }), false)).toBeNull();
   expect(shortcutFromEvent(key({ key: "n", ctrlKey: true }), false)).toBe("Ctrl+N");
   expect(shortcutFromEvent(key({ key: "F11" }), true)).toBe("F11");

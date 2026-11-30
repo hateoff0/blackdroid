@@ -57,6 +57,7 @@ const scaleSaving = ref(false);
 const translatorBusy = ref(false);
 const verifyBusy = ref(false);
 const pendingRollback = ref(false);
+const pendingTranslatorRemove = ref(false);
 
 function pickRuntime(value: unknown): void {
   const target = String(value);
@@ -406,7 +407,7 @@ async function confirmPrepare(): Promise<void> {
             class="shrink-0 text-muted-foreground hover:text-foreground"
             :disabled="translatorBusy"
             :title="settings.t('instance.translator.remove')"
-            @click="void removeTranslator()"
+            @click="pendingTranslatorRemove = true"
           >
             <Eraser />
           </Button>
@@ -496,6 +497,15 @@ async function confirmPrepare(): Promise<void> {
     :confirm-label="settings.t('instance.scale.confirm')"
     @update:open="pendingScale = null"
     @confirm="confirmScale"
+  />
+  <ConfirmDialog
+    :open="pendingTranslatorRemove"
+    :title="settings.t('instance.translator.removeTitle', { name: instance.name })"
+    :description="settings.t('instance.translator.removeBody')"
+    :confirm-label="settings.t('instance.translator.remove')"
+    destructive
+    @update:open="pendingTranslatorRemove = false"
+    @confirm="removeTranslator"
   />
   <ConfirmDialog
     :open="pendingPrepare"

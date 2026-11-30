@@ -12,7 +12,8 @@ export const useToastStore = defineStore("toasts", () => {
 
   function push(text: string, tone: Toast["tone"] = "error"): void {
     const toast: Toast = { id: ++nextId, text, tone };
-    toasts.value.push(toast);
+    // Keep the stack short enough that it never covers the page.
+    toasts.value = [...toasts.value.slice(-4), toast];
     setTimeout(() => dismiss(toast.id), tone === "error" ? 10000 : 5000);
   }
 

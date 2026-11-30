@@ -211,8 +211,6 @@ async function create(): Promise<void> {
         <DialogDescription>{{ settings.t("create.subtitle") }}</DialogDescription>
       </DialogHeader>
 
-      <ErrorBanner v-if="createError" :message="createError" />
-
       <div class="space-y-4">
         <div class="space-y-1.5">
           <Label for="instance-name">{{ settings.t("create.name") }}</Label>
@@ -367,12 +365,27 @@ async function create(): Promise<void> {
                 <span class="min-w-0 break-words">{{ error }}</span>
               </li>
             </ul>
-            <p v-if="missing.length" class="text-destructive">
-              {{ settings.t("create.needsInstall", { items: missing.map((item) => item.id).join(", ") }) }}
-            </p>
+            <div v-if="missing.length" class="space-y-1.5 text-destructive">
+              <p>{{ settings.t("create.needsInstall", { items: missing.map((item) => item.id).join(", ") }) }}</p>
+              <div class="flex flex-wrap gap-2">
+                <Button
+                  v-for="kind in [...new Set(missing.map((item) => item.kind))]"
+                  :key="kind"
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  class="h-7 text-xs"
+                  @click="go(kind === 'runtime' ? '/runtime' : '/images')"
+                >
+                  {{ kind === "runtime" ? settings.t("create.openRuntime") : settings.t("create.openImages") }}
+                </Button>
+              </div>
+            </div>
           </div>
         </div>
       </div>
+
+      <ErrorBanner v-if="createError" :message="createError" />
 
       <DialogFooter>
         <Button variant="outline" :disabled="creating" @click="onOpenChange(false)">

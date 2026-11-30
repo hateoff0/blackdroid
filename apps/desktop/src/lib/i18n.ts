@@ -31,6 +31,7 @@ const en = {
   "common.more": "More actions",
 
   "health.ready": "Online",
+  "health.unknown": "Health unknown",
   "health.issues.one": "1 issue",
   "health.issues.few": "{n} issues",
   "health.issues.many": "{n} issues",
@@ -59,7 +60,9 @@ const en = {
   "instance.action.open": "Open window",
   "instance.action.opening": "Opening…",
   "instance.action.delete": "Delete",
+  "instance.action.deleting": "Deleting…",
   "instance.action.reset": "Reset",
+  "instance.action.resetting": "Resetting…",
   "instance.menu": "More actions",
   "instance.window.open": "Window open",
   "instance.window.detached": "Window closed",
@@ -161,6 +164,7 @@ const en = {
   "instance.keymap.import": "Import…",
   "instance.keymap.overlay": "App overlay:",
   "instance.keymap.overlayPlaceholder": "choose an app",
+  "instance.keymap.overlayUnavailable": "Start the instance to list its apps.",
   "instance.keymap.mouseAsTouch": "mouse as touch",
   "instance.keymap.mouseHint": "The host mouse acts as one absolute touch inside the window.",
   "instance.keymap.remove": "Remove profile",
@@ -197,6 +201,9 @@ const en = {
   "instance.runtime.rolledBack": "Runtime rolled back to {runtime}.",
   "instance.translator.verify": "Verify ARM ABIs",
   "instance.translator.remove": "Remove translator",
+  "instance.translator.removeTitle": "Remove the ARM translator from {name}?",
+  "instance.translator.removeBody":
+    "The instance stops using the translator. You can apply it again later.",
   "instance.translator.applied": "Translator set to {translator}. Restart the instance to apply.",
   "instance.translator.removed": "Translator removed. Restart the instance to apply.",
   "instance.translator.verified": "ARM ABIs are active.",
@@ -317,6 +324,9 @@ const en = {
   "runtime.removeTitle": "Remove runtime {id}?",
   "runtime.removeBody":
     "The installed bundle is deleted from /var/lib/bdroid. Administrator authentication is required.",
+  "runtime.removeCachedTitle": "Remove cached runtime {id}?",
+  "runtime.removeCachedBody":
+    "The downloaded bundle is deleted from the local cache. You can download it again later.",
   "runtime.removed": "{id} removed.",
   "images.install": "Install",
   "images.installed": "{id} installed.",
@@ -324,6 +334,9 @@ const en = {
   "images.removeTitle": "Remove image {id}?",
   "images.removeBody":
     "The installed system and vendor images are deleted from /var/lib/bdroid. Administrator authentication is required.",
+  "images.removeCachedTitle": "Remove cached image {id}?",
+  "images.removeCachedBody":
+    "The downloaded files are deleted from the local cache. You can download the image again later.",
   "images.removed": "{id} removed.",
 
   "images.title": "Images",
@@ -402,6 +415,7 @@ const en = {
   "settings.system.unset": "Auto (unset)",
   "settings.system.updated": "Setting saved",
   "settings.saving": "Saving…",
+  "settings.system.copy": "Copy command",
   "settings.system.copied": "Command copied to clipboard",
   "settings.cache.empty": "Cache is empty.",
   "settings.cache.partial": "incomplete",
@@ -473,6 +487,7 @@ const ru: Record<MessageKey, string> = {
   "common.more": "Ещё действия",
 
   "health.ready": "В сети",
+  "health.unknown": "Состояние неизвестно",
   "health.issues.one": "{n} проблема",
   "health.issues.few": "{n} проблемы",
   "health.issues.many": "{n} проблем",
@@ -501,7 +516,9 @@ const ru: Record<MessageKey, string> = {
   "instance.action.open": "Открыть окно",
   "instance.action.opening": "Открытие…",
   "instance.action.delete": "Удалить",
+  "instance.action.deleting": "Удаление…",
   "instance.action.reset": "Сбросить",
+  "instance.action.resetting": "Сброс…",
   "instance.menu": "Ещё действия",
   "instance.window.open": "Окно открыто",
   "instance.window.detached": "Окно закрыто",
@@ -603,6 +620,7 @@ const ru: Record<MessageKey, string> = {
   "instance.keymap.import": "Импортировать…",
   "instance.keymap.overlay": "Профиль приложения:",
   "instance.keymap.overlayPlaceholder": "выберите приложение",
+  "instance.keymap.overlayUnavailable": "Запустите инстанс, чтобы увидеть приложения.",
   "instance.keymap.mouseAsTouch": "мышь как касание",
   "instance.keymap.mouseHint": "Мышь работает как один абсолютный касательный ввод в окне.",
   "instance.keymap.remove": "Удалить профиль",
@@ -639,6 +657,9 @@ const ru: Record<MessageKey, string> = {
   "instance.runtime.rolledBack": "Рантайм откачен до {runtime}.",
   "instance.translator.verify": "Проверить ARM ABIs",
   "instance.translator.remove": "Снять транслятор",
+  "instance.translator.removeTitle": "Снять ARM-транслятор с {name}?",
+  "instance.translator.removeBody":
+    "Инстанс перестанет использовать транслятор. Его можно будет применить снова.",
   "instance.translator.applied": "Транслятор: {translator}. Перезапустите инстанс.",
   "instance.translator.removed": "Транслятор снят. Перезапустите инстанс.",
   "instance.translator.verified": "ARM ABIs активны.",
@@ -759,6 +780,9 @@ const ru: Record<MessageKey, string> = {
   "runtime.removeTitle": "Удалить рантайм {id}?",
   "runtime.removeBody":
     "Установленная сборка будет удалена из /var/lib/bdroid. Потребуется подтверждение администратора.",
+  "runtime.removeCachedTitle": "Удалить кэш рантайма {id}?",
+  "runtime.removeCachedBody":
+    "Скачанная сборка будет удалена из локального кэша. Её можно будет скачать снова.",
   "runtime.removed": "{id} удалён.",
   "images.install": "Установить",
   "images.installed": "{id} установлен.",
@@ -766,6 +790,9 @@ const ru: Record<MessageKey, string> = {
   "images.removeTitle": "Удалить образ {id}?",
   "images.removeBody":
     "Установленные образы system и vendor будут удалены из /var/lib/bdroid. Потребуется подтверждение администратора.",
+  "images.removeCachedTitle": "Удалить кэш образа {id}?",
+  "images.removeCachedBody":
+    "Скачанные файлы будут удалены из локального кэша. Образ можно будет скачать снова.",
   "images.removed": "{id} удалён.",
 
   "images.title": "Образы",
@@ -844,6 +871,7 @@ const ru: Record<MessageKey, string> = {
   "settings.system.unset": "Авто (не задано)",
   "settings.system.updated": "Настройка сохранена",
   "settings.saving": "Сохранение…",
+  "settings.system.copy": "Скопировать команду",
   "settings.system.copied": "Команда скопирована в буфер",
   "settings.cache.empty": "Кэш пуст.",
   "settings.cache.partial": "неполный",

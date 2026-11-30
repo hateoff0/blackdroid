@@ -18,7 +18,8 @@ const settings = useSettingsStore();
     <CardContent class="space-y-2.5">
       <div class="flex items-center justify-between gap-3">
         <span class="text-muted-foreground">{{ settings.t("instance.field.boot") }}</span>
-        <span>{{ status?.boot_completed ? settings.t("instance.yes") : settings.t("instance.no") }}</span>
+        <span v-if="status">{{ status.boot_completed ? settings.t("instance.yes") : settings.t("instance.no") }}</span>
+        <Skeleton v-else class="h-4 w-16" />
       </div>
       <div class="flex items-center justify-between gap-3">
         <span class="text-muted-foreground">{{ settings.t("instance.field.foreground") }}</span>
@@ -28,7 +29,6 @@ const settings = useSettingsStore();
         <span class="text-muted-foreground">{{ settings.t("instance.field.window") }}</span>
         <WindowBadge :instance="instance" />
       </div>
-      <Skeleton v-if="!status" class="h-4 w-32" />
     </CardContent>
   </Card>
 </template>
