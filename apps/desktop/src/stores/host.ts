@@ -43,7 +43,10 @@ export const useHostStore = defineStore("host", () => {
     errors.value.runtime = runtimeResult.status === "rejected" ? errorText(runtimeResult.reason) : null;
     if (imageResult.status === "fulfilled") images.value = imageResult.value;
     errors.value.image = imageResult.status === "rejected" ? errorText(imageResult.reason) : null;
-    loaded.value = true;
+    // A partial load is retried on the next mount instead of being cached as done.
+    loaded.value = [doctorResult, gpuResult, runtimeResult, imageResult].every(
+      (result) => result.status === "fulfilled",
+    );
     loading.value = false;
   }
 

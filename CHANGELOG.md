@@ -109,6 +109,9 @@ Next tag: `0.1.0`, the first GitHub Release.
 
 ### Fixed
 
+- **Launcher retries a failed host load and backs off reconnects.** A load that fails while
+  the daemon is starting is no longer cached as done, so the next page mount retries; event
+  reconnects now wait 5 s instead of retrying every second.
 - **Runtime removal ignores a stale rollback target.** `bdroid runtime remove` clears
   `previous_runtime_id` on instances that only kept the bundle for rollback; an active
   binding or a resolved runtime path still blocks removal.

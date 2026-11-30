@@ -377,8 +377,8 @@ fn read_file_b64(path: String) -> Result<String, String> {
 #[tauri::command]
 fn subscribe(events: tauri::ipc::Channel<Value>) {
     std::thread::spawn(move || {
+        let mut delay = std::time::Duration::from_secs(1);
         loop {
-            let mut delay = std::time::Duration::from_secs(1);
             let path = bdroid_core::socket_path();
             let connected = Client::connect(&path).and_then(|client| client.subscribe());
             let mut subscription = match connected {
