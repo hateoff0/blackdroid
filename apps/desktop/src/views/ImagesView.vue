@@ -271,7 +271,7 @@ onMounted(() => host.load());
               {{ settings.t("images.install") }}
             </Button>
             <Button
-              v-if="image.cached && !image.installed && image.broken"
+              v-if="image.cached && !image.installed"
               size="sm"
               variant="outline"
               class="w-full text-destructive hover:text-destructive"

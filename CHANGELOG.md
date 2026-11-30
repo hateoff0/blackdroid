@@ -111,7 +111,7 @@ Next tag: `0.1.0`, the first GitHub Release.
 
 - **Launcher UI states and recovery.** Route changes reset the page scroll; delete/reset show
   their own busy labels; starting/stopping instances stay in the running/stopped filters;
-  broken cached images and runtimes can be removed; URL and translator downloads show
+  cached images and runtimes can be removed; URL and translator downloads show
   progress; config, cache and host errors are per-card and retryable; shortcut recording stops
   on an outside click; and the palette, sidebar separator, toasts, logs and keymap app picker
   gained keyboard, screen-reader and failure states.

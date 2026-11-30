@@ -280,7 +280,7 @@ onMounted(() => {
             </CardTitle>
             <CardAction>
               <Button
-                v-if="runtime.cached && !runtime.installed && runtime.broken"
+                v-if="runtime.cached && !runtime.installed"
                 size="icon-sm"
                 variant="ghost"
                 class="text-muted-foreground hover:text-destructive"
