@@ -189,7 +189,12 @@ fn button(ui: &mut Ui, action: Action, language: Language) -> Option<Action> {
         ui.allocate_exact_size(Vec2::new(WIDTH - 2.0 * MARGIN, BUTTON), Sense::click());
     let response = response.on_hover_text(action.label(language));
     if response.hovered() || response.is_pointer_button_down_on() {
-        ui.painter().rect_filled(rect, 6.0, theme::CARD);
+        let fill = if response.is_pointer_button_down_on() {
+            theme::ACCENT.gamma_multiply(0.28)
+        } else {
+            theme::CARD
+        };
+        ui.painter().rect_filled(rect, 6.0, fill);
     }
     icons::paint(ui.painter(), rect, action.icon());
     response.clicked().then_some(action)

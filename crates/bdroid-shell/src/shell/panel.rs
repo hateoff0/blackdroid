@@ -58,7 +58,10 @@ fn popup_rect(
         PanelPositionArg::Left => (strip_x + width + GAP as i32).max(0),
         PanelPositionArg::Right => (strip_x - width - GAP as i32).max(0),
     };
-    let y = ((host.h - height) / 2).clamp(0, (host.h - height).max(0));
+    // Bottom-align with the strip: the last hidden button sits where the
+    // ellipsis is, so the mini-bar reads as its expansion instead of floating
+    // in the middle of the guest.
+    let y = (host.h - height).max(0);
     Rectangle::new(Point::from((x, y)), Size::from((width, height.max(1))))
 }
 
@@ -709,6 +712,9 @@ impl Shell {
             self.reset_panel_framebuffer()?;
             out.push(FrameElement::Panel(element));
             if let Some(action) = action {
+                // The mini-bar is transient: using one of its buttons should
+                // not leave it covering the guest until the next click.
+                self.panel_popup = false;
                 self.panel_action(action);
             }
         }
@@ -817,7 +823,10 @@ mod tests {
         let right = popup_rect(PanelPositionArg::Right, host, 1336 - 56, 2);
         assert_eq!(right.loc.x, 1336 - 56 - 56 - 4);
         assert_eq!(right.size.w, 56);
-        assert_eq!(right.loc.y, (720 - 100) / 2); // centered on the popup height
+        // Bottom-aligned with the strip, so the last hidden button lines up
+        // with the ellipsis that opened it.
+        assert_eq!(right.loc.y, 720 - 100);
+        assert_eq!(right.loc.y + right.size.h, 720);
         let left = popup_rect(PanelPositionArg::Left, host, 0, 1);
         assert_eq!(left.loc.x, 60);
         // A window shorter than the mini-bar keeps it fully inside.

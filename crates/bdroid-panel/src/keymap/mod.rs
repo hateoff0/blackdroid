@@ -551,6 +551,20 @@ impl Editor {
             });
         });
         ui.add_space(2.0 * scale);
+        if let Some(capture) = &self.capture {
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(i18n::t(language, "editor.capturing"))
+                        .small()
+                        .color(theme::ACCENT),
+                );
+                ui.label(
+                    RichText::new(slot_label(language, capture.slot))
+                        .small()
+                        .strong(),
+                );
+            });
+        }
         self.profile_row(ui, event);
         ui.separator();
         let mut opacity = self.draft.overlay_opacity * 100.0;
@@ -992,6 +1006,22 @@ fn profile_label(language: Language, id: &str) -> String {
     }
 }
 
+/// The inspector names the slot being captured, so a Bind press on one of
+/// several rows is never ambiguous.
+fn slot_label(language: Language, slot: BindSlot) -> &'static str {
+    i18n::t(
+        language,
+        match slot {
+            BindSlot::Main => "editor.binding",
+            BindSlot::UpBoost => "editor.up_boost",
+            BindSlot::Up | BindSlot::PadUp => "editor.up",
+            BindSlot::Down | BindSlot::PadDown => "editor.down",
+            BindSlot::Left | BindSlot::PadLeft => "editor.left",
+            BindSlot::Right | BindSlot::PadRight => "editor.right",
+        },
+    )
+}
+
 fn profile_exists(profiles: &[ProfileChoice], id: &str) -> bool {
     profiles
         .iter()
@@ -1214,5 +1244,24 @@ mod tests {
             panic!("expected button directions");
         };
         assert_eq!(bind.up.buttons(), &[InputId::Key(30)]);
+    }
+
+    #[test]
+    fn every_capture_slot_has_a_localized_label() {
+        for slot in [
+            BindSlot::Main,
+            BindSlot::UpBoost,
+            BindSlot::Up,
+            BindSlot::Down,
+            BindSlot::Left,
+            BindSlot::Right,
+            BindSlot::PadUp,
+            BindSlot::PadDown,
+            BindSlot::PadLeft,
+            BindSlot::PadRight,
+        ] {
+            assert!(!slot_label(Language::En, slot).is_empty());
+            assert!(!slot_label(Language::Ru, slot).is_empty());
+        }
     }
 }

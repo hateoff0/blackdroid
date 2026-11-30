@@ -109,6 +109,9 @@ Next tag: `0.1.0`, the first GitHub Release.
 
 ### Fixed
 
+- **Sidebar polish.** The overflow mini-bar now grows up from the ellipsis and closes
+  after a hidden button is used; the strip shows a pressed state, and the keymap editor
+  names the binding slot it is capturing.
 - **Launcher retries a failed host load and backs off reconnects.** A load that fails while
   the daemon is starting is no longer cached as done, so the next page mount retries; event
   reconnects now wait 5 s instead of retrying every second.
