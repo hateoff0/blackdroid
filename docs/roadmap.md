@@ -25,7 +25,7 @@ C3 instance runtime binding/use/rollback ─ live for A/B
 C4 images/binding ─ live; mixed renderer roots pending
 D  nvidia-prolapse/glibc-shim/venus live; C/D harness-only; mixed open
 E  setup, install, uninstall ─ core live; preflight+firewall+packaging landed
-F  real CLI acceptance ─ core lifecycle/ADB/translator live; soak open
+F  real CLI acceptance ─ core lifecycle/ADB/translator live; 20-cycle soak passed, product soak runner open
 G  shell v0 live; keymaps, FPS mouse-look and launcher live; default mode, shortcut recorder, egui sidebar and keymap HUD/editor built, live check open
 ```
 
@@ -40,7 +40,7 @@ G  shell v0 live; keymaps, FPS mouse-look and launcher live; default mode, short
 | C3 binding | schema 2 `runtime_id`/previous; rootd runtime use/rollback; per-instance runtime; CLI use/rollback; user default runtime; legacy previous derivation | live A/B lifecycle; default preference against a fake rootd |
 | C4 images | official catalog/download, local/URL install, per-instance view, static IP | live image use and three instances; mixed A/B + C–G pending |
 | E setup | allowlist/dirs/units, rootd activation, uninstall | live setup, doctor and plain uninstall |
-| F live | create/start/session, two instances, ADB authorized, translator | 20-cycle soak and full matrix pending |
+| F live | create/start/session, three instances, ADB authorized, translator | 20-cycle soak passed; product-owned runner and full matrix pending |
 
 “Evidence” here is repository-local; live hardware evidence is an explicit gate in F.
 
@@ -232,10 +232,10 @@ Depends on: C2–C4. Risks: distro-specific packaging, firewall backends, securi
 
 **Status:** live subset passed: setup/doctor, runtime/image install, create/start/session,
 static IP, authorized ADB shell, libndk and libhoudini install/verify/remove with an
-arm64-only APK, three instances, two concurrent, independent stop, 20-cycle soak (27-patch
-runtime, flat counters), ADB install/uninstall of a real APK (F-Droid), GPU/VRAM counters from
-the matrix, three concurrent instances (four and five exceed this host's guest concurrency),
-plain uninstall and `--purge`. Outstanding: a product-owned soak runner.
+arm64-only APK, three instances with three concurrent, independent stop, 20-cycle soak
+(27-patch runtime, flat counters), ADB install/uninstall of a real APK (F-Droid), GPU/VRAM
+counters from the matrix (four and five exceed this host's guest concurrency), plain uninstall
+and `--purge`. Outstanding: a product-owned soak runner.
 
 Run the product, not fixtures:
 
@@ -297,7 +297,7 @@ tag is mechanical; [`release.md`](release.md) is the procedure.
 
 | Milestone | Must have | Explicitly not required |
 |---|---|---|
-| 0.1 (first GitHub Release) | setup/`doctor`/uninstall, runtime install/use/rollback, official image catalog and per-instance binding, `create`/`up`/`stop`, per-instance ADB, libndk and libhoudini, `nvidia-prolapse`/`glibc-shim`/`venus`, shell window with keymaps, the HUD/editor and the sidebar strip, packaged `bdroid-desktop`, checksummed artifact + `install.sh` | mesa on AMD/Intel (no hardware evidence yet), mixed renderer roots, product soak runner, rootd sandbox restoration |
+| 0.1 (first GitHub Release) | setup/`doctor`/uninstall, runtime install/use/rollback, official image catalog and per-instance binding, `create`/`start`/`stop`, per-instance ADB, libndk and libhoudini, `nvidia-prolapse`/`glibc-shim`/`venus`, shell window with keymaps, the HUD/editor and the sidebar strip, packaged `bdroid-desktop`, checksummed artifact + `install.sh` | mesa on AMD/Intel (no hardware evidence yet), mixed renderer roots, product soak runner, rootd sandbox restoration |
 | 0.2 mesa | mesa runtime on AMD/Intel, live on real hardware | non-mesa renderers |
 | 0.3 mixed | per-instance vendor images and mixed renderer roots on one farm | shell polish |
 | 1.0 | rootd security review closed (`openat2`, 0660 group socket, mount helper), product soak runner, `troubleshooting.md` and `gpu.md` generated | out-of-scope features |

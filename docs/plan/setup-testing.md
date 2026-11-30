@@ -184,11 +184,12 @@ existing runtime/images (S4, landed). The journal is the diagnostic record and i
 4. create/start/session; boot time recorded (live passed).
 5. ADB connect/install/uninstall/shell (connect/authorized shell live passed).
 6. translator install/verify with ARM-only APK; remove (live libndk passed).
-7. two instances: distinct `-P` ports, guest IPs, GPU/VRAM, stop-one (two concurrent live
-   passed; GPU counters open).
+7. two instances: distinct `-P` ports, guest IPs, GPU/VRAM, stop-one (three concurrent live
+   passed; GPU/VRAM counters from the matrix).
 8. 20-cycle soak: binderfs, bridges, dnsmasq, lxc-start, mounts, iptables/nft, cgroups,
-   sessions, supervisors; flat counters; independent stop (open).
-9. uninstall cleanup (plain live passed; `--purge` open).
+   sessions, supervisors; flat counters; independent stop (passed 2026-11-04; product-owned
+   runner still open).
+9. uninstall cleanup (plain and `--purge` live passed).
 10. network matrix: DHCP, DNS and HTTP from a guest behind UFW-nft and iptables-legacy.
 
 Evidence: timestamped directory with commands, host facts, logs, counters, renderer strings.
