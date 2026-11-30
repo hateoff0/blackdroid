@@ -190,10 +190,20 @@ existing runtime/images (S4, landed). The journal is the diagnostic record and i
    sessions, supervisors; flat counters; independent stop (passed 2026-11-04; product-owned
    runner still open).
 9. uninstall cleanup (plain and `--purge` live passed).
-10. network matrix: DHCP, DNS and HTTP from a guest behind UFW-nft and iptables-legacy.
+10. network matrix: DHCP, DNS, HTTP and HTTPS from a guest behind UFW-nft and iptables-legacy.
 
 Evidence: timestamped directory with commands, host facts, logs, counters, renderer strings.
 No claim without evidence; failures preserve logs.
+
+### S9 open cells
+
+Each cell needs a disposable host, not the development bench.
+
+| Cell | Host shape | Run | Pass |
+|---|---|---|---|
+| no-Waydroid | no `/var/lib/waydroid` | `bdroid setup --check`, `bdroid setup`, `bdroid doctor` | preflight warns `waydroid`/`wdn` and returns ok; setup completes; `next:` lists runtime/image/create/start; no stock files are invented |
+| no-NVIDIA | AMD/Intel render node, no WDN roots or Venus socket | `bdroid setup --check --runtime-family mesa`, `bdroid setup --runtime-family mesa`, create/start | preflight reports `mesa detected`; NVIDIA checks stay warnings; the Mesa runtime installs; the guest boots |
+| iptables-legacy-first-install | only `iptables-legacy`, no UFW/nft frontend | `bdroid setup`, create/start, `bdroid doctor`, guest DNS/HTTP | direct backend selected with `iptables-legacy`; doctor reports the bridge; DNS, HTTP and HTTPS pass |
 
 ### Regression rules
 
