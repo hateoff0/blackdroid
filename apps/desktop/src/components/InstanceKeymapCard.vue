@@ -183,7 +183,7 @@ async function confirmKeymapDelete(): Promise<void> {
           <Upload class="size-3.5" />
           {{ settings.t("instance.keymap.import") }}
         </Button>
-        <div class="flex min-w-0 items-center gap-2">
+        <div class="flex min-w-0 flex-wrap items-center gap-2">
           <span class="text-xs text-muted-foreground">{{ settings.t("instance.keymap.overlay") }}</span>
           <template v-if="appsError">
             <span class="text-xs text-muted-foreground">{{ settings.t("instance.keymap.overlayUnavailable") }}</span>

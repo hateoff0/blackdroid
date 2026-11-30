@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Switch } from "@/components/ui/switch";
 import { errorText, rpc } from "@/api/daemon";
 import type { CacheCleanResult, CacheList } from "@/api/generated";
 import { formatBytes } from "@/lib/format";
@@ -426,28 +427,11 @@ onUnmounted(stopListening);
             <Label>{{ settings.t("settings.remember") }}</Label>
             <p class="mt-1 text-xs text-muted-foreground">{{ settings.t("settings.rememberHint") }}</p>
           </div>
-          <div class="flex items-center gap-0.5 rounded-md border p-0.5" role="group" :aria-label="settings.t('settings.remember')">
-            <Button
-              type="button"
-              size="sm"
-              class="h-7 px-2.5 text-xs"
-              :variant="settings.rememberWindow ? 'ghost' : 'secondary'"
-              :aria-pressed="!settings.rememberWindow"
-              @click="settings.rememberWindow = false"
-            >
-              {{ settings.t("common.off") }}
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              class="h-7 px-2.5 text-xs"
-              :variant="settings.rememberWindow ? 'secondary' : 'ghost'"
-              :aria-pressed="settings.rememberWindow"
-              @click="settings.rememberWindow = true"
-            >
-              {{ settings.t("common.on") }}
-            </Button>
-          </div>
+          <Switch
+            :model-value="settings.rememberWindow"
+            :aria-label="settings.t('settings.remember')"
+            @update:model-value="settings.rememberWindow = $event"
+          />
         </div>
 
         <div class="flex items-start justify-between gap-4 border-t pt-4">
@@ -455,34 +439,12 @@ onUnmounted(stopListening);
             <Label>{{ settings.t("settings.autostart") }}</Label>
             <p class="mt-1 text-xs text-muted-foreground">{{ settings.t("settings.autostartHint") }}</p>
           </div>
-          <div
-            class="flex items-center gap-0.5 rounded-md border p-0.5"
-            role="group"
+          <Switch
+            :model-value="autostart"
+            :disabled="autostartBusy || autostartLoading"
             :aria-label="settings.t('settings.autostart')"
-          >
-            <Button
-              type="button"
-              size="sm"
-              class="h-7 px-2.5 text-xs"
-              :variant="autostart ? 'ghost' : 'secondary'"
-              :aria-pressed="!autostart"
-              :disabled="autostartBusy || autostartLoading"
-              @click="void setAutostart(false)"
-            >
-              {{ settings.t("common.off") }}
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              class="h-7 px-2.5 text-xs"
-              :variant="autostart ? 'secondary' : 'ghost'"
-              :aria-pressed="autostart"
-              :disabled="autostartBusy || autostartLoading"
-              @click="void setAutostart(true)"
-            >
-              {{ settings.t("common.on") }}
-            </Button>
-          </div>
+            @update:model-value="void setAutostart($event)"
+          />
         </div>
 
         <div class="flex items-start justify-between gap-4 border-t pt-4">
@@ -546,30 +508,12 @@ onUnmounted(stopListening);
             <Label>{{ settings.t(toggle.label) }}</Label>
             <p class="mt-1 text-xs text-muted-foreground">{{ settings.t(toggle.hint) }}</p>
           </div>
-          <div class="flex items-center gap-0.5 rounded-md border p-0.5" role="group" :aria-label="settings.t(toggle.label)">
-            <Button
-              type="button"
-              size="sm"
-              class="h-7 px-2.5 text-xs"
-              :variant="configBool(toggle.key) ? 'ghost' : 'secondary'"
-              :aria-pressed="!configBool(toggle.key)"
-              :disabled="configSaving"
-              @click="void setConfigBool(toggle.key, false)"
-            >
-              {{ settings.t("common.off") }}
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              class="h-7 px-2.5 text-xs"
-              :variant="configBool(toggle.key) ? 'secondary' : 'ghost'"
-              :aria-pressed="configBool(toggle.key)"
-              :disabled="configSaving"
-              @click="void setConfigBool(toggle.key, true)"
-            >
-              {{ settings.t("common.on") }}
-            </Button>
-          </div>
+          <Switch
+            :model-value="configBool(toggle.key)"
+            :disabled="configSaving"
+            :aria-label="settings.t(toggle.label)"
+            @update:model-value="void setConfigBool(toggle.key, $event)"
+          />
         </div>
       </CardContent>
     </Card>

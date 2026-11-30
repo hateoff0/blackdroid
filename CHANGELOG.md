@@ -89,6 +89,11 @@ Next tag: `0.1.0`, the first GitHub Release.
 
 ### Changed
 
+- **Launcher actions follow one hierarchy.** The instance page reuses the list's action menu,
+  so Reset and Delete are no longer primary buttons; a broken instance shows Reset first;
+  image and runtime removal moved to a card icon; Make default is the primary runtime action;
+  Doctor's report tools sit in a menu; on/off settings use switches; and the instance view
+  toggle moved to the page header.
 - **`bdroid start` now launches the instance; `bdroid up` is gone.** `bdroid start` boots
   the container if needed, starts the desktop session and connects ADB; `bdroid stop` is
   its inverse. `bdroid container start` starts only the supervisor for debugging. There

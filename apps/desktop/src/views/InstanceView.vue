@@ -2,20 +2,11 @@
 import { computed, onMounted, ref } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import { useIntervalFn } from "@vueuse/core";
-import {
-  AlertTriangle,
-  ArrowLeft,
-  ExternalLink,
-  Loader2,
-  Play,
-  RefreshCw,
-  RotateCcw,
-  Square,
-  Trash2,
-} from "@lucide/vue";
+import { AlertTriangle, ArrowLeft, RefreshCw } from "@lucide/vue";
 import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import ErrorBanner from "@/components/ErrorBanner.vue";
 import InstanceAdbCard from "@/components/InstanceAdbCard.vue";
+import InstanceActions from "@/components/InstanceActions.vue";
 import InstanceAdvancedCard from "@/components/InstanceAdvancedCard.vue";
 import InstanceAppsCard from "@/components/InstanceAppsCard.vue";
 import InstanceBindingsCard from "@/components/InstanceBindingsCard.vue";
@@ -109,22 +100,13 @@ async function confirmAdvanced(): Promise<void> {
   }
 }
 
-const busy = computed(() => (instance.value ? daemon.busy[instance.value.id] : undefined));
 const running = computed(
   () => instance.value?.state === "running" || instance.value?.state === "frozen",
 );
-const detached = computed(() => running.value && instance.value?.window === "detached");
 const stoppedOrBroken = computed(
   () => instance.value?.state === "stopped" || instance.value?.state === "broken",
 );
 const canEditAdvanced = computed(() => stoppedOrBroken.value || running.value);
-const busyLabel = computed(() => {
-  if (busy.value === "stop") return settings.t("instance.action.stopping");
-  if (busy.value === "open") return settings.t("instance.action.opening");
-  if (busy.value === "delete") return settings.t("instance.action.deleting");
-  if (busy.value === "reset") return settings.t("instance.action.resetting");
-  return settings.t("instance.action.starting");
-});
 
 async function loadStatus(): Promise<void> {
   if (loading.value) return;
@@ -200,50 +182,12 @@ onMounted(() => {
           <h1 class="truncate text-2xl font-semibold tracking-tight">{{ instance.name }}</h1>
           <StateBadge :state="instance.state" />
         </div>
-        <div class="flex flex-wrap items-center gap-2">
-          <Button v-if="busy" size="sm" disabled>
-            <Loader2 class="animate-spin" />
-            {{ busyLabel }}
-          </Button>
-          <template v-else>
-            <Button v-if="instance.state === 'starting' || instance.state === 'stopping'" size="sm" disabled>
-              <Loader2 class="animate-spin" />
-              {{ instance.state === "starting" ? settings.t("instance.action.starting") : settings.t("instance.action.stopping") }}
-            </Button>
-            <Button v-else-if="instance.state === 'stopped'" size="sm" @click="daemon.start(instance.id)">
-              <Play />
-              {{ settings.t("instance.action.start") }}
-            </Button>
-            <template v-else-if="running">
-              <Button v-if="detached" size="sm" @click="daemon.open(instance.id)">
-                <ExternalLink />
-                {{ settings.t("instance.action.open") }}
-              </Button>
-              <Button size="sm" variant="outline" @click="daemon.stop(instance.id)">
-                <Square />
-                {{ settings.t("instance.action.stop") }}
-              </Button>
-            </template>
-            <Button
-              v-if="stoppedOrBroken"
-              size="sm"
-              variant="outline"
-              @click="pendingReset = instance"
-            >
-              <RotateCcw />
-              {{ settings.t("instance.action.reset") }}
-            </Button>
-            <Button
-              v-if="stoppedOrBroken"
-              size="sm"
-              variant="destructive"
-              @click="pendingDelete = instance"
-            >
-              <Trash2 />
-              {{ settings.t("instance.action.delete") }}
-            </Button>
-          </template>
-        </div>
+        <InstanceActions
+          :instance="instance"
+          hide-details
+          @delete="pendingDelete = $event"
+          @reset="pendingReset = $event"
+        />
       </header>
 
       <p class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">

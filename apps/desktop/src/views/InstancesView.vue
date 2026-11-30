@@ -158,7 +158,7 @@ onMounted(() => {
 
 <template>
   <section class="mx-auto max-w-5xl space-y-5">
-    <header class="flex flex-wrap items-end justify-between gap-3">
+    <header class="flex flex-wrap items-start justify-between gap-3">
       <div>
         <h1 class="text-2xl font-semibold tracking-tight">{{ settings.t("instances.title") }}</h1>
         <p class="mt-1 text-sm text-muted-foreground">
@@ -177,14 +177,37 @@ onMounted(() => {
           </template>
         </p>
       </div>
-      <Button
-        :disabled="!!daemon.error"
-        :title="daemon.error ? settings.t('daemon.offlineTitle') : undefined"
-        @click="createOpen = true"
-      >
-        <Plus />
-        {{ settings.t("nav.new") }}
-      </Button>
+      <div class="flex items-center gap-2">
+        <div class="flex items-center gap-0.5 rounded-md border p-0.5">
+          <Button
+            :variant="!grid ? 'secondary' : 'ghost'"
+            size="icon-sm"
+            :aria-label="settings.t('instances.view.list')"
+            :aria-pressed="!grid"
+            @click="setGrid(false)"
+          >
+            <List />
+          </Button>
+          <Button
+            :variant="grid ? 'secondary' : 'ghost'"
+            size="icon-sm"
+            :aria-label="settings.t('instances.view.grid')"
+            :aria-pressed="grid"
+            @click="setGrid(true)"
+          >
+            <LayoutGrid />
+          </Button>
+        </div>
+        <Button
+          size="sm"
+          :disabled="!!daemon.error"
+          :title="daemon.error ? settings.t('daemon.offlineTitle') : undefined"
+          @click="createOpen = true"
+        >
+          <Plus />
+          {{ settings.t("nav.new") }}
+        </Button>
+      </div>
     </header>
 
     <Card v-if="daemon.error" size="sm">
@@ -251,27 +274,6 @@ onMounted(() => {
           @click="filter = value"
         >
           {{ filterLabel(value) }}
-        </Button>
-      </div>
-
-      <div class="flex items-center gap-0.5 rounded-md border p-0.5">
-        <Button
-          :variant="!grid ? 'secondary' : 'ghost'"
-          size="icon-sm"
-          :aria-label="settings.t('instances.view.list')"
-          :aria-pressed="!grid"
-          @click="setGrid(false)"
-        >
-          <List />
-        </Button>
-        <Button
-          :variant="grid ? 'secondary' : 'ghost'"
-          size="icon-sm"
-          :aria-label="settings.t('instances.view.grid')"
-          :aria-pressed="grid"
-          @click="setGrid(true)"
-        >
-          <LayoutGrid />
         </Button>
       </div>
     </div>

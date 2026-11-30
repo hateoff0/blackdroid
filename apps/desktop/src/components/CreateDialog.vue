@@ -258,41 +258,41 @@ async function create(): Promise<void> {
           </div>
 
           <div class="space-y-1.5">
-            <Label>{{ settings.t("create.gpu") }}</Label>
-            <Select v-model="gpuMode">
+            <Label>{{ settings.t("create.image") }}</Label>
+            <Select v-model="imageSystem">
               <SelectTrigger class="w-full">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="auto">{{ settings.t("common.auto") }}</SelectItem>
-                <SelectItem v-for="entry in readyGpuModes" :key="entry.mode" :value="entry.mode">
-                  {{ entry.mode }}
+                <SelectItem v-for="image in host.installedImages" :key="image.id" :value="image.id">
+                  {{ image.id }} · {{ settings.t("images.android", { version: image.android }) }} ·
+                  {{ formatBytes(image.system_size + image.vendor_size) }}
                 </SelectItem>
               </SelectContent>
             </Select>
+            <p v-if="!host.installedImages.length" class="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+              {{ settings.t("create.noImages") }}
+              <button type="button" class="underline underline-offset-2 hover:text-foreground" @click="go('/images')">
+                {{ settings.t("create.openImages") }}
+              </button>
+            </p>
           </div>
         </div>
 
         <div class="space-y-1.5">
-          <Label>{{ settings.t("create.image") }}</Label>
-          <Select v-model="imageSystem">
+          <Label>{{ settings.t("create.gpu") }}</Label>
+          <Select v-model="gpuMode">
             <SelectTrigger class="w-full">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="auto">{{ settings.t("common.auto") }}</SelectItem>
-              <SelectItem v-for="image in host.installedImages" :key="image.id" :value="image.id">
-                {{ image.id }} · {{ settings.t("images.android", { version: image.android }) }} ·
-                {{ formatBytes(image.system_size + image.vendor_size) }}
+              <SelectItem v-for="entry in readyGpuModes" :key="entry.mode" :value="entry.mode">
+                {{ entry.mode }}
               </SelectItem>
             </SelectContent>
           </Select>
-          <p v-if="!host.installedImages.length" class="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
-            {{ settings.t("create.noImages") }}
-            <button type="button" class="underline underline-offset-2 hover:text-foreground" @click="go('/images')">
-              {{ settings.t("create.openImages") }}
-            </button>
-          </p>
         </div>
 
         <details class="rounded-lg border px-3 py-2.5">

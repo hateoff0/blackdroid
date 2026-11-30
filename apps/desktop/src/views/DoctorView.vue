@@ -1,11 +1,17 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref } from "vue";
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import { Check, Copy, FileArchive, Loader2, RefreshCw, X } from "@lucide/vue";
+import { Check, Copy, FileArchive, Loader2, MoreHorizontal, RefreshCw, X } from "@lucide/vue";
 import ErrorBanner from "@/components/ErrorBanner.vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { errorText, rpc } from "@/api/daemon";
 import type { LogTailResult } from "@/api/generated";
@@ -93,15 +99,25 @@ onMounted(() => {
           <RefreshCw :class="{ 'animate-spin': host.loading }" />
           {{ settings.t("common.refresh") }}
         </Button>
-        <Button variant="outline" size="sm" @click="copy">
-          <Copy />
-          {{ copied ? settings.t("common.copied") : settings.t("doctor.copyReport") }}
-        </Button>
-        <Button v-if="isTauri()" variant="outline" size="sm" :disabled="reportBusy" @click="void buildBugreport()">
-          <Loader2 v-if="reportBusy" class="animate-spin" />
-          <FileArchive v-else />
-          {{ settings.t("doctor.bugreport") }}
-        </Button>
+        <DropdownMenu>
+          <DropdownMenuTrigger as-child>
+            <Button variant="outline" size="icon-sm" :aria-label="settings.t('common.more')">
+              <MoreHorizontal />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" class="w-48">
+            <DropdownMenuItem @select="copy">
+              <Check v-if="copied" />
+              <Copy v-else />
+              {{ copied ? settings.t("common.copied") : settings.t("doctor.copyReport") }}
+            </DropdownMenuItem>
+            <DropdownMenuItem v-if="isTauri()" :disabled="reportBusy" @select="void buildBugreport()">
+              <Loader2 v-if="reportBusy" class="animate-spin" />
+              <FileArchive v-else />
+              {{ settings.t("doctor.bugreport") }}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
     </header>
 

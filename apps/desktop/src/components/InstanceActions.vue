@@ -14,9 +14,10 @@ import type { InstanceSummary } from "@/api/generated";
 import { useDaemonStore } from "@/stores/daemon";
 import { useSettingsStore } from "@/stores/settings";
 
-const props = withDefaults(defineProps<{ instance: InstanceSummary; compact?: boolean }>(), {
-  compact: false,
-});
+const props = withDefaults(
+  defineProps<{ instance: InstanceSummary; compact?: boolean; hideDetails?: boolean }>(),
+  { compact: false, hideDetails: false },
+);
 const emit = defineEmits<{ delete: [instance: InstanceSummary]; reset: [instance: InstanceSummary] }>();
 
 const router = useRouter();
@@ -30,6 +31,7 @@ const running = computed(
 const detached = computed(() => running.value && props.instance.window === "detached");
 const stopped = computed(() => props.instance.state === "stopped");
 const broken = computed(() => props.instance.state === "broken");
+const hasMenu = computed(() => !props.hideDetails || stopped.value || broken.value);
 
 const busyLabel = computed(() => {
   const action = busy.value ?? (props.instance.state === "stopping" ? "stop" : "start");
@@ -80,22 +82,27 @@ function details(): void {
       <Loader2 class="animate-spin" />
       {{ busyLabel }}
     </Button>
+    <Button v-else variant="outline" size="sm" @click="emit('reset', instance)">
+      <RotateCcw />
+      {{ settings.t("instance.action.reset") }}
+    </Button>
 
-    <DropdownMenu>
+    <DropdownMenu v-if="hasMenu">
       <DropdownMenuTrigger as-child>
         <Button variant="ghost" :size="compact ? 'icon-sm' : 'icon'" :aria-label="settings.t('instance.menu')">
           <MoreHorizontal />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" class="w-40">
-        <DropdownMenuItem @select="details">
+        <DropdownMenuItem v-if="!hideDetails" @select="details">
           {{ settings.t("common.details") }}
         </DropdownMenuItem>
-        <DropdownMenuSeparator v-if="stopped || broken" />
-        <DropdownMenuItem v-if="stopped || broken" @select="emit('reset', instance)">
+        <DropdownMenuSeparator v-if="!hideDetails && (stopped || broken)" />
+        <DropdownMenuItem v-if="stopped" @select="emit('reset', instance)">
           <RotateCcw />
           {{ settings.t("instance.action.reset") }}
         </DropdownMenuItem>
+        <DropdownMenuSeparator v-if="stopped" />
         <DropdownMenuItem
           v-if="stopped || broken"
           variant="destructive"

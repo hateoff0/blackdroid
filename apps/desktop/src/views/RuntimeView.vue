@@ -7,7 +7,7 @@ import ErrorBanner from "@/components/ErrorBanner.vue";
 import StateCard from "@/components/StateCard.vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { RuntimeCatalogEntry, RuntimeInfo, TranslatorInfo, TranslatorList } from "@/api/generated";
 import { errorText, rpc } from "@/api/daemon";
@@ -278,6 +278,34 @@ onMounted(() => {
                 {{ settings.t("runtime.badge.installed") }}
               </Badge>
             </CardTitle>
+            <CardAction>
+              <Button
+                v-if="runtime.cached && !runtime.installed && runtime.broken"
+                size="icon-sm"
+                variant="ghost"
+                class="text-muted-foreground hover:text-destructive"
+                :disabled="cacheBusy !== null"
+                :aria-label="settings.t('runtime.remove')"
+                :title="settings.t('runtime.remove')"
+                @click="pendingCacheRemove = runtime"
+              >
+                <Loader2 v-if="cacheBusy === runtime.id" class="animate-spin" />
+                <Trash2 v-else />
+              </Button>
+              <Button
+                v-else-if="runtime.installed && !runtime.default && !runtime.instances && installedCount > 1"
+                size="icon-sm"
+                variant="ghost"
+                class="text-muted-foreground hover:text-destructive"
+                :disabled="removeBusy !== null"
+                :aria-label="settings.t('runtime.remove')"
+                :title="settings.t('runtime.remove')"
+                @click="pendingRemove = runtime"
+              >
+                <Loader2 v-if="removeBusy === runtime.id" class="animate-spin" />
+                <Trash2 v-else />
+              </Button>
+            </CardAction>
           </CardHeader>
           <CardContent class="space-y-2 text-sm">
             <p class="text-muted-foreground">
@@ -307,39 +335,14 @@ onMounted(() => {
               {{ settings.t("runtime.install") }}
             </Button>
             <Button
-              v-if="runtime.cached && !runtime.installed && runtime.broken"
-              size="sm"
-              variant="outline"
-              class="w-full text-destructive hover:text-destructive"
-              :disabled="cacheBusy !== null"
-              @click="pendingCacheRemove = runtime"
-            >
-              <Loader2 v-if="cacheBusy === runtime.id" class="animate-spin" />
-              <Trash2 v-else />
-              {{ settings.t("runtime.remove") }}
-            </Button>
-            <Button
               v-if="runtime.installed && !runtime.default"
               size="sm"
-              variant="outline"
               class="w-full"
               :disabled="busyRuntime !== null"
               @click="makeDefault(runtime.id)"
             >
               <Loader2 v-if="busyRuntime === runtime.id" class="animate-spin" />
               {{ settings.t("runtime.makeDefault") }}
-            </Button>
-            <Button
-              v-if="runtime.installed && !runtime.default && !runtime.instances && installedCount > 1"
-              size="sm"
-              variant="outline"
-              class="w-full text-destructive hover:text-destructive"
-              :disabled="removeBusy !== null"
-              @click="pendingRemove = runtime"
-            >
-              <Loader2 v-if="removeBusy === runtime.id" class="animate-spin" />
-              <Trash2 v-else />
-              {{ settings.t("runtime.remove") }}
             </Button>
           </CardContent>
         </Card>

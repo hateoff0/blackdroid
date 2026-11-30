@@ -8,7 +8,7 @@ import StateCard from "@/components/StateCard.vue";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
@@ -164,8 +164,12 @@ onMounted(() => host.load());
         <p class="mt-1 text-sm text-muted-foreground">{{ settings.t("images.subtitle") }}</p>
       </div>
       <div class="flex gap-2">
+        <Button variant="outline" size="sm" :disabled="host.loading" @click="host.load(true)">
+          <RefreshCw :class="{ 'animate-spin': host.loading }" />
+          {{ settings.t("common.refresh") }}
+        </Button>
         <Button
-          variant="outline"
+          :variant="downloadOp && !downloadId ? 'outline' : 'default'"
           size="sm"
           :disabled="downloadOp !== null && downloadId !== null"
           @click="downloadOp && !downloadId ? daemon.cancelOp(downloadOp) : (urlOpen = true)"
@@ -173,10 +177,6 @@ onMounted(() => host.load());
           <X v-if="downloadOp && !downloadId" />
           <Globe v-else class="size-4" />
           {{ downloadOp && !downloadId ? `${opLabel()} · ${settings.t("common.cancel")}` : settings.t("images.downloadUrl") }}
-        </Button>
-        <Button variant="outline" size="sm" :disabled="host.loading" @click="host.load(true)">
-          <RefreshCw :class="{ 'animate-spin': host.loading }" />
-          {{ settings.t("common.refresh") }}
         </Button>
       </div>
     </header>
@@ -227,6 +227,21 @@ onMounted(() => host.load());
                 {{ settings.t("images.badge.broken") }}
               </Badge>
             </CardTitle>
+            <CardAction>
+              <Button
+                v-if="image.installed && !image.used_by.length"
+                size="icon-sm"
+                variant="ghost"
+                class="text-muted-foreground hover:text-destructive"
+                :disabled="removeBusy !== null"
+                :aria-label="settings.t('images.remove')"
+                :title="settings.t('images.remove')"
+                @click="pendingRemove = image"
+              >
+                <Loader2 v-if="removeBusy === image.id" class="animate-spin" />
+                <Trash2 v-else />
+              </Button>
+            </CardAction>
           </CardHeader>
           <CardContent class="space-y-2 text-sm">
             <p>
@@ -280,18 +295,6 @@ onMounted(() => host.load());
               <Download v-else />
               {{ downloadId === image.id && downloadOp ? settings.t("common.cancel") : downloadId === image.id ? opLabel() : settings.t("images.download") }}
             </Button>
-            <Button
-              v-if="image.installed && !image.used_by.length"
-              size="sm"
-              variant="outline"
-              class="w-full text-destructive hover:text-destructive"
-              :disabled="removeBusy !== null"
-              @click="pendingRemove = image"
-            >
-              <Loader2 v-if="removeBusy === image.id" class="animate-spin" />
-              <Trash2 v-else />
-              {{ settings.t("images.remove") }}
-            </Button>
           </CardContent>
         </Card>
       </div>
@@ -332,7 +335,7 @@ onMounted(() => host.load());
             @keydown.enter="void downloadFromUrl()"
           />
           <DialogFooter>
-            <Button type="button" variant="ghost" @click="urlOpen = false">
+            <Button type="button" variant="outline" @click="urlOpen = false">
               {{ settings.t("common.cancel") }}
             </Button>
             <Button :disabled="!urlValue.trim() || urlBusy" @click="void downloadFromUrl()">
