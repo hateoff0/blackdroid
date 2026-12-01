@@ -121,7 +121,8 @@ enum CliCommand {
         /// Print the changes setup would make without writing them.
         #[arg(long)]
         dry_run: bool,
-        /// Install the distro packages for missing required host tools.
+        /// Install distro packages for missing host tools; skip the privileged pass on a fully
+        /// configured host.
         #[arg(long)]
         install_deps: bool,
         /// Skip runtime provisioning; images and runtimes stay explicit commands.

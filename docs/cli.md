@@ -64,15 +64,11 @@ Check the host and the daemon without changing anything
 
 One-time privileged setup: allowlist, directories, systemd units and a matching runtime
 
-When `--install-deps` finds no missing package and every required host check already
-passes, the privileged pass is skipped: setup prints the note, continues as the current
-user and never prompts through polkit.
-
 | Argument | Kind | Required | Values | Default | Help |
 | --- | --- | --- | --- | --- | --- |
 | `--check` | flag | no | — | — | Check the host without changing anything |
 | `--dry-run` | flag | no | — | — | Print the changes setup would make without writing them |
-| `--install-deps` | flag | no | — | — | Install the distro packages for missing required host tools |
+| `--install-deps` | flag | no | — | — | Install distro packages for missing host tools; skip the privileged pass on a fully configured host |
 | `--no-runtime` | flag | no | — | — | Skip runtime provisioning; images and runtimes stay explicit commands |
 | `--runtime-family <FAMILY>` | option | no | `mesa`, `nvidia` | — | Runtime family to install (default: detected from the GPU) |
 | `--runtime <ID>` | option | no | — | — | Exact catalog runtime id to install and make the default |
