@@ -100,6 +100,20 @@ catalog entry for the family, installs it through rootd and writes the default. 
 skips the step, `--runtime-family mesa|nvidia` overrides the detection and `--runtime <id>`
 picks an exact catalog entry. A catalog or network failure does not roll back host setup.
 
+### Published source (release contract)
+
+Each runtime release also publishes the source patch set behind the bundles:
+
+- `blackdroid-patches-<release>.tar.gz` — precondition, ordered series, squashed patch,
+  `set.toml`, rebuild script and documentation;
+- `blackdroid-patches-<release>.patch` — the squashed patch alone.
+
+The canonical copy is `blackdroid-runtimes/patches/<release>/`; the release-level
+`SHA256SUMS` covers the source archive. The catalog does not reference the source assets and
+`bdroid` never downloads them during install. `rebuild.sh` must reproduce the same `tree` that
+the catalog and `patches.json` record; the bundles stay byte-identical when only the source
+assets are added. The policy is in `blackdroid-runtimes/docs/patch-policy.md`.
+
 ## Binding (C3)
 
 Instance records `runtime_id`; resolution is requested → default → host recommendation.

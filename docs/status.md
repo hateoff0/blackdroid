@@ -41,6 +41,12 @@ v0.2.0), one Waydroid runtime bundle + image set.
   needs an interactive pkexec prompt.
 - Staging install: a full `install.sh --prefix` then `--no-desktop` removed the launcher
   binary/entry/icons, kept the shell entry/icons, and wrote a five-binary manifest.
+- `blackdroid-runtimes` now carries the full `blackdroid-patches-0.1.0` source set in
+  `patches/0.1.0/`, a `rebuild.sh` that checks both the series and the squashed patch, a
+  source-asset build script and a CI workflow. A fresh GitHub clone rebuilt tree
+  `3e15dde6…`, the extracted source archive rebuilt the same tree, and two source builds
+  were byte-identical. The source assets and the moved `runtime-0.1.0` tag are ready
+  locally; the upload is still pending.
 
 ### 2026-11-27
 
