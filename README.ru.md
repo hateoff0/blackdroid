@@ -76,7 +76,13 @@ tar -xzf bdroid-0.1.0-x86_64-unknown-linux-gnu.tar.gz
 cd bdroid-0.1.0-x86_64-unknown-linux-gnu
 ./install.sh --check          # проверить SHA256SUMS и версию бинарников, ничего не записывая
 ./install.sh                  # /usr/bin, unit-файлы, манифест, иконки; Rust и Bun не нужны
+./install.sh --no-desktop     # только демон и CLI; без лаунчера, ярлыков и иконок
 ```
+
+После установки в `/usr` скрипт спрашивает `Setup with dependencies? [Y/n]` и запускает
+`bdroid setup --install-deps` от имени вызвавшего пользователя. `--no-desktop` оставляет
+демон, оболочку, pointer-хелпер и CLI, пропуская лаунчер, его ярлыки и иконки. Uninstall
+удаляет установленный набор компонентов.
 
 ### Что внутри архива
 
@@ -96,6 +102,7 @@ cd bdroid-0.1.0-x86_64-unknown-linux-gnu
 bdroid setup --check          # read-only: binder в ядре, LXC, Wayland, GPU, диск, рантайм
 bdroid setup --dry-run        # напечатать план, ничего не записывая
 bdroid setup                  # файлы хоста + рантайм под обнаруженный GPU
+bdroid setup --install-deps   # ещё пакеты дистрибутива для недостающих инструментов
 bdroid setup --no-runtime     # только файлы хоста; рантайм ставится вручную
 bdroid doctor                 # на каждую упавшую проверку — одно конкретное лечение
 ```
@@ -111,7 +118,7 @@ id из каталога. Ошибка каталога или сети не о�
 ### Удаление
 
 ```sh
-bdroid uninstall              # unit-файлы, allowlist, бинарники и ярлыки; /var/lib/bdroid сохраняется
+bdroid uninstall              # unit-файлы, allowlist и установленные компоненты; /var/lib/bdroid сохраняется
 bdroid uninstall --purge      # ещё рантаймы, образы, инстансы, кэш, логи и конфиг пользователя
 ```
 

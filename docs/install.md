@@ -4,8 +4,9 @@ This guide takes a supported Linux host to the first guest. It is the user-facin
 [`plan/setup-testing.md`](plan/setup-testing.md), which records the setup contract and the
 open hardening work.
 
-`bdroid setup` configures the product's own files, units and allowlist. It does **not** install
-distro packages, Waydroid, or the NVIDIA host stack. Those are prerequisites.
+`bdroid setup` configures the product's own files, units and allowlist. With
+`--install-deps` it also installs the distro packages for missing required host tools; without
+it, distro packages, Waydroid and the NVIDIA host stack remain prerequisites.
 
 ## 1. Host prerequisites
 
@@ -109,14 +110,21 @@ tar -xzf bdroid-<version>-<target>.tar.gz
 cd bdroid-<version>-<target>
 ./install.sh --check     # verify SHA256SUMS and the binary version, write nothing
 ./install.sh             # installs under /usr; asks for root through pkexec
+./install.sh --no-desktop  # daemon and CLI only; no launcher, entries or icons
 ```
 
 `install.sh` installs `bdroid`, `bdroidd`, `bdroid-rootd`, `bdroid-shell`, `bdroid-pointer`
 and `bdroid-desktop` under `/usr/bin`, the package manifest under `/usr/lib/bdroid`, the
 launcher/shell desktop entries and hicolor icons under `/usr/share`, and the guide/license
-under `/usr/share/doc/bdroid`. It verifies the artifact checksums before any write and does
-not need a Rust or Bun toolchain. The host setup is still a separate, explicit step:
-`bdroid setup --check`, then `bdroid setup` (§3).
+under `/usr/share/doc/bdroid`. `--no-desktop` skips `bdroid-desktop` and its desktop entries
+and icons, keeping the daemon, the shell, the pointer helper and the CLI; an earlier full
+install has those files removed, and the manifest lists only what is installed. It verifies
+the artifact checksums before any write and does not need a Rust or Bun toolchain.
+
+After installing under `/usr`, the script asks `Setup with dependencies? [Y/n]`. Answering yes
+runs `bdroid setup --install-deps` as the invoking user (§3); answering no leaves the package
+installed and prints the command to run later. A non-interactive install with no terminal
+skips setup. `--check` and `--prefix` never run setup.
 
 `./install.sh --prefix DIR` stages the same tree under `DIR` for packaging tests; host setup
 always uses the `/usr` layout. If the host has an older source-built install under
@@ -153,8 +161,17 @@ listed as warnings because an image set can be installed explicitly.
 Then run setup:
 
 ```sh
-bdroid setup
+bdroid setup                    # host files and the runtime matching the GPU
+bdroid setup --install-deps     # also install distro packages for missing required tools
 ```
+
+`--install-deps` runs the same required checks as `--check`, installs the missing packages
+with the host's package manager (`pacman`, `apt-get` or `dnf`), then continues setup. It covers
+the tool packages (`lxc`, `python3`, `curl`, `unzip`, `tar`, `adb`, `systemd`, `iptables` and
+`polkit`); kernel binder, the Wayland session, the GPU driver, disk space and optional
+Waydroid/NVIDIA images are still reported but not installed. A missing package manager or a
+failed install stops setup before any host file is written. When every required tool is
+present, the flag is a no-op.
 
 Setup also provisions the runtime that matches the host GPU. It uses the same policy as
 `--gpu-mode auto`: an NVIDIA render node selects the `nvidia` family, every other renderer
@@ -339,7 +356,7 @@ setup path.
 ## 7. Uninstall
 
 ```sh
-bdroid uninstall          # removes owned units, allowlist, binaries, desktop entries/icons; keeps /var/lib/bdroid
+bdroid uninstall          # removes owned units, allowlist and installed components; keeps /var/lib/bdroid
 bdroid uninstall --purge  # also removes runtimes, images, instances, user cache, logs and config (asks first)
 ```
 
@@ -348,6 +365,7 @@ non-interactive runs. The user cache is `$BDROID_HOME/cache` (normally
 `~/.local/share/bdroid/cache`); instance logs are `$BDROID_HOME/logs`; the config is
 `~/.config/bdroid` (keymaps included).
 Plain uninstall stops the user daemon before removing its binary and reloads the removed unit.
+It removes only files that exist, so it matches both the full and the `--no-desktop` install.
 
 Plain uninstall and `--purge` are live-tested. Review the printed actions before confirming
 if the host also uses stock Waydroid.

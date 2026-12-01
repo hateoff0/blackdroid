@@ -76,7 +76,13 @@ tar -xzf bdroid-0.1.0-x86_64-unknown-linux-gnu.tar.gz
 cd bdroid-0.1.0-x86_64-unknown-linux-gnu
 ./install.sh --check          # verify SHA256SUMS and the binary version, write nothing
 ./install.sh                  # /usr/bin binaries, units, manifest, icons; no Rust or Bun
+./install.sh --no-desktop     # daemon and CLI only; no launcher, entries or icons
 ```
+
+After installing under `/usr`, the script asks `Setup with dependencies? [Y/n]` and runs
+`bdroid setup --install-deps` as the invoking user. `--no-desktop` keeps the daemon, shell,
+pointer helper and CLI; the launcher and its entries/icons are skipped. Uninstall removes
+whichever component set is installed.
 
 ### What is in the archive
 
@@ -96,6 +102,7 @@ carries one archive plus its checksums. Runtime bundles live in
 bdroid setup --check          # read-only: kernel binder, LXC, Wayland, GPU, disk, runtime
 bdroid setup --dry-run        # print the plan, write nothing
 bdroid setup                  # host files + the runtime matching the GPU
+bdroid setup --install-deps   # also install distro packages for missing host tools
 bdroid setup --no-runtime     # host files only; install a runtime yourself
 bdroid doctor                 # one remedy per failed check
 ```
@@ -110,7 +117,7 @@ id. A catalog or network failure leaves host setup intact and prints the retry c
 ### Remove
 
 ```sh
-bdroid uninstall              # units, allowlist, binaries and desktop entries; keeps /var/lib/bdroid
+bdroid uninstall              # units, allowlist and installed components; keeps /var/lib/bdroid
 bdroid uninstall --purge      # also removes runtimes, images, instances, user cache, logs and config
 ```
 

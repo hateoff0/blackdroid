@@ -77,6 +77,38 @@ pub(crate) fn run(
     })
 }
 
+/// Packages setup can install for failed required checks. Kernel, session, GPU, disk and
+/// optional image assets are named by the preflight but are not package-manager work.
+pub(crate) fn missing_dependency_keys() -> Vec<&'static str> {
+    let mut keys = Vec::new();
+    for check in checks(None) {
+        if !check.required || check.ok {
+            continue;
+        }
+        if let Some(key) = dependency_key(check.name)
+            && !keys.contains(&key)
+        {
+            keys.push(key);
+        }
+    }
+    keys
+}
+
+fn dependency_key(check: &str) -> Option<&'static str> {
+    Some(match check {
+        "lxc-info" | "lxc-start" | "lxc-attach" => "lxc",
+        "python3" => "python3",
+        "curl" => "curl",
+        "unzip" => "unzip",
+        "tar" => "tar",
+        "adb" => "adb",
+        "busctl" => "systemd",
+        "firewall" => "iptables",
+        "root-helper" => "polkit",
+        _ => return None,
+    })
+}
+
 fn checks(family: Option<crate::setup::Family>) -> Vec<Check> {
     let mut checks = vec![Check {
         name: "binder",
@@ -434,7 +466,7 @@ fn existing_ancestor(path: &Path) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
-    use super::{Check, Report, disk_check, existing_ancestor, gib};
+    use super::{Check, Report, dependency_key, disk_check, existing_ancestor, gib};
 
     fn check(required: bool, ok: bool) -> Check {
         Check {
@@ -472,5 +504,16 @@ mod tests {
     #[test]
     fn gib_is_one_decimal() {
         assert_eq!(gib(3 * 1024 * 1024 * 1024), "3.0 GiB");
+    }
+
+    #[test]
+    fn only_package_checks_map_to_dependencies() {
+        assert_eq!(dependency_key("lxc-info"), Some("lxc"));
+        assert_eq!(dependency_key("lxc-attach"), Some("lxc"));
+        assert_eq!(dependency_key("busctl"), Some("systemd"));
+        assert_eq!(dependency_key("firewall"), Some("iptables"));
+        assert_eq!(dependency_key("wayland"), None);
+        assert_eq!(dependency_key("binder"), None);
+        assert_eq!(dependency_key("waydroid"), None);
     }
 }

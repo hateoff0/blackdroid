@@ -15,6 +15,12 @@ Next tag: `0.1.0`, the first GitHub Release.
   `v*` release, downloads the archive and its `SHA256SUMS`, verifies the checksum, and runs
   the packaged installer; `curl … | sh -s -- --from-release` is the documented path.
   `cargo xtask package` now writes `dist/SHA256SUMS` for the release asset.
+- **Setup installs missing host tools.** `bdroid setup --install-deps` runs the required
+  preflight, installs the missing tool packages with `pacman`, `apt-get` or `dnf`, then
+  continues setup; kernel binder, Wayland, the GPU driver, disk and optional
+  Waydroid/NVIDIA images stay manual. After a `/usr` install, `install.sh` now asks
+  `Setup with dependencies? [Y/n]` and runs setup itself; `--no-desktop` installs only the
+  daemon and CLI, and uninstall matches either component set.
 - **Multi-instance Android.** `bdroid create/start/session/stop/delete/reset/prepare` drive
   any number of containers on one host through a parameterized Waydroid patch-set: separate
   `/data`, binder nodes, bridge, D-Bus name and ADB port per instance.

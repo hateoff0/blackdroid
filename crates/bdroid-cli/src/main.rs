@@ -116,11 +116,14 @@ enum CliCommand {
     /// One-time privileged setup: allowlist, directories, systemd units and a matching runtime.
     Setup {
         /// Check the host without changing anything.
-        #[arg(long, conflicts_with = "dry_run")]
+        #[arg(long, conflicts_with_all = ["dry_run", "install_deps"])]
         check: bool,
         /// Print the changes setup would make without writing them.
         #[arg(long)]
         dry_run: bool,
+        /// Install the distro packages for missing required host tools.
+        #[arg(long)]
+        install_deps: bool,
         /// Skip runtime provisioning; images and runtimes stay explicit commands.
         #[arg(long, conflicts_with_all = ["runtime_family", "runtime"])]
         no_runtime: bool,
@@ -956,25 +959,45 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
         CliCommand::Setup {
             check,
             dry_run,
+            install_deps,
             no_runtime,
             runtime_family,
             runtime,
         } => {
             if check {
                 preflight(cli.json, runtime_family)
-            } else if dry_run {
-                let status = admin_args(&["setup", "--dry-run"], AdminOutput::from_json(cli.json))?;
-                setup::plan(no_runtime, runtime_family, runtime.as_deref(), cli.json);
-                Ok(status)
             } else {
-                let status =
-                    admin_args(&["setup", "--quiet-next"], AdminOutput::from_json(cli.json))?;
-                refresh_menu_cache();
-                if no_runtime {
-                    setup::next_steps(cli.json);
+                let dependencies = if install_deps {
+                    preflight::missing_dependency_keys()
+                } else {
+                    Vec::new()
+                };
+                if !cli.json && install_deps {
+                    if dependencies.is_empty() {
+                        println!("dependencies: all required host tools are present");
+                    } else {
+                        println!("dependencies: installing {}", dependencies.join(", "));
+                    }
+                }
+                let setup_flag = if dry_run { "--dry-run" } else { "--quiet-next" };
+                let mut args = vec!["setup".to_owned(), setup_flag.to_owned()];
+                for key in &dependencies {
+                    args.push("--dep".to_owned());
+                    args.push((*key).to_owned());
+                }
+                let args = args.iter().map(String::as_str).collect::<Vec<_>>();
+                let status = admin_args(&args, AdminOutput::from_json(cli.json))?;
+                if dry_run {
+                    setup::plan(no_runtime, runtime_family, runtime.as_deref(), cli.json);
                     Ok(status)
                 } else {
-                    setup::provision(&socket, runtime_family, runtime.as_deref(), cli.json)
+                    refresh_menu_cache();
+                    if no_runtime {
+                        setup::next_steps(cli.json);
+                        Ok(status)
+                    } else {
+                        setup::provision(&socket, runtime_family, runtime.as_deref(), cli.json)
+                    }
                 }
             }
         }
@@ -1415,6 +1438,21 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    #[test]
+    fn parser_accepts_setup_with_dependencies() {
+        let cli =
+            Cli::try_parse_from(["bdroid", "setup", "--install-deps", "--no-runtime"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            CliCommand::Setup {
+                install_deps: true,
+                no_runtime: true,
+                ..
+            }
+        ));
+        assert!(Cli::try_parse_from(["bdroid", "setup", "--check", "--install-deps"]).is_err());
     }
 
     #[test]

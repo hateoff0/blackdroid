@@ -17,9 +17,9 @@ use std::process::ExitCode;
 
 use bdroid_rootd::{
     ALLOWLIST, DEFAULT_HOME, DEFAULT_IMAGES, DEFAULT_RUNTIMES, DEFAULT_SOCKET, RootdServer,
-    SetupPaths, SwitchError, activate_rootd, install_image, install_runtime, invoking_uid,
-    load_allowlist, load_runtime, next_steps, remove_image, remove_runtime, setup, setup_dry_run,
-    switch_gpu, uninstall, user_daemon_steps,
+    SetupPaths, SwitchError, activate_rootd, install_dependencies, install_image, install_runtime,
+    invoking_uid, load_allowlist, load_runtime, next_steps, remove_image, remove_runtime, setup,
+    setup_dry_run, switch_gpu, uninstall, user_daemon_steps,
 };
 
 fn main() -> ExitCode {
@@ -137,6 +137,7 @@ fn admin(argv: &[String]) -> ExitCode {
     let mut quiet_next = false;
     let mut native_gl = None;
     let mut cli: Option<PathBuf> = None;
+    let mut dependencies: Vec<String> = Vec::new();
     let mut args = argv.iter().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -168,6 +169,10 @@ fn admin(argv: &[String]) -> ExitCode {
                 Some(value) => cli = Some(PathBuf::from(value)),
                 None => return admin_usage(),
             },
+            "--dep" => match args.next() {
+                Some(value) => dependencies.push(value.clone()),
+                None => return admin_usage(),
+            },
             value => {
                 if argument.is_some() {
                     return admin_usage();
@@ -176,8 +181,8 @@ fn admin(argv: &[String]) -> ExitCode {
             }
         }
     }
-    if dry_run && command != "setup" {
-        eprintln!("bdroid-rootd: --dry-run is only valid for setup");
+    if (dry_run || !dependencies.is_empty()) && command != "setup" {
+        eprintln!("bdroid-rootd: --dry-run and --dep are only valid for setup");
         return admin_usage();
     }
     if command == "gpu.switch" {
@@ -228,6 +233,10 @@ fn admin(argv: &[String]) -> ExitCode {
     }
     let result: Result<Vec<String>, bdroid_core::CoreError> = match command.as_str() {
         "setup" => {
+            if let Err(error) = install_dependencies(&dependencies, dry_run) {
+                eprintln!("bdroid-rootd: setup: {error}");
+                return ExitCode::FAILURE;
+            }
             let uid = uid.or_else(|| {
                 invoking_uid(
                     std::env::var("PKEXEC_UID").ok().as_deref(),
@@ -368,7 +377,7 @@ fn admin_usage() -> ExitCode {
          bdroid-rootd admin image.install <bundle> [--images-dir DIR] [--home DIR]\n\
          bdroid-rootd admin image.remove <id> [--images-dir DIR] [--home DIR]\n\
          bdroid-rootd admin gpu.switch nvidia-prolapse|glibc-shim|venus [--native-gl on|off]\n\
-         bdroid-rootd admin setup [--uid UID] [--cli PATH] [--dry-run] [--quiet-next]\n\
+         bdroid-rootd admin setup [--uid UID] [--cli PATH] [--dep KEY]... [--dry-run] [--quiet-next]\n\
          bdroid-rootd admin uninstall [--purge]"
     );
     ExitCode::from(2)
