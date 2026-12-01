@@ -61,6 +61,14 @@ v0.2.0), one Waydroid runtime bundle + image set.
   read-only `runtime.patches` call from the bundle manifest; a missing or broken manifest is
   an error with the next command, not a partial row. Unit tests cover installed, cached and
   unknown ids.
+- `bdroid setup --install-deps` on the configured host printed
+  `setup: host is already configured; no privileged step needed` and exited 0 without a
+  pkexec prompt (live, `--no-runtime`); the second prompt the `install.sh` yes-path used to
+  raise is gone when the host is already configured.
+- The headless live check from the 2026-11-16 note ran: a temporary
+  `bdroid create head1 --mode headless --offline` + `bdroid start head1` booted Android to
+  `sys.boot_completed=1` and connected ADB at `192.168.241.66:5555` (~26 s), and
+  `bdroid adb shell head1` answered `getprop` and `wm size`; the instance was deleted after.
 
 ### 2026-11-27
 
@@ -400,7 +408,8 @@ v0.2.0), one Waydroid runtime bundle + image set.
   only. The daemon passes no keymap, pointer socket or foreground marker and starts no
   foreground monitor; rootd keeps `waydroid.active_apps=Waydroid` for headless. A host
   smoke test started the compositor on the surfaceless platform, created a GLES 3.2
-  renderer and bound the offscreen texture; a live guest and ADB run is still pending.
+  renderer and bound the offscreen texture; the live guest and ADB run closed on
+  2026-12-01 (see that entry).
 - Closing the instance window stopped the instance (ADR-0031; the close behavior was
   superseded by the 2026-11-17 detach entry, the supervision below still applies to real
   exits). `bdroidd` watches every shell child it spawns; an exit it did not request stops the
