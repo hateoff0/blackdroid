@@ -43,6 +43,27 @@ pub fn set_cfg_value(path: &Path, section: &str, key: &str, value: &str) -> Resu
     Ok(())
 }
 
+/// One value from a section, without creating or rewriting the file.
+pub fn cfg_value(path: &Path, section: &str, key: &str) -> Option<String> {
+    let text = fs::read_to_string(path).ok()?;
+    let mut in_section = false;
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('[') {
+            in_section = trimmed == format!("[{section}]");
+            continue;
+        }
+        if in_section
+            && let Some(value) = trimmed
+                .strip_prefix(&format!("{key} ="))
+                .or_else(|| trimmed.strip_prefix(&format!("{key}=")))
+        {
+            return Some(value.trim().to_owned());
+        }
+    }
+    None
+}
+
 /// Remove a key from one section without creating the section when it is absent.
 pub fn remove_cfg_value(path: &Path, section: &str, key: &str) -> Result<(), CoreError> {
     let text = fs::read_to_string(path)?;
@@ -177,6 +198,26 @@ mod tests {
         let text = fs::read_to_string(&path).unwrap();
         assert_eq!(text.matches("waydroid.active_apps").count(), 1, "{text}");
         assert!(text.contains("waydroid.active_apps = None"), "{text}");
+    }
+
+    #[test]
+    fn cfg_values_are_read_from_their_section_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("waydroid.cfg");
+        fs::write(
+            &path,
+            "[waydroid]\nnvidia_driver_mode = glibc-shim\n\n[properties]\nnvidia_driver_mode = keep\n",
+        )
+        .unwrap();
+        assert_eq!(
+            cfg_value(&path, "waydroid", "nvidia_driver_mode").as_deref(),
+            Some("glibc-shim")
+        );
+        assert_eq!(cfg_value(&path, "waydroid", "missing"), None);
+        assert_eq!(
+            cfg_value(&path, "properties", "nvidia_driver_mode").as_deref(),
+            Some("keep")
+        );
     }
 
     #[test]

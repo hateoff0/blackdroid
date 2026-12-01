@@ -6,7 +6,7 @@ import type { GpuMode } from "./GpuMode";
  */
 export type GpuModeStatus = { mode: GpuMode, 
 /**
- * `ready`, `missing` or `unavailable`.
+ * `ready`, `stale`, `missing` or `unavailable`.
  */
 state: string, 
 /**

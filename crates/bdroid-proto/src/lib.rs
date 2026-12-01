@@ -663,7 +663,7 @@ pub struct GpuRenderer {
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct GpuModeStatus {
     pub mode: GpuMode,
-    /// `ready`, `missing` or `unavailable`.
+    /// `ready`, `stale`, `missing` or `unavailable`.
     pub state: String,
     /// `yes`, `missing` or `-` when the mode has no native GL front.
     pub native_gl: String,

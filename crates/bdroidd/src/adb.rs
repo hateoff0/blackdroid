@@ -12,6 +12,7 @@ use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::{Duration, Instant};
 
 use crate::server::Server;
 
@@ -387,11 +388,31 @@ impl Server {
         let serial = format!("{ip}:5555");
         self.adb_output(port, &["start-server"], None, 30)?;
         self.adb_output(port, &["connect", &serial], None, 60)?;
-        self.adb_output(port, &["wait-for-device"], Some(&serial), 60)?;
+        // `wait-for-device` blocks until the key is authorized, so a pending
+        // "Allow debugging?" dialog looked like a 60 s failure. Poll the transport
+        // instead: unauthorized is a usable answer for the caller.
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let state = loop {
+            match self.device_state(port, &serial) {
+                Some("device") => break format!("connected {serial}"),
+                Some("unauthorized") => {
+                    break format!(
+                        "connected {serial} (unauthorized: approve the ADB debugging prompt in the guest)"
+                    );
+                }
+                _ if Instant::now() >= deadline => {
+                    return Err(RpcError::new(
+                        ErrorKind::StartFailed,
+                        format!("adb device {serial} did not come online within 30s"),
+                    ));
+                }
+                _ => std::thread::sleep(Duration::from_millis(500)),
+            }
+        };
         Ok(AdbResult {
             id: name.to_owned(),
             port,
-            state: format!("connected {serial}"),
+            state,
             ip: Some(ip),
             serial: Some(serial),
             output: None,
@@ -399,6 +420,19 @@ impl Server {
             stderr: None,
             timed_out: false,
             truncated: false,
+        })
+    }
+
+    /// The state adb reports for this serial, e.g. `device`, `unauthorized` or `offline`.
+    fn device_state(&self, port: u16, serial: &str) -> Option<&'static str> {
+        let run = self.adb_run(port, &["devices"], None, 15).ok()?;
+        run.stdout.lines().find_map(|line| {
+            let mut fields = line.split_whitespace();
+            (fields.next() == Some(serial)).then(|| match fields.next() {
+                Some("device") => "device",
+                Some("unauthorized") => "unauthorized",
+                _ => "other",
+            })
         })
     }
 
@@ -643,7 +677,7 @@ mod tests {
         std::fs::write(
             &adb,
             format!(
-                "#!/bin/sh\nprintf '%s\\n' \"$*\" >> {}\ncase \"$*\" in *shell*) echo shell-ok;; *\"exec-out screencap\"*) printf '\\211PNG\\r\\n\\032\\nrest';; *\"install -r /tmp/fail.apk\"*) echo 'Failure [INSTALL_FAILED_TEST]'; echo 'reason' >&2; exit 1;; *\"install -r \"*) echo Success;; *\"uninstall com.example\"*) echo Success;; *\"pull \"*) printf pulled > \"$5\";; esac\n",
+                "#!/bin/sh\nprintf '%s\\n' \"$*\" >> {}\ncase \"$*\" in *devices*) echo '192.168.245.50:5555 device';; *shell*) echo shell-ok;; *\"exec-out screencap\"*) printf '\\211PNG\\r\\n\\032\\nrest';; *\"install -r /tmp/fail.apk\"*) echo 'Failure [INSTALL_FAILED_TEST]'; echo 'reason' >&2; exit 1;; *\"install -r \"*) echo Success;; *\"uninstall com.example\"*) echo Success;; *\"pull \"*) printf pulled > \"$5\";; esac\n",
                 log.display()
             ),
         )
@@ -963,6 +997,37 @@ mod tests {
                 .trim(),
             port.to_string()
         );
+    }
+
+    #[test]
+    fn a_pending_authorization_is_reported_instead_of_waited_on() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let server = fake_server(dir.path(), true);
+        // fake_server writes the default adb shim first; replace it with one that reports
+        // the guest as waiting for the authorization dialog.
+        let adb = dir.path().join("adb-bin");
+        std::fs::write(
+            &adb,
+            "#!/bin/sh\ncase \"$*\" in *devices*) echo '192.168.245.50:5555 unauthorized';; esac\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&adb, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::create_dir_all(dir.path().join("user/adb")).unwrap();
+        std::fs::write(dir.path().join("user/adb/gaming.port"), "5555").unwrap();
+        let leases = dir.path().join("leases");
+        std::fs::create_dir_all(&leases).unwrap();
+        std::fs::write(
+            leases.join("dnsmasq.waydroid-gaming.leases"),
+            "0 02:00:00:00:00:01 192.168.245.50 gaming *\n",
+        )
+        .unwrap();
+        let server = server.with_lease_dir(leases);
+
+        let result = server.adb_connect("gaming").unwrap();
+
+        assert_eq!(result.serial.as_deref(), Some("192.168.245.50:5555"));
+        assert!(result.state.contains("unauthorized"), "{}", result.state);
     }
 
     #[test]

@@ -1015,7 +1015,11 @@ mod tests {
         )
         .unwrap();
         let adb = dir.path().join("adb");
-        std::fs::write(&adb, "#!/bin/sh\nexit 0\n").unwrap();
+        std::fs::write(
+            &adb,
+            "#!/bin/sh\ncase \"$*\" in *devices*) echo '192.168.245.50:5555 device';; esac\n",
+        )
+        .unwrap();
         std::fs::set_permissions(&adb, std::fs::Permissions::from_mode(0o755)).unwrap();
         std::fs::create_dir_all(dir.path().join("run")).unwrap();
         let (stop, handle) = fake_rootd(&dir.path().join("run/rootd.sock"), &root_home);

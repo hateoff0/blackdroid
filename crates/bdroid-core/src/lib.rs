@@ -49,7 +49,8 @@ pub use firewall::{
     mangle_rule, save_firewall_status,
 };
 pub use guest_cfg::{
-    dbus_policy, remove_cfg_value, set_cfg_value, update_cfg_properties, update_prop_file,
+    cfg_value, dbus_policy, remove_cfg_value, set_cfg_value, update_cfg_properties,
+    update_prop_file,
 };
 pub use image::{
     IMAGE_SCHEMA_VERSION, ImageManifest, ImageManifestResult, list_image_manifests,

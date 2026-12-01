@@ -149,6 +149,17 @@ impl RootdServer {
             if cfg.is_file() {
                 self.apply_waydroid_options(&cfg, &record.config.waydroid)?;
             }
+            // glibc-shim binds the staged driver files by version. After a driver update
+            // the guest would start with an old EGL stack (black screen), so refuse early.
+            if bdroid_core::cfg_value(&cfg, "waydroid", "nvidia_driver_mode").as_deref()
+                == Some("glibc-shim")
+                && let Some(reason) = bdroid_core::gpu::glibc_shim_mismatch(&self.home)
+            {
+                return Err(bdroid_core::CoreError::Config(format!(
+                    "{reason}; run `sudo waydroid-nvidia-setup --mode glibc-shim`, then `bdroid prepare {}`",
+                    name.as_str()
+                )));
+            }
             match record.config.waydroid.data_size_mib {
                 Some(size) => self.prepare_data_image(name.as_str(), size)?,
                 None => {

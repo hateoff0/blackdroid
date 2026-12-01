@@ -116,6 +116,9 @@ fn probe(
             .iter()
             .all(|relative| root.join(relative).is_file())
     });
+    let stale = shim
+        .as_deref()
+        .and_then(|root| shim_mismatch(root, version.as_deref()));
     let venus = is_socket(venus_socket);
 
     let modes = vec![
@@ -159,6 +162,8 @@ fn probe(
                 "unavailable".to_owned()
             } else if !guest || shim.is_none() {
                 "missing".to_owned()
+            } else if stale.is_some() {
+                "stale".to_owned()
             } else {
                 "ready".to_owned()
             },
@@ -175,6 +180,10 @@ fn probe(
                 format!(
                     "guest payload missing: {}; run `sudo waydroid-nvidia-setup --mode glibc-shim`, then `bdroid setup`",
                     root_home.join(NVIDIA_GUEST).join("guest").display()
+                )
+            } else if let Some(reason) = &stale {
+                format!(
+                    "{reason}; run `sudo waydroid-nvidia-setup --mode glibc-shim`, then `bdroid prepare <name>`"
                 )
             } else if let Some(root) = &shim {
                 if native_front {
@@ -291,6 +300,37 @@ fn version_suffix(version: Option<&str>) -> String {
     version.map_or_else(String::new, |version| format!(" {version}"))
 }
 
+/// The driver version `waydroid-nvidia-setup` recorded in `<root>/staged-build-info`.
+fn staged_driver(root: &Path) -> Option<String> {
+    let text = fs::read_to_string(root.join("staged-build-info")).ok()?;
+    let mut tokens = text.split_whitespace();
+    while let Some(token) = tokens.next() {
+        if token == "driver" {
+            return tokens.next().map(str::to_owned);
+        }
+    }
+    None
+}
+
+/// A reason when the staged shim root was built for another driver than `running`.
+fn shim_mismatch(root: &Path, running: Option<&str>) -> Option<String> {
+    let staged = staged_driver(root)?;
+    let running = running?;
+    (staged != running).then(|| {
+        format!(
+            "glibc-shim is staged for driver {staged}, but the loaded kernel module is {running}"
+        )
+    })
+}
+
+/// The glibc-shim root of this product was staged for another driver than the loaded one.
+pub fn glibc_shim_mismatch(root_home: &Path) -> Option<String> {
+    shim_mismatch(
+        &root_home.join(NVIDIA_GLIBC_SHIM),
+        nvidia_version().as_deref(),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -393,6 +433,21 @@ mod tests {
             Some("999.99.99".to_owned())
         );
         assert_eq!(nvidia_version_from("nothing here\n"), None);
+    }
+
+    #[test]
+    fn a_shim_staged_for_another_driver_is_a_mismatch() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(
+            dir.path().join("staged-build-info"),
+            "package v0.2.0 glibc-shim driver 620.73.04 glibc 2.44\n",
+        )
+        .unwrap();
+        assert!(shim_mismatch(dir.path(), Some("620.73.04")).is_none());
+        assert!(shim_mismatch(dir.path(), None).is_none());
+        let stale = shim_mismatch(dir.path(), Some("630.00.00")).unwrap();
+        assert!(stale.contains("620.73.04"), "{stale}");
+        assert!(stale.contains("630.00.00"), "{stale}");
     }
 
     #[test]

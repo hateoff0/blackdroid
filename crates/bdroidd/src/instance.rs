@@ -30,6 +30,14 @@ pub(crate) fn rotate_log(path: &Path) {
     let _ = std::fs::rename(path, backup);
 }
 
+fn adb_warning(previous: Option<String>, message: &str) -> String {
+    let note = format!("adb: {message}");
+    match previous {
+        Some(previous) => format!("{previous}; {note}"),
+        None => note,
+    }
+}
+
 fn profile_uses_mouse(path: &Path) -> bool {
     bdroid_core::keymap::KeymapProfile::load(path).is_ok_and(|profile| profile.uses_mouse_fps())
 }
@@ -570,14 +578,24 @@ impl Server {
         // guest whose DHCP is blocked by the host firewall.
         {
             let mut client = self.rootd()?;
-            client
+            if let Err(error) = client
                 .start_container_with_pointer(name.as_str(), self.pointer_requested(name.as_str()))
-                .map_err(|e| RpcError::new(ErrorKind::StartFailed, e.to_string()))?;
+            {
+                self.refresh_state(name.as_str());
+                return Err(RpcError::new(ErrorKind::StartFailed, error.to_string()));
+            }
         }
 
+        self.set_state(name.as_str(), InstanceState::Starting);
         let shell = match mode {
             DisplayMode::Shell | DisplayMode::Headless => {
-                Some(self.start_shell(name.as_str(), &record.config)?)
+                match self.start_shell(name.as_str(), &record.config) {
+                    Ok(shell) => Some(shell),
+                    Err(error) => {
+                        self.refresh_state(name.as_str());
+                        return Err(error);
+                    }
+                }
             }
             DisplayMode::Direct => {
                 self.stop_shell(name.as_str());
@@ -589,15 +607,18 @@ impl Server {
             Ok(child) => child,
             Err(error) => {
                 self.stop_shell(name.as_str());
+                self.refresh_state(name.as_str());
                 return Err(error);
             }
         };
-        self.set_state(name.as_str(), InstanceState::Starting);
-        let result = self.wait_for_boot(name.as_str(), child.id());
-        if result.is_err() {
-            self.stop_shell(name.as_str());
-        }
-        let mut result = result?;
+        let mut result = match self.wait_for_boot(name.as_str(), child.id()) {
+            Ok(result) => result,
+            Err(error) => {
+                self.stop_shell(name.as_str());
+                self.refresh_state(name.as_str());
+                return Err(error);
+            }
+        };
         result.warning = warning;
         Ok(result)
     }
@@ -729,9 +750,13 @@ impl Server {
         );
         if start {
             let pointer = self.pointer_requested(name);
-            let mut result = client
-                .start_container_with_pointer(name, pointer)
-                .map_err(|e| RpcError::new(ErrorKind::StartFailed, e.to_string()))?;
+            let mut result = match client.start_container_with_pointer(name, pointer) {
+                Ok(result) => result,
+                Err(error) => {
+                    self.refresh_state(name);
+                    return Err(RpcError::new(ErrorKind::StartFailed, error.to_string()));
+                }
+            };
             if self.adb_enabled(name)
                 && let Err(e) = self.start_adb(name)
             {
@@ -880,13 +905,27 @@ impl Server {
                 "started"
             }
         };
-        let (adb_port, adb) = if self.adb_enabled(name) {
-            let port = self.start_adb(name)?;
-            let result = self.adb_connect(name)?;
-            (port, result.state)
-        } else {
-            (0, "disabled".to_owned())
-        };
+        // The guest is up once it booted; ADB is auxiliary. A pending authorization
+        // dialog or a missing adb must not turn a successful start into a failure.
+        let (mut adb_port, mut adb) = (0, "disabled".to_owned());
+        if self.adb_enabled(name) {
+            adb = match self.start_adb(name) {
+                Ok(port) => {
+                    adb_port = port;
+                    match self.adb_connect(name) {
+                        Ok(result) => result.state,
+                        Err(error) => {
+                            warning = Some(adb_warning(warning, &error.message));
+                            "unavailable".to_owned()
+                        }
+                    }
+                }
+                Err(error) => {
+                    warning = Some(adb_warning(warning, &error.message));
+                    "unavailable".to_owned()
+                }
+            };
+        }
         let live = self.instance_status(name)?;
         Ok(EnsureResult {
             id: live.id,
@@ -913,12 +952,14 @@ impl Server {
                 status.state,
                 InstanceState::Stopped | InstanceState::Frozen | InstanceState::Broken
             ) {
+                self.refresh_state(name);
                 return Err(RpcError::new(
                     ErrorKind::StartFailed,
                     format!("{name} became {:?} while waiting for boot", status.state),
                 ));
             }
             if Instant::now() >= deadline {
+                self.refresh_state(name);
                 return Err(RpcError::new(
                     ErrorKind::StartFailed,
                     format!("{name} did not boot within {}s", max.as_secs()),
@@ -926,6 +967,16 @@ impl Server {
             }
             std::thread::sleep(Duration::from_secs(1));
         }
+    }
+
+    /// Drop a failed transition from the cache: rootd is the source of truth, and a
+    /// cached `Starting` would otherwise outlive the failure forever.
+    fn refresh_state(&self, name: &str) {
+        let state = self
+            .container_status(name)
+            .map(|status| status.state)
+            .unwrap_or(InstanceState::Stopped);
+        self.set_state(name, state);
     }
 
     /// The in-memory states are a cache, not the source of truth. After a daemon
@@ -1458,6 +1509,27 @@ mod tests {
         .unwrap();
         let error = server.bindings("gaming").unwrap_err();
         assert!(error.message.contains("no runtime binding"));
+    }
+
+    #[test]
+    fn a_failed_container_start_does_not_leave_the_cached_state_starting() {
+        use std::sync::{Arc, Mutex};
+        let (server, _dir) = server();
+        std::fs::create_dir_all(server.rootd_socket().parent().unwrap()).unwrap();
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let (stop, handle) = fake_rootd_failing(
+            server.rootd_socket(),
+            server.root_home(),
+            calls,
+            "container.start",
+        );
+
+        let error = server.container_op("gaming", true).unwrap_err();
+
+        assert!(error.message.contains("refused by the test rootd"));
+        assert_eq!(server.state("gaming"), Some(InstanceState::Running));
+        stop.store(true, Ordering::Relaxed);
+        handle.join().unwrap();
     }
 
     #[test]

@@ -109,6 +109,17 @@ Next tag: `0.1.0`, the first GitHub Release.
 
 ### Fixed
 
+- **A pending ADB authorization no longer fails the start.** `bdroid start` reports the
+  booted guest with an `unauthorized` ADB state and the prompt remedy instead of waiting
+  60 s and returning a timeout; a missing or unreachable ADB server is a warning, not a
+  failed start.
+- **Failed starts clear the cached `starting` state.** A refused container start, a failed
+  shell or session spawn and a boot timeout refresh the launcher state from rootd (or
+  stopped), so the list cannot stay on "starting" after the guest is gone.
+- **A stale glibc-shim staging is reported.** `bdroid gpu` marks the mode `stale` when the
+  staging was built for another driver than the loaded module, and a start refuses with the
+  `waydroid-nvidia-setup --mode glibc-shim` and `bdroid prepare` remedy instead of booting
+  a black guest.
 - **Sidebar polish.** The overflow mini-bar now grows up from the ellipsis and closes
   after a hidden button is used; the strip shows a pressed state, and the keymap editor
   names the binding slot it is capturing.
