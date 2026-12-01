@@ -26,7 +26,7 @@
 
 ## Live evidence
 
-Host: 2026-11-04, example-gpu, LXC 7, WDN 0.2.0-1 (`nvidia-prolapse` vendor image
+Host: 2026-12-01, example-gpu, LXC 7, WDN 0.2.0-1 (`nvidia-prolapse` vendor image
 v0.2.0), one Waydroid runtime bundle + image set.
 
 ### 2026-12-01

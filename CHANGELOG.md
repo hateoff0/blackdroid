@@ -7,7 +7,13 @@ version actually does and what is still fixture-only.
 
 ## Unreleased
 
-Next tag: `0.1.0`, the first GitHub Release.
+Next tag: `0.1.1`.
+
+## 0.1.0 — 2026-12-01
+
+The first GitHub Release. Host requirements and honest limits are the README's
+requirements section and [`docs/status.md`](docs/status.md); install steps are
+[`docs/install.md`](docs/install.md).
 
 ### Added
 
