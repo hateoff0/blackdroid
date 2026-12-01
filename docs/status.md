@@ -53,6 +53,9 @@ v0.2.0), one Waydroid runtime bundle + image set.
   published. A fresh download of the six release assets passed `sha256sum -c`, the extracted
   source archive rebuilt tree `3e15dde6…`, the published Mesa bundle reproduced
   `bundle_sha256` `b9cfa6ca…`, and the `verify` CI run passed.
+- `blackdroid-runtimes/CONTRIBUTING.md`, the patch proposal issue form and the pull request
+  template encode the immutable-set rule and the required base, precondition, feature ID,
+  tree hash and test evidence; `docs/patch-policy.md` links them.
 
 ### 2026-11-27
 
