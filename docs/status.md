@@ -76,6 +76,9 @@ v0.2.0), one Waydroid runtime bundle + image set.
   `bdroid create head1 --mode headless --offline` + `bdroid start head1` booted Android to
   `sys.boot_completed=1` and connected ADB at `192.168.241.66:5555` (~26 s), and
   `bdroid adb shell head1` answered `getprop` and `wm size`; the instance was deleted after.
+- Release decision: `v0.1.0` ships without the clean-host smoke of `docs/release.md` §3.6–7
+  (maintainer decision; staging, artifact checks and this host's live path are covered). The
+  first clean installs are the live test — triage issues from fresh hosts with that in mind.
 
 ### 2026-11-27
 

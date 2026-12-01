@@ -60,21 +60,32 @@ Step 6 is the one that catches real regressions; do not skip it because CI is gr
 
 ## 4. Publish
 
-```sh
-git tag -s v<version> -m "blackdroid v<version>"
-git push origin main v<version>
-```
+The release page body is a curated document, not a CHANGELOG dump: compose
+`blackdroid-release-v<version>.md` next to the checkout — the pitch, the one-line installer,
+highlights proven by `status.md`, the asset table with full SHA-256, honest limits, license —
+and link the CHANGELOG from it.
 
-Then create the GitHub Release for that tag:
+1. Make the repository public **before** anything else: `install.sh --from-release` and the
+   README one-liner need anonymous access.
+2. Run `cargo xtask package` twice on the release commit and confirm both archives hash
+   identically; fill that hash into the body file.
+3. `git tag -a v<version> -m "blackdroid v<version>"` (`-s` once a signing key exists).
+4. `git push origin main v<version>`.
+5. Create the release:
 
-- title `blackdroid v<version>`;
-- body: that version's `CHANGELOG.md` section, plus the honest-limits line from the README and a
-  link to [`install.md`](install.md);
-- assets: `bdroid-<version>-<target>.tar.gz` and its `SHA256SUMS` (a separate file so
-  `sha256sum -c SHA256SUMS` works on the download);
-- check *Set as the latest release*.
+   ```sh
+   gh release create v<version> --title "blackdroid v<version>" \
+     --notes-file ../blackdroid-release-v<version>.md \
+     dist/bdroid-<version>-<target>.tar.gz dist/SHA256SUMS --latest
+   ```
 
-Only attach files produced by step 5 on the tagged commit. Never overwrite an asset after
+   Latest, never prerelease or draft: `--from-release` resolves the newest `v*` and would
+   install a prerelease.
+
+6. Verify anonymously before announcing: fetch the README one-liner through `--check` and
+   download both assets from a shell without credentials, `sha256sum -c SHA256SUMS`.
+
+Only attach files produced by step 2 on the tagged commit. Never overwrite an asset after
 publish: `install.sh` pins the packaged binary version, so retarget users by publishing a new
 patch version instead.
 
