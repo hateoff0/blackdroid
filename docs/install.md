@@ -111,8 +111,9 @@ use separate tags, so the installer filters for `v<version>` releases. Pin a ver
 ### From a packaged artifact (no Rust on the target)
 
 Download `bdroid-<version>-<target>.tar.gz` from
-[GitHub Releases](https://github.com/hateoff0/blackdroid/releases). Releases start at
-`0.1.0`; before the first one is published, build the same artifact on a build host:
+[GitHub Releases](https://github.com/hateoff0/blackdroid/releases). The `--from-release`
+installer above does the same download, checksum and unpack for you. To build the same
+artifact yourself (mirrors, offline targets, contributors):
 
 ```sh
 cargo xtask package
