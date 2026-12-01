@@ -80,7 +80,8 @@ cd bdroid-0.1.0-x86_64-unknown-linux-gnu
 ```
 
 После установки в `/usr` скрипт спрашивает `Setup with dependencies? [Y/n]` и запускает
-`bdroid setup --install-deps` от имени вызвавшего пользователя. `--no-desktop` оставляет
+`bdroid setup --install-deps` от имени вызвавшего пользователя; на Arch он дополнительно
+предложит `binder_linux-dkms` и `waydroid-nvidia-bin` из AUR с вашего согласия. `--no-desktop` оставляет
 демон, оболочку, pointer-хелпер и CLI, пропуская лаунчер, его ярлыки и иконки. Uninstall
 удаляет установленный набор компонентов.
 

@@ -80,7 +80,8 @@ cd bdroid-0.1.0-x86_64-unknown-linux-gnu
 ```
 
 After installing under `/usr`, the script asks `Setup with dependencies? [Y/n]` and runs
-`bdroid setup --install-deps` as the invoking user. `--no-desktop` keeps the daemon, shell,
+`bdroid setup --install-deps` as the invoking user; on Arch it also offers
+`binder_linux-dkms` and `waydroid-nvidia-bin` from AUR with your consent. `--no-desktop` keeps the daemon, shell,
 pointer helper and CLI; the launcher and its entries/icons are skipped. Uninstall removes
 whichever component set is installed.
 

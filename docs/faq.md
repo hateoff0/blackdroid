@@ -46,6 +46,14 @@ Mesa on AMD/Intel is implemented but has no live hardware evidence yet. `bdroid 
 which mode is ready and what each of the rest is missing. Mixed NVIDIA renderer roots on one
 host are not productized.
 
+## Does blackdroid install the NVIDIA driver for me?
+
+No. The driver stays a distro decision: on Arch, `bdroid setup --install-deps` offers
+`waydroid-nvidia-bin` from AUR and that package pulls in the driver — but only after you
+confirm on the terminal, never under Secure Boot, never silently. On other distros the
+prompt does not appear at all: install the driver and waydroid-nvidia from your vendor or
+upstream. Mesa hosts need none of this.
+
 ## ADB says `unauthorized`
 
 rootd stages `~/.android/adbkey` into the instance data before the first boot. A guest that

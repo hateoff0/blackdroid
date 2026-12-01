@@ -44,7 +44,24 @@ These are starting points, not a portable package map; verify names for your rel
 
 Kernel binder support is not a portable package name. Check it with `bdroid setup --check`;
 when the kernel lacks `CONFIG_ANDROID_BINDER_IPC`, use a kernel or DKMS module that provides
-`binder_linux`/`binderfs`. Waydroid and waydroid-nvidia remain separate upstream installs.
+`binder_linux`/`binderfs`. Waydroid remains a separate upstream install; on Arch, setup can
+offer the two AUR host pieces below.
+
+### Arch AUR offer
+
+On Arch, `bdroid setup --install-deps` offers to install two host pieces from AUR as the
+invoking user, after naming them on the terminal:
+
+- `binder_linux-dkms` when the running kernel has no Android binder;
+- `waydroid-nvidia-bin` on NVIDIA hosts when no waydroid-nvidia root is staged yet. The
+  package pulls in the NVIDIA driver as its dependency, and the prompt says so.
+
+`yay` or `paru` is used when one is installed; otherwise the official AUR snapshot plus
+`makepkg -si`. The offer is skipped when Secure Boot is enabled (dkms modules need a reboot
+for MOK enrollment), when there is no terminal, in `--json` mode, and with `--no-wdn`. A
+decline never fails setup: the exact manual command is printed. waydroid-nvidia itself comes
+from [its upstream](https://github.com/Shiro836/waydroid-nvidia); the AUR package is the
+maintained Arch packaging.
 
 ### Remedy index
 
@@ -65,7 +82,7 @@ the remedy names something your desktop or distro does not provide:
 | `disk` | free space under `/var/lib/bdroid`; §1 |
 | `firewall` | install an iptables frontend; rootd selects UFW or direct rules; §6 |
 | `waydroid` | install stock Waydroid or an image set explicitly; §1 and §5 |
-| `wdn` | run the waydroid-nvidia installer; not needed for Mesa; §1 |
+| `wdn` | run the waydroid-nvidia installer (on Arch, setup offers it from AUR); not needed for Mesa; §1 |
 | `existing-install` | informational; repeat setup is safe; §3 |
 
 NVIDIA modes additionally need the vendor driver and the waydroid-nvidia host stack (vendor
@@ -170,8 +187,10 @@ with the host's package manager (`pacman`, `apt-get` or `dnf`), then continues s
 the tool packages (`lxc`, `python3`, `curl`, `unzip`, `tar`, `adb`, `systemd`, `iptables` and
 `polkit`); kernel binder, the Wayland session, the GPU driver, disk space and optional
 Waydroid/NVIDIA images are still reported but not installed. A missing package manager or a
-failed install stops setup before any host file is written. When every required tool is
-present, the flag is a no-op.
+failed install stops setup before any host file is written. When the host is already
+configured and nothing is missing, setup prints `setup: host is already configured; no
+privileged step needed` and does not ask polkit again. On Arch the AUR offer from §1 runs
+after the package pass, with its own consent prompt.
 
 Setup also provisions the runtime that matches the host GPU. It uses the same policy as
 `--gpu-mode auto`: an NVIDIA render node selects the `nvidia` family, every other renderer
