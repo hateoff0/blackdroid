@@ -67,8 +67,9 @@ and link the CHANGELOG from it.
 
 1. Make the repository public **before** anything else: `install.sh --from-release` and the
    README one-liner need anonymous access.
-2. Run `cargo xtask package` twice on the release commit and confirm both archives hash
-   identically; fill that hash into the body file.
+2. Run `cargo xtask package` once, after every release commit is in: the archive embeds file
+   mtimes and is not reproducible yet, so the build on the release commit is the asset whose
+   hash goes into the body file. Rebuilding afterwards changes the hash.
 3. `git tag -a v<version> -m "blackdroid v<version>"` (`-s` once a signing key exists).
 4. `git push origin main v<version>`.
 5. Create the release:
