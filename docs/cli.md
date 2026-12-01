@@ -64,6 +64,10 @@ Check the host and the daemon without changing anything
 
 One-time privileged setup: allowlist, directories, systemd units and a matching runtime
 
+When `--install-deps` finds no missing package and every required host check already
+passes, the privileged pass is skipped: setup prints the note, continues as the current
+user and never prompts through polkit.
+
 | Argument | Kind | Required | Values | Default | Help |
 | --- | --- | --- | --- | --- | --- |
 | `--check` | flag | no | — | — | Check the host without changing anything |

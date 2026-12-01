@@ -122,6 +122,10 @@ Next tag: `0.1.0`, the first GitHub Release.
 
 ### Fixed
 
+- **A configured host no longer pays a second pkexec prompt.** `bdroid setup --install-deps`
+  skips the privileged setup pass when no package is missing and every required host check
+  already passes, so the `Setup with dependencies? [Y/n]` pass of `install.sh` no longer
+  asks for polkit a second time just to re-run a no-op.
 - **A pending ADB authorization no longer fails the start.** `bdroid start` reports the
   booted guest with an `unauthorized` ADB state and the prompt remedy instead of waiting
   60 s and returning a timeout; a missing or unreachable ADB server is a warning, not a

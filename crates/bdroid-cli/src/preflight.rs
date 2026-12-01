@@ -94,6 +94,11 @@ pub(crate) fn missing_dependency_keys() -> Vec<&'static str> {
     keys
 }
 
+/// True when every required host check already passes for the family.
+pub(crate) fn ok(family: Option<crate::setup::Family>) -> bool {
+    Report::new(checks(family)).ok
+}
+
 fn dependency_key(check: &str) -> Option<&'static str> {
     Some(match check {
         "lxc-info" | "lxc-start" | "lxc-attach" => "lxc",

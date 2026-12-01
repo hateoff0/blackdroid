@@ -953,6 +953,17 @@ fn refresh_menu_cache() {
         .status();
 }
 
+/// The privileged setup pass is only needed to install packages or configure an
+/// incomplete host; a fully configured host must not trigger another pkexec prompt.
+fn setup_needs_admin(
+    dry_run: bool,
+    install_deps: bool,
+    missing: &[&str],
+    configured: bool,
+) -> bool {
+    dry_run || !install_deps || !missing.is_empty() || !configured
+}
+
 fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
     let socket = cli.socket.unwrap_or_else(bdroid_core::socket_path);
     match cli.command {
@@ -997,7 +1008,16 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
                     args.push((*key).to_owned());
                 }
                 let args = args.iter().map(String::as_str).collect::<Vec<_>>();
-                let status = admin_args(&args, AdminOutput::from_json(cli.json))?;
+                let configured = preflight::ok(runtime_family);
+                let status = if setup_needs_admin(dry_run, install_deps, &dependencies, configured)
+                {
+                    admin_args(&args, AdminOutput::from_json(cli.json))?
+                } else {
+                    if !cli.json {
+                        println!("setup: host is already configured; no privileged step needed");
+                    }
+                    ExitCode::SUCCESS
+                };
                 if dry_run {
                     setup::plan(no_runtime, runtime_family, runtime.as_deref(), cli.json);
                     Ok(status)
@@ -1512,6 +1532,15 @@ mod tests {
             ])
             .is_err()
         );
+    }
+
+    #[test]
+    fn setup_prompts_for_admin_only_when_work_remains() {
+        assert!(setup_needs_admin(false, false, &[], true));
+        assert!(!setup_needs_admin(false, true, &[], true));
+        assert!(setup_needs_admin(false, true, &["adb"], true));
+        assert!(setup_needs_admin(false, true, &[], false));
+        assert!(setup_needs_admin(true, true, &[], true));
     }
 
     #[test]
