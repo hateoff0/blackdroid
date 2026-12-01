@@ -365,7 +365,10 @@ enum CliCommand {
     /// Every runtime, image and translator in one table.
     Library,
     /// Show the host GPU backends, their assets and the recommended renderer.
-    Gpu,
+    Gpu {
+        #[command(subcommand)]
+        command: Option<GpuCommand>,
+    },
     /// Print the tail of an instance or rootd log without the daemon.
     Logs {
         /// Instance name; omit with --rootd.
@@ -398,6 +401,54 @@ enum ModeArg {
     Direct,
     /// Compositor without a host window; input is ADB-only.
     Headless,
+}
+
+#[derive(Debug, Subcommand)]
+enum GpuCommand {
+    /// Stop the guests and switch the host-wide NVIDIA renderer mode.
+    Switch {
+        /// Renderer to activate for every NVIDIA instance.
+        #[arg(value_enum)]
+        mode: GpuSwitchArg,
+        /// NVIDIA's own GLES (on) or ANGLE (off); nvidia-prolapse and glibc-shim only.
+        #[arg(long, value_enum, value_name = "on|off")]
+        native_gl: Option<GlArg>,
+        /// Stop the running guests and switch without a prompt.
+        #[arg(long)]
+        yes: bool,
+    },
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum GpuSwitchArg {
+    /// NVIDIA: our gated vendor image, ANGLE or native GL.
+    NvidiaProlapse,
+    /// NVIDIA: the host glibc shim over the installed driver.
+    GlibcShim,
+    /// Venus guest Mesa over the host render server.
+    Venus,
+}
+
+impl GpuSwitchArg {
+    fn resolve(self) -> GpuMode {
+        match self {
+            Self::NvidiaProlapse => GpuMode::NvidiaProlapse,
+            Self::GlibcShim => GpuMode::GlibcShim,
+            Self::Venus => GpuMode::Venus,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum GlArg {
+    On,
+    Off,
+}
+
+impl GlArg {
+    fn on(self) -> bool {
+        matches!(self, Self::On)
+    }
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -1303,7 +1354,20 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
         } => clean_cache(&socket, kind.as_deref(), id, all, cli.json),
         CliCommand::Keymap { command } => run_keymap(command, cli.json),
         CliCommand::Library => library(&socket, cli.json),
-        CliCommand::Gpu => gpu_report(cli.json),
+        CliCommand::Gpu { command } => match command {
+            None => gpu_report(cli.json),
+            Some(GpuCommand::Switch {
+                mode,
+                native_gl,
+                yes,
+            }) => crate::gpu::switch(
+                &socket,
+                mode.resolve(),
+                native_gl.map(GlArg::on),
+                yes,
+                cli.json,
+            ),
+        },
         CliCommand::Logs {
             name,
             rootd,
@@ -1610,8 +1674,38 @@ mod tests {
     fn parser_accepts_gpu_report() {
         assert!(matches!(
             Cli::try_parse_from(["bdroid", "gpu"]).unwrap().command,
-            CliCommand::Gpu
+            CliCommand::Gpu { command: None }
         ));
+    }
+
+    #[test]
+    fn parser_accepts_gpu_switch() {
+        match Cli::try_parse_from([
+            "bdroid",
+            "gpu",
+            "switch",
+            "glibc-shim",
+            "--native-gl",
+            "on",
+            "--yes",
+        ])
+        .unwrap()
+        .command
+        {
+            CliCommand::Gpu {
+                command:
+                    Some(GpuCommand::Switch {
+                        mode,
+                        native_gl,
+                        yes,
+                    }),
+            } => {
+                assert!(matches!(mode, GpuSwitchArg::GlibcShim));
+                assert!(matches!(native_gl, Some(GlArg::On)));
+                assert!(yes);
+            }
+            _ => panic!("expected gpu switch"),
+        }
     }
 
     #[test]

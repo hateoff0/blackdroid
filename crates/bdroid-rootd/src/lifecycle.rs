@@ -156,7 +156,7 @@ impl RootdServer {
                 && let Some(reason) = bdroid_core::gpu::glibc_shim_mismatch(&self.home)
             {
                 return Err(bdroid_core::CoreError::Config(format!(
-                    "{reason}; run `sudo waydroid-nvidia-setup --mode glibc-shim`, then `bdroid prepare {}`",
+                    "{reason}; run `bdroid gpu switch glibc-shim`, then `bdroid prepare {}`",
                     name.as_str()
                 )));
             }

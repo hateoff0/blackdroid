@@ -637,6 +637,16 @@ Every runtime, image and translator in one table
 
 Show the host GPU backends, their assets and the recommended renderer
 
+### `bdroid gpu switch`
+
+Stop the guests and switch the host-wide NVIDIA renderer mode
+
+| Argument | Kind | Required | Values | Default | Help |
+| --- | --- | --- | --- | --- | --- |
+| `MODE` | positional | yes | — | — | Renderer to activate for every NVIDIA instance |
+| `--native-gl <on\|off>` | option | no | `on`, `off` | — | NVIDIA's own GLES (on) or ANGLE (off); nvidia-prolapse and glibc-shim only |
+| `--yes` | flag | no | — | — | Stop the running guests and switch without a prompt |
+
 ## `bdroid logs`
 
 Print the tail of an instance or rootd log without the daemon

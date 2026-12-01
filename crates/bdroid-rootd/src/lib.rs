@@ -20,6 +20,7 @@ mod admin;
 mod config;
 mod data_image;
 mod firewall;
+mod gpu;
 mod images;
 mod install;
 mod instance;
@@ -41,6 +42,7 @@ pub use config::{
     ALLOWLIST, DEFAULT_HOME, DEFAULT_IMAGES, DEFAULT_RUNTIMES, DEFAULT_SOCKET, Runtime,
     load_allowlist, load_runtime,
 };
+pub use gpu::{SwitchError, switch as switch_gpu};
 pub use install::{install_image, install_runtime};
 pub use ipc::{FEATURES, peer_uid};
 pub use server::RootdServer;

@@ -205,8 +205,12 @@ GPU mode is per instance and resolved by `--gpu-mode auto` at create time:
 | `glibc-shim` | staged `/var/lib/bdroid/nvidia-glibc-shim` | `--native-gl` | official | host NVIDIA userspace |
 | `venus` | `/run/waydroid-venus/venus.sock` | — | official | shared render server |
 
-`bdroid gpu` prints which mode is ready and what each of the rest is missing. Mixing
-prolapse with glibc-shim/venus needs per-instance vendor images and is not productized yet.
+`bdroid gpu` prints which mode is ready and what each of the rest is missing. The NVIDIA modes
+share one vendor image and the staged roots, so switch them host-wide with
+`bdroid gpu switch nvidia-prolapse|glibc-shim|venus [--native-gl on|off]`. It stops every
+guest first, updates the base config and every NVIDIA instance, and leaves the guests stopped.
+Mixing prolapse with glibc-shim/venus needs per-instance vendor images and is not productized
+yet.
 
 ## Keymapping
 

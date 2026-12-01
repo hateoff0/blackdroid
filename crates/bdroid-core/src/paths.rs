@@ -122,6 +122,12 @@ pub const NATIVE_GL_FRONT: [&str; 4] = [
 ];
 /// The host Venus render server socket (fixed by waydroid-nvidia).
 pub const VENUS_SOCKET: &str = "/run/waydroid-venus/venus.sock";
+/// The waydroid-nvidia installation root: packaged tools, release bundle and assets.
+pub const NVIDIA_SETUP: &str = "/usr/lib/waydroid-nvidia";
+/// Host-wide vendor-image state; `install.json` is the record `vendor_image.py` writes.
+pub const NVIDIA_VENDOR_STATE: &str = "/var/lib/waydroid-nvidia/vendor-image";
+/// The user unit that runs the Venus render server.
+pub const VENUS_SERVICE: &str = "/usr/lib/systemd/user/wd-venus.service";
 
 pub fn free_space(path: &Path) -> Result<u64, CoreError> {
     let stats = nix::sys::statvfs::statvfs(path).map_err(|e| {

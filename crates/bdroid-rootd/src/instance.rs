@@ -210,7 +210,7 @@ impl RootdServer {
                 let root = self.home.join(bdroid_core::NVIDIA_GLIBC_SHIM);
                 if !root.is_dir() {
                     return Err(bdroid_core::CoreError::Config(format!(
-                        "glibc-shim needs the host root {}; run `sudo waydroid-nvidia-setup --mode glibc-shim` and then `bdroid setup` to link it, then check `bdroid gpu`",
+                        "glibc-shim needs the host root {}; run `bdroid gpu switch glibc-shim`, then check `bdroid gpu`",
                         root.display()
                     )));
                 }
@@ -219,7 +219,7 @@ impl RootdServer {
                         let path = root.join(relative);
                         if !path.is_file() {
                             return Err(bdroid_core::CoreError::Config(format!(
-                                "glibc-shim native GL needs {}; re-run `sudo waydroid-nvidia-setup --mode glibc-shim`, then check `bdroid gpu`",
+                                "glibc-shim native GL needs {}; run `bdroid gpu switch glibc-shim --native-gl on`, then check `bdroid gpu`",
                                 path.display()
                             )));
                         }
@@ -236,7 +236,7 @@ impl RootdServer {
                     .unwrap_or(false);
                 if !present {
                     return Err(bdroid_core::CoreError::Config(format!(
-                        "venus needs the render socket {}; run `sudo waydroid-nvidia-setup --mode venus`, then check `bdroid gpu`",
+                        "venus needs the render socket {}; run `bdroid gpu switch venus`, then check `bdroid gpu`",
                         socket.display()
                     )));
                 }
@@ -251,7 +251,7 @@ impl RootdServer {
             return Ok(());
         }
         Err(bdroid_core::CoreError::Config(format!(
-            "{setup} GPU mode needs the guest payload {}; run `sudo waydroid-nvidia-setup --mode {setup}` and then `bdroid setup` to link it",
+            "{setup} GPU mode needs the guest payload {}; run `bdroid gpu switch {setup}`",
             guest.display()
         )))
     }
@@ -307,44 +307,7 @@ impl RootdServer {
             options.user_data.as_deref().unwrap_or(""),
         )?;
         if let Some(mode) = options.gpu_mode {
-            use bdroid_proto::GpuMode;
-            let native_gl = options.native_gl.unwrap_or(false);
-            if native_gl && !mode.supports_native_gl() {
-                return Err(bdroid_core::CoreError::Config(format!(
-                    "native GL is not available in {} mode",
-                    mode.as_str()
-                )));
-            }
-            match mode {
-                GpuMode::Mesa => {
-                    // No NVIDIA key at all is the stock runtime's signal for Mesa.
-                    for key in [
-                        "nvidia_driver_mode",
-                        "nvidia_native_gl",
-                        "nvidia_prolapse_install",
-                        "nvidia_guest_layout",
-                    ] {
-                        bdroid_core::remove_cfg_value(cfg, "waydroid", key)?;
-                    }
-                }
-                GpuMode::NvidiaProlapse | GpuMode::GlibcShim | GpuMode::Venus => {
-                    let (driver, install, layout) = if mode == GpuMode::NvidiaProlapse {
-                        ("nvidia-prolapse", "vendor-image", "")
-                    } else if mode == GpuMode::GlibcShim {
-                        ("glibc-shim", "", "2")
-                    } else {
-                        ("venus", "", "2")
-                    };
-                    for (key, value) in [
-                        ("nvidia_driver_mode", driver),
-                        ("nvidia_native_gl", if native_gl { "on" } else { "off" }),
-                        ("nvidia_prolapse_install", install),
-                        ("nvidia_guest_layout", layout),
-                    ] {
-                        bdroid_core::set_cfg_value(cfg, "waydroid", key, value)?;
-                    }
-                }
-            }
+            bdroid_core::gpu::write_mode_cfg(cfg, mode, options.native_gl.unwrap_or(false))?;
         }
         // Every mode shows the whole Android display: the shell and headless sink need
         // hwcomposer's full-ui target, and direct mode needs the same target on the host

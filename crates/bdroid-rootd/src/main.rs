@@ -17,9 +17,9 @@ use std::process::ExitCode;
 
 use bdroid_rootd::{
     ALLOWLIST, DEFAULT_HOME, DEFAULT_IMAGES, DEFAULT_RUNTIMES, DEFAULT_SOCKET, RootdServer,
-    SetupPaths, activate_rootd, install_image, install_runtime, invoking_uid, load_allowlist,
-    load_runtime, next_steps, remove_image, remove_runtime, setup, setup_dry_run, uninstall,
-    user_daemon_steps,
+    SetupPaths, SwitchError, activate_rootd, install_image, install_runtime, invoking_uid,
+    load_allowlist, load_runtime, next_steps, remove_image, remove_runtime, setup, setup_dry_run,
+    switch_gpu, uninstall, user_daemon_steps,
 };
 
 fn main() -> ExitCode {
@@ -135,6 +135,7 @@ fn admin(argv: &[String]) -> ExitCode {
     let mut purge = false;
     let mut dry_run = false;
     let mut quiet_next = false;
+    let mut native_gl = None;
     let mut cli: Option<PathBuf> = None;
     let mut args = argv.iter().skip(1);
     while let Some(arg) = args.next() {
@@ -158,6 +159,11 @@ fn admin(argv: &[String]) -> ExitCode {
             "--purge" => purge = true,
             "--dry-run" => dry_run = true,
             "--quiet-next" => quiet_next = true,
+            "--native-gl" => match args.next().map(String::as_str) {
+                Some("on") => native_gl = Some(true),
+                Some("off") => native_gl = Some(false),
+                _ => return admin_usage(),
+            },
             "--cli" => match args.next() {
                 Some(value) => cli = Some(PathBuf::from(value)),
                 None => return admin_usage(),
@@ -173,6 +179,31 @@ fn admin(argv: &[String]) -> ExitCode {
     if dry_run && command != "setup" {
         eprintln!("bdroid-rootd: --dry-run is only valid for setup");
         return admin_usage();
+    }
+    if command == "gpu.switch" {
+        let mode = match argument.as_deref().and_then(Path::to_str) {
+            Some("nvidia-prolapse") => bdroid_proto::GpuMode::NvidiaProlapse,
+            Some("glibc-shim") => bdroid_proto::GpuMode::GlibcShim,
+            Some("venus") => bdroid_proto::GpuMode::Venus,
+            _ => return admin_usage(),
+        };
+        return match switch_gpu(&home, &runtimes, &images, mode, native_gl) {
+            Ok(actions) => {
+                for action in actions {
+                    println!("{action}");
+                }
+                println!("gpu.switch: ok");
+                ExitCode::SUCCESS
+            }
+            Err(SwitchError::Refused(message)) => {
+                eprintln!("bdroid-rootd: gpu.switch: {message}");
+                ExitCode::from(3)
+            }
+            Err(SwitchError::Failed(error)) => {
+                eprintln!("bdroid-rootd: gpu.switch: {error}");
+                ExitCode::FAILURE
+            }
+        };
     }
     let rootd_binary =
         std::env::current_exe().unwrap_or_else(|_| PathBuf::from("/usr/bin/bdroid-rootd"));
@@ -336,6 +367,7 @@ fn admin_usage() -> ExitCode {
          bdroid-rootd admin runtime.remove <id> [--runtimes-dir DIR] [--home DIR]\n\
          bdroid-rootd admin image.install <bundle> [--images-dir DIR] [--home DIR]\n\
          bdroid-rootd admin image.remove <id> [--images-dir DIR] [--home DIR]\n\
+         bdroid-rootd admin gpu.switch nvidia-prolapse|glibc-shim|venus [--native-gl on|off]\n\
          bdroid-rootd admin setup [--uid UID] [--cli PATH] [--dry-run] [--quiet-next]\n\
          bdroid-rootd admin uninstall [--purge]"
     );

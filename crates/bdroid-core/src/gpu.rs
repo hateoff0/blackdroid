@@ -6,8 +6,8 @@
 //! an obvious next command. Nothing here downloads or changes root state.
 
 use crate::{
-    HOST_DRI, HOST_DRM, NATIVE_GL_FRONT, NVIDIA_GLIBC_SHIM, NVIDIA_GUEST, NVIDIA_VERSION,
-    ROOT_HOME, STOCK_ROOT, VENUS_SOCKET, vendor_image,
+    HOST_DRI, HOST_DRM, NATIVE_GL_FRONT, NVIDIA_GLIBC_SHIM, NVIDIA_GUEST, NVIDIA_VENDOR_STATE,
+    NVIDIA_VERSION, ROOT_HOME, STOCK_ROOT, VENUS_SOCKET,
 };
 use bdroid_proto::{GpuMode, GpuModeStatus, GpuRenderer, GpuReport};
 use std::fs;
@@ -66,12 +66,15 @@ pub fn default_mode() -> Result<GpuMode, String> {
 
 /// The inventory for this host.
 pub fn report() -> GpuReport {
+    let version = nvidia_version();
     probe(
         Path::new(HOST_DRI),
         Path::new(HOST_DRM),
         Path::new(ROOT_HOME),
         Path::new(STOCK_ROOT),
         Path::new(VENUS_SOCKET),
+        Path::new(NVIDIA_VENDOR_STATE),
+        version.as_deref(),
     )
 }
 
@@ -97,20 +100,21 @@ fn probe(
     root_home: &Path,
     stock_root: &Path,
     venus_socket: &Path,
+    vendor_state: &Path,
+    version: Option<&str>,
 ) -> GpuReport {
     let renderers = renderers(dri, drm);
     let nvidia = renderers
         .iter()
         .any(|renderer| renderer.driver.as_deref() == Some("nvidia"));
     let renderer = renderer_summary(&renderers);
-    let version = nvidia_version();
     let shim = first_dir([
         root_home.join(NVIDIA_GLIBC_SHIM),
         stock_root.join(NVIDIA_GLIBC_SHIM),
     ]);
     let guest = root_home.join(NVIDIA_GUEST).join("guest").is_dir()
         || stock_root.join(NVIDIA_GUEST).join("guest").is_dir();
-    let vendor = vendor_image_present(root_home) || vendor_image_present(stock_root);
+    let vendor = installed_vendor([root_home, stock_root], vendor_state, version);
     let native_front = shim.as_ref().is_some_and(|root| {
         NATIVE_GL_FRONT
             .iter()
@@ -118,7 +122,7 @@ fn probe(
     });
     let stale = shim
         .as_deref()
-        .and_then(|root| shim_mismatch(root, version.as_deref()));
+        .and_then(|root| shim_mismatch(root, version));
     let venus = is_socket(venus_socket);
 
     let modes = vec![
@@ -140,20 +144,31 @@ fn probe(
         },
         GpuModeStatus {
             mode: GpuMode::NvidiaProlapse,
-            state: if nvidia && vendor { "ready" } else { "missing" }.to_owned(),
+            state: match (&vendor, nvidia) {
+                (_, false) => "missing",
+                (VendorImage::Ready, true) => "ready",
+                (VendorImage::Stale(_), true) => "stale",
+                (VendorImage::Missing, true) => "missing",
+            }
+            .to_owned(),
             native_gl: if nvidia { "yes" } else { "-" }.to_owned(),
             detail: if !nvidia {
                 format!("no NVIDIA render node under {HOST_DRI}")
-            } else if !vendor {
-                format!(
-                    "NVIDIA{}; gated vendor image missing: run `sudo waydroid-nvidia-setup`, then `bdroid setup`",
-                    version_suffix(version.as_deref())
-                )
             } else {
-                format!(
-                    "NVIDIA{}; vendor image; default on NVIDIA",
-                    version_suffix(version.as_deref())
-                )
+                match &vendor {
+                    VendorImage::Missing => format!(
+                        "NVIDIA{}; gated vendor image missing: run `bdroid gpu switch nvidia-prolapse`",
+                        version_suffix(version)
+                    ),
+                    VendorImage::Stale(reason) => format!(
+                        "NVIDIA{}; {reason}; run `bdroid gpu switch nvidia-prolapse` to re-gate",
+                        version_suffix(version)
+                    ),
+                    VendorImage::Ready => format!(
+                        "NVIDIA{}; vendor image; default on NVIDIA",
+                        version_suffix(version)
+                    ),
+                }
             },
         },
         GpuModeStatus {
@@ -178,25 +193,25 @@ fn probe(
                 "needs an NVIDIA GPU".to_owned()
             } else if !guest {
                 format!(
-                    "guest payload missing: {}; run `sudo waydroid-nvidia-setup --mode glibc-shim`, then `bdroid setup`",
+                    "guest payload missing: {}; run `bdroid gpu switch glibc-shim`",
                     root_home.join(NVIDIA_GUEST).join("guest").display()
                 )
             } else if let Some(reason) = &stale {
                 format!(
-                    "{reason}; run `sudo waydroid-nvidia-setup --mode glibc-shim`, then `bdroid prepare <name>`"
+                    "{reason}; run `bdroid gpu switch glibc-shim`, then `bdroid prepare <name>`"
                 )
             } else if let Some(root) = &shim {
                 if native_front {
                     format!("{}; native GL front present", root.display())
                 } else {
                     format!(
-                        "{}; native GL front missing: re-run `sudo waydroid-nvidia-setup --mode glibc-shim`",
+                        "{}; native GL front missing: re-run `bdroid gpu switch glibc-shim`",
                         root.display()
                     )
                 }
             } else {
                 format!(
-                    "host root missing: {}; run `sudo waydroid-nvidia-setup --mode glibc-shim`, then `bdroid setup`",
+                    "host root missing: {}; run `bdroid gpu switch glibc-shim`",
                     root_home.join(NVIDIA_GLIBC_SHIM).display()
                 )
             },
@@ -214,11 +229,10 @@ fn probe(
             detail: if !nvidia {
                 "needs an NVIDIA GPU".to_owned()
             } else if !guest {
-                "guest payload missing: run `sudo waydroid-nvidia-setup --mode venus`, then `bdroid setup`"
-                    .to_owned()
+                "guest payload missing: run `bdroid gpu switch venus`".to_owned()
             } else if !venus {
                 format!(
-                    "{} missing; run `sudo waydroid-nvidia-setup --mode venus`",
+                    "{} missing; run `bdroid gpu switch venus`",
                     venus_socket.display()
                 )
             } else {
@@ -266,10 +280,97 @@ fn first_dir(candidates: [PathBuf; 2]) -> Option<PathBuf> {
     candidates.into_iter().find(|path| path.is_dir())
 }
 
-fn vendor_image_present(home: &Path) -> bool {
-    fs::symlink_metadata(vendor_image(home))
-        .map(|meta| meta.file_type().is_symlink() || meta.is_file())
-        .unwrap_or(false)
+/// Whether the live vendor image is the gated one `vendor_image.py install` recorded.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum VendorImage {
+    Ready,
+    Missing,
+    Stale(String),
+}
+
+fn installed_vendor(roots: [&Path; 2], state: &Path, running: Option<&str>) -> VendorImage {
+    let Some(root) = roots
+        .iter()
+        .find(|root| fs::symlink_metadata(root.join("images/vendor.img")).is_ok())
+    else {
+        return VendorImage::Missing;
+    };
+    let Ok(text) = fs::read_to_string(state.join("install.json")) else {
+        return VendorImage::Missing;
+    };
+    let Ok(record) = serde_json::from_str::<serde_json::Value>(&text) else {
+        return VendorImage::Missing;
+    };
+    let Some(kernel) = record.get("kernel_module").and_then(|value| value.as_str()) else {
+        return VendorImage::Missing;
+    };
+    let Some(image) = record
+        .get("vendor_img")
+        .and_then(|value| value.get("path"))
+        .and_then(|value| value.as_str())
+    else {
+        return VendorImage::Missing;
+    };
+    let Some(running) = running else {
+        return VendorImage::Stale("the loaded NVIDIA kernel module version is unknown".to_owned());
+    };
+    if kernel != running {
+        return VendorImage::Stale(format!(
+            "vendor image gated for kernel module {kernel}, loaded {running}"
+        ));
+    }
+    if !same_file(Path::new(image), &root.join("images/vendor.img")) {
+        return VendorImage::Missing;
+    }
+    VendorImage::Ready
+}
+
+fn same_file(left: &Path, right: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    match (fs::metadata(left), fs::metadata(right)) {
+        (Ok(left), Ok(right)) => left.dev() == right.dev() && left.ino() == right.ino(),
+        _ => false,
+    }
+}
+
+/// Write the renderer keys the patched runtime reads into a Waydroid cfg. Shared by
+/// per-instance prepare and the host-wide switch so both leave the same shape.
+pub fn write_mode_cfg(cfg: &Path, mode: GpuMode, native_gl: bool) -> Result<(), crate::CoreError> {
+    if native_gl && !mode.supports_native_gl() {
+        return Err(crate::CoreError::Config(format!(
+            "native GL is not available in {} mode",
+            mode.as_str()
+        )));
+    }
+    match mode {
+        GpuMode::Mesa => {
+            // No NVIDIA key at all is the stock runtime's signal for Mesa.
+            for key in [
+                "nvidia_driver_mode",
+                "nvidia_native_gl",
+                "nvidia_prolapse_install",
+                "nvidia_guest_layout",
+            ] {
+                crate::remove_cfg_value(cfg, "waydroid", key)?;
+            }
+        }
+        GpuMode::NvidiaProlapse | GpuMode::GlibcShim | GpuMode::Venus => {
+            let (driver, install, layout) = match mode {
+                GpuMode::NvidiaProlapse => ("nvidia-prolapse", "vendor-image", ""),
+                GpuMode::GlibcShim => ("glibc-shim", "", "2"),
+                _ => ("venus", "", "2"),
+            };
+            for (key, value) in [
+                ("nvidia_driver_mode", driver),
+                ("nvidia_native_gl", if native_gl { "on" } else { "off" }),
+                ("nvidia_prolapse_install", install),
+                ("nvidia_guest_layout", layout),
+            ] {
+                crate::set_cfg_value(cfg, "waydroid", key, value)?;
+            }
+        }
+    }
+    Ok(())
 }
 
 fn is_socket(path: &Path) -> bool {
@@ -346,6 +447,17 @@ mod tests {
         .unwrap();
     }
 
+    fn fake_vendor(root: &Path, state: &Path, kernel: &str, image: &Path) {
+        fs::create_dir_all(root.join("images")).unwrap();
+        fs::write(root.join("images/vendor.img"), b"vendor").unwrap();
+        fs::create_dir_all(state).unwrap();
+        let record = serde_json::json!({
+            "kernel_module": kernel,
+            "vendor_img": { "path": image },
+        });
+        fs::write(state.join("install.json"), record.to_string()).unwrap();
+    }
+
     #[test]
     fn a_full_nvidia_host_reports_every_asset() {
         let dir = tempfile::tempdir().unwrap();
@@ -354,8 +466,13 @@ mod tests {
         fake_node(&dri, &drm, "renderD128", "nvidia");
         let root = dir.path().join("bdroid");
         let stock = dir.path().join("waydroid");
-        fs::create_dir_all(root.join("images")).unwrap();
-        fs::write(root.join("images/vendor.img"), "").unwrap();
+        let vendor_state = dir.path().join("vendor-state");
+        fake_vendor(
+            &root,
+            &vendor_state,
+            "999.99.99",
+            &root.join("images/vendor.img"),
+        );
         fs::create_dir_all(root.join("nv/guest")).unwrap();
         let shim = root.join("nvidia-glibc-shim");
         for relative in NATIVE_GL_FRONT {
@@ -365,7 +482,15 @@ mod tests {
         }
         let venus = dir.path().join("venus.sock");
         std::os::unix::net::UnixListener::bind(&venus).unwrap();
-        let report = probe(&dri, &drm, &root, &stock, &venus);
+        let report = probe(
+            &dri,
+            &drm,
+            &root,
+            &stock,
+            &venus,
+            &vendor_state,
+            Some("999.99.99"),
+        );
         assert!(
             report
                 .modes
@@ -417,6 +542,8 @@ mod tests {
             &dir.path().join("bdroid"),
             &dir.path().join("waydroid"),
             &dir.path().join("venus.sock"),
+            &dir.path().join("vendor-state"),
+            None,
         );
         assert!(report.renderers.is_empty());
         assert!(report.modes.iter().all(|mode| mode.state != "ready"));
@@ -467,6 +594,8 @@ mod tests {
             &root,
             &dir.path().join("waydroid"),
             &dir.path().join("venus.sock"),
+            &dir.path().join("vendor-state"),
+            Some("999.99.99"),
         );
         let glibc = report
             .modes
@@ -476,5 +605,139 @@ mod tests {
         assert_eq!(glibc.state, "ready");
         assert_eq!(glibc.native_gl, "missing");
         assert!(glibc.detail.contains("native GL front missing"));
+    }
+
+    #[test]
+    fn an_official_vendor_image_is_not_a_ready_prolapse() {
+        let dir = tempfile::tempdir().unwrap();
+        let dri = dir.path().join("dri");
+        let drm = dir.path().join("drm");
+        fake_node(&dri, &drm, "renderD128", "nvidia");
+        let root = dir.path().join("bdroid");
+        fs::create_dir_all(root.join("images")).unwrap();
+        fs::write(root.join("images/vendor.img"), b"official").unwrap();
+        let report = probe(
+            &dri,
+            &drm,
+            &root,
+            &dir.path().join("waydroid"),
+            &dir.path().join("venus.sock"),
+            &dir.path().join("vendor-state"),
+            Some("999.99.99"),
+        );
+        let prolapse = report
+            .modes
+            .iter()
+            .find(|mode| mode.mode == GpuMode::NvidiaProlapse)
+            .unwrap();
+        assert_eq!(prolapse.state, "missing");
+        assert!(prolapse.detail.contains("gpu switch nvidia-prolapse"));
+    }
+
+    #[test]
+    fn a_vendor_image_gated_for_another_driver_is_stale() {
+        let dir = tempfile::tempdir().unwrap();
+        let dri = dir.path().join("dri");
+        let drm = dir.path().join("drm");
+        fake_node(&dri, &drm, "renderD128", "nvidia");
+        let root = dir.path().join("bdroid");
+        let vendor_state = dir.path().join("vendor-state");
+        fake_vendor(
+            &root,
+            &vendor_state,
+            "999.99.98",
+            &root.join("images/vendor.img"),
+        );
+        let report = probe(
+            &dri,
+            &drm,
+            &root,
+            &dir.path().join("waydroid"),
+            &dir.path().join("venus.sock"),
+            &vendor_state,
+            Some("999.99.99"),
+        );
+        let prolapse = report
+            .modes
+            .iter()
+            .find(|mode| mode.mode == GpuMode::NvidiaProlapse)
+            .unwrap();
+        assert_eq!(prolapse.state, "stale");
+        assert!(prolapse.detail.contains("999.99.98"), "{}", prolapse.detail);
+        assert!(prolapse.detail.contains("999.99.99"), "{}", prolapse.detail);
+    }
+
+    #[test]
+    fn a_vendor_record_for_another_file_is_not_ready() {
+        let dir = tempfile::tempdir().unwrap();
+        let dri = dir.path().join("dri");
+        let drm = dir.path().join("drm");
+        fake_node(&dri, &drm, "renderD128", "nvidia");
+        let root = dir.path().join("bdroid");
+        let other = dir.path().join("other-vendor.img");
+        fs::write(&other, b"vendor").unwrap();
+        let vendor_state = dir.path().join("vendor-state");
+        fake_vendor(&root, &vendor_state, "999.99.99", &other);
+        let report = probe(
+            &dri,
+            &drm,
+            &root,
+            &dir.path().join("waydroid"),
+            &dir.path().join("venus.sock"),
+            &vendor_state,
+            Some("999.99.99"),
+        );
+        let prolapse = report
+            .modes
+            .iter()
+            .find(|mode| mode.mode == GpuMode::NvidiaProlapse)
+            .unwrap();
+        assert_eq!(prolapse.state, "missing");
+    }
+
+    #[test]
+    fn mode_cfg_writes_the_keys_each_mode_needs() {
+        let dir = tempfile::tempdir().unwrap();
+        let cfg = dir.path().join("waydroid.cfg");
+        fs::write(
+            &cfg,
+            "[waydroid]\nimages_path = /images\n\n[properties]\nkeep = 1\n",
+        )
+        .unwrap();
+        write_mode_cfg(&cfg, GpuMode::NvidiaProlapse, true).unwrap();
+        let text = fs::read_to_string(&cfg).unwrap();
+        assert!(
+            text.contains("nvidia_driver_mode = nvidia-prolapse"),
+            "{text}"
+        );
+        assert!(text.contains("nvidia_native_gl = on"), "{text}");
+        assert!(
+            text.contains("nvidia_prolapse_install = vendor-image"),
+            "{text}"
+        );
+        write_mode_cfg(&cfg, GpuMode::Venus, false).unwrap();
+        assert_eq!(
+            crate::cfg_value(&cfg, "waydroid", "nvidia_driver_mode").as_deref(),
+            Some("venus")
+        );
+        assert_eq!(
+            crate::cfg_value(&cfg, "waydroid", "nvidia_guest_layout").as_deref(),
+            Some("2")
+        );
+        assert_eq!(
+            crate::cfg_value(&cfg, "waydroid", "nvidia_prolapse_install").as_deref(),
+            Some("")
+        );
+        write_mode_cfg(&cfg, GpuMode::Mesa, false).unwrap();
+        assert!(crate::cfg_value(&cfg, "waydroid", "nvidia_driver_mode").is_none());
+        assert!(fs::read_to_string(&cfg).unwrap().contains("keep = 1"));
+    }
+
+    #[test]
+    fn native_gl_is_refused_in_venus_mode() {
+        let dir = tempfile::tempdir().unwrap();
+        let cfg = dir.path().join("waydroid.cfg");
+        fs::write(&cfg, "[waydroid]\n").unwrap();
+        assert!(write_mode_cfg(&cfg, GpuMode::Venus, true).is_err());
     }
 }

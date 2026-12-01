@@ -38,7 +38,11 @@ Next tag: `0.1.0`, the first GitHub Release.
   verified through the guest `abilist`; `--translator auto` resolves from the host CPU.
 - **GPU renderers.** `mesa`, `nvidia-prolapse`, `glibc-shim` and `venus`, with `native_gl`
   selectable per mode and `--gpu-mode auto` resolving from the host renderer; `bdroid gpu`
-  reports which host assets each mode needs.
+  reports which host assets each mode needs. `bdroid gpu switch
+  nvidia-prolapse|glibc-shim|venus` runs the installed waydroid-nvidia tools to switch the
+  shared host assets, updates every NVIDIA instance, and leaves the guests stopped.
+  `bdroid gpu` now reports `nvidia-prolapse` as missing until `vendor_image.py` has actually
+  gated and installed the vendor image.
 - **Resource limits.** Per-instance `--memory-limit`, `--memory-high`, `--cpu-limit`,
   `--pids-limit`, `--io-limit` plus a host-wide dynamic I/O budget; fixed guest
   `--width/--height/--density/--refresh` and a growable `--data-size` ext4 `/data`.
