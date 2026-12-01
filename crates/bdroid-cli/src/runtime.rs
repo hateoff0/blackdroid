@@ -281,6 +281,39 @@ pub(crate) fn list_runtimes(
     Ok(ExitCode::SUCCESS)
 }
 
+pub(crate) fn runtime_patches(
+    socket: &Path,
+    id: &str,
+    json: bool,
+) -> Result<ExitCode, Box<dyn std::error::Error>> {
+    let mut client = Client::connect(socket)?;
+    let patches = client.runtime_patches(id)?;
+    emit(json, &patches, || {
+        println!(
+            "{} ({}, {})",
+            patches.id,
+            family_name(Some(patches.family)),
+            if patches.installed {
+                "installed"
+            } else {
+                "cached"
+            }
+        );
+        println!("{:<9} {}", "set", patches.set);
+        println!("{:<9} {}", "base", patches.base);
+        println!("{:<9} {}", "tree", patches.tree);
+        println!("{:<9} {}", "waydroid", patches.waydroid_version);
+        if let Some(wdn) = &patches.wdn {
+            println!("{:<9} {wdn}", "wdn");
+        }
+        println!("{:<9} {}", "features", patches.features.len());
+        for (feature, version) in &patches.features {
+            println!("  {feature} {version}");
+        }
+    })?;
+    Ok(ExitCode::SUCCESS)
+}
+
 pub(crate) fn download_runtime(
     socket: &Path,
     id: &str,

@@ -33,8 +33,9 @@ use bdroid_proto::{
     PrepareInstanceParams, PrepareInstanceResult, Request, Response, RpcError,
     RuntimeBindingResult, RuntimeCatalog, RuntimeCatalogParams, RuntimeDefaultParams,
     RuntimeDefaultResult, RuntimeDownloadParams, RuntimeDownloadResult, RuntimeList,
-    RuntimeRollbackParams, RuntimeUseParams, TranslatorCacheResult, TranslatorDownloadParams,
-    TranslatorInstallParams, TranslatorList, TranslatorRemoveParams, TranslatorResult,
+    RuntimePatches, RuntimePatchesParams, RuntimeRollbackParams, RuntimeUseParams,
+    TranslatorCacheResult, TranslatorDownloadParams, TranslatorInstallParams, TranslatorList,
+    TranslatorRemoveParams, TranslatorResult,
 };
 
 #[derive(Debug)]
@@ -423,6 +424,13 @@ impl Client {
 
     pub fn list_runtimes(&mut self) -> Result<RuntimeList, ClientError> {
         let response = self.call("runtime.list", None)?;
+        response.into_result().map_err(ClientError::Rpc)
+    }
+
+    pub fn runtime_patches(&mut self, id: &str) -> Result<RuntimePatches, ClientError> {
+        let params = RuntimePatchesParams { id: id.to_owned() };
+        let value = serde_json::to_value(params).map_err(ClientError::Json)?;
+        let response = self.call("runtime.patches", Some(value))?;
         response.into_result().map_err(ClientError::Rpc)
     }
 

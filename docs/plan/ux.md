@@ -33,6 +33,7 @@ bdroid translator download libndk|libhoudini   # cache only; no instance change
 bdroid translator use NAME [--translator libndk|libhoudini] [--source DIR]
 bdroid translator remove|verify NAME
 bdroid runtime list [--refresh] [--available] [--installed]
+bdroid runtime patches ID                    # base, patch set, tree, feature versions
 bdroid runtime download ID                   # cache only; no root
 bdroid runtime install ID|BUNDLE             # cached id or a local directory (pkexec)
 bdroid runtime remove ID                     # pkexec admin

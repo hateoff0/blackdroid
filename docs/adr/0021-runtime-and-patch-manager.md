@@ -270,7 +270,9 @@ Default preference landed: `runtime.default.set` writes `~/.config/bdroid/config
 checking the runtime is installed and healthy; creation resolves requested → default → rootd
 bootstrap; `runtime list` marks the default. Read-only runtime/image listing and the
 per-instance binding view moved to `bdroidd`; rootd keeps the privileged writes.
-Remaining: mixed A/B + C–G, capability resolution, C5 desktop, `runtime status/patches`.
+`runtime.patches` reports the manifest base, patch-set name, tree and feature versions for
+an installed or cached runtime.
+Remaining: mixed A/B + C–G, capability resolution, C5 desktop, `runtime.status`.
 No released-user migration in the pre-release line; development schema 1 can be recreated/converted.
 `rootd.toml [runtime]` remains bootstrap/default. See [`../status.md`](../status.md).
 

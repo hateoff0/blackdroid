@@ -1169,6 +1169,30 @@ pub struct RuntimeList {
     pub runtimes: Vec<RuntimeInfo>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct RuntimePatchesParams {
+    pub id: String,
+}
+
+/// Provenance recorded in a runtime manifest, read-only.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct RuntimePatches {
+    pub id: String,
+    pub family: RuntimeFamily,
+    pub base: String,
+    pub set: String,
+    pub tree: String,
+    pub waydroid_version: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wdn: Option<String>,
+    pub features: BTreeMap<String, u32>,
+    /// Installed in `/var/lib/bdroid/runtimes`; false for a cache-only bundle.
+    #[serde(default)]
+    pub installed: bool,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct RuntimeCatalogParams {
@@ -1542,6 +1566,8 @@ mod tests {
         RuntimeFamily,
         RuntimeInfo,
         RuntimeList,
+        RuntimePatchesParams,
+        RuntimePatches,
         RuntimeCatalogParams,
         RuntimeCatalogEntry,
         RuntimeCatalog,

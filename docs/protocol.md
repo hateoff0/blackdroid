@@ -47,6 +47,7 @@ JSON-RPC 2.0, one object per NDJSON line. The first command is `hello`; its
 | `runtime.download` |
 | `runtime.install` |
 | `runtime.list` |
+| `runtime.patches` |
 | `runtime.rollback` |
 | `runtime.use` |
 | `session.start` |

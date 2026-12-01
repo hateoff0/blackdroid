@@ -11,8 +11,8 @@ use bdroid_proto::{
     InstanceOpParams, InstancePlanParams, InstanceState, JSONRPC_VERSION, LogTailParams,
     LogTailResult, MAX_MESSAGE_BYTES, OpCancelParams, OpCancelResult, OpStarted, PROTOCOL_VERSION,
     PrepareInstanceParams, Request, Response, RpcError, RuntimeCatalogParams, RuntimeDefaultParams,
-    RuntimeDownloadParams, RuntimeRollbackParams, RuntimeUseParams, TranslatorDownloadParams,
-    TranslatorInstallParams, TranslatorRemoveParams,
+    RuntimeDownloadParams, RuntimePatchesParams, RuntimeRollbackParams, RuntimeUseParams,
+    TranslatorDownloadParams, TranslatorInstallParams, TranslatorRemoveParams,
 };
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -319,6 +319,16 @@ impl Server {
                 Ok(list) => ok(id, list),
                 Err(e) => Response::error(id, e),
             },
+            "runtime.patches" => {
+                let params: RuntimePatchesParams = match request.params() {
+                    Ok(params) => params,
+                    Err(e) => return Response::error(id, e),
+                };
+                match self.runtime_patches(&params.id) {
+                    Ok(patches) => ok(id, patches),
+                    Err(e) => Response::error(id, e),
+                }
+            }
             "runtime.catalog" => {
                 let params: RuntimeCatalogParams = match request.params() {
                     Ok(params) => params,

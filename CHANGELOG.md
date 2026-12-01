@@ -11,6 +11,9 @@ Next tag: `0.1.0`, the first GitHub Release.
 
 ### Added
 
+- **Runtime provenance.** `bdroid runtime patches ID` shows the base commit, patch-set name,
+  tree hash, waydroid-nvidia version and feature versions recorded in an installed or cached
+  bundle manifest, without applying or changing anything.
 - **One-command install.** `install.sh --from-release [TAG]` resolves the newest packaged
   `v*` release, downloads the archive and its `SHA256SUMS`, verifies the checksum, and runs
   the packaged installer; `curl … | sh -s -- --from-release` is the documented path.

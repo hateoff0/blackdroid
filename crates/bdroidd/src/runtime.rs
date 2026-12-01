@@ -6,7 +6,7 @@ use bdroid_core::{
 };
 use bdroid_proto::{
     ErrorKind, RpcError, RuntimeBindingResult, RuntimeDefaultResult, RuntimeFamily, RuntimeInfo,
-    RuntimeList,
+    RuntimeList, RuntimePatches,
 };
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -42,6 +42,35 @@ impl Server {
         let default = self.user_config()?.runtime_default;
         mark_default(&mut list, default.as_deref());
         Ok(list)
+    }
+
+    /// Recorded provenance of one installed or cached runtime.
+    pub(crate) fn runtime_patches(&self, id: &str) -> Result<RuntimePatches, RpcError> {
+        let installed_dir = runtimes_dir(self.root_home());
+        let cache_dir = runtime_cache_dir(&self.home);
+        for (dir, installed) in [(&installed_dir, true), (&cache_dir, false)] {
+            if !dir.join(id).join("runtime.toml").is_file() {
+                continue;
+            }
+            let manifest = bdroid_core::load_runtime_manifest(dir, id)
+                .map_err(|e| RpcError::new(ErrorKind::Precondition, e.to_string()))?;
+            return Ok(RuntimePatches {
+                id: manifest.id,
+                family: manifest.family,
+                base: manifest.base,
+                set: manifest.patch_set.name,
+                tree: manifest.patch_set.tree,
+                waydroid_version: manifest.waydroid_version,
+                wdn: manifest.wdn.map(|wdn| wdn.version),
+                features: manifest.patch_set.features,
+                installed,
+            });
+        }
+        Err(RpcError::new(
+            ErrorKind::NotFound,
+            format!("runtime {id} is not installed or downloaded"),
+        )
+        .with_hint("run `bdroid runtime list` to see installed and downloaded runtimes"))
     }
 
     pub(crate) fn set_runtime_default(
@@ -240,7 +269,7 @@ fn mark_default(list: &mut RuntimeList, default: Option<&str>) {
 #[cfg(test)]
 mod tests {
     use super::{mark_default, mode_names};
-    use bdroid_proto::{RuntimeFamily, RuntimeInfo, RuntimeList};
+    use bdroid_proto::{ErrorKind, RuntimeFamily, RuntimeInfo, RuntimeList};
     use std::collections::BTreeMap;
 
     fn runtime(id: &str) -> RuntimeInfo {
@@ -289,6 +318,50 @@ mod tests {
         assert_eq!(list.runtimes[0].id, "runtime-a");
         assert_eq!(list.runtimes[0].instances, 1);
         assert!(!list.runtimes[0].default);
+    }
+
+    #[test]
+    fn patches_report_the_installed_manifest() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("root");
+        let server = crate::Server::with_root_home(
+            dir.path().join("home"),
+            root.clone(),
+            dir.path().join("run/bdroidd.sock"),
+            dir.path().join("run/rootd.sock"),
+        )
+        .with_config_path(dir.path().join("config.toml"));
+        crate::test_support::write_runtime(&root, "runtime-a");
+
+        let patches = server.runtime_patches("runtime-a").unwrap();
+        assert_eq!(patches.id, "runtime-a");
+        assert_eq!(patches.base, "a33a5c0");
+        assert_eq!(patches.set, "test");
+        assert_eq!(patches.tree, "cec29ae");
+        assert_eq!(patches.features["instance-images"], 1);
+        assert!(patches.installed);
+    }
+
+    #[test]
+    fn patches_read_a_cached_manifest_and_reject_unknown_ids() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        let server = crate::Server::with_root_home(
+            home.clone(),
+            dir.path().join("root"),
+            dir.path().join("run/bdroidd.sock"),
+            dir.path().join("run/rootd.sock"),
+        )
+        .with_config_path(dir.path().join("config.toml"));
+        let cache = bdroid_core::runtime_cache_dir(&home);
+        crate::test_support::write_runtime(cache.parent().unwrap(), "runtime-b");
+
+        let patches = server.runtime_patches("runtime-b").unwrap();
+        assert!(!patches.installed);
+        assert_eq!(patches.set, "test");
+
+        let error = server.runtime_patches("missing").unwrap_err();
+        assert_eq!(error.data.kind, ErrorKind::NotFound);
     }
 
     #[test]

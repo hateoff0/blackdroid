@@ -468,6 +468,14 @@ Installed and downloaded runtimes, plus the release catalog
 | `--installed` | flag | no | — | — | Show only runtimes present on this host (no catalog, no network) |
 | `--base-url <URL>` | option | no | — | — | Release base: the public catalog (default), an https:// mirror, or a local file:// tree |
 
+### `bdroid runtime patches`
+
+Show the recorded base, patch set, tree and feature versions of a runtime
+
+| Argument | Kind | Required | Values | Default | Help |
+| --- | --- | --- | --- | --- | --- |
+| `ID` | positional | yes | — | — |  |
+
 ### `bdroid runtime download`
 
 Fetch a catalog runtime into the user cache; does not install it

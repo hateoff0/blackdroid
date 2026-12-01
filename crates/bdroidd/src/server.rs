@@ -53,6 +53,7 @@ pub const FEATURES: &[&str] = &[
     "runtime.download",
     "runtime.install",
     "runtime.list",
+    "runtime.patches",
     "runtime.rollback",
     "runtime.use",
     "session.start",

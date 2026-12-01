@@ -64,7 +64,7 @@ use crate::logs::{LogOptions, logs};
 use crate::preflight::run as preflight;
 use crate::runtime::{
     RuntimeListOptions, download_runtime, ensure_not_default, install_runtime, list_runtimes,
-    rollback_runtime, set_runtime_default, use_runtime,
+    rollback_runtime, runtime_patches, set_runtime_default, use_runtime,
 };
 use crate::translator::{
     translator_download, translator_list, translator_remove, translator_use, translator_verify,
@@ -758,6 +758,10 @@ enum RuntimeCommand {
         #[arg(long, value_name = "URL")]
         base_url: Option<String>,
     },
+    /// Show the recorded base, patch set, tree and feature versions of a runtime.
+    Patches {
+        id: String,
+    },
     /// Fetch a catalog runtime into the user cache; does not install it.
     Download {
         id: String,
@@ -1284,6 +1288,9 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
             cli.json,
         ),
         CliCommand::Runtime {
+            command: RuntimeCommand::Patches { id },
+        } => runtime_patches(&socket, &id, cli.json),
+        CliCommand::Runtime {
             command: RuntimeCommand::Download { id, base_url },
         } => download_runtime(&socket, &id, base_url, cli.json),
         CliCommand::Runtime {
@@ -1658,6 +1665,14 @@ mod tests {
             CliCommand::Runtime {
                 command: RuntimeCommand::Download { id, base_url }
             } if id == "runtime-a" && base_url.as_deref() == Some("file:///tmp/catalog")
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["bdroid", "runtime", "patches", "runtime-a"])
+                .unwrap()
+                .command,
+            CliCommand::Runtime {
+                command: RuntimeCommand::Patches { id }
+            } if id == "runtime-a"
         ));
         assert!(matches!(
             Cli::try_parse_from(["bdroid", "runtime", "install", "runtime-a"])

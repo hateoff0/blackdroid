@@ -85,6 +85,8 @@ export * from "./RuntimeDownloadResult";
 export * from "./RuntimeFamily";
 export * from "./RuntimeInfo";
 export * from "./RuntimeList";
+export * from "./RuntimePatches";
+export * from "./RuntimePatchesParams";
 export * from "./RuntimeRollbackParams";
 export * from "./RuntimeSection";
 export * from "./RuntimeUseParams";

@@ -5,7 +5,7 @@
 | Process | uid | Starts | Owns |
 |---|---|---|---|
 | `bdroid` | user | CLI invocations | request formatting, prompts, exit codes |
-| `bdroidd` | user | user session/systemd user unit | JSON-RPC API, state, ADB, translator downloads, runtime list |
+| `bdroidd` | user | user session/systemd user unit | JSON-RPC API, state, ADB, translator downloads, runtime list/patches |
 | `bdroid-rootd` | root | systemd system unit, and one-shot admin | allowlist, instance prepare/start/stop/status, runtime/image/translator privileged work |
 | Waydroid session | user | `bdroidd` per instance | Android session/binder client |
 | container manager | root | `rootd` per instance | LXC, mounts, network, binder |
@@ -52,7 +52,7 @@ Admin one-shot (`bdroid-rootd admin …`, no socket path): `runtime.install/remo
 `image.install/remove`, `setup`, `uninstall`.
 
 Not implemented: `op.list`, `instance.update`, `gpu.refresh`, `logs.subscribe`,
-`translator.verify` (uses ADB directly), `runtime.status/patches/default.set`.
+`translator.verify` (uses ADB directly), `runtime.status`.
 Runtime/image install/remove are admin one-shot, not socket calls. Doctor also stays in the
 CLI: its main job is to diagnose a host whose daemon is not reachable, so an RPC served by
 the daemon cannot answer the case it exists for. Admin writes stay with `pkexec` in the
