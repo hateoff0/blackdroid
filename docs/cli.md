@@ -75,12 +75,13 @@ One-time privileged setup: allowlist, directories, systemd units and a matching 
 
 ## `bdroid uninstall`
 
-Remove units and allowlist; keep runtimes/images/instances by default
+Remove installed components; keep runtimes, images, instances and user config
 
 | Argument | Kind | Required | Values | Default | Help |
 | --- | --- | --- | --- | --- | --- |
 | `--launcher` | flag | no | — | — | Remove only the launcher and its entries; keep the daemon, CLI and data |
-| `--purge` | flag | no | — | — |  |
+| `--keep-data` | flag | no | — | — | Remove the daemon, CLI, launcher and units; keep runtimes, images, instances and user config. This is the default |
+| `--purge` | flag | no | — | — | Also remove runtimes, images, instances, user cache, logs and config |
 | `--yes` | flag | no | — | — | Do not ask for confirmation before --purge removes instance data |
 
 ## `bdroid daemon`

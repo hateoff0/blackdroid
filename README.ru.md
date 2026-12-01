@@ -118,7 +118,8 @@ id из каталога. Ошибка каталога или сети не о�
 ### Удаление
 
 ```sh
-bdroid uninstall              # unit-файлы, allowlist и установленные компоненты; /var/lib/bdroid сохраняется
+bdroid uninstall --launcher   # только bdroid-desktop и его пункт меню
+bdroid uninstall --keep-data  # все компоненты; /var/lib/bdroid и конфиг сохраняются (по умолчанию)
 bdroid uninstall --purge      # ещё рантаймы, образы, инстансы, кэш, логи и конфиг пользователя
 ```
 

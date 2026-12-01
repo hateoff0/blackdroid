@@ -11,4 +11,9 @@ export type GpuReport = { renderers: Array<GpuRenderer>, modes: Array<GpuModeSta
  * Renderer in the base `waydroid.cfg`; `None` until the host has one. A cfg
  * without an NVIDIA key means `mesa`.
  */
-host_mode?: GpuMode | null, recommended?: GpuMode | null, recommended_reason: string, };
+host_mode?: GpuMode | null, 
+/**
+ * `nvidia_native_gl` in the same cfg; `None` when the key is absent, which the
+ * switch treats as off. Only `nvidia-prolapse` and `glibc-shim` use it.
+ */
+host_native_gl?: boolean | null, recommended?: GpuMode | null, recommended_reason: string, };

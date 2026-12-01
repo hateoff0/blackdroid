@@ -680,6 +680,10 @@ pub struct GpuReport {
     /// without an NVIDIA key means `mesa`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host_mode: Option<GpuMode>,
+    /// `nvidia_native_gl` in the same cfg; `None` when the key is absent, which the
+    /// switch treats as off. Only `nvidia-prolapse` and `glibc-shim` use it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_native_gl: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recommended: Option<GpuMode>,
     pub recommended_reason: String,

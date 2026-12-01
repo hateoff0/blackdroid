@@ -134,11 +134,15 @@ enum CliCommand {
         #[arg(long, value_name = "ID")]
         runtime: Option<String>,
     },
-    /// Remove units and allowlist; keep runtimes/images/instances by default.
+    /// Remove installed components; keep runtimes, images, instances and user config.
     Uninstall {
         /// Remove only the launcher and its entries; keep the daemon, CLI and data.
         #[arg(long, conflicts_with = "purge")]
         launcher: bool,
+        /// Remove the daemon, CLI, launcher and units; keep runtimes, images, instances and user config. This is the default.
+        #[arg(long, conflicts_with_all = ["launcher", "purge"])]
+        keep_data: bool,
+        /// Also remove runtimes, images, instances, user cache, logs and config.
         #[arg(long)]
         purge: bool,
         /// Do not ask for confirmation before --purge removes instance data.
@@ -1008,6 +1012,7 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
             launcher,
             purge,
             yes,
+            ..
         } => {
             if launcher {
                 let status = admin_args(
@@ -1979,7 +1984,10 @@ mod tests {
         }
         assert!(Cli::try_parse_from(["bdroid", "uninstall", "--yes"]).is_err());
         assert!(Cli::try_parse_from(["bdroid", "uninstall", "--launcher"]).is_ok());
+        assert!(Cli::try_parse_from(["bdroid", "uninstall", "--keep-data"]).is_ok());
         assert!(Cli::try_parse_from(["bdroid", "uninstall", "--launcher", "--purge"]).is_err());
+        assert!(Cli::try_parse_from(["bdroid", "uninstall", "--keep-data", "--purge"]).is_err());
+        assert!(Cli::try_parse_from(["bdroid", "uninstall", "--launcher", "--keep-data"]).is_err());
     }
 
     #[test]

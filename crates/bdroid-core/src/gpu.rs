@@ -125,6 +125,7 @@ fn probe(
         .and_then(|root| shim_mismatch(root, version));
     let venus = is_socket(venus_socket);
     let host_mode = base_mode(root_home, stock_root);
+    let host_native_gl = base_native_gl(root_home, stock_root);
 
     let modes = vec![
         GpuModeStatus {
@@ -259,6 +260,7 @@ fn probe(
         renderers,
         modes,
         host_mode,
+        host_native_gl,
         recommended,
         recommended_reason,
     }
@@ -282,24 +284,32 @@ fn first_dir(candidates: [PathBuf; 2]) -> Option<PathBuf> {
     candidates.into_iter().find(|path| path.is_dir())
 }
 
+/// The base cfg, preferring bdroid's copy over the stock one.
+fn base_cfg(root_home: &Path, stock_root: &Path) -> Option<PathBuf> {
+    [root_home, stock_root]
+        .into_iter()
+        .map(|root| root.join("waydroid.cfg"))
+        .find(|cfg| cfg.is_file())
+}
+
 /// The base cfg's renderer. A cfg without the NVIDIA key is Mesa; no cfg means the
 /// host mode is unknown.
 fn base_mode(root_home: &Path, stock_root: &Path) -> Option<GpuMode> {
-    for root in [root_home, stock_root] {
-        let cfg = root.join("waydroid.cfg");
-        if !cfg.is_file() {
-            continue;
-        }
-        return Some(
-            match crate::cfg_value(&cfg, "waydroid", "nvidia_driver_mode").as_deref() {
-                Some("nvidia-prolapse") => GpuMode::NvidiaProlapse,
-                Some("glibc-shim") => GpuMode::GlibcShim,
-                Some("venus") => GpuMode::Venus,
-                _ => GpuMode::Mesa,
-            },
-        );
-    }
-    None
+    let cfg = base_cfg(root_home, stock_root)?;
+    Some(
+        match crate::cfg_value(&cfg, "waydroid", "nvidia_driver_mode").as_deref() {
+            Some("nvidia-prolapse") => GpuMode::NvidiaProlapse,
+            Some("glibc-shim") => GpuMode::GlibcShim,
+            Some("venus") => GpuMode::Venus,
+            _ => GpuMode::Mesa,
+        },
+    )
+}
+
+/// The base cfg's native-GL setting; absent means off, matching the switch.
+fn base_native_gl(root_home: &Path, stock_root: &Path) -> Option<bool> {
+    let cfg = base_cfg(root_home, stock_root)?;
+    crate::cfg_value(&cfg, "waydroid", "nvidia_native_gl").map(|value| value == "on")
 }
 
 /// Whether the live vendor image is the gated one `vendor_image.py install` recorded.
@@ -582,21 +592,25 @@ mod tests {
         fs::create_dir_all(&stock).unwrap();
         fs::write(
             root.join("waydroid.cfg"),
-            "[waydroid]\nnvidia_driver_mode = glibc-shim\n",
+            "[waydroid]\nnvidia_driver_mode = glibc-shim\nnvidia_native_gl = on\n",
         )
         .unwrap();
         fs::write(
             stock.join("waydroid.cfg"),
-            "[waydroid]\nnvidia_driver_mode = venus\n",
+            "[waydroid]\nnvidia_driver_mode = venus\nnvidia_native_gl = off\n",
         )
         .unwrap();
         assert_eq!(base_mode(&root, &stock), Some(GpuMode::GlibcShim));
+        assert_eq!(base_native_gl(&root, &stock), Some(true));
         fs::write(root.join("waydroid.cfg"), "[waydroid]\n").unwrap();
         assert_eq!(base_mode(&root, &stock), Some(GpuMode::Mesa));
+        assert_eq!(base_native_gl(&root, &stock), None);
         fs::remove_file(root.join("waydroid.cfg")).unwrap();
         assert_eq!(base_mode(&root, &stock), Some(GpuMode::Venus));
+        assert_eq!(base_native_gl(&root, &stock), Some(false));
         fs::remove_file(stock.join("waydroid.cfg")).unwrap();
         assert_eq!(base_mode(&root, &stock), None);
+        assert_eq!(base_native_gl(&root, &stock), None);
     }
 
     #[test]

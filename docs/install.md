@@ -357,13 +357,14 @@ setup path.
 
 ```sh
 bdroid uninstall --launcher  # removes only bdroid-desktop and its menu entry
-bdroid uninstall             # removes owned units, allowlist and installed components; keeps /var/lib/bdroid
+bdroid uninstall --keep-data # removes units, allowlist and all components; keeps /var/lib/bdroid and user config
 bdroid uninstall --purge     # also removes runtimes, images, instances, user cache, logs and config (asks first)
 ```
 
 `--launcher` is the Settings "Remove launcher" action: the daemon, CLI, shell,
 runtimes, images, instances and user config stay, so the host can be driven from a
-terminal or reinstalled with the launcher later.
+terminal or reinstalled with the launcher later. `--keep-data` is the default (plain
+`bdroid uninstall`) and matches the Settings "Everything, keep data" action.
 
 `--purge` asks for confirmation before stopping instances; add `--yes` for
 non-interactive runs. The user cache is `$BDROID_HOME/cache` (normally

@@ -118,7 +118,7 @@ id. A catalog or network failure leaves host setup intact and prints the retry c
 
 ```sh
 bdroid uninstall --launcher   # only bdroid-desktop and its menu entry
-bdroid uninstall              # units, allowlist and installed components; keeps /var/lib/bdroid
+bdroid uninstall --keep-data  # all components; keeps runtimes, images, instances and config (default)
 bdroid uninstall --purge      # also removes runtimes, images, instances, user cache, logs and config
 ```
 

@@ -50,9 +50,10 @@ const autostart = ref(false);
 const autostartBusy = ref(false);
 const autostartLoading = ref(true);
 const gpuBusy = ref(false);
-const gpuPending = ref<GpuMode | null>(null);
+const gpuPending = ref<{ mode: GpuMode; nativeGl?: boolean } | null>(null);
 const uninstallBusy = ref(false);
 const launcherPending = ref(false);
+const keepDataPending = ref(false);
 const uninstallPending = ref(false);
 
 const modeOptions: { value: string; label: MessageKey }[] = [
@@ -262,23 +263,65 @@ const switchableGpuModes = computed(
 const nvidiaHost = computed(
   () => host.gpu?.renderers.some((renderer) => renderer.driver === "nvidia") ?? false,
 );
+const hostGpuMode = computed(() => host.gpu?.host_mode ?? null);
+const nativeGlSupported = computed(
+  () => hostGpuMode.value === "nvidia-prolapse" || hostGpuMode.value === "glibc-shim",
+);
+const nativeGlOn = computed(() => host.gpu?.host_native_gl === true);
 
 function gpuLabel(mode: string): string {
   return settings.t(`instance.gpu.${mode}` as MessageKey);
 }
 
-function confirmGpu(): void {
-  const mode = gpuPending.value;
-  gpuPending.value = null;
-  if (mode) void switchGpu(mode);
+function glState(on: boolean): string {
+  return settings.t(on ? "common.on" : "common.off");
 }
 
-async function switchGpu(mode: GpuMode): Promise<void> {
+const gpuConfirmTitle = computed(() => {
+  const pending = gpuPending.value;
+  if (!pending) return "";
+  if (pending.nativeGl === undefined) {
+    return settings.t("settings.gpu.confirm.title", { mode: gpuLabel(pending.mode) });
+  }
+  return settings.t("settings.gpu.glConfirm.title", { state: glState(pending.nativeGl) });
+});
+const gpuConfirmBody = computed(() => {
+  const pending = gpuPending.value;
+  if (!pending) return "";
+  if (pending.nativeGl === undefined) return settings.t("settings.gpu.confirm.body");
+  return settings.t("settings.gpu.glConfirm.body", { state: glState(pending.nativeGl) });
+});
+const gpuConfirmLabel = computed(() =>
+  gpuPending.value?.nativeGl === undefined
+    ? settings.t("settings.gpu.confirm.action")
+    : settings.t("settings.gpu.glConfirm.action"),
+);
+
+function queueNativeGl(value: boolean): void {
+  const mode = hostGpuMode.value;
+  if (!mode || !nativeGlSupported.value) return;
+  gpuPending.value = { mode, nativeGl: value };
+}
+
+function confirmGpu(): void {
+  const pending = gpuPending.value;
+  gpuPending.value = null;
+  if (pending) void switchGpu(pending.mode, pending.nativeGl);
+}
+
+async function switchGpu(mode: GpuMode, nativeGl?: boolean): Promise<void> {
   if (gpuBusy.value) return;
   gpuBusy.value = true;
   try {
-    await invoke("host_action", { action: "gpu-switch", value: mode });
-    toasts.push(settings.t("settings.gpu.switched", { mode: gpuLabel(mode) }), "info");
+    await invoke("host_action", { action: "gpu-switch", value: mode, nativeGl });
+    if (nativeGl === undefined) {
+      toasts.push(settings.t("settings.gpu.switched", { mode: gpuLabel(mode) }), "info");
+    } else {
+      toasts.push(
+        settings.t("settings.gpu.glSwitched", { state: glState(nativeGl) }),
+        "info",
+      );
+    }
     await host.load(true);
     await daemon.refresh();
   } catch (reason) {
@@ -295,6 +338,20 @@ async function removeLauncher(): Promise<void> {
   try {
     await invoke("host_action", { action: "uninstall-launcher" });
     toasts.push(settings.t("settings.uninstall.launcherDone"), "info");
+    setTimeout(() => void closeLauncher(), 1200);
+  } catch (reason) {
+    toasts.push(errorText(reason));
+    uninstallBusy.value = false;
+  }
+}
+
+async function removeKeepData(): Promise<void> {
+  keepDataPending.value = false;
+  if (uninstallBusy.value) return;
+  uninstallBusy.value = true;
+  try {
+    await invoke("host_action", { action: "uninstall-keep-data" });
+    toasts.push(settings.t("settings.uninstall.keepDone"), "info");
     setTimeout(() => void closeLauncher(), 1200);
   } catch (reason) {
     toasts.push(errorText(reason));
@@ -671,13 +728,30 @@ onUnmounted(stopListening);
                 :aria-pressed="host.gpu.host_mode === mode.mode"
                 :disabled="gpuBusy"
                 :title="mode.detail"
-                @click="gpuPending = mode.mode"
+                @click="gpuPending = { mode: mode.mode }"
               >
                 {{ gpuLabel(mode.mode) }}
                 <Badge v-if="mode.state !== 'ready'" variant="outline" class="ml-1 text-[10px]">
                   {{ mode.state }}
                 </Badge>
               </Button>
+            </div>
+            <div
+              v-if="nativeGlSupported"
+              class="flex items-center justify-between gap-3 border-t pt-3"
+            >
+              <div>
+                <Label>{{ settings.t("settings.gpu.nativeGl") }}</Label>
+                <p class="text-xs text-muted-foreground">
+                  {{ settings.t("settings.gpu.nativeGlHint") }}
+                </p>
+              </div>
+              <Switch
+                :model-value="nativeGlOn"
+                :disabled="gpuBusy"
+                :aria-label="settings.t('settings.gpu.nativeGl')"
+                @update:model-value="queueNativeGl"
+              />
             </div>
             <p class="text-xs text-muted-foreground">{{ settings.t("settings.gpu.warning") }}</p>
           </template>
@@ -876,6 +950,16 @@ onUnmounted(stopListening);
         </div>
         <div class="flex items-start justify-between gap-4 border-t pt-4">
           <div>
+            <Label>{{ settings.t("settings.uninstall.keep") }}</Label>
+            <p class="mt-1 text-xs text-muted-foreground">{{ settings.t("settings.uninstall.keepHint") }}</p>
+          </div>
+          <Button variant="outline" :disabled="uninstallBusy" @click="keepDataPending = true">
+            <Trash2 />
+            {{ settings.t("settings.uninstall.keepAction") }}
+          </Button>
+        </div>
+        <div class="flex items-start justify-between gap-4 border-t pt-4">
+          <div>
             <Label>{{ settings.t("settings.uninstall.all") }}</Label>
             <p class="mt-1 text-xs text-muted-foreground">{{ settings.t("settings.uninstall.allHint") }}</p>
           </div>
@@ -889,9 +973,9 @@ onUnmounted(stopListening);
 
     <ConfirmDialog
       :open="gpuPending !== null"
-      :title="settings.t('settings.gpu.confirm.title', { mode: gpuPending ? gpuLabel(gpuPending) : '' })"
-      :description="settings.t('settings.gpu.confirm.body')"
-      :confirm-label="settings.t('settings.gpu.confirm.action')"
+      :title="gpuConfirmTitle"
+      :description="gpuConfirmBody"
+      :confirm-label="gpuConfirmLabel"
       destructive
       @update:open="gpuPending = null"
       @confirm="confirmGpu"
@@ -904,6 +988,15 @@ onUnmounted(stopListening);
       destructive
       @update:open="launcherPending = false"
       @confirm="void removeLauncher()"
+    />
+    <ConfirmDialog
+      :open="keepDataPending"
+      :title="settings.t('settings.uninstall.keepConfirm.title')"
+      :description="settings.t('settings.uninstall.keepConfirm.body')"
+      :confirm-label="settings.t('settings.uninstall.keepAction')"
+      destructive
+      @update:open="keepDataPending = false"
+      @confirm="void removeKeepData()"
     />
     <ConfirmDialog
       :open="uninstallPending"

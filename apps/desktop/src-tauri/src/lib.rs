@@ -77,21 +77,45 @@ fn remove_artifact(kind: String, id: String) -> Result<(), String> {
 
 /// The privileged launcher actions, as exact CLI argv. A whitelist, not a shell:
 /// the webview cannot add flags or target another command.
-fn host_action_args<'a>(action: &str, value: Option<&'a str>) -> Result<Vec<&'a str>, String> {
+fn host_action_args<'a>(
+    action: &str,
+    value: Option<&'a str>,
+    native_gl: Option<&'a str>,
+) -> Result<Vec<&'a str>, String> {
     match (action, value) {
-        ("gpu-switch", Some(mode @ ("nvidia-prolapse" | "glibc-shim" | "venus"))) => {
-            Ok(vec!["gpu", "switch", mode, "--yes"])
+        ("gpu-switch", Some(mode @ ("nvidia-prolapse" | "glibc-shim"))) => {
+            let mut args = vec!["gpu", "switch", mode];
+            match native_gl {
+                Some(gl @ ("on" | "off")) => {
+                    args.push("--native-gl");
+                    args.push(gl);
+                }
+                None => {}
+                Some(gl) => return Err(format!("invalid native GL value {gl:?}")),
+            }
+            args.push("--yes");
+            Ok(args)
         }
-        ("uninstall-launcher", None) => Ok(vec!["uninstall", "--launcher"]),
-        ("uninstall-all", None) => Ok(vec!["uninstall", "--purge", "--yes"]),
+        ("gpu-switch", Some("venus")) if native_gl.is_none() => {
+            Ok(vec!["gpu", "switch", "venus", "--yes"])
+        }
+        ("uninstall-launcher", None) if native_gl.is_none() => Ok(vec!["uninstall", "--launcher"]),
+        ("uninstall-keep-data", None) if native_gl.is_none() => {
+            Ok(vec!["uninstall", "--keep-data"])
+        }
+        ("uninstall-all", None) if native_gl.is_none() => Ok(vec!["uninstall", "--purge", "--yes"]),
         _ => Err(format!("unknown host action {action:?}")),
     }
 }
 
 /// Run one privileged action through the CLI, which elevates with pkexec.
 #[tauri::command(async)]
-fn host_action(action: String, value: Option<String>) -> Result<(), String> {
-    let args = host_action_args(&action, value.as_deref())?;
+fn host_action(
+    action: String,
+    value: Option<String>,
+    native_gl: Option<String>,
+) -> Result<(), String> {
+    let args = host_action_args(&action, value.as_deref(), native_gl.as_deref())?;
     let output = std::process::Command::new("bdroid")
         .args(&args)
         .output()
@@ -537,27 +561,39 @@ mod tests {
     #[test]
     fn host_action_only_runs_known_commands() {
         assert_eq!(
-            host_action_args("gpu-switch", Some("glibc-shim")).unwrap(),
+            host_action_args("gpu-switch", Some("glibc-shim"), None).unwrap(),
             vec!["gpu", "switch", "glibc-shim", "--yes"]
         );
         assert_eq!(
-            host_action_args("uninstall-launcher", None).unwrap(),
+            host_action_args("gpu-switch", Some("glibc-shim"), Some("on")).unwrap(),
+            vec!["gpu", "switch", "glibc-shim", "--native-gl", "on", "--yes"]
+        );
+        assert_eq!(
+            host_action_args("uninstall-launcher", None, None).unwrap(),
             vec!["uninstall", "--launcher"]
         );
         assert_eq!(
-            host_action_args("uninstall-all", None).unwrap(),
+            host_action_args("uninstall-all", None, None).unwrap(),
             vec!["uninstall", "--purge", "--yes"]
         );
-        for (action, value) in [
-            ("gpu-switch", Some("mesa")),
-            ("gpu-switch", Some("--help")),
-            ("gpu-switch", None),
-            ("uninstall-launcher", Some("--purge")),
-            ("unknown", None),
+        assert_eq!(
+            host_action_args("uninstall-keep-data", None, None).unwrap(),
+            vec!["uninstall", "--keep-data"]
+        );
+        for (action, value, native_gl) in [
+            ("gpu-switch", Some("mesa"), None),
+            ("gpu-switch", Some("--help"), None),
+            ("gpu-switch", None, None),
+            ("gpu-switch", Some("venus"), Some("off")),
+            ("gpu-switch", Some("glibc-shim"), Some("--help")),
+            ("uninstall-launcher", Some("--purge"), None),
+            ("uninstall-keep-data", Some("--purge"), None),
+            ("uninstall-all", None, Some("on")),
+            ("unknown", None, None),
         ] {
             assert!(
-                host_action_args(action, value).is_err(),
-                "{action} {value:?}"
+                host_action_args(action, value, native_gl).is_err(),
+                "{action} {value:?} {native_gl:?}"
             );
         }
     }

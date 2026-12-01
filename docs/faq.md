@@ -112,7 +112,7 @@ commands.
 
 ```sh
 bdroid uninstall --launcher  # only bdroid-desktop and its menu entry; keeps daemon, CLI and data
-bdroid uninstall             # units, allowlist, binaries and desktop entries; keeps /var/lib/bdroid
+bdroid uninstall --keep-data # units, allowlist, binaries and desktop entries; keeps /var/lib/bdroid and config
 bdroid uninstall --purge     # also removes runtimes, images, instances, user cache, logs and config; asks first
 ```
 
