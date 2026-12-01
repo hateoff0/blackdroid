@@ -331,6 +331,19 @@ pub fn uninstall(paths: &SetupPaths, purge: bool) -> Result<Vec<String>, CoreErr
     Ok(actions)
 }
 
+/// Remove only the launcher files; the daemon, CLI and data stay installed.
+pub fn uninstall_launcher(paths: &SetupPaths) -> Result<Vec<String>, CoreError> {
+    let mut actions = Vec::new();
+    let binary = paths.install_dir.join("bdroid-desktop");
+    if binary.exists() {
+        fs::remove_file(&binary)?;
+        actions.push(format!("removed {}", binary.display()));
+    }
+    actions.extend(desktop::remove_launcher(&paths.share_dir)?);
+    actions.extend(desktop::refresh(&paths.share_dir));
+    Ok(actions)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -468,6 +481,35 @@ mod tests {
         assert!(
             actions.iter().any(|action| action.starts_with("desktop:")),
             "{actions:?}"
+        );
+    }
+
+    #[test]
+    fn launcher_uninstall_keeps_the_daemon_and_cli() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = test_paths(dir.path());
+        write_sources(&paths);
+        fs::write(paths.install_dir.join("bdroidd"), b"daemon").unwrap();
+        let actions = uninstall_launcher(&paths).unwrap();
+        assert!(!paths.install_dir.join("bdroid-desktop").exists());
+        assert!(
+            !paths
+                .share_dir
+                .join("applications/dev.bdroid.desktop.desktop")
+                .exists()
+        );
+        assert!(paths.install_dir.join("bdroidd").is_file());
+        assert!(paths.install_dir.join("bdroid-pointer").is_file());
+        assert!(
+            paths
+                .share_dir
+                .join("applications/bdroid-shell.desktop")
+                .is_file()
+        );
+        assert!(
+            actions
+                .iter()
+                .any(|action| action.contains("bdroid-desktop"))
         );
     }
 

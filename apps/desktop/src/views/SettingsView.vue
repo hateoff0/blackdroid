@@ -14,7 +14,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { errorText, rpc } from "@/api/daemon";
-import type { CacheCleanResult, CacheList } from "@/api/generated";
+import type { CacheCleanResult, CacheList, GpuMode } from "@/api/generated";
 import { formatBytes } from "@/lib/format";
 import { useDaemonStore } from "@/stores/daemon";
 import { useHostStore } from "@/stores/host";
@@ -49,6 +49,11 @@ const configSaving = ref(false);
 const autostart = ref(false);
 const autostartBusy = ref(false);
 const autostartLoading = ref(true);
+const gpuBusy = ref(false);
+const gpuPending = ref<GpuMode | null>(null);
+const uninstallBusy = ref(false);
+const launcherPending = ref(false);
+const uninstallPending = ref(false);
 
 const modeOptions: { value: string; label: MessageKey }[] = [
   { value: "shell", label: "create.mode.shell" },
@@ -251,6 +256,72 @@ function setLimit(raw: string): void {
   void setUserConfig("user.max_running_instances", String(value));
 }
 
+const switchableGpuModes = computed(
+  () => host.gpu?.modes.filter((mode) => mode.mode !== "mesa") ?? [],
+);
+const nvidiaHost = computed(
+  () => host.gpu?.renderers.some((renderer) => renderer.driver === "nvidia") ?? false,
+);
+
+function gpuLabel(mode: string): string {
+  return settings.t(`instance.gpu.${mode}` as MessageKey);
+}
+
+function confirmGpu(): void {
+  const mode = gpuPending.value;
+  gpuPending.value = null;
+  if (mode) void switchGpu(mode);
+}
+
+async function switchGpu(mode: GpuMode): Promise<void> {
+  if (gpuBusy.value) return;
+  gpuBusy.value = true;
+  try {
+    await invoke("host_action", { action: "gpu-switch", value: mode });
+    toasts.push(settings.t("settings.gpu.switched", { mode: gpuLabel(mode) }), "info");
+    await host.load(true);
+    await daemon.refresh();
+  } catch (reason) {
+    toasts.push(errorText(reason));
+  } finally {
+    gpuBusy.value = false;
+  }
+}
+
+async function removeLauncher(): Promise<void> {
+  launcherPending.value = false;
+  if (uninstallBusy.value) return;
+  uninstallBusy.value = true;
+  try {
+    await invoke("host_action", { action: "uninstall-launcher" });
+    toasts.push(settings.t("settings.uninstall.launcherDone"), "info");
+    setTimeout(() => void closeLauncher(), 1200);
+  } catch (reason) {
+    toasts.push(errorText(reason));
+    uninstallBusy.value = false;
+  }
+}
+
+async function removeEverything(): Promise<void> {
+  uninstallPending.value = false;
+  if (uninstallBusy.value) return;
+  uninstallBusy.value = true;
+  try {
+    await invoke("host_action", { action: "uninstall-all" });
+    toasts.push(settings.t("settings.uninstall.allDone"), "info");
+    setTimeout(() => void closeLauncher(), 1200);
+  } catch (reason) {
+    toasts.push(errorText(reason));
+    uninstallBusy.value = false;
+  }
+}
+
+async function closeLauncher(): Promise<void> {
+  if (!isTauri()) return;
+  const { getCurrentWindow } = await import("@tauri-apps/api/window");
+  await getCurrentWindow().close();
+}
+
 function stopListening(): void {
   listening.value = null;
   window.removeEventListener("keydown", onShortcutKey, true);
@@ -355,6 +426,7 @@ function languageLabel(value: Language): string {
 
 onMounted(async () => {
   void daemon.refresh();
+  void host.load(true);
   void loadCache();
   void loadConfig();
   void loadAutostart();
@@ -569,6 +641,52 @@ onUnmounted(stopListening);
 
     <Card size="sm">
       <CardHeader>
+        <CardTitle>{{ settings.t("settings.gpu.title") }}</CardTitle>
+      </CardHeader>
+      <CardContent class="space-y-3">
+        <p class="text-xs text-muted-foreground">{{ settings.t("settings.gpu.hint") }}</p>
+        <ErrorBanner v-if="host.errors.gpu" :message="host.errors.gpu" />
+        <div v-else-if="host.loading && !host.gpu" class="space-y-2">
+          <Skeleton class="h-8 w-full rounded-lg" />
+        </div>
+        <template v-else-if="host.gpu">
+          <div class="flex items-center justify-between gap-3">
+            <span class="text-sm">{{ settings.t("settings.gpu.current") }}</span>
+            <Badge variant="outline" class="font-mono text-[10px]">
+              {{ host.gpu.host_mode ? gpuLabel(host.gpu.host_mode) : settings.t("settings.gpu.none") }}
+            </Badge>
+          </div>
+          <p v-if="!nvidiaHost" class="text-xs text-muted-foreground">
+            {{ settings.t("settings.gpu.requiresNvidia") }}
+          </p>
+          <template v-else>
+            <div class="flex flex-wrap gap-2" role="group" :aria-label="settings.t('settings.gpu.title')">
+              <Button
+                v-for="mode in switchableGpuModes"
+                :key="mode.mode"
+                type="button"
+                size="sm"
+                class="h-8"
+                :variant="host.gpu.host_mode === mode.mode ? 'secondary' : 'outline'"
+                :aria-pressed="host.gpu.host_mode === mode.mode"
+                :disabled="gpuBusy"
+                :title="mode.detail"
+                @click="gpuPending = mode.mode"
+              >
+                {{ gpuLabel(mode.mode) }}
+                <Badge v-if="mode.state !== 'ready'" variant="outline" class="ml-1 text-[10px]">
+                  {{ mode.state }}
+                </Badge>
+              </Button>
+            </div>
+            <p class="text-xs text-muted-foreground">{{ settings.t("settings.gpu.warning") }}</p>
+          </template>
+        </template>
+      </CardContent>
+    </Card>
+
+    <Card size="sm">
+      <CardHeader>
         <CardTitle>{{ settings.t("settings.system.title") }}</CardTitle>
       </CardHeader>
       <CardContent class="space-y-1">
@@ -739,5 +857,62 @@ onUnmounted(stopListening);
         </CardContent>
       </Card>
     </div>
+
+    <Card size="sm">
+      <CardHeader>
+        <CardTitle>{{ settings.t("settings.uninstall.title") }}</CardTitle>
+      </CardHeader>
+      <CardContent class="space-y-4">
+        <p class="text-xs text-muted-foreground">{{ settings.t("settings.uninstall.hint") }}</p>
+        <div class="flex items-start justify-between gap-4 border-t pt-4">
+          <div>
+            <Label>{{ settings.t("settings.uninstall.launcher") }}</Label>
+            <p class="mt-1 text-xs text-muted-foreground">{{ settings.t("settings.uninstall.launcherHint") }}</p>
+          </div>
+          <Button variant="outline" :disabled="uninstallBusy" @click="launcherPending = true">
+            <Trash2 />
+            {{ settings.t("settings.uninstall.launcherAction") }}
+          </Button>
+        </div>
+        <div class="flex items-start justify-between gap-4 border-t pt-4">
+          <div>
+            <Label>{{ settings.t("settings.uninstall.all") }}</Label>
+            <p class="mt-1 text-xs text-muted-foreground">{{ settings.t("settings.uninstall.allHint") }}</p>
+          </div>
+          <Button variant="destructive" :disabled="uninstallBusy" @click="uninstallPending = true">
+            <Trash2 />
+            {{ settings.t("settings.uninstall.allAction") }}
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
+
+    <ConfirmDialog
+      :open="gpuPending !== null"
+      :title="settings.t('settings.gpu.confirm.title', { mode: gpuPending ? gpuLabel(gpuPending) : '' })"
+      :description="settings.t('settings.gpu.confirm.body')"
+      :confirm-label="settings.t('settings.gpu.confirm.action')"
+      destructive
+      @update:open="gpuPending = null"
+      @confirm="confirmGpu"
+    />
+    <ConfirmDialog
+      :open="launcherPending"
+      :title="settings.t('settings.uninstall.launcherConfirm.title')"
+      :description="settings.t('settings.uninstall.launcherConfirm.body')"
+      :confirm-label="settings.t('settings.uninstall.launcherAction')"
+      destructive
+      @update:open="launcherPending = false"
+      @confirm="void removeLauncher()"
+    />
+    <ConfirmDialog
+      :open="uninstallPending"
+      :title="settings.t('settings.uninstall.allConfirm.title')"
+      :description="settings.t('settings.uninstall.allConfirm.body')"
+      :confirm-label="settings.t('settings.uninstall.allAction')"
+      destructive
+      @update:open="uninstallPending = false"
+      @confirm="void removeEverything()"
+    />
   </section>
 </template>

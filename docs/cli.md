@@ -79,6 +79,7 @@ Remove units and allowlist; keep runtimes/images/instances by default
 
 | Argument | Kind | Required | Values | Default | Help |
 | --- | --- | --- | --- | --- | --- |
+| `--launcher` | flag | no | — | — | Remove only the launcher and its entries; keep the daemon, CLI and data |
 | `--purge` | flag | no | — | — |  |
 | `--yes` | flag | no | — | — | Do not ask for confirmation before --purge removes instance data |
 

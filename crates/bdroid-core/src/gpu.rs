@@ -124,6 +124,7 @@ fn probe(
         .as_deref()
         .and_then(|root| shim_mismatch(root, version));
     let venus = is_socket(venus_socket);
+    let host_mode = base_mode(root_home, stock_root);
 
     let modes = vec![
         GpuModeStatus {
@@ -257,6 +258,7 @@ fn probe(
     GpuReport {
         renderers,
         modes,
+        host_mode,
         recommended,
         recommended_reason,
     }
@@ -278,6 +280,26 @@ fn renderer_summary(renderers: &[GpuRenderer]) -> String {
 
 fn first_dir(candidates: [PathBuf; 2]) -> Option<PathBuf> {
     candidates.into_iter().find(|path| path.is_dir())
+}
+
+/// The base cfg's renderer. A cfg without the NVIDIA key is Mesa; no cfg means the
+/// host mode is unknown.
+fn base_mode(root_home: &Path, stock_root: &Path) -> Option<GpuMode> {
+    for root in [root_home, stock_root] {
+        let cfg = root.join("waydroid.cfg");
+        if !cfg.is_file() {
+            continue;
+        }
+        return Some(
+            match crate::cfg_value(&cfg, "waydroid", "nvidia_driver_mode").as_deref() {
+                Some("nvidia-prolapse") => GpuMode::NvidiaProlapse,
+                Some("glibc-shim") => GpuMode::GlibcShim,
+                Some("venus") => GpuMode::Venus,
+                _ => GpuMode::Mesa,
+            },
+        );
+    }
+    None
 }
 
 /// Whether the live vendor image is the gated one `vendor_image.py install` recorded.
@@ -549,6 +571,32 @@ mod tests {
         assert!(report.modes.iter().all(|mode| mode.state != "ready"));
         assert_eq!(report.recommended, None);
         assert!(report.modes[0].detail.contains("no renderD node"));
+    }
+
+    #[test]
+    fn host_mode_prefers_the_base_cfg_and_falls_back_to_stock() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("bdroid");
+        let stock = dir.path().join("waydroid");
+        fs::create_dir_all(&root).unwrap();
+        fs::create_dir_all(&stock).unwrap();
+        fs::write(
+            root.join("waydroid.cfg"),
+            "[waydroid]\nnvidia_driver_mode = glibc-shim\n",
+        )
+        .unwrap();
+        fs::write(
+            stock.join("waydroid.cfg"),
+            "[waydroid]\nnvidia_driver_mode = venus\n",
+        )
+        .unwrap();
+        assert_eq!(base_mode(&root, &stock), Some(GpuMode::GlibcShim));
+        fs::write(root.join("waydroid.cfg"), "[waydroid]\n").unwrap();
+        assert_eq!(base_mode(&root, &stock), Some(GpuMode::Mesa));
+        fs::remove_file(root.join("waydroid.cfg")).unwrap();
+        assert_eq!(base_mode(&root, &stock), Some(GpuMode::Venus));
+        fs::remove_file(stock.join("waydroid.cfg")).unwrap();
+        assert_eq!(base_mode(&root, &stock), None);
     }
 
     #[test]

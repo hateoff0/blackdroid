@@ -75,6 +75,43 @@ fn remove_artifact(kind: String, id: String) -> Result<(), String> {
         .to_owned())
 }
 
+/// The privileged launcher actions, as exact CLI argv. A whitelist, not a shell:
+/// the webview cannot add flags or target another command.
+fn host_action_args<'a>(action: &str, value: Option<&'a str>) -> Result<Vec<&'a str>, String> {
+    match (action, value) {
+        ("gpu-switch", Some(mode @ ("nvidia-prolapse" | "glibc-shim" | "venus"))) => {
+            Ok(vec!["gpu", "switch", mode, "--yes"])
+        }
+        ("uninstall-launcher", None) => Ok(vec!["uninstall", "--launcher"]),
+        ("uninstall-all", None) => Ok(vec!["uninstall", "--purge", "--yes"]),
+        _ => Err(format!("unknown host action {action:?}")),
+    }
+}
+
+/// Run one privileged action through the CLI, which elevates with pkexec.
+#[tauri::command(async)]
+fn host_action(action: String, value: Option<String>) -> Result<(), String> {
+    let args = host_action_args(&action, value.as_deref())?;
+    let output = std::process::Command::new("bdroid")
+        .args(&args)
+        .output()
+        .map_err(|error| format!("cannot run bdroid: {error}"))?;
+    if output.status.success() {
+        return Ok(());
+    }
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let message = stderr.trim();
+    if !message.is_empty() {
+        Err(message.to_owned())
+    } else if !stdout.trim().is_empty() {
+        Err(stdout.trim().to_owned())
+    } else {
+        // A canceled pkexec prompt writes nothing; keep the toast readable.
+        Err(format!("bdroid {} exited {}", args.join(" "), output.status))
+    }
+}
+
 /// Temporary doctor bridge: the daemon has no doctor RPC yet, so the launcher runs
 /// the CLI and reads its JSON. Remove when `doctor` becomes a daemon method.
 #[tauri::command(async)]
@@ -433,6 +470,7 @@ pub fn run() -> tauri::Result<()> {
             rpc,
             doctor,
             remove_artifact,
+            host_action,
             read_file_b64,
             subscribe,
             language,
@@ -494,6 +532,34 @@ mod tests {
         assert!(remove_artifact("kernel".to_owned(), "x".to_owned()).is_err());
         assert!(remove_artifact("runtime".to_owned(), String::new()).is_err());
         assert!(remove_artifact("image".to_owned(), "-rf".to_owned()).is_err());
+    }
+
+    #[test]
+    fn host_action_only_runs_known_commands() {
+        assert_eq!(
+            host_action_args("gpu-switch", Some("glibc-shim")).unwrap(),
+            vec!["gpu", "switch", "glibc-shim", "--yes"]
+        );
+        assert_eq!(
+            host_action_args("uninstall-launcher", None).unwrap(),
+            vec!["uninstall", "--launcher"]
+        );
+        assert_eq!(
+            host_action_args("uninstall-all", None).unwrap(),
+            vec!["uninstall", "--purge", "--yes"]
+        );
+        for (action, value) in [
+            ("gpu-switch", Some("mesa")),
+            ("gpu-switch", Some("--help")),
+            ("gpu-switch", None),
+            ("uninstall-launcher", Some("--purge")),
+            ("unknown", None),
+        ] {
+            assert!(
+                host_action_args(action, value).is_err(),
+                "{action} {value:?}"
+            );
+        }
     }
 
     /// The keymap paths follow `$XDG_CONFIG_HOME`, so the environment tweak lives

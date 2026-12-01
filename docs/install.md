@@ -356,9 +356,14 @@ setup path.
 ## 7. Uninstall
 
 ```sh
-bdroid uninstall          # removes owned units, allowlist and installed components; keeps /var/lib/bdroid
-bdroid uninstall --purge  # also removes runtimes, images, instances, user cache, logs and config (asks first)
+bdroid uninstall --launcher  # removes only bdroid-desktop and its menu entry
+bdroid uninstall             # removes owned units, allowlist and installed components; keeps /var/lib/bdroid
+bdroid uninstall --purge     # also removes runtimes, images, instances, user cache, logs and config (asks first)
 ```
+
+`--launcher` is the Settings "Remove launcher" action: the daemon, CLI, shell,
+runtimes, images, instances and user config stay, so the host can be driven from a
+terminal or reinstalled with the launcher later.
 
 `--purge` asks for confirmation before stopping instances; add `--yes` for
 non-interactive runs. The user cache is `$BDROID_HOME/cache` (normally
@@ -367,8 +372,9 @@ non-interactive runs. The user cache is `$BDROID_HOME/cache` (normally
 Plain uninstall stops the user daemon before removing its binary and reloads the removed unit.
 It removes only files that exist, so it matches both the full and the `--no-desktop` install.
 
-Plain uninstall and `--purge` are live-tested. Review the printed actions before confirming
-if the host also uses stock Waydroid.
+Plain uninstall and `--purge` are live-tested; `--launcher` is covered by the rootd fixture
+test and the Settings action. Review the printed actions before confirming if the host also
+uses stock Waydroid.
 
 ## Known setup gaps
 

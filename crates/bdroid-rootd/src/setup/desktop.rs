@@ -13,15 +13,17 @@ use bdroid_core::CoreError;
 
 use super::transaction::Transaction;
 
-const ASSETS: [&str; 13] = [
+const LAUNCHER_ASSETS: [&str; 7] = [
     "applications/dev.bdroid.desktop.desktop",
-    "applications/bdroid-shell.desktop",
     "icons/hicolor/32x32/apps/dev.bdroid.desktop.png",
     "icons/hicolor/64x64/apps/dev.bdroid.desktop.png",
     "icons/hicolor/128x128/apps/dev.bdroid.desktop.png",
     "icons/hicolor/256x256/apps/dev.bdroid.desktop.png",
     "icons/hicolor/512x512/apps/dev.bdroid.desktop.png",
     "icons/hicolor/scalable/apps/dev.bdroid.desktop.svg",
+];
+const SHELL_ASSETS: [&str; 6] = [
+    "applications/bdroid-shell.desktop",
     "icons/hicolor/32x32/apps/bdroid-shell.png",
     "icons/hicolor/64x64/apps/bdroid-shell.png",
     "icons/hicolor/128x128/apps/bdroid-shell.png",
@@ -30,7 +32,10 @@ const ASSETS: [&str; 13] = [
 ];
 
 pub(super) fn assets(share_dir: &Path) -> impl Iterator<Item = PathBuf> + '_ {
-    ASSETS.iter().map(move |path| share_dir.join(path))
+    LAUNCHER_ASSETS
+        .iter()
+        .chain(SHELL_ASSETS.iter())
+        .map(move |path| share_dir.join(path))
 }
 
 /// Report a missing launcher install without failing setup: the CLI and shell work without it.
@@ -48,8 +53,17 @@ pub(super) fn check(tx: &mut Transaction, install_dir: &Path, share_dir: &Path) 
 
 /// Remove package-owned desktop files. The hicolor directories stay for other packages.
 pub(super) fn remove(share_dir: &Path) -> Result<Vec<String>, CoreError> {
+    remove_paths(assets(share_dir))
+}
+
+/// Remove only the launcher entry; `bdroid-shell` stays and keeps its menu entry.
+pub(super) fn remove_launcher(share_dir: &Path) -> Result<Vec<String>, CoreError> {
+    remove_paths(LAUNCHER_ASSETS.iter().map(|path| share_dir.join(path)))
+}
+
+fn remove_paths(paths: impl Iterator<Item = PathBuf>) -> Result<Vec<String>, CoreError> {
     let mut actions = Vec::new();
-    for path in assets(share_dir) {
+    for path in paths {
         if path.exists() {
             fs::remove_file(&path)?;
             actions.push(format!("removed {}", path.display()));

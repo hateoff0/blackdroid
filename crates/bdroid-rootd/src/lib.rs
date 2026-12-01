@@ -50,5 +50,5 @@ pub use ipc::{FEATURES, peer_uid};
 pub use server::RootdServer;
 pub use setup::{
     SetupPaths, activate_rootd, invoking_uid, next_steps, setup, setup_dry_run, uninstall,
-    user_daemon_steps,
+    uninstall_launcher, user_daemon_steps,
 };

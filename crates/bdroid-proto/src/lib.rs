@@ -676,6 +676,10 @@ pub struct GpuModeStatus {
 pub struct GpuReport {
     pub renderers: Vec<GpuRenderer>,
     pub modes: Vec<GpuModeStatus>,
+    /// Renderer in the base `waydroid.cfg`; `None` until the host has one. A cfg
+    /// without an NVIDIA key means `mesa`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_mode: Option<GpuMode>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recommended: Option<GpuMode>,
     pub recommended_reason: String,

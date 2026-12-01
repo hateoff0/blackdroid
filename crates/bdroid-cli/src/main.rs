@@ -136,6 +136,9 @@ enum CliCommand {
     },
     /// Remove units and allowlist; keep runtimes/images/instances by default.
     Uninstall {
+        /// Remove only the launcher and its entries; keep the daemon, CLI and data.
+        #[arg(long, conflicts_with = "purge")]
+        launcher: bool,
         #[arg(long)]
         purge: bool,
         /// Do not ask for confirmation before --purge removes instance data.
@@ -1001,7 +1004,20 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
                 }
             }
         }
-        CliCommand::Uninstall { purge, yes } => {
+        CliCommand::Uninstall {
+            launcher,
+            purge,
+            yes,
+        } => {
+            if launcher {
+                let status = admin_args(
+                    &["uninstall", "--launcher"],
+                    AdminOutput::from_json(cli.json),
+                )?;
+                uninstall::finish(false, cli.json);
+                refresh_menu_cache();
+                return Ok(status);
+            }
             if purge {
                 confirm_destructive(
                     cli.json,
@@ -1955,13 +1971,15 @@ mod tests {
             .unwrap()
             .command
         {
-            CliCommand::Uninstall { purge, yes } => {
+            CliCommand::Uninstall { purge, yes, .. } => {
                 assert!(purge);
                 assert!(yes);
             }
             _ => panic!("expected uninstall"),
         }
         assert!(Cli::try_parse_from(["bdroid", "uninstall", "--yes"]).is_err());
+        assert!(Cli::try_parse_from(["bdroid", "uninstall", "--launcher"]).is_ok());
+        assert!(Cli::try_parse_from(["bdroid", "uninstall", "--launcher", "--purge"]).is_err());
     }
 
     #[test]

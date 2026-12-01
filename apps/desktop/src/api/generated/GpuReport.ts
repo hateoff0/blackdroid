@@ -6,4 +6,9 @@ import type { GpuRenderer } from "./GpuRenderer";
 /**
  * `gpu.status`: read-only host inventory. Nothing is downloaded or changed.
  */
-export type GpuReport = { renderers: Array<GpuRenderer>, modes: Array<GpuModeStatus>, recommended?: GpuMode | null, recommended_reason: string, };
+export type GpuReport = { renderers: Array<GpuRenderer>, modes: Array<GpuModeStatus>, 
+/**
+ * Renderer in the base `waydroid.cfg`; `None` until the host has one. A cfg
+ * without an NVIDIA key means `mesa`.
+ */
+host_mode?: GpuMode | null, recommended?: GpuMode | null, recommended_reason: string, };

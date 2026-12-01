@@ -111,8 +111,9 @@ commands.
 ## How do I remove blackdroid?
 
 ```sh
-bdroid uninstall          # units, allowlist, binaries and desktop entries; keeps /var/lib/bdroid
-bdroid uninstall --purge  # also removes runtimes, images, instances, user cache, logs and config; asks first
+bdroid uninstall --launcher  # only bdroid-desktop and its menu entry; keeps daemon, CLI and data
+bdroid uninstall             # units, allowlist, binaries and desktop entries; keeps /var/lib/bdroid
+bdroid uninstall --purge     # also removes runtimes, images, instances, user cache, logs and config; asks first
 ```
 
 `--purge --yes` is the non-interactive form. Review the printed actions before confirming if

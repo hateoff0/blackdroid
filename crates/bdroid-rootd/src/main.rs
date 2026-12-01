@@ -19,7 +19,7 @@ use bdroid_rootd::{
     ALLOWLIST, DEFAULT_HOME, DEFAULT_IMAGES, DEFAULT_RUNTIMES, DEFAULT_SOCKET, RootdServer,
     SetupPaths, SwitchError, activate_rootd, install_dependencies, install_image, install_runtime,
     invoking_uid, load_allowlist, load_runtime, next_steps, remove_image, remove_runtime, setup,
-    setup_dry_run, switch_gpu, uninstall, user_daemon_steps,
+    setup_dry_run, switch_gpu, uninstall, uninstall_launcher, user_daemon_steps,
 };
 
 fn main() -> ExitCode {
@@ -132,6 +132,7 @@ fn admin(argv: &[String]) -> ExitCode {
     let mut images = PathBuf::from(DEFAULT_IMAGES);
     let mut argument: Option<PathBuf> = None;
     let mut uid: Option<u32> = None;
+    let mut launcher = false;
     let mut purge = false;
     let mut dry_run = false;
     let mut quiet_next = false;
@@ -157,6 +158,7 @@ fn admin(argv: &[String]) -> ExitCode {
                 Some(value) => uid = Some(value),
                 None => return admin_usage(),
             },
+            "--launcher" => launcher = true,
             "--purge" => purge = true,
             "--dry-run" => dry_run = true,
             "--quiet-next" => quiet_next = true,
@@ -183,6 +185,10 @@ fn admin(argv: &[String]) -> ExitCode {
     }
     if (dry_run || !dependencies.is_empty()) && command != "setup" {
         eprintln!("bdroid-rootd: --dry-run and --dep are only valid for setup");
+        return admin_usage();
+    }
+    if launcher && (purge || command != "uninstall") {
+        eprintln!("bdroid-rootd: --launcher is only valid for uninstall, without --purge");
         return admin_usage();
     }
     if command == "gpu.switch" {
@@ -223,7 +229,7 @@ fn admin(argv: &[String]) -> ExitCode {
         cli_source: cli,
         ..SetupPaths::default()
     };
-    if matches!(command.as_str(), "uninstall") {
+    if command == "uninstall" && !launcher {
         let _ = std::process::Command::new("systemctl")
             .args(["disable", "--now", "bdroid-rootd.service"])
             .status();
@@ -249,6 +255,7 @@ fn admin(argv: &[String]) -> ExitCode {
                 None => return admin_usage(),
             }
         }
+        "uninstall" if launcher => uninstall_launcher(&setup_paths),
         "uninstall" => uninstall(&setup_paths, purge),
         "runtime.install" => {
             let Some(argument) = argument else {
@@ -323,7 +330,7 @@ fn admin(argv: &[String]) -> ExitCode {
                     }
                 }
             }
-            if command == "uninstall" {
+            if command == "uninstall" && !launcher {
                 let _ = std::process::Command::new("systemctl")
                     .arg("daemon-reload")
                     .status();
@@ -378,7 +385,7 @@ fn admin_usage() -> ExitCode {
          bdroid-rootd admin image.remove <id> [--images-dir DIR] [--home DIR]\n\
          bdroid-rootd admin gpu.switch nvidia-prolapse|glibc-shim|venus [--native-gl on|off]\n\
          bdroid-rootd admin setup [--uid UID] [--cli PATH] [--dep KEY]... [--dry-run] [--quiet-next]\n\
-         bdroid-rootd admin uninstall [--purge]"
+         bdroid-rootd admin uninstall [--launcher | --purge]"
     );
     ExitCode::from(2)
 }

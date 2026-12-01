@@ -225,11 +225,10 @@ if [ "$with_desktop" -eq 1 ]; then
     cp -R "$here/share/icons/hicolor/." "$share_dir/icons/hicolor/"
 else
     # A reinstall with --no-desktop must not leave the previous launcher behind.
+    # The shell entry and icons belong to bdroid-shell, which this install keeps.
     rm -f "$bin_dir/bdroid-desktop" \
-        "$share_dir/applications/dev.bdroid.desktop.desktop" \
-        "$share_dir/applications/bdroid-shell.desktop"
-    rm -f "$share_dir"/icons/hicolor/*/apps/dev.bdroid.desktop.* \
-        "$share_dir"/icons/hicolor/*/apps/bdroid-shell.*
+        "$share_dir/applications/dev.bdroid.desktop.desktop"
+    rm -f "$share_dir"/icons/hicolor/*/apps/dev.bdroid.desktop.*
 fi
 
 if [ -f "$here/share/doc/install.md" ]; then

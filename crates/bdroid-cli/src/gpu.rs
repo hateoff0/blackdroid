@@ -92,6 +92,10 @@ fn print_report(report: &GpuReport) {
         );
     }
     println!();
+    match report.host_mode {
+        Some(mode) => println!("host mode: {}", mode.as_str()),
+        None => println!("host mode: not configured"),
+    }
     match report.recommended {
         Some(mode) => println!(
             "default: {} — {}; `bdroid create NAME --gpu-mode {}`",
