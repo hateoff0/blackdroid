@@ -15,6 +15,7 @@
 
 mod adb;
 mod admin;
+mod aur;
 mod bugreport;
 mod cache;
 mod config;
@@ -125,6 +126,9 @@ enum CliCommand {
         /// configured host.
         #[arg(long)]
         install_deps: bool,
+        /// Skip the AUR proposal for waydroid-nvidia on Arch hosts.
+        #[arg(long, requires = "install_deps")]
+        no_wdn: bool,
         /// Skip runtime provisioning; images and runtimes stay explicit commands.
         #[arg(long, conflicts_with_all = ["runtime_family", "runtime"])]
         no_runtime: bool,
@@ -983,6 +987,7 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
             check,
             dry_run,
             install_deps,
+            no_wdn,
             no_runtime,
             runtime_family,
             runtime,
@@ -1024,6 +1029,15 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
                     Ok(status)
                 } else {
                     refresh_menu_cache();
+                    if install_deps {
+                        let nvidia = matches!(runtime_family, Some(setup::Family::Nvidia))
+                            || (runtime_family.is_none()
+                                && matches!(
+                                    setup::detected_family(),
+                                    Some(bdroid_proto::RuntimeFamily::Nvidia)
+                                ));
+                        aur::offer(!no_wdn, nvidia, cli.json);
+                    }
                     if no_runtime {
                         setup::next_steps(cli.json);
                         Ok(status)

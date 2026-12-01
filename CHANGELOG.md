@@ -11,6 +11,13 @@ Next tag: `0.1.0`, the first GitHub Release.
 
 ### Added
 
+- **Arch setup offers the AUR pieces.** `bdroid setup --install-deps` on Arch proposes
+  installing `binder_linux-dkms` when the kernel has no binder and, on NVIDIA hosts,
+  `waydroid-nvidia-bin` (which pulls in the NVIDIA driver as its dependency) — through
+  yay/paru when one is installed, otherwise the official AUR snapshot with `makepkg -si`,
+  always as the invoking user after a terminal consent. Secure Boot, `--json`, a missing
+  terminal or `--no-wdn` skip the offer; declines and failures print the exact manual
+  command and setup continues.
 - **Runtime provenance.** `bdroid runtime patches ID` shows the base commit, patch-set name,
   tree hash, waydroid-nvidia version and feature versions recorded in an installed or cached
   bundle manifest, without applying or changing anything.

@@ -69,6 +69,7 @@ One-time privileged setup: allowlist, directories, systemd units and a matching 
 | `--check` | flag | no | — | — | Check the host without changing anything |
 | `--dry-run` | flag | no | — | — | Print the changes setup would make without writing them |
 | `--install-deps` | flag | no | — | — | Install distro packages for missing host tools; skip the privileged pass on a fully configured host |
+| `--no-wdn` | flag | no | — | — | Skip the AUR proposal for waydroid-nvidia on Arch hosts |
 | `--no-runtime` | flag | no | — | — | Skip runtime provisioning; images and runtimes stay explicit commands |
 | `--runtime-family <FAMILY>` | option | no | `mesa`, `nvidia` | — | Runtime family to install (default: detected from the GPU) |
 | `--runtime <ID>` | option | no | — | — | Exact catalog runtime id to install and make the default |

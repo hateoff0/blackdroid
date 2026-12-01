@@ -65,6 +65,13 @@ v0.2.0), one Waydroid runtime bundle + image set.
   `setup: host is already configured; no privileged step needed` and exited 0 without a
   pkexec prompt (live, `--no-runtime`); the second prompt the `install.sh` yes-path used to
   raise is gone when the host is already configured.
+- Arch AUR offers: `bdroid setup --install-deps` proposes `binder_linux-dkms` (kernel
+  binder missing) and `waydroid-nvidia-bin` (NVIDIA family, no staged root) via yay/paru or
+  the AUR snapshot + `makepkg -si`, user-side after terminal consent, with Secure Boot,
+  `--json`, no-TTY and `--no-wdn` gates and a manual command on every decline. Unit tests
+  cover candidate selection; live on this host the offer is correctly silent (binder
+  present, WDN staged) and `--no-wdn` without `--install-deps` is a clean clap refusal.
+  The install path itself was not exercised end-to-end: this host already has both packages.
 - The headless live check from the 2026-11-16 note ran: a temporary
   `bdroid create head1 --mode headless --offline` + `bdroid start head1` booted Android to
   `sys.boot_completed=1` and connected ADB at `192.168.241.66:5555` (~26 s), and

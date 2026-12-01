@@ -394,6 +394,16 @@ fn stock_waydroid_check() -> Check {
     }
 }
 
+/// True when a waydroid-nvidia staged root exists (the `wdn` check condition).
+pub(crate) fn wdn_staged() -> bool {
+    [
+        Path::new("/var/lib/waydroid/nvidia-prolapse"),
+        Path::new("/var/lib/waydroid/nvidia-glibc-shim"),
+    ]
+    .iter()
+    .any(|path| path.exists())
+}
+
 fn wdn_check() -> Check {
     let roots = [
         Path::new("/var/lib/waydroid/nvidia-prolapse"),
@@ -446,7 +456,7 @@ fn existing_install_check() -> Check {
     }
 }
 
-fn command_exists(program: &str) -> bool {
+pub(crate) fn command_exists(program: &str) -> bool {
     std::env::var_os("PATH")
         .is_some_and(|paths| std::env::split_paths(&paths).any(|dir| dir.join(program).is_file()))
 }
