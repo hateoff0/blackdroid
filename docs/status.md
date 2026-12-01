@@ -45,7 +45,11 @@ v0.2.0), one Waydroid runtime bundle + image set.
   `patches/0.1.0/`, a `rebuild.sh` that checks both the series and the squashed patch, a
   source-asset build script and a CI workflow. A fresh GitHub clone rebuilt tree
   `3e15dde6…`, the extracted source archive rebuilt the same tree, and two source builds
-  were byte-identical. The source assets and the moved `runtime-0.1.0` tag are ready
+  were byte-identical.
+- `blackdroid-runtimes/docs/bundle-format.md` and `scripts/build-bundle.py` rebuild both
+  families from a verified tree. The 0.1.0 run reproduced both `runtime.toml` files, the
+  shared payload `SHA256SUMS` and `bundle_sha256` `b9cfa6ca…`; two deterministic archive
+  builds were byte-identical. The source assets and the moved `runtime-0.1.0` tag are ready
   locally; the upload is still pending.
 
 ### 2026-11-27

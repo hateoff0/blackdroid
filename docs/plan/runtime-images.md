@@ -105,14 +105,17 @@ picks an exact catalog entry. A catalog or network failure does not roll back ho
 Each runtime release also publishes the source patch set behind the bundles:
 
 - `blackdroid-patches-<release>.tar.gz` — precondition, ordered series, squashed patch,
-  `set.toml`, rebuild script and documentation;
+  `set.toml`, `bundle.toml`, rebuild script and documentation;
 - `blackdroid-patches-<release>.patch` — the squashed patch alone.
 
 The canonical copy is `blackdroid-runtimes/patches/<release>/`; the release-level
 `SHA256SUMS` covers the source archive. The catalog does not reference the source assets and
 `bdroid` never downloads them during install. `rebuild.sh` must reproduce the same `tree` that
 the catalog and `patches.json` record; the bundles stay byte-identical when only the source
-assets are added. The policy is in `blackdroid-runtimes/docs/patch-policy.md`.
+assets are added. The bundle layout, manifest fields and hash rules are in
+`blackdroid-runtimes/docs/bundle-format.md`; `scripts/build-bundle.py` rebuilds both families
+from the verified tree and fails if `bundle.toml`'s recorded `bundle_sha256` does not
+reproduce. The policy is in `blackdroid-runtimes/docs/patch-policy.md`.
 
 ## Binding (C3)
 
