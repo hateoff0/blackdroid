@@ -14,12 +14,15 @@
     )
 )]
 
+pub mod bench;
 mod config;
+pub mod crash;
 mod deployment;
 mod error;
 mod firewall;
 pub mod gpu;
 mod guest_cfg;
+pub mod health;
 pub mod hotkey;
 mod image;
 mod instance;
@@ -32,6 +35,7 @@ mod runtime;
 mod schema;
 #[cfg(test)]
 pub(crate) mod test_support;
+pub mod trace;
 
 pub use config::{
     CONFIG_SCHEMA_VERSION, InstanceLimitMode, Language, PanelPosition, UserConfig, config_path,
@@ -68,7 +72,8 @@ pub use paths::{
     ensure_disk_space, ensure_private_dir, firewall_status_path, free_space, home, image_cache_dir,
     images_dir, instance_dir, instance_file, instances_dir, partial_dir, pointer_socket_path,
     runtime_cache_dir, runtime_dir, runtime_instance_dir, runtimes_dir, socket_path,
-    translator_cache_dir, valid_artifact_id,
+    translator_cache_dir, user_home, valid_artifact_id, waydroid_data_dir, waydroid_lease_file,
+    waydroid_tombstones_dir,
 };
 pub use runtime::{
     RUNTIME_SCHEMA_VERSION, RuntimeManifest, RuntimeManifestResult, RuntimePatchSet, RuntimeWdn,

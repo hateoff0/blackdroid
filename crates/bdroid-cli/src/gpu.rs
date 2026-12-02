@@ -3,6 +3,7 @@
 
 use bdroid_client::Client;
 use bdroid_core::gpu::report;
+use bdroid_core::gpu::verify::{AccelStatus, DisplayStatus, GpuVerdict};
 use bdroid_proto::{GpuMode, GpuReport, InstanceState};
 use std::path::Path;
 use std::process::ExitCode;
@@ -22,6 +23,106 @@ pub(crate) fn run(json: bool) -> Result<ExitCode, Box<dyn std::error::Error>> {
         print_report(&report);
     }
     Ok(ExitCode::SUCCESS)
+}
+
+/// Ask the guest what it renders on, and whether its frames reach the host.
+///
+/// Requires a running instance with an active ADB server. Exit 1 when the verdict is not
+/// "hardware and display ok": a software fallback or a refused buffer is a failed check,
+/// even though the query itself succeeded.
+pub(crate) fn verify(
+    socket: &Path,
+    name: &str,
+    json: bool,
+) -> Result<ExitCode, Box<dyn std::error::Error>> {
+    let mut client = Client::connect(socket)?;
+    let surface = client.adb_shell(
+        name,
+        vec!["dumpsys".to_owned(), "SurfaceFlinger".to_owned()],
+    )?;
+    let log = client.adb_shell(
+        name,
+        vec![
+            "logcat".to_owned(),
+            "-d".to_owned(),
+            "-v".to_owned(),
+            "time".to_owned(),
+            "-s".to_owned(),
+            "wayland-hwc:E".to_owned(),
+            "hwcomposer:E".to_owned(),
+            "DEBUG:F".to_owned(),
+        ],
+    )?;
+    if surface.timed_out || surface.exit_code != 0 {
+        eprintln!(
+            "warning: `dumpsys SurfaceFlinger` failed (exit {}); renderer will be unknown",
+            surface.exit_code
+        );
+    }
+    if log.timed_out || log.exit_code != 0 {
+        eprintln!(
+            "warning: `logcat` failed (exit {}); display path will be unknown",
+            log.exit_code
+        );
+    }
+    let surface_text = usable(&surface);
+    let log_text = usable(&log);
+    let verdict = bdroid_core::gpu::verify::classify_graphics(surface_text, log_text);
+    if json {
+        println!("{}", serde_json::to_string_pretty(&verdict)?);
+    } else {
+        print_verdict(name, &verdict);
+    }
+    Ok(if verdict.is_healthy() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    })
+}
+
+fn usable(output: &bdroid_proto::AdbOutput) -> &str {
+    if output.timed_out || output.exit_code != 0 {
+        ""
+    } else {
+        &output.output
+    }
+}
+
+fn print_verdict(name: &str, verdict: &GpuVerdict) {
+    let status = match verdict.status {
+        AccelStatus::Hardware => "hardware",
+        AccelStatus::Software => "software",
+        AccelStatus::Unknown => "unknown",
+    };
+    let mut facts = Vec::new();
+    if let Some(vendor) = &verdict.vendor {
+        facts.push(vendor.as_str());
+    }
+    if let Some(path) = &verdict.path {
+        facts.push(path.as_str());
+    }
+    let facts = if facts.is_empty() {
+        String::new()
+    } else {
+        format!(" ({})", facts.join(", "))
+    };
+    println!("instance: {name}");
+    println!("rendering: {status}{facts} — {}", verdict.detail);
+    if let Some(line) = &verdict.gles_line {
+        println!("  {line}");
+    }
+    let display = match verdict.display.status {
+        DisplayStatus::Ok => "ok",
+        DisplayStatus::Failed => "failed",
+        DisplayStatus::Unknown => "unknown",
+    };
+    println!("display: {display} — {}", verdict.display.detail);
+    for line in &verdict.display.evidence {
+        println!("  {line}");
+    }
+    if !verdict.is_healthy() {
+        println!("result: not verified as accelerated");
+    }
 }
 
 /// Stop every guest, then let rootd run the packaged switch and update the instances.

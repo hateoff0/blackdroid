@@ -13,6 +13,8 @@ use bdroid_proto::{GpuMode, GpuModeStatus, GpuRenderer, GpuReport};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+pub mod verify;
+
 pub fn renderers(dri: &Path, drm: &Path) -> Vec<GpuRenderer> {
     let Ok(entries) = std::fs::read_dir(dri) else {
         return Vec::new();

@@ -8,14 +8,39 @@ use std::path::{Path, PathBuf};
 use crate::error::CoreError;
 use crate::instance::INSTANCE_FILE;
 
+pub fn user_home() -> PathBuf {
+    std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."))
+}
+
 pub fn home() -> PathBuf {
     if let Some(value) = std::env::var_os("BDROID_HOME") {
         return PathBuf::from(value);
     }
-    let base = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("."));
-    base.join(".local/share/bdroid")
+    user_home().join(".local/share/bdroid")
+}
+
+/// User-owned Waydroid data root for one instance (`/data` inside the guest).
+pub fn waydroid_data_dir(user_home: &Path, name: &str) -> PathBuf {
+    user_home
+        .join(".local/share")
+        .join(format!("waydroid-{name}"))
+        .join("data")
+}
+
+/// Native tombstones written by the guest; readable without root.
+pub fn waydroid_tombstones_dir(user_home: &Path, name: &str) -> PathBuf {
+    waydroid_data_dir(user_home, name).join("tombstones")
+}
+
+/// dnsmasq lease file for the instance bridge. The path is fixed by the guest
+/// network script, so it is readable while the daemon is down.
+///
+/// shortcut: the daemon's `--lease-dir` test override is not reflected here;
+/// thread it through the daemon if it ever becomes product configuration.
+pub fn waydroid_lease_file(name: &str) -> PathBuf {
+    PathBuf::from("/var/lib/misc").join(format!("dnsmasq.waydroid-{name}.leases"))
 }
 
 pub fn runtime_dir() -> PathBuf {

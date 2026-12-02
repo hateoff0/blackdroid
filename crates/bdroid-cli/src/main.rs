@@ -16,11 +16,14 @@
 mod adb;
 mod admin;
 mod aur;
+mod bench;
 mod bugreport;
 mod cache;
 mod config;
+mod crash;
 mod doctor;
 mod gpu;
+mod health;
 mod images;
 mod input;
 mod instance;
@@ -31,6 +34,7 @@ mod preflight;
 mod runtime;
 mod schema;
 mod setup;
+mod trace;
 mod translator;
 mod uninstall;
 
@@ -45,6 +49,7 @@ use crate::adb::{
     adb_connect, adb_op, adb_package, adb_pull, adb_push, adb_screenshot, adb_shell, adb_ui_dump,
 };
 use crate::admin::{AdminOutput, admin_args, admin_operation};
+use crate::bench::run as run_bench;
 use crate::bugreport::bugreport;
 use crate::cache::{clean_cache, list_cache};
 use crate::config::{ConfigCommand, run as run_config};
@@ -67,6 +72,7 @@ use crate::runtime::{
     RuntimeListOptions, download_runtime, ensure_not_default, install_runtime, list_runtimes,
     rollback_runtime, runtime_patches, set_runtime_default, use_runtime,
 };
+use crate::trace::run as run_trace;
 use crate::translator::{
     translator_download, translator_list, translator_remove, translator_use, translator_verify,
 };
@@ -338,6 +344,35 @@ enum CliCommand {
         #[arg(long, default_value_t = 60, value_name = "SECS")]
         timeout: u64,
     },
+    /// Measure frame timing for the foreground app on a running instance.
+    Bench {
+        name: String,
+        /// Package to measure; defaults to the shell's foreground package.
+        #[arg(long, value_name = "PACKAGE")]
+        package: Option<String>,
+        /// Sampling length in seconds.
+        #[arg(long, default_value_t = 10, value_name = "SECS")]
+        seconds: u64,
+    },
+    /// Correlate frame stutters with the guest log.
+    Trace {
+        name: String,
+        /// Package to measure; defaults to the shell's foreground package.
+        #[arg(long, value_name = "PACKAGE")]
+        package: Option<String>,
+        /// Sampling length in seconds.
+        #[arg(long, default_value_t = 10, value_name = "SECS")]
+        seconds: u64,
+    },
+    /// Show the newest native tombstone or Java crash for an instance.
+    Crash {
+        name: String,
+        /// Only report crashes for this package (subprocesses included).
+        #[arg(long, value_name = "PACKAGE")]
+        package: Option<String>,
+    },
+    /// Read-only session health: processes, boot, IP, ADB and composer freshness.
+    Health { name: String },
     /// Send tap, swipe, text or key input to the guest.
     Input {
         #[command(subcommand)]
@@ -431,6 +466,11 @@ enum GpuCommand {
         /// Stop the running guests and switch without a prompt.
         #[arg(long)]
         yes: bool,
+    },
+    /// Ask Android which renderer it actually loaded and whether frames reach the host.
+    Verify {
+        /// Running instance with an active ADB server (`bdroid adb start NAME`).
+        name: String,
     },
 }
 
@@ -1225,6 +1265,20 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
             foreground,
             timeout,
         } => wait_foreground(&socket, &name, &foreground, timeout, cli.json),
+        CliCommand::Bench {
+            name,
+            package,
+            seconds,
+        } => run_bench(&socket, &name, package.as_deref(), seconds, cli.json),
+        CliCommand::Trace {
+            name,
+            package,
+            seconds,
+        } => run_trace(&socket, &name, package.as_deref(), seconds, cli.json),
+        CliCommand::Crash { name, package } => {
+            crash::run(&socket, &name, package.as_deref(), cli.json)
+        }
+        CliCommand::Health { name } => health::run(&socket, &name, cli.json),
         CliCommand::Input { command } => input::run(&socket, command, cli.json),
         CliCommand::Stop { name } => container_op(&socket, &name, false, cli.json),
         CliCommand::Session { name } => session(&socket, &name, cli.json),
@@ -1453,6 +1507,7 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
                 yes,
                 cli.json,
             ),
+            Some(GpuCommand::Verify { name }) => crate::gpu::verify(&socket, &name, cli.json),
         },
         CliCommand::Logs {
             name,
@@ -1827,6 +1882,20 @@ mod tests {
     }
 
     #[test]
+    fn parser_accepts_gpu_verify() {
+        match Cli::try_parse_from(["bdroid", "gpu", "verify", "gaming"])
+            .unwrap()
+            .command
+        {
+            CliCommand::Gpu {
+                command: Some(GpuCommand::Verify { name }),
+            } => assert_eq!(name, "gaming"),
+            _ => panic!("expected gpu verify"),
+        }
+        assert!(Cli::try_parse_from(["bdroid", "gpu", "verify"]).is_err());
+    }
+
+    #[test]
     fn parser_splits_image_download_from_install() {
         match Cli::try_parse_from(["bdroid", "image", "download", "official-a13"])
             .unwrap()
@@ -2084,6 +2153,126 @@ mod tests {
             }
             _ => panic!("expected wait"),
         }
+    }
+
+    #[test]
+    fn parser_accepts_bench_with_a_default_and_explicit_length() {
+        match Cli::try_parse_from(["bdroid", "bench", "gaming"])
+            .unwrap()
+            .command
+        {
+            CliCommand::Bench {
+                name,
+                package,
+                seconds,
+            } => {
+                assert_eq!(name, "gaming");
+                assert_eq!(package, None);
+                assert_eq!(seconds, 10);
+            }
+            _ => panic!("expected bench"),
+        }
+        match Cli::try_parse_from([
+            "bdroid",
+            "bench",
+            "gaming",
+            "--package",
+            "com.example.game",
+            "--seconds",
+            "30",
+        ])
+        .unwrap()
+        .command
+        {
+            CliCommand::Bench {
+                name,
+                package,
+                seconds,
+            } => {
+                assert_eq!(name, "gaming");
+                assert_eq!(package.as_deref(), Some("com.example.game"));
+                assert_eq!(seconds, 30);
+            }
+            _ => panic!("expected bench"),
+        }
+    }
+
+    #[test]
+    fn parser_accepts_trace_with_a_default_and_explicit_length() {
+        match Cli::try_parse_from(["bdroid", "trace", "gaming"])
+            .unwrap()
+            .command
+        {
+            CliCommand::Trace {
+                name,
+                package,
+                seconds,
+            } => {
+                assert_eq!(name, "gaming");
+                assert_eq!(package, None);
+                assert_eq!(seconds, 10);
+            }
+            _ => panic!("expected trace"),
+        }
+        match Cli::try_parse_from([
+            "bdroid",
+            "trace",
+            "gaming",
+            "--package",
+            "com.example.game",
+            "--seconds",
+            "30",
+        ])
+        .unwrap()
+        .command
+        {
+            CliCommand::Trace {
+                name,
+                package,
+                seconds,
+            } => {
+                assert_eq!(name, "gaming");
+                assert_eq!(package.as_deref(), Some("com.example.game"));
+                assert_eq!(seconds, 30);
+            }
+            _ => panic!("expected trace"),
+        }
+    }
+
+    #[test]
+    fn parser_accepts_crash_with_an_optional_package() {
+        match Cli::try_parse_from(["bdroid", "crash", "gaming"])
+            .unwrap()
+            .command
+        {
+            CliCommand::Crash { name, package } => {
+                assert_eq!(name, "gaming");
+                assert_eq!(package, None);
+            }
+            _ => panic!("expected crash"),
+        }
+        match Cli::try_parse_from(["bdroid", "crash", "gaming", "--package", "com.example.game"])
+            .unwrap()
+            .command
+        {
+            CliCommand::Crash { name, package } => {
+                assert_eq!(name, "gaming");
+                assert_eq!(package.as_deref(), Some("com.example.game"));
+            }
+            _ => panic!("expected crash"),
+        }
+    }
+
+    #[test]
+    fn parser_accepts_health_for_one_instance() {
+        match Cli::try_parse_from(["bdroid", "health", "gaming"])
+            .unwrap()
+            .command
+        {
+            CliCommand::Health { name } => assert_eq!(name, "gaming"),
+            _ => panic!("expected health"),
+        }
+        assert!(Cli::try_parse_from(["bdroid", "health"]).is_err());
     }
 
     #[test]
