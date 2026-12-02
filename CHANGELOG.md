@@ -76,6 +76,16 @@ Next tag: `0.1.1`.
 
 ### Fixed
 
+- **Re-running `install.sh` upgrades an existing install through setup.** The installer now
+  reads the installed `bdroid --version`, prints old → new, and refuses an automatic
+  `--from-release` downgrade (an explicit tag still allows one). After an upgrade it runs
+  `bdroid setup --install-deps --force`, because units, the udev rule and the allowlist are
+  setup-owned and a fully configured host would otherwise skip that pass. `--check` reports
+  the installed version, and a successful update ends with `bdroid update check` for the
+  separate runtime/image builds. A no-terminal update prints the exact `--force` command and
+  exits 1 instead of claiming a finished setup. An update without `--desktop`/`--no-desktop` keeps
+  the component set already installed; `--desktop` re-adds the launcher to a daemon-only
+  host.
 - **Catalog downloads satisfy the runtime image requirement.** A runtime names its image
   roles (`official-a13`, `nvidia-a13|official-a13`), while an official catalog download is
   named after its build (`official-x86_64-GAPPS-MAINLINE-<hash>-<hash>`). The plan now

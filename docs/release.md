@@ -54,9 +54,13 @@ and `--base-url` selects a mirror or a local tree.
    `./install.sh --check`, `./install.sh`, `bdroid --version`, `bdroid setup --check`,
    `bdroid setup` (which downloads the GPU-matched runtime), `bdroid runtime list --installed`,
    `bdroid doctor`, then `bdroid create` + `bdroid start` once.
-7. `bdroid uninstall` on that host to prove removal still works from this artifact.
+7. **Update cell:** install the previous release on the same host, then run this artifact (or
+   the one-line `--from-release`). Confirm the installer prints old → new, setup re-applies
+   units with `--force`, the guest data and images survive, and `bdroid update check` reports
+   the separate runtime/image builds. A daemon-only install must stay launcher-free.
+8. `bdroid uninstall` on that host to prove removal still works from this artifact.
 
-Step 6 is the one that catches real regressions; do not skip it because CI is green.
+Steps 6–7 are the ones that catch real regressions; do not skip them because CI is green.
 
 ## 4. Publish
 

@@ -106,9 +106,10 @@ curl -fsSL https://raw.githubusercontent.com/hateoff0/blackdroid/main/install.sh
 ```
 
 `--from-release` resolves the newest `v*` package release, downloads the archive and its
-release `SHA256SUMS`, verifies the archive, then runs the packaged installer. Runtime bundles
-use separate tags, so the installer filters for `v<version>` releases. Pin a version with
-`--from-release v0.1.0`; `--check` verifies without writing. The archive is cached under
+release `SHA256SUMS`, verifies the archive, then runs the packaged installer. Running the same
+command on an existing install upgrades it in place (see [Updating](#updating)). Runtime
+bundles use separate tags, so the installer filters for `v<version>` releases. Pin a version
+with `--from-release v0.1.0`; `--check` verifies without writing. The archive is cached under
 `~/.cache/bdroid/install`.
 
 ### From a packaged artifact (no Rust on the target)
@@ -132,6 +133,7 @@ cd bdroid-<version>-<target>
 ./install.sh --check     # verify SHA256SUMS and the binary version, write nothing
 ./install.sh             # installs under /usr; asks for root through pkexec
 ./install.sh --no-desktop  # daemon and CLI only; no launcher, entries or icons
+./install.sh --desktop     # re-add the launcher to a daemon-only install
 ```
 
 `install.sh` installs `bdroid`, `bdroidd`, `bdroid-rootd`, `bdroid-shell`, `bdroid-pointer`
@@ -139,13 +141,37 @@ and `bdroid-desktop` under `/usr/bin`, the package manifest under `/usr/lib/bdro
 launcher/shell desktop entries and hicolor icons under `/usr/share`, and the guide/license
 under `/usr/share/doc/bdroid`. `--no-desktop` skips `bdroid-desktop` and its desktop entries
 and icons, keeping the daemon, the shell, the pointer helper and the CLI; an earlier full
-install has those files removed, and the manifest lists only what is installed. It verifies
-the artifact checksums before any write and does not need a Rust or Bun toolchain.
+install has those files removed, and the manifest lists only what is installed. An update
+without either component flag keeps the set already installed, so a daemon-only host does not
+grow a launcher; `--desktop` re-adds it. It verifies the artifact checksums before any write
+and does not need a Rust or Bun toolchain.
 
-After installing under `/usr`, the script asks `Setup with dependencies? [Y/n]`. Answering yes
-runs `bdroid setup --install-deps` as the invoking user (§3); answering no leaves the package
-installed and prints the command to run later. A non-interactive install with no terminal
-skips setup. `--check` and `--prefix` never run setup.
+After installing under `/usr`, the script asks `Setup with dependencies? [Y/n]` (an update asks
+`Finish the update with setup? [Y/n]`). Answering yes runs `bdroid setup --install-deps` as the
+invoking user (§3); answering no leaves the package installed and prints the command to run
+later. A non-interactive install with no terminal skips setup. `--check` and `--prefix` never
+run setup.
+
+### Updating
+
+Run the same one-line command. The installer reads the installed `bdroid --version`, reports
+the old and new versions, and replaces the package files in place; `/var/lib/bdroid` data is
+not touched. It refuses an automatic downgrade when `--from-release` resolves to a release
+older than the installed build; pass an explicit `--from-release TAG` to downgrade on purpose.
+`--check` now prints the installed version beside the artifact and still writes nothing.
+
+An upgrade is not only the binaries: the systemd units, the udev rule and the allowlist are
+owned by setup, so the script runs `bdroid setup --install-deps --force` after installing the
+new package. `--force` makes the privileged pass run even when preflight says the host is
+already configured; without it, setup would correctly skip the pass and leave the previous
+units in place. Running guests survive both service restarts (`KillMode=process`); a running
+shell keeps its current binary until the next session. With no terminal the setup step is
+skipped, the exact `--force` command is printed, and the script exits 1 so automation does not
+treat an incomplete update as finished; run that command before the next start.
+
+Runtime bundles and image sets are separate, versioned artifacts. A package update leaves them
+alone; run `bdroid update check` after the update to see newer builds and their install
+commands. `bdroid setup` does not upgrade an installed runtime on its own.
 
 `./install.sh --prefix DIR` stages the same tree under `DIR` for packaging tests; host setup
 always uses the `/usr` layout. If the host has an older source-built install under

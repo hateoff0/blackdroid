@@ -68,8 +68,11 @@ curl -fsSL https://raw.githubusercontent.com/hateoff0/blackdroid/main/install.sh
 ```
 
 `--from-release` resolves the newest `v*` package release, downloads the archive, verifies its
-SHA256, then runs the packaged installer. Pin a version with `--from-release v0.1.0`; add
-`--check` to verify without writing. The archive path also works by hand:
+SHA256, then runs the packaged installer. Running the same command on an existing install
+updates it in place, refreshes the units through `bdroid setup --install-deps --force`, and
+refuses an automatic downgrade; pin a version with `--from-release v0.1.0` or add `--check` to verify
+without writing. Runtime and image builds stay separate: `bdroid update check` lists newer
+ones. The archive path also works by hand:
 
 ```sh
 tar -xzf bdroid-0.1.0-x86_64-unknown-linux-gnu.tar.gz
@@ -77,13 +80,14 @@ cd bdroid-0.1.0-x86_64-unknown-linux-gnu
 ./install.sh --check          # verify SHA256SUMS and the binary version, write nothing
 ./install.sh                  # /usr/bin binaries, units, manifest, icons; no Rust or Bun
 ./install.sh --no-desktop     # daemon and CLI only; no launcher, entries or icons
+./install.sh --desktop        # re-add the launcher to a daemon-only install
 ```
 
 After installing under `/usr`, the script asks `Setup with dependencies? [Y/n]` and runs
 `bdroid setup --install-deps` as the invoking user; on Arch it also offers
 `binder_linux-dkms` and `waydroid-nvidia-bin` from AUR with your consent. `--no-desktop` keeps the daemon, shell,
-pointer helper and CLI; the launcher and its entries/icons are skipped. Uninstall removes
-whichever component set is installed.
+pointer helper and CLI; the launcher and its entries/icons are skipped, and an update keeps
+that choice (`--desktop` re-adds it). Uninstall removes whichever component set is installed.
 
 ### What is in the archive
 
@@ -140,7 +144,7 @@ The delta against a stock Waydroid install, in objects rather than adjectives:
 | **Keymapping** | not provided | scrcpy-mask JSON profiles, per-app overrides, an in-shell editor and HUD, mouse-as-touch, FPS look, gamepad and cast-spell controls. |
 | **Clipboard** | the `pyclip` bridge is optional and follows the session's `WAYLAND_DISPLAY` | text crosses host↔guest in `shell` mode; the daemon ships the `pyclip` shim, passes the host display separately and `bdroid setup` installs `wl-clipboard`. |
 | **APK inspection** | no; the package manager reports only after install | `bdroid apk inspect FILE` reads the binary manifest: package, version, launcher activity, native ABIs, and whether the guest needs an ARM translator or already has one. |
-| **Updates** | manual; reinstall from the distro | `bdroid update check` compares the newest installed runtime per family and the official images in use with the catalog, then prints the exact install commands. Read-only; nothing is installed automatically. |
+| **Updates** | manual; reinstall from the distro | re-run the one-line installer to upgrade the package in place (data and the installed component set are kept); `bdroid update check` compares the newest installed runtime per family and the official images in use with the catalog, then prints the exact install commands. Read-only; nothing is installed automatically. |
 | **Control** | CLI and a config file | Tauri launcher + CLI; every command speaks `--json` with `message`/`hint`/`kind`/`exit_code`; `bdroid schema` prints the command tree. |
 
 The row count is not the point. Each row is a separate object with its own lifecycle: a guest

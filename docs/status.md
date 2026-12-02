@@ -32,6 +32,18 @@ v0.2.0), one Waydroid runtime bundle + image set.
 
 ### 2026-12-02
 
+- `install.sh` is update-aware. A staged 0.0.9 install followed by a 0.1.0 artifact printed
+  `updating bdroid 0.0.9 -> 0.1.0`; `--check` printed the installed version beside the
+  artifact; a newer installed build made an automatic `--from-release` to an older release
+  exit 1, while an explicit `--from-release v0.0.9` still downgraded. A staged
+  `--no-desktop` install stayed launcher-free through a plain update, and `--desktop`
+  re-added the binary and entries. An upgrade calls
+  `bdroid setup --install-deps --force`, because units, the udev rule and the allowlist are
+  setup-owned and a configured host otherwise skips the privileged pass. The forced pass is
+  unit-tested (`setup_needs_admin`) and the shell is `sh -n` clean; the real `/usr` admin pass
+  was not live-run because restarting the host's rootd needs a password. A no-terminal
+  upgrade prints `bdroid setup --install-deps --force` and exits 1 instead of claiming
+  success. Runtime and image builds stay explicit and are named by `bdroid update check`.
 - Catalog image downloads now satisfy the runtime requirement. `runtime.toml` names image
   roles (`official-a13`, `nvidia-a13|official-a13`), but the official catalog names a set
   after its build (`official-x86_64-GAPPS-MAINLINE-<hash>-<hash>`), so `create` used to plan
