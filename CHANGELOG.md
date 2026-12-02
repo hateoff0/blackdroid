@@ -56,6 +56,11 @@ Next tag: `0.1.1`.
   `waydroidclipboard` binder service exchanges text with the real host clipboard. It requires
   `wl-clipboard`; `bdroid setup --install-deps` installs it and `bdroid doctor` reports a
   missing one. Text only.
+- **APK inspection.** `bdroid apk inspect FILE [--instance NAME]` reads the binary
+  `AndroidManifest.xml` directly, without aapt: package, version, launcher activity (including
+  an enabled `activity-alias`), native ABIs and whether the guest can run them. An ARM-only
+  APK is reported as needing libhoudini/libndk, or as translated when the named instance
+  already has a translator. Read-only; installation stays `bdroid adb install`.
 
 ## 0.1.0 — 2026-12-01
 

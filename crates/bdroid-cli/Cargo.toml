@@ -16,6 +16,7 @@ bdroid-client = { version = "0.1.0", path = "../bdroid-client" }
 bdroid-core = { version = "0.1.0", path = "../bdroid-core", features = ["schema"] }
 bdroid-proto = { version = "0.1.0", path = "../bdroid-proto", features = ["schema"] }
 clap = { version = "4", features = ["derive"] }
+miniz_oxide = "0.9"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"

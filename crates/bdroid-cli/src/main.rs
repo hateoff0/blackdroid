@@ -15,6 +15,7 @@
 
 mod adb;
 mod admin;
+mod apk;
 mod aur;
 mod bench;
 mod bugreport;
@@ -371,6 +372,11 @@ enum CliCommand {
         #[arg(long, value_name = "PACKAGE")]
         package: Option<String>,
     },
+    /// Inspect an APK before installing it.
+    Apk {
+        #[command(subcommand)]
+        command: ApkCommand,
+    },
     /// Read-only session health: processes, boot, IP, ADB and composer freshness.
     Health { name: String },
     /// Send tap, swipe, text or key input to the guest.
@@ -451,6 +457,18 @@ enum ModeArg {
     Direct,
     /// Compositor without a host window; input is ADB-only.
     Headless,
+}
+
+#[derive(Debug, Subcommand)]
+enum ApkCommand {
+    /// Read package, version, launcher, native ABIs and the translation verdict.
+    Inspect {
+        /// APK file on the host.
+        file: PathBuf,
+        /// Instance whose ARM translator decides whether an ARM-only APK runs.
+        #[arg(long, value_name = "NAME")]
+        instance: Option<String>,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -1278,6 +1296,9 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
         CliCommand::Crash { name, package } => {
             crash::run(&socket, &name, package.as_deref(), cli.json)
         }
+        CliCommand::Apk {
+            command: ApkCommand::Inspect { file, instance },
+        } => apk::run(&file, instance.as_deref(), cli.json),
         CliCommand::Health { name } => health::run(&socket, &name, cli.json),
         CliCommand::Input { command } => input::run(&socket, command, cli.json),
         CliCommand::Stop { name } => container_op(&socket, &name, false, cli.json),

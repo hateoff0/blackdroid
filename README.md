@@ -138,6 +138,7 @@ The delta against a stock Waydroid install, in objects rather than adjectives:
 | **Display modes** | full UI or a single window | `shell` (host window), `direct` (guest draws to the inherited host display), `headless` (no window, ADB only). |
 | **Keymapping** | not provided | scrcpy-mask JSON profiles, per-app overrides, an in-shell editor and HUD, mouse-as-touch, FPS look, gamepad and cast-spell controls. |
 | **Clipboard** | the `pyclip` bridge is optional and follows the session's `WAYLAND_DISPLAY` | text crosses host↔guest in `shell` mode; the daemon ships the `pyclip` shim, passes the host display separately and `bdroid setup` installs `wl-clipboard`. |
+| **APK inspection** | no; the package manager reports only after install | `bdroid apk inspect FILE` reads the binary manifest: package, version, launcher activity, native ABIs, and whether the guest needs an ARM translator or already has one. |
 | **Control** | CLI and a config file | Tauri launcher + CLI; every command speaks `--json` with `message`/`hint`/`kind`/`exit_code`; `bdroid schema` prints the command tree. |
 
 The row count is not the point. Each row is a separate object with its own lifecycle: a guest

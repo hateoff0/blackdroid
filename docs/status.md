@@ -8,7 +8,7 @@
 
 | Area | What works | Where |
 |---|---|---|
-| CLI | `doctor`, `gpu` (host mode, modes, recommendation), `gpu verify NAME` (guest renderer and display path), `bench NAME [--seconds] [--package PKG]` (frame timing, jank, stalls, coverage), `trace NAME [--seconds] [--package PKG]` (stutters correlated with `logcat -v monotonic`), `crash NAME [--package PKG]` (newest tombstone or Java crash), `health NAME` (session, composer, boot, IP, ADB), `library`, `daemon status`, `config`, `create [--dry-run|--yes|--offline]`, `container start`, `start`, `stop`, `session`, `ls [--wide]`, `info`, `logs [--shell|--rootd]`, `adb …` (including `pull`/`screenshot`), `translator list/download/use/remove/verify`, `runtime list/patches/download/install/remove/use/default/rollback`, `image list/download/install/remove/use`, `cache list/clean`, `keymap path/show/validate/init`, `setup`, `uninstall [--launcher|--keep-data|--purge] [--yes]`; `--json` failures carry `message`/`hint`/`kind`/`exit_code`, and exit codes follow plan/ux.md (0/1/2/3/130) | `crates/bdroid-cli` |
+| CLI | `doctor`, `gpu` (host mode, modes, recommendation), `gpu verify NAME` (guest renderer and display path), `bench NAME [--seconds] [--package PKG]` (frame timing, jank, stalls, coverage), `trace NAME [--seconds] [--package PKG]` (stutters correlated with `logcat -v monotonic`), `crash NAME [--package PKG]` (newest tombstone or Java crash), `apk inspect FILE [--instance NAME]` (package, version, launcher, ABIs, translation verdict), `health NAME` (session, composer, boot, IP, ADB), `library`, `daemon status`, `config`, `create [--dry-run|--yes|--offline]`, `container start`, `start`, `stop`, `session`, `ls [--wide]`, `info`, `logs [--shell|--rootd]`, `adb …` (including `pull`/`screenshot`), `translator list/download/use/remove/verify`, `runtime list/patches/download/install/remove/use/default/rollback`, `image list/download/install/remove/use`, `cache list/clean`, `keymap path/show/validate/init`, `setup`, `uninstall [--launcher|--keep-data|--purge] [--yes]`; `--json` failures carry `message`/`hint`/`kind`/`exit_code`, and exit codes follow plan/ux.md (0/1/2/3/130) | `crates/bdroid-cli` |
 | Daemon | JSON-RPC/NDJSON over UDS, hello-first, instance list/plan/create/status/up, live state and live ADB port, server-pushed state and window events (`events.subscribe`, bounded queues + `daemon.lagged`, `instance.state`/`window.state`), `ui.detached` window-state reporting, downloads as cancelable operations (`op.progress`/`op.done`/`op.cancel`), `gpu.status` inventory, bounded `logs.tail`, runtime catalog/provenance and image/translator listing and selection, unprivileged artifact cache, per-instance runtime resolution, ADB serial selection, structured ADB shell results | `crates/bdroidd` |
 | Root service | uid allowlist (`SO_PEERCRED`), instance prepare/reset, container start/stop/status, guest network (DHCP first, a waited static fallback that also fills the guest interface table, per-bridge DHCP/DNS/forward firewall rules with UFW/direct backend selection), runtime/image binding and use, install preflight (tree version + `patches.json` feature versions, duplicate-id policy), DBus policy, translator apply/remove, ADB key staging, relative-pointer helper lifecycle, stale-process cleanup | `crates/bdroid-rootd` + `bdroid-pointer` |
 | Protocol | JSON-RPC envelope, stable error kinds, instance/runtime/image/translator/ADB/cache DTOs, create-time plan, `AdbOutput` with `exit_code`/`stderr`/`timed_out`/`truncated` | `crates/bdroid-proto` |
@@ -92,6 +92,15 @@ v0.2.0), one Waydroid runtime bundle + image set.
   replaced it; the guest's private selection stayed unchanged. The running session predates
   the daemon change, so the automatic import was not re-run; it needs a session restart.
   Text only; images are not bridged.
+- `bdroid apk inspect FILE [--instance NAME]` landed. It reads the APK's ZIP directory and
+  the binary AXML manifest itself, without aapt: package, version, launcher activity, native
+  ABIs and the translation verdict. Only the root `<manifest>` is trusted, an enabled
+  `activity-alias` is reported as the launcher, and a disabled alias falls back to its
+  target. `--instance` reads that guest's translator. Live on the host: a multi-ABI game was
+  `native`; the ARM-only Godot APK was `needs_translation`, and with `--instance shell1` it
+  was `translated by libndk`; HTMLViewer and Settings were `universal`; a text file exited 1
+  with a clean "not a valid APK archive". Tests cover UTF-8 and UTF-16 string pools, a nested
+  manifest spoof, disabled aliases, ABI verdicts and a deflated test APK.
 
 ### 2026-12-01
 

@@ -281,6 +281,19 @@ Show the newest native tombstone or Java crash for an instance
 | `NAME` | positional | yes | — | — |  |
 | `--package <PACKAGE>` | option | no | — | — | Only report crashes for this package (subprocesses included) |
 
+## `bdroid apk`
+
+Inspect an APK before installing it
+
+### `bdroid apk inspect`
+
+Read package, version, launcher, native ABIs and the translation verdict
+
+| Argument | Kind | Required | Values | Default | Help |
+| --- | --- | --- | --- | --- | --- |
+| `FILE` | positional | yes | — | — | APK file on the host |
+| `--instance <NAME>` | option | no | — | — | Instance whose ARM translator decides whether an ARM-only APK runs |
+
 ## `bdroid health`
 
 Read-only session health: processes, boot, IP, ADB and composer freshness
