@@ -15,6 +15,7 @@ const LANGUAGE_KEY = "bdroid.language";
 const WINDOW_KEY = "bdroid.remember-window";
 const SIDEBAR_WIDTH_KEY = "bdroid.sidebar-width";
 const SIDEBAR_COLLAPSED_KEY = "bdroid.sidebar-collapsed";
+const AUTO_UPDATE_KEY = "bdroid.auto-update-check";
 
 const SIDEBAR_MIN = 180;
 const SIDEBAR_MAX = 360;
@@ -44,6 +45,7 @@ export const useSettingsStore = defineStore("settings", () => {
   const rememberWindow = ref(localStorage.getItem(WINDOW_KEY) !== "0");
   const sidebarWidth = ref(clampWidth(Number(localStorage.getItem(SIDEBAR_WIDTH_KEY)) || 224));
   const sidebarCollapsed = ref(localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "1");
+  const autoUpdateCheck = ref(localStorage.getItem(AUTO_UPDATE_KEY) !== "0");
 
   const preferredDark = usePreferredDark();
   const dark = computed(() => {
@@ -97,6 +99,7 @@ export const useSettingsStore = defineStore("settings", () => {
   watch(rememberWindow, (value) => localStorage.setItem(WINDOW_KEY, value ? "1" : "0"));
   watch(sidebarWidth, (value) => localStorage.setItem(SIDEBAR_WIDTH_KEY, String(value)));
   watch(sidebarCollapsed, (value) => localStorage.setItem(SIDEBAR_COLLAPSED_KEY, value ? "1" : "0"));
+  watch(autoUpdateCheck, (value) => localStorage.setItem(AUTO_UPDATE_KEY, value ? "1" : "0"));
 
   if (isTauri()) {
     // The CLI can change `config.toml` while the launcher is open.
@@ -112,6 +115,7 @@ export const useSettingsStore = defineStore("settings", () => {
     rememberWindow,
     sidebarWidth,
     sidebarCollapsed,
+    autoUpdateCheck,
     t,
   };
 });

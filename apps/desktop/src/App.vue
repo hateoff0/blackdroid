@@ -22,10 +22,14 @@ import { matchesShortcut } from "@/lib/shortcut";
 import { useDaemonStore } from "@/stores/daemon";
 import { clampSidebarWidth, useSettingsStore } from "@/stores/settings";
 import { useShortcutsStore } from "@/stores/shortcuts";
+import { useToastStore } from "@/stores/toasts";
+import { useUpdatesStore } from "@/stores/updates";
 
 const daemon = useDaemonStore();
 const settings = useSettingsStore();
 const shortcuts = useShortcutsStore();
+const toasts = useToastStore();
+const updates = useUpdatesStore();
 const route = useRoute();
 const main = ref<HTMLElement | null>(null);
 const paletteOpen = ref(false);
@@ -39,8 +43,16 @@ onMounted(() => {
   void shortcuts.load();
   window.addEventListener("keydown", onKeydown);
   void trackWindowState();
+  void autoCheckUpdates();
 });
 onUnmounted(() => window.removeEventListener("keydown", onKeydown));
+
+async function autoCheckUpdates(): Promise<void> {
+  if (!settings.autoUpdateCheck) return;
+  await updates.autoCheck();
+  if (updates.error || !updates.count) return;
+  toasts.push(settings.t("settings.updates.notify", { n: updates.count }), "info");
+}
 
 // The subscription is the fast path; the poll only runs while it is down.
 useIntervalFn(() => {
@@ -223,7 +235,10 @@ const daemonLabel = computed(() => {
           :title="settings.sidebarCollapsed ? settings.t('nav.settings') : undefined"
         >
           <Settings :class="settings.sidebarCollapsed ? 'size-5' : 'size-4'" />
-          <span v-if="!settings.sidebarCollapsed">{{ settings.t("nav.settings") }}</span>
+          <template v-if="!settings.sidebarCollapsed">
+            <span class="flex-1">{{ settings.t("nav.settings") }}</span>
+            <span v-if="updates.count" class="text-xs text-muted-foreground">{{ updates.count }}</span>
+          </template>
         </RouterLink>
       </nav>
 

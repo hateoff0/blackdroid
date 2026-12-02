@@ -11,6 +11,12 @@ Next tag: `0.1.1`.
 
 ### Added
 
+- **Launcher update check.** Settings → Updates runs the same read-only catalog comparison
+  as `bdroid update check`: newer runtimes and official images in use are listed with a
+  warning when a catalog is unreachable, and nothing is installed. The check can run
+  automatically when the launcher starts (on by default, toggle in the card); available
+  updates are also counted next to Settings and announced once. Installation stays in the
+  Runtime/Images screens or the printed CLI commands.
 - **Editor auto-pause.** The foreground monitor now asks `dumpsys input_method` whether
   Android has a text editor focused and writes `<instance>.ime` next to the foreground
   marker. The shell pauses key bindings while it is set: synthesized touches are lifted,

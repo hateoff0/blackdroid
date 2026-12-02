@@ -19,6 +19,7 @@ import { formatBytes } from "@/lib/format";
 import { useDaemonStore } from "@/stores/daemon";
 import { useHostStore } from "@/stores/host";
 import { useSettingsStore, type Language, type Theme } from "@/stores/settings";
+import { useUpdatesStore } from "@/stores/updates";
 import type { MessageKey } from "@/lib/i18n";
 import { shortcutFromEvent, isModifierKey } from "@/lib/shortcut";
 import { useShortcutsStore } from "@/stores/shortcuts";
@@ -28,6 +29,7 @@ const settings = useSettingsStore();
 const shortcuts = useShortcutsStore();
 const daemon = useDaemonStore();
 const host = useHostStore();
+const updates = useUpdatesStore();
 const toasts = useToastStore();
 const version = ref("—");
 
@@ -470,6 +472,19 @@ async function cleanCache(all: boolean): Promise<void> {
   }
 }
 
+function checkedTime(): string {
+  if (!updates.checkedAt) return "";
+  return new Date(updates.checkedAt).toLocaleString(settings.locale, {
+    dateStyle: "short",
+    timeStyle: "short",
+  });
+}
+
+function setAutoUpdate(enabled: boolean): void {
+  settings.autoUpdateCheck = enabled;
+  if (enabled) void updates.autoCheck();
+}
+
 const themes: Theme[] = ["system", "light", "dark"];
 const languages: Language[] = ["system", "en", "ru"];
 
@@ -886,6 +901,79 @@ onUnmounted(stopListening);
       @update:open="pendingPurge = false"
       @confirm="pendingPurge = false; void cleanCache(true)"
     />
+
+    <Card size="sm">
+      <CardHeader class="flex flex-row items-center justify-between space-y-0">
+        <CardTitle>{{ settings.t("settings.updates.title") }}</CardTitle>
+        <Button size="sm" variant="outline" :disabled="updates.loading" @click="void updates.check(true)">
+          <RefreshCw class="size-4" :class="updates.loading && 'animate-spin'" />
+          {{ settings.t(updates.loading ? "settings.updates.checking" : "settings.updates.check") }}
+        </Button>
+      </CardHeader>
+      <CardContent class="space-y-3">
+        <div class="flex items-start justify-between gap-4">
+          <div>
+            <Label>{{ settings.t("settings.updates.auto") }}</Label>
+            <p class="mt-1 text-xs text-muted-foreground">{{ settings.t("settings.updates.autoHint") }}</p>
+          </div>
+          <Switch
+            :model-value="settings.autoUpdateCheck"
+            :aria-label="settings.t('settings.updates.auto')"
+            @update:model-value="setAutoUpdate"
+          />
+        </div>
+        <p class="border-t pt-3 text-xs text-muted-foreground">{{ settings.t("settings.updates.hint") }}</p>
+        <ErrorBanner v-if="updates.error" :message="updates.error">
+          <Button size="sm" variant="outline" class="mt-2" :disabled="updates.loading" @click="void updates.check(true)">
+            <RefreshCw :class="{ 'animate-spin': updates.loading }" />
+            {{ settings.t("common.retry") }}
+          </Button>
+        </ErrorBanner>
+        <div v-else-if="updates.loading && !updates.result" class="space-y-2">
+          <Skeleton class="h-8 w-full rounded-lg" />
+        </div>
+        <p v-else-if="!updates.result" class="text-sm text-muted-foreground">
+          {{ settings.t("settings.updates.never") }}
+        </p>
+        <template v-else>
+          <p v-if="updates.checkedAt" class="text-xs text-muted-foreground">
+            {{ settings.t("settings.updates.checkedAt", { time: checkedTime() }) }}
+          </p>
+          <p v-if="updates.count" class="text-sm">
+            {{ settings.t("settings.updates.available", { n: updates.count }) }}
+          </p>
+          <p v-else-if="!updates.result.errors.length" class="text-sm">
+            {{ settings.t("settings.updates.current") }}
+          </p>
+          <ul v-if="updates.count" class="divide-y text-sm">
+            <li
+              v-for="item in updates.result.runtimes"
+              :key="item.installed"
+              class="flex flex-wrap items-center gap-2 py-1.5"
+            >
+              <Badge variant="outline" class="text-[10px]">{{ settings.t("settings.updates.runtime") }}</Badge>
+              <span class="min-w-0 flex-1 truncate font-mono text-xs">{{ item.installed }} → {{ item.available }}</span>
+            </li>
+            <li
+              v-for="item in updates.result.images"
+              :key="item.installed"
+              class="flex flex-wrap items-center gap-2 py-1.5"
+            >
+              <Badge variant="outline" class="text-[10px]">{{ settings.t("settings.updates.image") }}</Badge>
+              <span class="min-w-0 flex-1 truncate font-mono text-xs">{{ item.installed }} → {{ item.available }}</span>
+            </li>
+          </ul>
+          <p v-if="updates.count" class="text-xs text-muted-foreground">
+            {{ settings.t("settings.updates.installHint") }}
+          </p>
+          <ul v-if="updates.result.errors.length" class="space-y-1 text-xs text-muted-foreground">
+            <li v-for="message in updates.result.errors" :key="message">
+              {{ settings.t("settings.updates.warning", { message }) }}
+            </li>
+          </ul>
+        </template>
+      </CardContent>
+    </Card>
 
     <Card size="sm">
       <CardHeader>

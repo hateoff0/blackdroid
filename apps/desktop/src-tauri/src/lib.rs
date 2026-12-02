@@ -149,6 +149,37 @@ fn doctor() -> Result<Value, String> {
         .map_err(|error| format!("cannot parse bdroid doctor: {error}"))
 }
 
+/// Read-only catalog check. The daemon has no update RPC yet, so reuse the CLI's
+/// version comparison; a catalog error still returns the report with its warnings.
+#[tauri::command(async)]
+fn check_updates(refresh: bool) -> Result<Value, String> {
+    let mut command = std::process::Command::new("bdroid");
+    command.args(["--json", "update", "check"]);
+    if refresh {
+        command.arg("--refresh");
+    }
+    let output = command
+        .output()
+        .map_err(|error| format!("cannot run bdroid update check: {error}"))?;
+    let value: Value = serde_json::from_slice(&output.stdout).map_err(|error| {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let stderr = stderr.trim();
+        if stderr.is_empty() {
+            format!("cannot parse bdroid update check: {error}")
+        } else {
+            format!("cannot parse bdroid update check: {error}: {stderr}")
+        }
+    })?;
+    if value.get("runtimes").is_none() || value.get("images").is_none() {
+        let message = value
+            .get("message")
+            .and_then(Value::as_str)
+            .unwrap_or("bdroid update check did not return a report");
+        return Err(message.to_owned());
+    }
+    Ok(value)
+}
+
 /// Window geometry survives in a file because Wayland refuses any resize of a
 /// mapped window: the saved size must be applied when the window is created.
 fn window_state_path(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
@@ -493,6 +524,7 @@ pub fn run() -> tauri::Result<()> {
         .invoke_handler(tauri::generate_handler![
             rpc,
             doctor,
+            check_updates,
             remove_artifact,
             host_action,
             read_file_b64,

@@ -53,7 +53,8 @@ and `--base-url` selects a mirror or a local tree.
 6. Smoke-test the artifact on a clean host, not the build host:
    `./install.sh --check`, `./install.sh`, `bdroid --version`, `bdroid setup --check`,
    `bdroid setup` (which downloads the GPU-matched runtime), `bdroid runtime list --installed`,
-   `bdroid doctor`, then `bdroid create` + `bdroid start` once.
+   `bdroid doctor`, then `bdroid create` + `bdroid start` once. Open Settings → Updates in
+   `bdroid-desktop` and confirm the catalog report renders.
 7. **Update cell:** install the previous release on the same host, then run this artifact (or
    the one-line `--from-release`). Confirm the installer prints old → new, setup re-applies
    units with `--force`, the guest data and images survive, and `bdroid update check` reports
