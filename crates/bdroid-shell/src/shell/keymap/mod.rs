@@ -18,7 +18,8 @@ mod controllers;
 
 use controllers::{
     abort_cast as abort_active_cast, apply_relative_motion, cast_motion, exit_fps,
-    release_fps_pending, tick_cast, update_mappings, update_pads, update_repeats,
+    release_fps_pending, resume_fps, suspend_fps, tick_cast, update_mappings, update_pads,
+    update_repeats,
 };
 
 /// One synthesized touch event, in guest logical coordinates.
@@ -33,6 +34,8 @@ pub struct Keymap {
     profile: KeymapProfile,
     scale: Scale,
     bound: HashSet<InputId>,
+    /// Android has an editor focused: bindings pause and the keyboard reaches it.
+    suspended: bool,
     state: State,
 }
 
@@ -81,6 +84,7 @@ impl Keymap {
             scale: Scale::new(&profile, guest_size),
             profile,
             bound,
+            suspended: false,
             state: State {
                 pressed: HashSet::new(),
                 active,
@@ -108,11 +112,11 @@ impl Keymap {
     /// True when the input belongs to any mapping, so the shell must not forward
     /// it to the guest keyboard or pointer.
     pub fn intercepts(&self, input: &InputId) -> bool {
-        self.bound.contains(input)
+        !self.suspended && self.bound.contains(input)
     }
 
     pub fn press(&mut self, input: InputId, now: Instant) {
-        if !self.state.pressed.insert(input) {
+        if self.suspended || !self.state.pressed.insert(input) {
             return;
         }
         update_mappings(&self.profile, &self.scale, &mut self.state, now);
@@ -120,7 +124,7 @@ impl Keymap {
     }
 
     pub fn release(&mut self, input: InputId, now: Instant) {
-        if !self.state.pressed.remove(&input) {
+        if self.suspended || !self.state.pressed.remove(&input) {
             return;
         }
         update_mappings(&self.profile, &self.scale, &mut self.state, now);
@@ -130,6 +134,9 @@ impl Keymap {
     /// Feed a normalized gamepad axis (`-1..=1`). Only `JoyStick` direction
     /// pads read axes; button bindings keep using `press`/`release`.
     pub fn axis(&mut self, name: &str, value: f64, now: Instant) {
+        if self.suspended {
+            return;
+        }
         let value = value.clamp(-1.0, 1.0);
         if self.state.axes.get(name).copied() == Some(value) {
             return;
@@ -142,13 +149,16 @@ impl Keymap {
     /// Feed the current pointer position; active `Observation` mappings follow it.
     pub fn pointer_motion(&mut self, position: (f64, f64)) {
         self.state.pointer = position;
+        if let Some(mouse) = self.state.mouse.as_mut() {
+            mouse.position = position;
+        }
+        if self.suspended {
+            return;
+        }
         let mouse_motion = self
             .state
             .mouse
             .and_then(|mouse| mouse.down.then_some(mouse.slot));
-        if let Some(mouse) = self.state.mouse.as_mut() {
-            mouse.position = position;
-        }
         if let Some(slot) = mouse_motion {
             self.state.emit(TouchCommand::Motion { slot, position });
         }
@@ -186,16 +196,19 @@ impl Keymap {
 
     /// True when the profile turns the host mouse into one absolute touch.
     pub fn mouse_as_touch(&self) -> bool {
-        self.state.mouse.is_some()
+        !self.suspended && self.state.mouse.is_some()
     }
 
     /// True while the mouse touch is held down.
     pub fn mouse_touch_down(&self) -> bool {
-        self.state.mouse.is_some_and(|mouse| mouse.down)
+        !self.suspended && self.state.mouse.is_some_and(|mouse| mouse.down)
     }
 
     /// Press the left button: down at the last host position.
     pub fn mouse_down(&mut self) {
+        if self.suspended {
+            return;
+        }
         let Some(mouse) = self.state.mouse.as_mut() else {
             return;
         };
@@ -223,12 +236,13 @@ impl Keymap {
 
     /// True while an FPS mapping or a captured cast owns the host pointer.
     pub fn wants_pointer_lock(&self) -> bool {
-        self.state.fps.is_some()
-            || self
-                .state
-                .cast
-                .as_ref()
-                .is_some_and(CastState::captures_pointer)
+        !self.suspended
+            && (self.state.fps.is_some()
+                || self
+                    .state
+                    .cast
+                    .as_ref()
+                    .is_some_and(CastState::captures_pointer))
     }
 
     /// True while a directional cast is held, including its cancel animation.
@@ -242,6 +256,9 @@ impl Keymap {
     }
 
     pub fn fps_pointer(&self) -> Option<FpsPointer> {
+        if self.suspended {
+            return None;
+        }
         self.state.fps.map(|fps| fps.pointer)
     }
 
@@ -257,6 +274,9 @@ impl Keymap {
 
     /// Scaled relative delta for the native pointer; `None` when touch mode owns the look.
     pub fn mouse_delta(&self, delta_x: f64, delta_y: f64) -> Option<(i16, i16)> {
+        if self.suspended {
+            return None;
+        }
         let fps = self
             .state
             .fps
@@ -276,6 +296,9 @@ impl Keymap {
 
     /// Feed relative pointer motion while the cursor is locked.
     pub fn relative_motion(&mut self, delta_x: f64, delta_y: f64, now: Instant) {
+        if self.suspended {
+            return;
+        }
         // The host cursor is hidden while captured, so keep a virtual cursor for
         // a cast that starts in the middle of FPS look.
         if self.wants_pointer_lock() {
@@ -288,6 +311,9 @@ impl Keymap {
 
     /// Advance timed controllers and return everything that is due.
     pub fn tick(&mut self, now: Instant) {
+        if self.suspended {
+            return;
+        }
         release_fps_pending(&mut self.state, now);
         update_repeats(&mut self.state, now);
         update_pads(&mut self.state, now);
@@ -303,6 +329,26 @@ impl Keymap {
 
     /// Focus loss or shutdown: drop pending work and lift every touch.
     pub fn release_all(&mut self) {
+        self.state.fps = None;
+        self.release_controls();
+    }
+
+    /// Pause bindings while an Android editor owns the physical keyboard.
+    /// FPS state is kept suspended so closing the editor restores the look touch.
+    pub fn set_suspended(&mut self, suspended: bool) {
+        if self.suspended == suspended {
+            return;
+        }
+        self.suspended = suspended;
+        if suspended {
+            suspend_fps(&mut self.state);
+            self.release_controls();
+        } else {
+            resume_fps(&mut self.state);
+        }
+    }
+
+    fn release_controls(&mut self) {
         self.state.queue.clear();
         let slots = self.state.down.keys().copied().collect::<Vec<_>>();
         for slot in slots {
@@ -315,7 +361,6 @@ impl Keymap {
         self.state.repeats.clear();
         self.state.holds.clear();
         self.state.axes.clear();
-        self.state.fps = None;
         self.state.cast = None;
         self.state.pads_dirty = false;
         if let Some(mouse) = self.state.mouse.as_mut() {

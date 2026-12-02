@@ -627,15 +627,21 @@ impl Shell {
         }
     }
 
-    /// Poll the resolved profile and swap it in when it changed and parses.
+    /// Poll the resolved profile and the IME marker.
     fn poll_keymap_reload(&mut self) {
-        let Some(change) = self
-            .keymap_reload
-            .as_mut()
-            .and_then(|source| source.poll(Instant::now()))
-        else {
+        let Some((change, ime)) = self.keymap_reload.as_mut().map(|source| {
+            let change = source.poll(Instant::now());
+            (change, source.ime_active())
+        }) else {
             return;
         };
+        if let Some(change) = change {
+            self.apply_keymap_change(change);
+        }
+        self.set_ime_paused(ime);
+    }
+
+    fn apply_keymap_change(&mut self, change: KeymapChange) {
         let profile = match change {
             KeymapChange::Load(path) => match KeymapProfile::load(&path) {
                 Ok(profile) => Some((path, profile)),
@@ -671,6 +677,25 @@ impl Shell {
             "keymap reloaded"
         );
         self.replace_keymap(Some(profile));
+    }
+
+    fn set_ime_paused(&mut self, paused: bool) {
+        if self.ime_paused == paused {
+            return;
+        }
+        self.ime_paused = paused;
+        if let Some(keymap) = self.keymap.as_mut() {
+            keymap.set_suspended(paused);
+        }
+        // The routing changes at both edges: keys forwarded on one side must not
+        // stay down after the other side takes over.
+        self.release_guest_keys();
+        self.flush_keymap();
+        tracing::info!(
+            paused,
+            "android editor focus changed; key bindings {}",
+            if paused { "paused" } else { "resumed" }
+        );
     }
 
     /// Connect the relative-pointer helper on first use so a profile selected
@@ -716,6 +741,7 @@ impl Shell {
             // Seed mouse-as-touch with the cursor's current guest position so the
             // first click after a reload lands where the user points.
             keymap.pointer_motion((self.pointer_location.x, self.pointer_location.y));
+            keymap.set_suspended(self.ime_paused);
         }
         if self.gamepad.is_none()
             && self

@@ -30,6 +30,8 @@ pub(crate) struct KeymapSource {
     fallback: Option<PathBuf>,
     profiles: Option<PathBuf>,
     foreground: Option<PathBuf>,
+    ime: Option<PathBuf>,
+    ime_active: bool,
     active: Option<PathBuf>,
     stamp: (Option<SystemTime>, u64),
     last_check: Option<Instant>,
@@ -43,10 +45,14 @@ impl KeymapSource {
     ) -> Self {
         let active = fallback.as_ref().filter(|path| path.is_file()).cloned();
         let stamp = active.as_deref().map(metadata).unwrap_or((None, 0));
+        let ime = foreground.as_ref().map(|path| path.with_extension("ime"));
+        let ime_active = ime.as_deref().is_some_and(read_ime);
         Self {
             fallback,
             profiles,
             foreground,
+            ime,
+            ime_active,
             active,
             stamp,
             last_check: None,
@@ -62,6 +68,7 @@ impl KeymapSource {
             return None;
         }
         self.last_check = Some(now);
+        self.ime_active = self.ime.as_deref().is_some_and(read_ime);
         let next = self.resolve();
         if next != self.active {
             self.active = next;
@@ -98,6 +105,11 @@ impl KeymapSource {
         self.foreground.as_deref().and_then(read_package)
     }
 
+    /// True when the daemon saw a focused Android editor.
+    pub(crate) fn ime_active(&self) -> bool {
+        self.ime_active
+    }
+
     fn resolve(&self) -> Option<PathBuf> {
         if let (Some(dir), Some(foreground)) = (&self.profiles, &self.foreground)
             && let Some(package) = read_package(foreground)
@@ -118,6 +130,10 @@ fn read_package(path: &Path) -> Option<String> {
     let text = fs::read_to_string(path).ok()?;
     let package = text.trim();
     valid_package(package).then(|| package.to_owned())
+}
+
+fn read_ime(path: &Path) -> bool {
+    fs::read_to_string(path).is_ok_and(|text| text.trim() == "1")
 }
 
 pub(super) fn metadata(path: &Path) -> (Option<SystemTime>, u64) {
@@ -182,6 +198,26 @@ mod tests {
             Some(KeymapChange::Load(path.clone()))
         );
         assert_eq!(source.poll(start + Duration::from_secs(3)), None);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn reads_the_ime_marker_next_to_the_foreground_package() {
+        let dir = temp_dir();
+        let foreground = dir.join("gaming.foreground");
+        write(&foreground, "com.example.game\n");
+        let mut source = KeymapSource::new(None, None, Some(foreground));
+        let start = Instant::now();
+        assert!(!source.ime_active());
+
+        write(&dir.join("gaming.ime"), "1\n");
+        assert_eq!(source.poll(start + Duration::from_secs(1)), None);
+        assert!(source.ime_active());
+
+        write(&dir.join("gaming.ime"), "");
+        assert_eq!(source.poll(start + Duration::from_secs(2)), None);
+        assert!(!source.ime_active());
 
         let _ = fs::remove_dir_all(&dir);
     }

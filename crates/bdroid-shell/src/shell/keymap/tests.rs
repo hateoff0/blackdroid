@@ -446,6 +446,60 @@ fn fps_single_interval_exit_keeps_a_shared_slot_down() {
 }
 
 #[test]
+fn ime_pause_lifts_touches_and_restores_fps_on_resume() {
+    let mut keymap = engine(
+        r#"{"type": "Fps", "pointer_id": 9, "position": {"x": 640, "y": 360},
+            "sensitivity_x": 1.0, "sensitivity_y": 1.0, "bind": ["KeyF"]},
+           {"type": "SingleTap", "position": {"x": 100, "y": 200},
+            "pointer_id": 0, "duration": 50, "bind": ["KeyW"]}"#,
+    );
+    let start = Instant::now();
+    keymap.press(key("KeyF"), start);
+    keymap.press(key("KeyW"), start);
+    assert_eq!(
+        keymap.drain(),
+        vec![down(9, (640.0, 360.0)), down(0, (100.0, 200.0))]
+    );
+    assert!(keymap.intercepts(&key("KeyW")));
+    assert!(keymap.wants_pointer_lock());
+
+    keymap.set_suspended(true);
+    let mut lifted = keymap.drain();
+    lifted.sort_by_key(|command| match command {
+        TouchCommand::Up { slot } => *slot,
+        _ => u32::MAX,
+    });
+    assert_eq!(lifted, vec![up(0), up(9)]);
+    assert!(!keymap.intercepts(&key("KeyW")));
+    assert!(!keymap.wants_pointer_lock());
+    assert_eq!(keymap.fps_pointer(), None);
+
+    keymap.press(key("KeyW"), start);
+    assert!(keymap.drain().is_empty());
+
+    keymap.set_suspended(false);
+    assert_eq!(keymap.drain(), vec![down(9, (640.0, 360.0))]);
+    assert!(keymap.intercepts(&key("KeyW")));
+    assert!(keymap.wants_pointer_lock());
+}
+
+#[test]
+fn ime_pause_stops_native_mouse_deltas() {
+    let mut keymap = engine(
+        r#"{"type": "Fps", "pointer": "mouse", "pointer_id": 9,
+            "position": {"x": 640, "y": 360},
+            "sensitivity_x": 1.0, "sensitivity_y": 1.0, "bind": ["KeyF"]}"#,
+    );
+    keymap.press(key("KeyF"), Instant::now());
+    assert!(keymap.mouse_delta(10.0, 5.0).is_some());
+    keymap.set_suspended(true);
+    assert_eq!(keymap.mouse_delta(10.0, 5.0), None);
+    assert_eq!(keymap.fps_pointer(), None);
+    keymap.set_suspended(false);
+    assert!(keymap.mouse_delta(10.0, 5.0).is_some());
+}
+
+#[test]
 fn focus_loss_leaves_fps_mode_and_lifts_the_look_touch() {
     let mut keymap = engine(
         r#"{"type": "Fps", "pointer_id": 10, "position": {"x": 640, "y": 360},

@@ -314,6 +314,67 @@ fn no_foreground_monitor_starts_without_adb() {
 }
 
 #[test]
+fn the_foreground_monitor_publishes_the_ime_marker() {
+    let dir = tempfile::tempdir().unwrap();
+    let adb = dir.path().join("adb");
+    executable(
+        &adb,
+        r#"#!/bin/sh
+case "$*" in
+  *"dumpsys activity activities"*)
+    echo '  topResumedActivity=ActivityRecord{1a2b u0 com.example.game/.MainActivity t42}'
+    ;;
+  *"dumpsys input_method"*)
+    printf '%s\n' \
+      '  mInputStarted=true mInputViewStarted=true mCandidatesViewStarted=false' \
+      '  mCurFocusedWindow=Window{1a2b u0 com.example.game/MainActivity}' \
+      '  mServedInputConnection=RemoteInputConnectionImpl{connection=editor}'
+    ;;
+esac
+"#,
+    );
+    let server = with_shell(dir.path())
+        .with_adb_bin(adb)
+        .with_lease_dir(dir.path().join("leases"));
+    let instances = dir.path().join("root/instances/gaming");
+    fs::create_dir_all(&instances).unwrap();
+    let instance = bdroid_core::default_config(&bdroid_core::InstanceName::new("gaming").unwrap());
+    fs::write(
+        instances.join("instance.toml"),
+        toml::to_string(&instance).unwrap(),
+    )
+    .unwrap();
+    fs::create_dir_all(dir.path().join("home/adb")).unwrap();
+    fs::write(dir.path().join("home/adb/gaming.port"), "5555\n").unwrap();
+    fs::create_dir_all(dir.path().join("leases")).unwrap();
+    fs::write(
+        dir.path().join("leases/dnsmasq.waydroid-gaming.leases"),
+        "0 02:00:00:00:00:01 192.168.245.50 gaming *\n",
+    )
+    .unwrap();
+
+    server.start_shell("gaming", &config()).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let foreground = fs::read_to_string(server.foreground_path("gaming")).unwrap_or_default();
+        let ime = fs::read_to_string(server.ime_path("gaming")).unwrap_or_default();
+        if foreground.trim() == "com.example.game" && ime.trim() == "1" {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "markers not written: {foreground:?} {ime:?}"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+
+    server.stop_foreground_monitor("gaming");
+    assert!(!server.foreground_path("gaming").exists());
+    assert!(!server.ime_path("gaming").exists());
+    server.stop_shell("gaming");
+}
+
+#[test]
 fn a_broken_keymap_is_rejected_before_the_shell_starts() {
     let dir = tempfile::tempdir().unwrap();
     let server = with_shell(dir.path());

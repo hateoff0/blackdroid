@@ -134,6 +134,8 @@ pub struct Shell {
     pointer_socket: Option<PathBuf>,
     pointer_locked: bool,
     focused: bool,
+    /// Android has an editor focused; bindings are paused and keys pass through.
+    ime_paused: bool,
     pending_motion: (f64, f64),
     panel: bdroid_panel::Panel,
     panel_egui: smithay_egui::EguiState,
@@ -405,6 +407,7 @@ impl Shell {
             pointer_socket,
             pointer_locked: false,
             focused: true,
+            ime_paused: false,
             pending_motion: (0.0, 0.0),
             panel: bdroid_panel::Panel { language },
             panel_egui: panel::egui_state(host_size),

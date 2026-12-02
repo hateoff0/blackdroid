@@ -35,6 +35,13 @@ impl Server {
             .join(format!("{name}.foreground"))
     }
 
+    /// Runtime flag: Android has an editor focused, so key bindings must pause.
+    pub(crate) fn ime_path(&self, name: &str) -> PathBuf {
+        self.shell_runtime
+            .join("bdroid-shells")
+            .join(format!("{name}.ime"))
+    }
+
     /// Start the monitor when both the shell and the instance ADB server are up.
     pub(crate) fn start_foreground_monitor(&self, name: &str) {
         if self.adb_port(name).is_err() || !self.shell_running(name) {
@@ -74,6 +81,7 @@ impl Server {
             stop.store(true, Ordering::Relaxed);
         }
         let _ = fs::remove_file(self.foreground_path(name));
+        let _ = fs::remove_file(self.ime_path(name));
     }
 
     fn shell_running(&self, name: &str) -> bool {
@@ -84,23 +92,38 @@ impl Server {
 
     fn monitor_foreground(&self, name: &str, stop: &AtomicBool) {
         let mut last: Option<String> = None;
+        let mut last_ime = false;
         let mut errors = 0u32;
         while !stop.load(Ordering::Relaxed) {
-            match self.foreground_package(name) {
-                Ok(Some(package)) if valid_package(&package) => {
+            match self.foreground_state(name) {
+                Ok(state) => {
                     errors = 0;
-                    if last.as_deref() != Some(package.as_str()) && !stop.load(Ordering::Relaxed) {
-                        if let Err(error) = self.write_foreground(name, Some(&package)) {
-                            eprintln!("bdroidd: foreground for {name}: {error}");
-                        } else {
-                            last = Some(package);
+                    let ForegroundState { package, ime } = state;
+                    match package.filter(|package| valid_package(package)) {
+                        Some(package) => {
+                            if last.as_deref() != Some(package.as_str())
+                                && !stop.load(Ordering::Relaxed)
+                            {
+                                if let Err(error) = self.write_foreground(name, Some(&package)) {
+                                    eprintln!("bdroidd: foreground for {name}: {error}");
+                                } else {
+                                    last = Some(package);
+                                }
+                            }
+                        }
+                        None => {
+                            if last.take().is_some() {
+                                let _ = self.write_foreground(name, None);
+                            }
                         }
                     }
-                }
-                Ok(_) => {
-                    errors = 0;
-                    if last.take().is_some() {
-                        let _ = self.write_foreground(name, None);
+                    let ime = last.is_some() && ime;
+                    if last_ime != ime {
+                        if let Err(error) = self.write_ime(name, ime) {
+                            eprintln!("bdroidd: IME state for {name}: {error}");
+                        } else {
+                            last_ime = ime;
+                        }
                     }
                 }
                 Err(error) => {
@@ -110,6 +133,10 @@ impl Server {
                     }
                     if errors >= ERROR_LIMIT && last.take().is_some() {
                         let _ = self.write_foreground(name, None);
+                    }
+                    if errors >= ERROR_LIMIT && last_ime {
+                        let _ = self.write_ime(name, false);
+                        last_ime = false;
                     }
                 }
             }
@@ -135,7 +162,17 @@ impl Server {
         fs::rename(&temporary, &path)
     }
 
-    fn foreground_package(&self, name: &str) -> Result<Option<String>, RpcError> {
+    fn write_ime(&self, name: &str, active: bool) -> std::io::Result<()> {
+        let path = self.ime_path(name);
+        if let Some(parent) = path.parent() {
+            bdroid_core::ensure_private_dir(parent)?;
+        }
+        let temporary = path.with_extension("ime.tmp");
+        fs::write(&temporary, if active { "1\n" } else { "" })?;
+        fs::rename(&temporary, &path)
+    }
+
+    fn foreground_state(&self, name: &str) -> Result<ForegroundState, RpcError> {
         let port = self.adb_port(name)?;
         let ip = self.guest_ip(name)?;
         let serial = format!("{ip}:5555");
@@ -145,19 +182,40 @@ impl Server {
             Some(&serial),
             ADB_TIMEOUT_SECS,
         );
-        if let Ok(output) = activity
-            && let Some(package) = parse_foreground(&output)
-        {
-            return Ok(Some(package));
-        }
-        let window = self.adb_output(
-            port,
-            &["shell", "dumpsys", "window"],
-            Some(&serial),
-            ADB_TIMEOUT_SECS,
-        )?;
-        Ok(parse_foreground(&window))
+        let package = match activity {
+            Ok(output) => parse_foreground(&output),
+            Err(_) => None,
+        };
+        let package = match package {
+            Some(package) => Some(package),
+            None => {
+                let window = self.adb_output(
+                    port,
+                    &["shell", "dumpsys", "window"],
+                    Some(&serial),
+                    ADB_TIMEOUT_SECS,
+                )?;
+                parse_foreground(&window)
+            }
+        };
+        // An editor needs the physical keyboard. `mInputStarted` alone can outlive
+        // the connection, so require a focused window too.
+        let ime = package.is_some()
+            && self
+                .adb_output(
+                    port,
+                    &["shell", "dumpsys", "input_method"],
+                    Some(&serial),
+                    ADB_TIMEOUT_SECS,
+                )
+                .is_ok_and(|output| parse_ime(&output));
+        Ok(ForegroundState { package, ime })
     }
+}
+
+struct ForegroundState {
+    package: Option<String>,
+    ime: bool,
 }
 
 /// Extract the package from `dumpsys activity activities` or `dumpsys window`.
@@ -188,6 +246,31 @@ fn component_package(text: &str) -> Option<String> {
     let token = text.split_whitespace().find(|token| token.contains('/'))?;
     let package = token.split('/').next()?;
     valid_package(package).then(|| package.to_owned())
+}
+
+/// True when Android has an editor focused for the physical keyboard.
+///
+/// `mInputStarted` is true for the home screen too, so the served input
+/// connection is the proof that a text editor actually owns the keyboard.
+fn parse_ime(output: &str) -> bool {
+    let mut started = false;
+    let mut focused = false;
+    let mut connection = false;
+    for line in output.lines() {
+        let line = line.trim_start();
+        if let Some(value) = line.strip_prefix("mInputStarted=") {
+            // Android prints three flags on this line:
+            // `mInputStarted=true mInputViewStarted=true mCandidatesViewStarted=false`.
+            started = value.split_whitespace().next() == Some("true");
+        } else if let Some(value) = line.strip_prefix("mCurFocusedWindow=") {
+            let value = value.trim();
+            focused = !value.is_empty() && value != "null";
+        } else if let Some(value) = line.strip_prefix("mServedInputConnection=") {
+            let value = value.trim();
+            connection = !value.is_empty() && value != "null";
+        }
+    }
+    started && focused && connection
 }
 
 #[cfg(test)]
@@ -257,5 +340,79 @@ mod tests {
     fn accepts_system_packages() {
         let output = "  mFocusedApp=ActivityRecord{1a2b u0 android/.Main t1}\n";
         assert_eq!(parse_foreground(output).as_deref(), Some("android"));
+    }
+
+    #[test]
+    fn detects_a_focused_editor() {
+        // Android 13 prints the three flags on one line.
+        let output = concat!(
+            "  mInputShown=true\n",
+            "  mCurFocusedWindow=android.os.BinderProxy@54fe8aa softInputMode=",
+            "STATE_UNSPECIFIED|ADJUST_PAN|IS_FORWARD_NAVIGATION client=ClientState{abd7274}\n",
+            "  mServedInputConnection=RemoteInputConnectionImpl{connection=",
+            "com.android.internal.inputmethod.EditableInputConnection@4d4328c finished=false ",
+            "mServedView=android.widget.SearchView$SearchAutoComplete{1088dd7}}\n",
+            "  mInputStarted=true mInputViewStarted=true mCandidatesViewStarted=false\n",
+        );
+        assert!(parse_ime(output));
+    }
+
+    #[test]
+    fn ignores_the_home_screen_started_input_without_a_connection() {
+        let output = concat!(
+            "  mCurFocusedWindow=android.os.BinderProxy@602d18d softInputMode=STATE_UNSPECIFIED\n",
+            "  mInputShown=false\n",
+            "  mServedInputConnection=null\n",
+            "  mInputStarted=true\n",
+        );
+        assert!(!parse_ime(output));
+    }
+
+    #[test]
+    fn ignores_a_started_flag_without_a_focused_window() {
+        let output = concat!(
+            "  mInputStarted=true\n",
+            "  mCurFocusedWindow=null\n",
+            "  mServedInputConnection=RemoteInputConnectionImpl{connection=editor}\n",
+        );
+        assert!(!parse_ime(output));
+    }
+
+    #[test]
+    fn ignores_a_focused_window_without_a_started_input() {
+        let output = concat!(
+            "  mInputStarted=false\n",
+            "  mCurFocusedWindow=Window{1a2b u0 com.example.game/",
+            "com.example.game.MainActivity}\n",
+            "  mServedInputConnection=RemoteInputConnectionImpl{connection=editor}\n",
+        );
+        assert!(!parse_ime(output));
+    }
+
+    #[test]
+    fn ignores_a_focused_window_without_a_connection() {
+        let output = concat!(
+            "  mInputStarted=true\n",
+            "  mCurFocusedWindow=Window{1a2b u0 com.example.game/",
+            "com.example.game.MainActivity}\n",
+            "  mServedInputConnection=null\n",
+        );
+        assert!(!parse_ime(output));
+    }
+
+    #[test]
+    fn the_last_focus_line_wins() {
+        let output = concat!(
+            "  mInputStarted=true\n",
+            "  mServedInputConnection=RemoteInputConnectionImpl{connection=editor}\n",
+            "  mCurFocusedWindow=Window{1a2b u0 com.example.game/MainActivity}\n",
+            "  mCurFocusedWindow=null\n",
+        );
+        assert!(!parse_ime(output));
+    }
+
+    #[test]
+    fn an_empty_ime_dump_is_not_editing() {
+        assert!(!parse_ime(""));
     }
 }
