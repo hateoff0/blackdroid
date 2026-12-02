@@ -252,6 +252,43 @@ Wait until a package is in the foreground
 | `--foreground <PACKAGE>` | option | yes | — | — |  |
 | `--timeout <SECS>` | option | no | — | `60` |  |
 
+## `bdroid bench`
+
+Measure frame timing for the foreground app on a running instance
+
+| Argument | Kind | Required | Values | Default | Help |
+| --- | --- | --- | --- | --- | --- |
+| `NAME` | positional | yes | — | — |  |
+| `--package <PACKAGE>` | option | no | — | — | Package to measure; defaults to the shell's foreground package |
+| `--seconds <SECS>` | option | no | — | `10` | Sampling length in seconds |
+
+## `bdroid trace`
+
+Correlate frame stutters with the guest log
+
+| Argument | Kind | Required | Values | Default | Help |
+| --- | --- | --- | --- | --- | --- |
+| `NAME` | positional | yes | — | — |  |
+| `--package <PACKAGE>` | option | no | — | — | Package to measure; defaults to the shell's foreground package |
+| `--seconds <SECS>` | option | no | — | `10` | Sampling length in seconds |
+
+## `bdroid crash`
+
+Show the newest native tombstone or Java crash for an instance
+
+| Argument | Kind | Required | Values | Default | Help |
+| --- | --- | --- | --- | --- | --- |
+| `NAME` | positional | yes | — | — |  |
+| `--package <PACKAGE>` | option | no | — | — | Only report crashes for this package (subprocesses included) |
+
+## `bdroid health`
+
+Read-only session health: processes, boot, IP, ADB and composer freshness
+
+| Argument | Kind | Required | Values | Default | Help |
+| --- | --- | --- | --- | --- | --- |
+| `NAME` | positional | yes | — | — |  |
+
 ## `bdroid input`
 
 Send tap, swipe, text or key input to the guest
@@ -658,6 +695,14 @@ Stop the guests and switch the host-wide NVIDIA renderer mode
 | `MODE` | positional | yes | — | — | Renderer to activate for every NVIDIA instance |
 | `--native-gl <on\|off>` | option | no | `on`, `off` | — | NVIDIA's own GLES (on) or ANGLE (off); nvidia-prolapse and glibc-shim only |
 | `--yes` | flag | no | — | — | Stop the running guests and switch without a prompt |
+
+### `bdroid gpu verify`
+
+Ask Android which renderer it actually loaded and whether frames reach the host
+
+| Argument | Kind | Required | Values | Default | Help |
+| --- | --- | --- | --- | --- | --- |
+| `NAME` | positional | yes | — | — | Running instance with an active ADB server (`bdroid adb start NAME`) |
 
 ## `bdroid logs`
 

@@ -9,6 +9,48 @@ version actually does and what is still fixture-only.
 
 Next tag: `0.1.1`.
 
+### Added
+
+- **Editor auto-pause.** The foreground monitor now asks `dumpsys input_method` whether
+  Android has a text editor focused and writes `<instance>.ime` next to the foreground
+  marker. The shell pauses key bindings while it is set: synthesized touches are lifted,
+  the pointer lock is released, held guest keys are released, and the physical keyboard
+  passes through to the editor. Closing the editor restores FPS look and the bindings.
+  The signal requires `mInputStarted`, a focused window and a non-null
+  `mServedInputConnection`, because the home screen also reports `mInputStarted=true`.
+- **Frame bench.** `bdroid bench NAME [--seconds]` finds the foreground app's SurfaceFlinger
+  layer, probes candidates with `--latency` (a name match alone can return no frames) and
+  samples at an interval derived from the refresh rate. It reports p50/p95/p99/p99.9/worst,
+  mean, jank against the game's own median period (a 60 FPS game on a 120 Hz display is not
+  jank), stalls over 1 s, capture coverage, the layer and the snapshot count. Intervals are
+  deduplicated by start frame and never span two snapshots; `--json` is supported. Requires a
+  running instance with a foreground app; `--package` covers `direct` mode, where no shell
+  monitor names the foreground package.
+- **Stutter diagnosis.** `bdroid trace NAME [--seconds]` measures frame timing like `bench`
+  and pulls `logcat -v monotonic` on the same clock. It classifies ANRs, crashes, network
+  timeouts, ad stacks, pauses, ARM translation, lock/binder/main-thread stalls, GC and
+  input-path loss, then reports which evidence appears in which stutters. Log lines outside
+  a ±100 ms window are ignored, and lines with no known pattern are dropped rather than
+  presented as evidence. `--json` and `--package` work as in `bench`.
+- **Crash report.** `bdroid crash NAME [--package]` reads the newest native tombstone from the
+  instance's data root (no daemon needed, so it works when the guest is down) and prints the
+  process, signal, cause and top frame; `--package` matches subprocesses too. When no
+  tombstone matches, it falls back to the last block in the guest's `logcat -b crash` for Java
+  crashes. `--json` is supported.
+- **Session health.** `bdroid health NAME` is a read-only check of the session process, the
+  container, the guest composer HAL (alive, and started after the session?), Android boot,
+  guest IP and ADB. It exits 1 when a signal is missing and prints one line per failure.
+  A composer that restarted more than a minute after the session is called out as a stale
+  binder connection, because every process still looks alive while no window appears and app
+  launches fail with "Sending reply failed". `--json` is supported.
+- **Guest renderer verification.** `bdroid gpu verify NAME` asks Android what it actually
+  loaded: the `GLES:` line from `dumpsys SurfaceFlinger` names the renderer (hardware vendor
+  and path, SwiftShader/llvmpipe software fallback, or unknown with the raw line), and a
+  filtered `logcat` sample reports display-path failures such as refused dmabufs or a
+  crashed hwcomposer. The two verdicts are separate because a hardware renderer can still
+  fail to present; the command exits 1 when either check fails and supports `--json`.
+  Requires a running instance with an active ADB server.
+
 ## 0.1.0 — 2026-12-01
 
 The first GitHub Release. Host requirements and honest limits are the README's

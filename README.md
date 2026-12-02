@@ -219,7 +219,17 @@ share one vendor image and the staged roots, so switch them host-wide with
 `bdroid gpu switch nvidia-prolapse|glibc-shim|venus [--native-gl on|off]`. It stops every
 guest first, updates the base config and every NVIDIA instance, and leaves the guests stopped.
 Mixing prolapse with glibc-shim/venus needs per-instance vendor images and is not productized
-yet.
+yet. Once a guest is running, `bdroid gpu verify gaming` asks Android which renderer it
+actually loaded and whether its frames reach the desktop; it exits 1 when either check fails.
+`bdroid bench gaming --seconds 10` samples the foreground app's SurfaceFlinger layer and
+reports frame percentiles, jank against the game's own period, stalls and capture coverage.
+`bdroid trace gaming --seconds 10` runs the same measurement and correlates every stutter
+with `logcat -v monotonic`: ANRs, network timeouts, ad stacks, pauses, GC and the rest.
+`bdroid crash gaming` prints the newest native tombstone (signal, cause, top frame) from the
+instance's data root and falls back to the guest's crash buffer for Java crashes;
+`--package` filters by app, subprocesses included. `bdroid health gaming` is a read-only
+check of the session process, container, composer freshness, boot, IP and ADB; it exits 1
+and names each missing signal.
 
 ## Keymapping
 
@@ -247,6 +257,7 @@ types and unknown fields survive a load/save.
 | Piece | What it does |
 |---|---|
 | **Profiles** | `~/.config/bdroid/keymaps/<instance>.json` is the default; `~/.config/bdroid/keymaps/<instance>/<package>.json` overrides it while that package is foreground, polled every 2 s through the instance's ADB. |
+| **Editor auto-pause** | While Android has a text editor focused, bindings pause and the physical keyboard types into the guest; FPS look and synthesized touches resume when the editor closes. |
 | **Controllers** | `SingleTap`, `RepeatTap`, `MultipleTap`, `Swipe`, `DirectionPad`, `Fire`, `Observation`, `Fps` look; `MouseCastSpell`, `PadCastSpell`, `CancelCast`; gamepad axes and `G-*` buttons; `mouse_as_touch`. |
 | **Editor** | The keymap button in the sidebar opens a drag-and-drop modal: capture chords, place markers, edit default and per-app profiles, atomic save. |
 | **HUD** | A click-through overlay draws only bound controls at `overlay_opacity` (default `0.5`). |
@@ -348,6 +359,11 @@ per-guest settings), `bdroid keymap path gaming` (where the profile lives), `bdr
 | Capture the screen | `bdroid adb screenshot gaming --out out.png` |
 | Read logs | `bdroid logs gaming --lines 50` |
 | Check renderers | `bdroid gpu` |
+| Verify the guest renderer | `bdroid gpu verify gaming` |
+| Measure frame timing | `bdroid bench gaming --seconds 10` |
+| Diagnose stutters | `bdroid trace gaming --seconds 10` |
+| Read the last crash | `bdroid crash gaming` |
+| Check session health | `bdroid health gaming` |
 | List runtimes, images, translators | `bdroid library` |
 | Find the keymap profile | `bdroid keymap path gaming` |
 | Collect evidence | `bdroid bugreport` |

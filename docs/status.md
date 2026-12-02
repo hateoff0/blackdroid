@@ -8,19 +8,19 @@
 
 | Area | What works | Where |
 |---|---|---|
-| CLI | `doctor`, `gpu` (host mode, modes, recommendation), `library`, `daemon status`, `config`, `create [--dry-run|--yes|--offline]`, `container start`, `start`, `stop`, `session`, `ls [--wide]`, `info`, `logs [--shell|--rootd]`, `adb …` (including `pull`/`screenshot`), `translator list/download/use/remove/verify`, `runtime list/patches/download/install/remove/use/default/rollback`, `image list/download/install/remove/use`, `cache list/clean`, `keymap path/show/validate/init`, `setup`, `uninstall [--launcher|--keep-data|--purge] [--yes]`; `--json` failures carry `message`/`hint`/`kind`/`exit_code`, and exit codes follow plan/ux.md (0/1/2/3/130) | `crates/bdroid-cli` |
+| CLI | `doctor`, `gpu` (host mode, modes, recommendation), `gpu verify NAME` (guest renderer and display path), `bench NAME [--seconds] [--package PKG]` (frame timing, jank, stalls, coverage), `trace NAME [--seconds] [--package PKG]` (stutters correlated with `logcat -v monotonic`), `crash NAME [--package PKG]` (newest tombstone or Java crash), `health NAME` (session, composer, boot, IP, ADB), `library`, `daemon status`, `config`, `create [--dry-run|--yes|--offline]`, `container start`, `start`, `stop`, `session`, `ls [--wide]`, `info`, `logs [--shell|--rootd]`, `adb …` (including `pull`/`screenshot`), `translator list/download/use/remove/verify`, `runtime list/patches/download/install/remove/use/default/rollback`, `image list/download/install/remove/use`, `cache list/clean`, `keymap path/show/validate/init`, `setup`, `uninstall [--launcher|--keep-data|--purge] [--yes]`; `--json` failures carry `message`/`hint`/`kind`/`exit_code`, and exit codes follow plan/ux.md (0/1/2/3/130) | `crates/bdroid-cli` |
 | Daemon | JSON-RPC/NDJSON over UDS, hello-first, instance list/plan/create/status/up, live state and live ADB port, server-pushed state and window events (`events.subscribe`, bounded queues + `daemon.lagged`, `instance.state`/`window.state`), `ui.detached` window-state reporting, downloads as cancelable operations (`op.progress`/`op.done`/`op.cancel`), `gpu.status` inventory, bounded `logs.tail`, runtime catalog/provenance and image/translator listing and selection, unprivileged artifact cache, per-instance runtime resolution, ADB serial selection, structured ADB shell results | `crates/bdroidd` |
 | Root service | uid allowlist (`SO_PEERCRED`), instance prepare/reset, container start/stop/status, guest network (DHCP first, a waited static fallback that also fills the guest interface table, per-bridge DHCP/DNS/forward firewall rules with UFW/direct backend selection), runtime/image binding and use, install preflight (tree version + `patches.json` feature versions, duplicate-id policy), DBus policy, translator apply/remove, ADB key staging, relative-pointer helper lifecycle, stale-process cleanup | `crates/bdroid-rootd` + `bdroid-pointer` |
 | Protocol | JSON-RPC envelope, stable error kinds, instance/runtime/image/translator/ADB/cache DTOs, create-time plan, `AdbOutput` with `exit_code`/`stderr`/`timed_out`/`truncated` | `crates/bdroid-proto` |
 | Core | paths, instance names, `instance.toml` schema 3, registry, runtime/image manifests, scrcpy-mask keymap profiles and bindings | `crates/bdroid-core` |
-| GPU | product renderer names (`mesa`, `nvidia-prolapse`, `glibc-shim`, `venus`) with `native_gl` split out, host-wide switch through waydroid-nvidia, `--gpu-mode auto`, legacy letter-name migration, host asset report with the active base-cfg mode, per-instance Mesa | proto + core + rootd + CLI |
+| GPU | product renderer names (`mesa`, `nvidia-prolapse`, `glibc-shim`, `venus`) with `native_gl` split out, host-wide switch through waydroid-nvidia, `--gpu-mode auto`, legacy letter-name migration, host asset report with the active base-cfg mode, per-instance Mesa, guest renderer/display verification from SurfaceFlinger and logcat | proto + core + rootd + CLI |
 | Client | sync NDJSON client with socket-startup retry and a 900 s read timeout (overridable per call); `subscribe()` turns one connection into a push stream; blocking `download_*` waits on `op.done`, `start_*_download` + `Subscription` expose progress | `crates/bdroid-client` |
 | Setup | privileged allowlist/dirs/systemd units, udmabuf udev rule, rootd activation with a non-zero exit when inactive, journaled `setup` with `--dry-run` and rollback, GPU-matched runtime provisioning (newest catalog bundle of the detected family, `--no-runtime`/`--runtime-family`/`--runtime` overrides, automatic failures keep host setup), first-run `next:` commands after provisioning, `uninstall [--launcher|--keep-data|--purge] [--yes]` (launcher-only keeps daemon/CLI/data; keep-data removes components but not data; purge also drops the user cache, logs and config), expanded `doctor` (binderfs registration, Wayland socket, GPU render node) | rootd admin + CLI |
 | ADB | per-instance server on a port allocated while the instance runs (5555–5599) and released on stop, `--no-adb`, DHCP guest IP via rootd with a waited static fallback, automatic key staging, `-s <ip>:5555`, install/uninstall/shell/pull/push/screenshot/ui-dump; a guest non-zero exit is a result with stdout+stderr+`exit_code`, not an RPC error; binary and XML artifacts go to host files with `bytes` + `sha256` | rootd + daemon + CLI |
 | Translators | create-time default `auto` (Intel x86_64 → libhoudini, other x86_64 → libndk, ARM → none) stored as a concrete value; `list` shows the compiled pin table, SHA-256/size, cache state, instance bindings and the host `auto` reason; `download` caches libndk/libhoudini without touching an instance; `use auto|none|…` applies a cached payload or a local source; props in `waydroid.cfg` **and** `waydroid_base.prop`; verify ABI; remove | rootd + daemon + CLI |
 | Runtime registry | static `runtimes.toml` catalog (public `blackdroid-runtimes` default, `--base-url` mirror or `file://`, `BDROID_CATALOG_DIR`), cached index, `runtime download` of a verified archive or file-by-file tree into the user cache (archive hash, traversal/symlink checks, bounded unpack), admin install/remove with hashes/atomic staging, local-first list with installed/cached/available states, per-instance `use`/`rollback` | rootd + daemon + CLI |
 | Images | official OTA catalog, one `image.view` inventory (installed/cached/available + `used_by`), download split from install, `--base-url` mirror or `file://` offline tree, local/URL bundle install, remove, per-instance view/`images_path`, runtime-requirement checks | rootd + daemon + CLI |
-| Shell | per-instance Smithay compositor (`display.mode=shell`), fixed guest output, `stretch|fit|native`, resize, configurable fullscreen/sidebar keys (F11/F10 defaults), pointer/keyboard input, scrcpy-mask controllers injected as `wl_touch`, per-app profiles selected by the foreground package, opt-in mouse-as-touch, mouse and pad cast spells, FPS mouse-look with pointer lock (touch with per-mapping acceleration and a per-frame delta cap, or opt-in native relative pointer), gamepad input through evdev (`G-*`, `JoyStick`, hotplug, no grab), in-window egui sidebar v1 (a 56 px icon strip on the left or right from `user.panel_position`, lucide icons shared with the launcher, shown by default, configurable key toggles; back/home tap the guest seat, recents taps `KEYCODE_APP_SWITCH` through adb, and the keymap button opens the modal editor; buttons that do not fit the strip height collapse into an ellipsis opening a transient mini-bar beside it; the strip takes window space so the guest is rescaled beside it, its clicks and wheel are consumed while the keyboard stays with Android, no close button), keymap HUD and editor (ADR-0050): the HUD draws every bound controller over the guest at the profile's `overlay_opacity` and never takes input; the 300 px editor replaces the strip on the same side, reflows the guest, edits all implemented controller types, drags markers, manages default/per-app profiles, preserves unknown JSON fields, saves atomically, and pauses/releases the keymap and cancels touches while open; the UI language follows `user.language` in `config.toml` every 500 ms, socket handoff and daemon supervision (an unrequested shell exit stops the instance), window close detaches and keeps rendering offscreen (ADR-0033); title `blackdroid (<name>)`; `display.mode=headless` runs the same compositor without a window, renders to an offscreen EGL target and exposes no host input (ADB-only, ADR-0032) | `bdroid-shell` + `bdroid-panel` + `bdroidd` |
+| Shell | per-instance Smithay compositor (`display.mode=shell`), fixed guest output, `stretch|fit|native`, resize, configurable fullscreen/sidebar keys (F11/F10 defaults), pointer/keyboard input, scrcpy-mask controllers injected as `wl_touch`, per-app profiles selected by the foreground package, editor auto-pause (an Android text editor suspends bindings, lifts touches and passes the physical keyboard through), opt-in mouse-as-touch, mouse and pad cast spells, FPS mouse-look with pointer lock (touch with per-mapping acceleration and a per-frame delta cap, or opt-in native relative pointer), gamepad input through evdev (`G-*`, `JoyStick`, hotplug, no grab), in-window egui sidebar v1 (a 56 px icon strip on the left or right from `user.panel_position`, lucide icons shared with the launcher, shown by default, configurable key toggles; back/home tap the guest seat, recents taps `KEYCODE_APP_SWITCH` through adb, and the keymap button opens the modal editor; buttons that do not fit the strip height collapse into an ellipsis opening a transient mini-bar beside it; the strip takes window space so the guest is rescaled beside it, its clicks and wheel are consumed while the keyboard stays with Android, no close button), keymap HUD and editor (ADR-0050): the HUD draws every bound controller over the guest at the profile's `overlay_opacity` and never takes input; the 300 px editor replaces the strip on the same side, reflows the guest, edits all implemented controller types, drags markers, manages default/per-app profiles, preserves unknown JSON fields, saves atomically, and pauses/releases the keymap and cancels touches while open; the UI language follows `user.language` in `config.toml` every 500 ms, socket handoff and daemon supervision (an unrequested shell exit stops the instance), window close detaches and keeps rendering offscreen (ADR-0033); title `blackdroid (<name>)`; `display.mode=headless` runs the same compositor without a window, renders to an offscreen EGL target and exposes no host input (ADB-only, ADR-0032) | `bdroid-shell` + `bdroid-panel` + `bdroidd` |
 | Launcher | Tauri 2 + Vue 3 window with Instances, Runtime, Images, Doctor and Settings screens; one generic RPC bridge over `bdroid-client`, live event subscription, window state and optional start at login; Settings switches the host-wide GPU mode and native GL, and removes only the launcher, all software with data kept, or everything; packaged as `bdroid-desktop` with desktop entries and hicolor icons | `apps/desktop` |
 | Logging | rootd phase log, per-instance `init.log`, daemon/session log rotation at 8 MiB | rootd + daemon |
 
@@ -28,6 +28,60 @@
 
 Host: 2026-12-01, example-gpu, LXC 7, WDN 0.2.0-1 (`nvidia-prolapse` vendor image
 v0.2.0), one Waydroid runtime bundle + image set.
+
+### 2026-12-02
+
+- Editor auto-pause landed. The foreground monitor asks `dumpsys input_method` for
+  `mInputStarted`, a focused window and a non-null `mServedInputConnection`, and writes
+  `<instance>.ime` next to the foreground marker. The shell suspends bindings, lifts
+  synthesized touches, releases the pointer lock and held guest keys, and restores FPS look
+  when the editor closes. Live check on the host with a dev daemon and shell from
+  `target/release`: focusing the Settings search field wrote `1` to `<instance>.ime` and the
+  shell logged `key bindings paused`; Home cleared the marker and the shell logged
+  `key bindings resumed`. The home screen reports `mInputStarted=true` with
+  `mServedInputConnection=null`, so it does not pause. The live run caught a real difference
+  from the fixture: Android 13 prints `mInputStarted=true mInputViewStarted=…
+  mCandidatesViewStarted=…` on one line, so the parser reads only the first token and a test
+  uses the real line. Tests cover the parser, marker publication and the keymap
+  suspend/resume path. Not yet exercised in a game chat.
+- `bdroid bench NAME [--seconds]` landed. It reads the foreground package from
+  `instance.status` (or `--package` in `direct` mode, where no shell monitor runs), lists
+  SurfaceFlinger layers, probes candidates with `--latency` (a name match is not enough: window
+  records and some app layers return no frames) and samples at an interval derived from the
+  refresh (`128 × refresh × 0.45`, clamped to 80–1000 ms). Intervals come only from
+  consecutive frames inside one snapshot and are deduplicated by start frame;
+  jank is measured against the game's median period, not the display, stalls over 1 s stay out
+  of the percentiles, and capture coverage is reported. Live: the Settings UI on a running
+  guest, 35 snapshots, 1826 intervals, coverage 82%; `--json` returned the same fields. Not
+  yet run against a game.
+- `bdroid trace NAME [--seconds]` landed. It reuses the bench layer selection and sampling,
+  then pulls `logcat -v monotonic` (same `CLOCK_MONOTONIC` as the frame timestamps) before,
+  during a detected stall, and after the run. Lines are deduplicated across pulls, classified
+  by a fixed set of signatures (ANR, crash, network, ad stack, pause, ARM translation,
+  lock/binder/main-thread, composer, GC, input path) and matched to each stutter with a
+  ±100 ms window; unmatched lines are dropped, and a stutter with no evidence is reported as
+  unexplained. Live: the launcher on a running guest, 4 s, 1055 intervals; the log path was
+  checked with an injected `art` line. Not yet exercised on a real game stutter.
+- `bdroid crash NAME [--package]` landed. It scans the user-owned tombstone directory of the
+  instance (readable while the daemon is down), takes the newest tombstone whose `>>> ... <<<`
+  process or `Cmdline:` matches the package (subprocesses included), and prints the header,
+  cause, signal and top frame. Java crashes have no native tombstone, so an empty scan falls
+  back to the last matching block in `logcat -b crash`. Live: a running guest with 100
+  tombstones, newest `system_server`, package filter to `com.android.settings`, and `--json`.
+- `bdroid health NAME` landed. It combines rootd's container state with `/proc` scans for the
+  per-instance `waydroid.py -n NAME session start` process and the guest composer, matched by
+  its LXC cgroup so two instances cannot be confused. Composer start time is compared with
+  the session: more than a minute later is a stale binder connection, not "healthy". IP comes
+  from ADB status or the dnsmasq lease; ADB is proved with a guest `echo`, and a disabled ADB
+  is not counted as a fault. Read-only, exits 1 when unhealthy, `--json`. Live: shell1 green;
+  the dead/stale paths are unit-tested and were not forced on the running guest.
+- `bdroid gpu verify NAME` landed. It reads the guest's `GLES:` line from
+  `dumpsys SurfaceFlinger` and a filtered `logcat` sample, reports the renderer and the
+  display path as separate verdicts, and exits 1 when either is not usable. Nine parser
+  tests cover SwiftShader, ANGLE-on-SwiftShader, Venus/NVIDIA, AMD/Intel/virgl, an
+  unrecognised renderer, a missing line and the hybrid dmabuf/composer failure. Not yet run
+  against a live guest; the next check is `bdroid gpu verify` on the host running the NVIDIA
+  stack with one instance running.
 
 ### 2026-12-01
 
