@@ -74,6 +74,20 @@ Next tag: `0.1.1`.
   pinned to `false` on every start, because a host compositor that does not commit the parent
   when a subsurface commits freezes the frame until an input event.
 
+### Fixed
+
+- **Catalog downloads satisfy the runtime image requirement.** A runtime names its image
+  roles (`official-a13`, `nvidia-a13|official-a13`), while an official catalog download is
+  named after its build (`official-x86_64-GAPPS-MAINLINE-<hash>-<hash>`). The plan now
+  resolves a role to a concrete installed, cached or catalog image by channel and Android
+  major instead of demanding `official-a13`/`nvidia-a13` downloads the catalog cannot serve.
+  The same check runs in rootd, so an explicitly selected catalog image is accepted. A role
+  that nothing satisfies is a visible plan error, not a phantom download.
+- **Setup's next steps no longer bind an image after creating the instance.** `bdroid create`
+  resolves and installs the runtime's image itself; the printed sequence is download, create,
+  start. Downloaded official images also store the Android major (`13`) instead of the
+  LineageOS version (`20.0`) in `image.toml`, and old manifests are normalized when listed.
+
 ## 0.1.0 — 2026-12-01
 
 The first GitHub Release. Host requirements and honest limits are the README's

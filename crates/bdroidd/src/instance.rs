@@ -42,21 +42,34 @@ fn profile_uses_mouse(path: &Path) -> bool {
     bdroid_core::keymap::KeymapProfile::load(path).is_ok_and(|profile| profile.uses_mouse_fps())
 }
 
-fn pick_image(
-    alternatives: &str,
-    installed: &bdroid_proto::ImageList,
-    cached: &bdroid_proto::ImageList,
-) -> Option<String> {
-    let ids: Vec<&str> = alternatives
+/// Resolve a runtime requirement (`official-a13`, `nvidia-a13|official-a13`) to a concrete
+/// image id. Pools are tried in order (installed, cached, last catalog) and, within a pool,
+/// alternatives keep their manifest order, so a dedicated set still beats the official
+/// fallback. A set-role token matches a catalog build by channel and Android major, because
+/// its id also carries the arch, variant and build hashes. No fallback: a requirement that
+/// matches nothing must be reported, not turned into a download the catalog cannot resolve.
+fn pick_image(alternatives: &str, pools: &[&bdroid_proto::ImageList]) -> Option<String> {
+    let required: Vec<&str> = alternatives
         .split('|')
         .map(str::trim)
         .filter(|id| !id.is_empty())
         .collect();
-    ids.iter()
-        .find(|id| image_ready(installed, id))
-        .or_else(|| ids.iter().find(|id| image_ready(cached, id)))
-        .or_else(|| ids.first())
-        .map(|id| (*id).to_owned())
+    for pool in pools {
+        for required in &required {
+            if let Some(image) = pool.images.iter().find(|image| {
+                image.broken.is_none()
+                    && bdroid_core::image_satisfies(
+                        required,
+                        &image.id,
+                        &image.android,
+                        &image.channel,
+                    )
+            }) {
+                return Some(image.id.clone());
+            }
+        }
+    }
+    None
 }
 
 fn image_ready(list: &bdroid_proto::ImageList, id: &str) -> bool {
@@ -268,6 +281,10 @@ impl Server {
 
         let installed = self.images()?;
         let cached = self.cached_images()?;
+        // Read-only: the last catalog fetch is enough to name the downloadable id for a
+        // requirement on a host that has not downloaded anything yet.
+        let catalog = crate::images::cached_catalog_images(&self.home);
+        let pools = [&installed, &cached, &catalog];
         let requirements = runtime_id
             .as_deref()
             .and_then(|id| self.runtime_manifest(id))
@@ -292,13 +309,18 @@ impl Server {
             }
             None => match &requirements {
                 Some(images) => {
-                    let system = images
-                        .get("system")
-                        .and_then(|value| pick_image(value, &installed, &cached));
+                    let system = images.get("system").and_then(|value| {
+                        // Keep the literal so the wildcard error below still fires.
+                        if value == "any" {
+                            Some(value.clone())
+                        } else {
+                            pick_image(value, &pools)
+                        }
+                    });
                     let vendor = match images.get("vendor") {
                         // A bundle with no pinned vendor accepts the set's own vendor.
                         Some(value) if value == "any" => system.clone(),
-                        Some(value) => pick_image(value, &installed, &cached),
+                        Some(value) => pick_image(value, &pools),
                         None => None,
                     };
                     (system, vendor)
@@ -315,8 +337,26 @@ impl Server {
             .and_then(|id| self.runtime_manifest(id))
         {
             for (kind, selected) in [("system", system.as_deref()), ("vendor", vendor.as_deref())] {
-                let Some(selected) = selected else { continue };
-                if let Some(message) = manifest.reject_image(kind, selected) {
+                let Some(selected) = selected else {
+                    if let Some(required) =
+                        requirements.as_ref().and_then(|images| images.get(kind))
+                        && required != "any"
+                    {
+                        errors.push(format!(
+                            "no installed or catalog {kind} image matches runtime {} requirement {required}; run `bdroid image list --refresh`",
+                            manifest.id
+                        ));
+                    }
+                    continue;
+                };
+                let meta = installed
+                    .images
+                    .iter()
+                    .chain(cached.images.iter())
+                    .chain(catalog.images.iter())
+                    .find(|image| image.id == selected)
+                    .map(|image| (image.android.as_str(), image.channel.as_str()));
+                if let Some(message) = manifest.reject_image(kind, selected, meta) {
                     errors.push(message);
                 }
             }
@@ -1267,6 +1307,131 @@ mod tests {
         }
     }
 
+    fn runtime_with_image_requirements(server: &crate::server::Server) {
+        write_runtime(server.root_home(), "runtime-a");
+        let manifest = server.root_home().join("runtimes/runtime-a/runtime.toml");
+        let mut text = std::fs::read_to_string(&manifest).unwrap();
+        text.push_str(
+            "\n[images]\nsystem = \"official-a13\"\nvendor = \"nvidia-a13|official-a13\"\n",
+        );
+        std::fs::write(&manifest, text).unwrap();
+    }
+
+    #[test]
+    fn plan_resolves_a_catalog_build_for_the_runtime_requirements() {
+        let (server, _dir) = server();
+        runtime_with_image_requirements(&server);
+        let id = "official-x86_64-GAPPS-MAINLINE-1d79df0b17ab-91663c337013";
+        write_image(server.root_home(), id);
+        let mut seen = false;
+        hello(&server, &mut seen);
+
+        for explicit in [false, true] {
+            let response = server.handle(
+                &Request::new(
+                    2,
+                    "instance.plan",
+                    Some(serde_json::json!({
+                        "name": "gaming",
+                        "runtime_id": "runtime-a",
+                        "translator": "none",
+                        "image_system": if explicit { Some(id) } else { None },
+                        "image_vendor": if explicit { Some(id) } else { None },
+                    })),
+                ),
+                &mut seen,
+            );
+            let plan: bdroid_proto::InstancePlan = response.into_result().unwrap();
+            assert_eq!(plan.image_system.as_deref(), Some(id));
+            assert_eq!(plan.image_vendor.as_deref(), Some(id));
+            assert!(plan.errors.is_empty(), "{:?}", plan.errors);
+            assert!(plan.downloads.is_empty(), "{:?}", plan.downloads);
+            assert!(plan.installs.is_empty(), "{:?}", plan.installs);
+        }
+    }
+
+    #[test]
+    fn plan_installs_a_cached_catalog_build() {
+        let (server, _dir) = server();
+        runtime_with_image_requirements(&server);
+        let id = "official-x86_64-VANILLA-MAINLINE-053552725bf4-91663c337013";
+        write_image(&server.home.join("cache"), id);
+        let mut seen = false;
+        hello(&server, &mut seen);
+
+        let response = server.handle(
+            &Request::new(
+                2,
+                "instance.plan",
+                Some(serde_json::json!({
+                    "name": "gaming",
+                    "runtime_id": "runtime-a",
+                    "translator": "none",
+                })),
+            ),
+            &mut seen,
+        );
+        let plan: bdroid_proto::InstancePlan = response.into_result().unwrap();
+        assert_eq!(plan.image_system.as_deref(), Some(id));
+        assert_eq!(plan.image_vendor.as_deref(), Some(id));
+        assert!(plan.errors.is_empty(), "{:?}", plan.errors);
+        assert!(plan.downloads.is_empty(), "{:?}", plan.downloads);
+        assert_eq!(plan.installs.len(), 1, "{:?}", plan.installs);
+        assert_eq!(plan.installs[0].id, id);
+    }
+
+    #[test]
+    fn plan_names_a_catalog_build_before_anything_is_downloaded() {
+        let (server, _dir) = server();
+        runtime_with_image_requirements(&server);
+        let id = "official-x86_64-GAPPS-MAINLINE-1d79df0b17ab-91663c337013";
+        let cache = server.home.join("cache/images");
+        std::fs::create_dir_all(&cache).unwrap();
+        std::fs::write(
+            cache.join(".catalog.json"),
+            serde_json::json!({
+                "schema_version": 1,
+                "base": "https://ota.waydro.id",
+                "arch": crate::images::host_arch(),
+                "android_version": "13",
+                "source": "test",
+                "images": [{
+                    "id": id,
+                    "android": "13",
+                    "variant": "GAPPS",
+                    "channel": "official",
+                    "size": 123,
+                    "cached": false,
+                }],
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let mut seen = false;
+        hello(&server, &mut seen);
+
+        let response = server.handle(
+            &Request::new(
+                2,
+                "instance.plan",
+                Some(serde_json::json!({
+                    "name": "gaming",
+                    "runtime_id": "runtime-a",
+                    "translator": "none",
+                })),
+            ),
+            &mut seen,
+        );
+        let plan: bdroid_proto::InstancePlan = response.into_result().unwrap();
+        assert_eq!(plan.image_system.as_deref(), Some(id));
+        assert_eq!(plan.image_vendor.as_deref(), Some(id));
+        assert!(plan.errors.is_empty(), "{:?}", plan.errors);
+        assert_eq!(plan.downloads.len(), 1, "{:?}", plan.downloads);
+        assert_eq!(plan.downloads[0].id, id);
+        assert_eq!(plan.installs.len(), 1, "{:?}", plan.installs);
+        assert_eq!(plan.installs[0].id, id);
+    }
+
     #[test]
     fn plan_refuses_an_image_the_runtime_does_not_accept() {
         let (server, _dir) = server();
@@ -1280,6 +1445,15 @@ mod tests {
         for id in ["official-a13", "nvidia-a13", "local-a13"] {
             write_image(server.root_home(), id);
         }
+        // The fixture writes every set as official; make the local one actually local so the
+        // test still proves that an unrelated channel is refused.
+        std::fs::write(
+            server.root_home().join("images/local-a13/image.toml"),
+            "schema_version = 1\nid = \"local-a13\"\nandroid = \"13\"\n\
+             variant = \"VANILLA\"\nchannel = \"local\"\n\
+             system_sha256 = \"aa\"\nvendor_sha256 = \"bb\"\n",
+        )
+        .unwrap();
         let mut seen = false;
         hello(&server, &mut seen);
 

@@ -51,9 +51,12 @@ pub struct RuntimeWdn {
 }
 
 impl RuntimeManifest {
-    /// Whether a concrete image id satisfies the requirement for `kind`.
-    /// `any` and `a|b` are wildcards; a missing role accepts anything.
-    pub fn accepts_image(&self, kind: &str, id: &str) -> bool {
+    /// Whether a concrete image satisfies the requirement for `kind`.
+    /// `any` and `a|b` are wildcards; a missing role accepts anything. `image` carries the
+    /// manifest's `(android, channel)` so a requirement token such as `official-a13` also
+    /// accepts an official catalog build with a content-hashed id. Without it only an exact
+    /// id matches.
+    pub fn accepts_image(&self, kind: &str, id: &str, image: Option<(&str, &str)>) -> bool {
         if id == "any" {
             return false;
         }
@@ -64,14 +67,24 @@ impl RuntimeManifest {
                     || wanted
                         .split('|')
                         .map(str::trim)
-                        .any(|candidate| candidate == id)
+                        .any(|candidate| match image {
+                            Some((android, channel)) => {
+                                crate::image_satisfies(candidate, id, android, channel)
+                            }
+                            None => candidate == id,
+                        })
             }
         }
     }
 
     /// The error for a concrete image that does not satisfy `kind`, if any.
-    pub fn reject_image(&self, kind: &str, id: &str) -> Option<String> {
-        (!self.accepts_image(kind, id)).then(|| {
+    pub fn reject_image(
+        &self,
+        kind: &str,
+        id: &str,
+        image: Option<(&str, &str)>,
+    ) -> Option<String> {
+        (!self.accepts_image(kind, id, image)).then(|| {
             format!(
                 "runtime {} requires {kind} image {}, not {id}",
                 self.id,

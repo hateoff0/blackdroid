@@ -255,7 +255,6 @@ On success, setup prints the remaining first-run commands with a `next:` prefix,
 ```text
 next: bdroid image download --official --android-version 13
 next: bdroid create android --runtime blackdroid-nvidia-0.1.0
-next: bdroid image use android <image-id>
 next: bdroid start android
 ```
 

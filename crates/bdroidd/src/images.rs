@@ -45,7 +45,7 @@ fn official_id(
     )
 }
 
-fn host_arch() -> String {
+pub(crate) fn host_arch() -> String {
     match std::env::consts::ARCH {
         "x86_64" => "x86_64".to_owned(),
         "aarch64" => "arm64".to_owned(),
@@ -72,12 +72,37 @@ fn official_parts(id: &str) -> Option<(&str, &str, &str)> {
     Some((arch, system, vendor))
 }
 
-fn android_major(lineage: &str) -> Option<&'static str> {
-    match lineage.split('.').next()? {
-        "20" => Some("13"),
-        "19" => Some("12"),
-        "18" => Some("11"),
-        _ => None,
+/// Catalog rows from the last fetch, without touching the network. The instance plan uses
+/// them to name a concrete downloadable id when a runtime requirement is a set role such as
+/// `official-a13` and nothing is installed or cached yet.
+pub(crate) fn cached_catalog_images(home: &Path) -> bdroid_proto::ImageList {
+    let cache = image_cache_dir(home);
+    let empty = || bdroid_proto::ImageList { images: Vec::new() };
+    let Ok(text) = std::fs::read_to_string(catalog_index_path(&cache)) else {
+        return empty();
+    };
+    let Ok(index) = serde_json::from_str::<CatalogIndex>(&text) else {
+        return empty();
+    };
+    if index.schema_version != CATALOG_INDEX_VERSION || index.arch != host_arch() {
+        return empty();
+    }
+    bdroid_proto::ImageList {
+        images: index
+            .images
+            .into_iter()
+            .filter(|entry| bdroid_core::valid_artifact_id(&entry.id))
+            .map(|entry| ImageInfo {
+                id: entry.id,
+                android: entry.android,
+                variant: entry.variant,
+                channel: "official".to_owned(),
+                system_size: entry.size,
+                available: true,
+                cached: entry.cached,
+                ..Default::default()
+            })
+            .collect(),
     }
 }
 
@@ -89,7 +114,8 @@ fn latest_ota(url: &str, android_version: Option<&str>) -> Result<OtaEntry, RpcE
         .response
         .into_iter()
         .filter(|entry| {
-            android_version.is_none_or(|wanted| android_major(&entry.version) == Some(wanted))
+            android_version
+                .is_none_or(|wanted| bdroid_core::android_major(&entry.version) == wanted)
         })
         .max_by_key(|entry| entry.datetime)
         .ok_or_else(|| {
@@ -277,9 +303,7 @@ impl Server {
             let id = official_id(&arch, system_type, "MAINLINE", &system_entry, &vendor_entry);
             images.push(ImageCatalogEntry {
                 id: id.clone(),
-                android: android_major(&system_entry.version)
-                    .unwrap_or(&system_entry.version)
-                    .to_owned(),
+                android: bdroid_core::android_major(&system_entry.version).to_owned(),
                 variant: system_entry.romtype.clone(),
                 channel: "official".to_owned(),
                 size: system_entry.size + vendor_entry.size,
@@ -441,7 +465,7 @@ impl Server {
         let manifest = bdroid_core::ImageManifest {
             schema_version: bdroid_core::IMAGE_SCHEMA_VERSION,
             id: id.clone(),
-            android: system_entry.version.clone(),
+            android: bdroid_core::android_major(&system_entry.version).to_owned(),
             variant: system_entry.romtype.clone(),
             channel: "official".to_owned(),
             system_sha256: system_sha,
@@ -582,7 +606,9 @@ fn image_list(
             Ok(manifest) => ImageInfo {
                 used_by: usage.get(&manifest.id).cloned().unwrap_or_default(),
                 id: manifest.id,
-                android: manifest.android,
+                // Old downloads stored the Lineage version (`20.0`); show the Android major
+                // everywhere so filtering and the runtime requirement compare one value.
+                android: bdroid_core::android_major(&manifest.android).to_owned(),
                 variant: manifest.variant,
                 channel: manifest.channel,
                 system_sha256: manifest.system_sha256,

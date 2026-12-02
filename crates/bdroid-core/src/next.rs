@@ -26,9 +26,9 @@ pub fn next_steps(home: &Path, runtimes: &Path, images: &Path) -> Vec<String> {
         steps.push("bdroid image download --official --android-version 13".to_owned());
     }
     let runtime = runtime.unwrap_or_else(|| "<runtime-id>".to_owned());
+    // Create resolves the runtime's image requirement itself and installs a cached set, so
+    // an extra `image use` after it would only repeat the binding.
     steps.push(format!("bdroid create android --runtime {runtime}"));
-    let image = image.unwrap_or_else(|| "<image-id>".to_owned());
-    steps.push(format!("bdroid image use android {image}"));
     steps.push("bdroid start android".to_owned());
     steps
 }
@@ -111,7 +111,6 @@ mod tests {
                 "bdroid runtime install ./runtime-bundle",
                 "bdroid image download --official --android-version 13",
                 "bdroid create android --runtime <runtime-id>",
-                "bdroid image use android <image-id>",
                 "bdroid start android",
             ]
         );
@@ -130,7 +129,6 @@ mod tests {
             steps,
             [
                 "bdroid create android --runtime runtime-a",
-                "bdroid image use android image-a",
                 "bdroid start android",
             ]
         );

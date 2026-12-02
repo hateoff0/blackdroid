@@ -20,7 +20,16 @@ impl RootdServer {
         };
         let manifest = bdroid_core::load_runtime_manifest(&self.runtimes_dir, id)?;
         for (kind, selected) in [("system", system), ("vendor", vendor)] {
-            if let Some(message) = manifest.reject_image(kind, selected) {
+            // A bound image's manifest tells whether it is the role (`official-a13`) the
+            // runtime names; a missing manifest keeps the old exact-id check so a broken
+            // binding still gets a clear refusal here.
+            let meta = bdroid_core::load_image_manifest(&self.images_dir, selected)
+                .map(|image| (image.android, image.channel))
+                .ok();
+            let meta = meta
+                .as_ref()
+                .map(|(android, channel)| (android.as_str(), channel.as_str()));
+            if let Some(message) = manifest.reject_image(kind, selected, meta) {
                 return Err(bdroid_core::CoreError::Config(message));
             }
         }
@@ -176,6 +185,68 @@ mod tests {
             .check_runtime_images(Some("test-runtime"), "official-a13", "local-a13")
             .unwrap_err();
         assert!(error.to_string().contains("requires vendor image"));
+    }
+
+    #[test]
+    fn a_catalog_official_set_satisfies_the_short_runtime_requirement() {
+        let dir = tempfile::tempdir().unwrap();
+        let runtimes = dir.path().join("runtimes");
+        let bundle = write_bundle(dir.path(), "test-runtime", false);
+        let manifest = bundle.join("runtime.toml");
+        let text = std::fs::read_to_string(&manifest).unwrap().replace(
+            "vendor = \"nvidia-a13\"",
+            "vendor = \"nvidia-a13|official-a13\"",
+        );
+        std::fs::write(&manifest, text).unwrap();
+        install_runtime(&bundle, &runtimes).unwrap();
+        let images = dir.path().join("images");
+        for (id, channel) in [
+            (
+                "official-x86_64-GAPPS-MAINLINE-1d79df0b17ab-91663c337013",
+                "official",
+            ),
+            (
+                "local-x86_64-GAPPS-MAINLINE-1d79df0b17ab-91663c337013",
+                "local",
+            ),
+        ] {
+            let image = images.join(id);
+            std::fs::create_dir_all(&image).unwrap();
+            std::fs::write(
+                image.join("image.toml"),
+                format!(
+                    "schema_version = 1\nid = \"{id}\"\nandroid = \"20.0\"\n\
+                     variant = \"GAPPS\"\nchannel = \"{channel}\"\n\
+                     system_sha256 = \"aa\"\nvendor_sha256 = \"bb\"\n"
+                ),
+            )
+            .unwrap();
+        }
+        let server = RootdServer::new(
+            dir.path().join("home"),
+            dir.path().join("run/rootd.sock"),
+            vec![1000],
+        )
+        .with_runtimes_dir(runtimes)
+        .with_images_dir(images);
+        server
+            .check_runtime_images(
+                Some("test-runtime"),
+                "official-x86_64-GAPPS-MAINLINE-1d79df0b17ab-91663c337013",
+                "official-x86_64-GAPPS-MAINLINE-1d79df0b17ab-91663c337013",
+            )
+            .unwrap();
+        let error = server
+            .check_runtime_images(
+                Some("test-runtime"),
+                "local-x86_64-GAPPS-MAINLINE-1d79df0b17ab-91663c337013",
+                "local-x86_64-GAPPS-MAINLINE-1d79df0b17ab-91663c337013",
+            )
+            .unwrap_err();
+        assert!(
+            error.to_string().contains("requires system image"),
+            "{error}"
+        );
     }
 
     #[test]

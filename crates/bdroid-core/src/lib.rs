@@ -57,8 +57,8 @@ pub use guest_cfg::{
     update_prop_file,
 };
 pub use image::{
-    IMAGE_SCHEMA_VERSION, ImageManifest, ImageManifestResult, list_image_manifests,
-    load_image_manifest,
+    IMAGE_SCHEMA_VERSION, ImageManifest, ImageManifestResult, android_major, image_satisfies,
+    list_image_manifests, load_image_manifest,
 };
 pub use instance::{
     INSTANCE_FILE, InstanceName, InstanceRecord, MAX_NAME_LEN, SCHEMA_VERSION, default_config,

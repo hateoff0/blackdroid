@@ -63,6 +63,25 @@ fn lists_installed_images_from_disk() {
 }
 
 #[test]
+fn image_list_shows_the_android_major_for_a_lineage_version() {
+    let (server, _dir) = server();
+    let id = "official-x86_64-VANILLA-MAINLINE-053552725bf4-91663c337013";
+    let dir = server.root_home().join("images").join(id);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("image.toml"),
+        format!(
+            "schema_version = 1\nid = \"{id}\"\nandroid = \"20.0\"\nvariant = \"VANILLA\"\n\
+             channel = \"official\"\nsystem_sha256 = \"aa\"\nvendor_sha256 = \"bb\"\n"
+        ),
+    )
+    .unwrap();
+    let list = server.images().unwrap();
+    assert_eq!(list.images.len(), 1);
+    assert_eq!(list.images[0].android, "13");
+}
+
+#[test]
 fn image_list_counts_instances_bound_to_the_id() {
     let (server, _dir) = server();
     crate::test_support::write_image(server.root_home(), "official-a13");

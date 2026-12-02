@@ -32,6 +32,20 @@ v0.2.0), one Waydroid runtime bundle + image set.
 
 ### 2026-12-02
 
+- Catalog image downloads now satisfy the runtime requirement. `runtime.toml` names image
+  roles (`official-a13`, `nvidia-a13|official-a13`), but the official catalog names a set
+  after its build (`official-x86_64-GAPPS-MAINLINE-<hash>-<hash>`), so `create` used to plan
+  `official-a13`/`nvidia-a13` downloads that the catalog cannot serve. The plan resolves a
+  role to the first installed, cached or catalog image whose channel and Android major match,
+  and rootd applies the same rule when it validates an explicit binding. A requirement that
+  matches nothing is a plan error with the `image list --refresh` remedy. Live: a dev daemon
+  with the host's cached catalog resolved the NVIDIA runtime to
+  `official-x86_64-VANILLA-MAINLINE-053552725bf4-91663c337013` instead of
+  `official-a13`/`nvidia-a13`; explicitly passing the GAPPS build was accepted. The fixture
+  covers installed, cached, catalog-only, explicit, and foreign-channel cases. Also fixed:
+  `bdroid setup` no longer prints `image use` after `create` (create binds the image itself),
+  and official downloads store Android `13` rather than the Lineage version `20.0`, with old
+  manifests normalized on listing.
 - Editor auto-pause landed. The foreground monitor asks `dumpsys input_method` for
   `mInputStarted`, a focused window and a non-null `mServedInputConnection`, and writes
   `<instance>.ime` next to the foreground marker. The shell suspends bindings, lifts
