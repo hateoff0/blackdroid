@@ -122,11 +122,19 @@ impl RootdServer {
         match self.runtime_for_config(&config) {
             Ok(runtime) => {
                 self.log("instance.prepare.init", name.as_str());
+                let cfg = bdroid_core::runtime_instance_dir(&self.home, name.as_str())
+                    .join("waydroid.cfg");
+                // `init`/`upgrade -o` read drm_device from the cfg; a node renumbered since
+                // the last boot would otherwise be copied into the regenerated boot prop.
+                if let Some((key, old, new)) = crate::gpu::pin_render_node(&cfg, runtime.family)? {
+                    self.log(
+                        "gpu.render_node",
+                        &format!("{}: {key} {old} -> {new}", name.as_str()),
+                    );
+                }
                 self.init_runtime(&runtime, name.as_str())?;
                 // The host suspend must not freeze a guest; without a base cfg the tools
                 // default is `freeze`, which looks exactly like a dead instance.
-                let cfg = bdroid_core::runtime_instance_dir(&self.home, name.as_str())
-                    .join("waydroid.cfg");
                 if cfg.is_file() {
                     self.apply_waydroid_options(&cfg, &config.waydroid)?;
                     bdroid_core::set_cfg_value(&cfg, "waydroid", "suspend_action", "none")?;
@@ -313,16 +321,18 @@ impl RootdServer {
         // hwcomposer's full-ui target, and direct mode needs the same target on the host
         // compositor. Without this, hwcomposer starts in closed mode (active_apps=none),
         // destroys its calibration window and never presents a frame.
-        let active_apps = ("waydroid.active_apps", "Waydroid".to_owned());
-        bdroid_core::update_cfg_properties(cfg, std::slice::from_ref(&active_apps), &[])?;
+        // The guest hwcomposer defaults use_subsurface to false; some host compositors do
+        // not commit the parent when a subsurface commits, which freezes the frame until an
+        // input event. Pin the safe value so a host setup or image update cannot turn it on.
+        let boot_props = [
+            ("waydroid.active_apps", "Waydroid".to_owned()),
+            ("persist.waydroid.use_subsurface", "false".to_owned()),
+        ];
+        bdroid_core::update_cfg_properties(cfg, &boot_props, &[])?;
         // `upgrade -o` regenerates the boot props at prepare, but a plain start applies
         // the cfg without upgrading. Write the boot prop here so the next container start
-        // sees full-ui even for an instance prepared by an older build.
-        bdroid_core::update_prop_file(
-            &cfg.with_file_name("waydroid_base.prop"),
-            &[active_apps],
-            &[],
-        )?;
+        // sees these values even for an instance prepared by an older build.
+        bdroid_core::update_prop_file(&cfg.with_file_name("waydroid_base.prop"), &boot_props, &[])?;
         Ok(())
     }
 
@@ -748,7 +758,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let cfg = dir.path().join("waydroid.cfg");
         let prop = dir.path().join("waydroid_base.prop");
-        std::fs::write(&cfg, "[waydroid]\nfoo = 1\n").unwrap();
+        std::fs::write(
+            &cfg,
+            "[waydroid]\nfoo = 1\n\n[properties]\npersist.waydroid.use_subsurface = true\n",
+        )
+        .unwrap();
         std::fs::write(&prop, "ro.hardware.egl=angle\n").unwrap();
         let home = dir.path().join("home");
         std::fs::create_dir_all(&home).unwrap();
@@ -776,6 +790,11 @@ mod tests {
             .unwrap();
         let text = std::fs::read_to_string(&cfg).unwrap();
         assert!(text.contains("waydroid.active_apps = Waydroid"), "{text}");
+        assert!(
+            text.contains("persist.waydroid.use_subsurface = false"),
+            "{text}"
+        );
+        assert!(!text.contains("use_subsurface = true"), "{text}");
         for (key, value) in [
             ("memory_limit", "1024"),
             ("memory_high", "768"),
@@ -802,6 +821,10 @@ mod tests {
             prop_text.contains("waydroid.active_apps=Waydroid"),
             "{prop_text}"
         );
+        assert!(
+            prop_text.contains("persist.waydroid.use_subsurface=false"),
+            "{prop_text}"
+        );
         assert!(prop_text.contains("ro.hardware.egl=angle"), "{prop_text}");
         for options in [
             bdroid_proto::WaydroidOptions {
@@ -824,6 +847,10 @@ mod tests {
             .unwrap();
         let text = std::fs::read_to_string(&cfg).unwrap();
         assert!(text.contains("waydroid.active_apps = Waydroid"), "{text}");
+        assert!(
+            text.contains("persist.waydroid.use_subsurface = false"),
+            "{text}"
+        );
     }
 
     #[test]

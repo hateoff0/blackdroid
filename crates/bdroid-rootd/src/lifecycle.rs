@@ -190,6 +190,14 @@ impl RootdServer {
                     warning: None,
                 });
             }
+            let cfg =
+                bdroid_core::runtime_instance_dir(&self.home, name.as_str()).join("waydroid.cfg");
+            if let Some((key, old, new)) = crate::gpu::pin_render_node(&cfg, runtime.family)? {
+                self.log(
+                    "gpu.render_node",
+                    &format!("{}: {key} {old} -> {new}", name.as_str()),
+                );
+            }
             let out = fs::OpenOptions::new()
                 .create(true)
                 .append(true)
@@ -324,6 +332,7 @@ mod tests {
         .unwrap();
         let runtime = Runtime {
             id: None,
+            family: None,
             python: PathBuf::from("/bin/sh"),
             waydroid: script,
             images: home.join("images"),

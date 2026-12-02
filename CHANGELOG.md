@@ -67,6 +67,12 @@ Next tag: `0.1.1`.
   installed. Bundle versions compare numerically (`0.10.0` > `0.9.0`), an older catalog does
   not count as an update, and an unreachable catalog is a warning with exit 1 rather than a
   false "up to date". `--json` is supported.
+- **Display robustness.** Every instance start and prepare re-resolves `drm_device` for the
+  runtime family (NVIDIA by driver, Mesa by exclusion) and writes both the cfg and the
+  `gralloc.gbm.device` boot prop, so a driver reload or a GPU swap cannot leave the guest on
+  a renumbered or foreign render node. The guest's `persist.waydroid.use_subsurface` is
+  pinned to `false` on every start, because a host compositor that does not commit the parent
+  when a subsurface commits freezes the frame until an input event.
 
 ## 0.1.0 — 2026-12-01
 

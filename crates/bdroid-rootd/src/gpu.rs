@@ -8,8 +8,8 @@
 use crate::config::Runtime;
 use crate::server::RootdServer;
 use bdroid_core::{
-    CoreError, NVIDIA_GUEST, NVIDIA_SETUP, STOCK_ROOT, VENUS_SERVICE, cfg_value,
-    ensure_base_deployment, gpu::write_mode_cfg, set_cfg_value,
+    CoreError, HOST_DRI, HOST_DRM, NVIDIA_GUEST, NVIDIA_SETUP, STOCK_ROOT, VENUS_SERVICE,
+    cfg_value, ensure_base_deployment, gpu::write_mode_cfg, set_cfg_value, update_prop_file,
 };
 use bdroid_proto::{GpuMode, RuntimeFamily};
 use std::fmt;
@@ -616,11 +616,71 @@ fn apply_targets(
     Ok(())
 }
 
+/// Keep the node the guest allocates on in step with the host. A driver reload or a GPU
+/// swap can renumber renderD*; the cfg and the boot prop would keep the old path, and the
+/// runtime trusts an explicit `drm_device` instead of resolving it by vendor. Resolve by
+/// the runtime family, keep a current match, and write both the cfg key and the prop that
+/// gralloc reads. Returns the key and old/new value when something changed.
+pub(crate) fn pin_render_node(
+    cfg: &Path,
+    family: Option<RuntimeFamily>,
+) -> Result<Option<(&'static str, String, String)>, CoreError> {
+    let nodes = bdroid_core::gpu::renderers(Path::new(HOST_DRI), Path::new(HOST_DRM));
+    pin_render_node_with(cfg, family, &nodes)
+}
+
+fn pin_render_node_with(
+    cfg: &Path,
+    family: Option<RuntimeFamily>,
+    nodes: &[bdroid_proto::GpuRenderer],
+) -> Result<Option<(&'static str, String, String)>, CoreError> {
+    if !cfg.is_file() {
+        return Ok(None);
+    }
+    let Some(family) = family else {
+        return Ok(None);
+    };
+    let current = cfg_value(cfg, "waydroid", "drm_device");
+    let Some(node) = bdroid_core::gpu::render_node(family, current.as_deref(), nodes) else {
+        return Ok(None);
+    };
+    let target = format!("/dev/dri/{node}");
+    let mut change = None;
+    if current.as_deref() != Some(target.as_str()) {
+        set_cfg_value(cfg, "waydroid", "drm_device", &target)?;
+        change = Some((
+            "drm_device",
+            current.unwrap_or_else(|| "unset".to_owned()),
+            target.clone(),
+        ));
+    }
+    let prop = cfg.with_file_name("waydroid_base.prop");
+    if prop.is_file() {
+        let text = fs::read_to_string(&prop)?;
+        let prop_current = text
+            .lines()
+            .find_map(|line| line.strip_prefix("gralloc.gbm.device="))
+            .map(str::to_owned);
+        if prop_current.as_deref() != Some(target.as_str()) {
+            update_prop_file(&prop, &[("gralloc.gbm.device", target.clone())], &[])?;
+            if change.is_none() {
+                change = Some((
+                    "gralloc.gbm.device",
+                    prop_current.unwrap_or_else(|| "unset".to_owned()),
+                    target,
+                ));
+            }
+        }
+    }
+    Ok(change)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::install::install_runtime;
     use crate::test_support::write_bundle;
+    use bdroid_proto::GpuRenderer;
 
     fn plan(dir: &Path, image_vendor: Option<&str>) -> Result<Vec<Target>, SwitchError> {
         let runtimes = dir.join("runtimes");
@@ -656,5 +716,59 @@ mod tests {
             error.to_string().contains("vendor image binding"),
             "{error}"
         );
+    }
+
+    #[test]
+    fn a_stale_render_node_is_repinned_in_the_cfg_and_boot_prop() {
+        let dir = tempfile::tempdir().unwrap();
+        let cfg = dir.path().join("waydroid.cfg");
+        let prop = dir.path().join("waydroid_base.prop");
+        fs::write(&cfg, "[waydroid]\ndrm_device = /dev/dri/renderD199\n").unwrap();
+        fs::write(&prop, "gralloc.gbm.device=/dev/dri/renderD199\n").unwrap();
+        let nodes = [
+            GpuRenderer {
+                node: "renderD128".to_owned(),
+                driver: Some("i915".to_owned()),
+            },
+            GpuRenderer {
+                node: "renderD129".to_owned(),
+                driver: Some("nvidia".to_owned()),
+            },
+        ];
+        let change = pin_render_node_with(&cfg, Some(RuntimeFamily::Nvidia), &nodes).unwrap();
+        assert_eq!(
+            change,
+            Some((
+                "drm_device",
+                "/dev/dri/renderD199".to_owned(),
+                "/dev/dri/renderD129".to_owned()
+            ))
+        );
+        let text = fs::read_to_string(&cfg).unwrap();
+        assert!(text.contains("drm_device = /dev/dri/renderD129"), "{text}");
+        let prop_text = fs::read_to_string(&prop).unwrap();
+        assert!(
+            prop_text.contains("gralloc.gbm.device=/dev/dri/renderD129"),
+            "{prop_text}"
+        );
+    }
+
+    #[test]
+    fn a_current_render_node_is_left_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let cfg = dir.path().join("waydroid.cfg");
+        let prop = dir.path().join("waydroid_base.prop");
+        fs::write(&cfg, "[waydroid]\ndrm_device = /dev/dri/renderD128\n").unwrap();
+        fs::write(&prop, "gralloc.gbm.device=/dev/dri/renderD128\n").unwrap();
+        let nodes = [GpuRenderer {
+            node: "renderD128".to_owned(),
+            driver: Some("nvidia".to_owned()),
+        }];
+        assert_eq!(
+            pin_render_node_with(&cfg, Some(RuntimeFamily::Nvidia), &nodes).unwrap(),
+            None
+        );
+        let text = fs::read_to_string(&cfg).unwrap();
+        assert!(text.contains("drm_device = /dev/dri/renderD128"), "{text}");
     }
 }

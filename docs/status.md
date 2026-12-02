@@ -111,6 +111,19 @@ v0.2.0), one Waydroid runtime bundle + image set.
   used by 1)` with the two commands, in human and `--json` form. The public catalog indexes
   were refreshed afterwards. Tests cover numeric versions, family separation, an older
   catalog, a different image build, an installed current image, and unused/custom images.
+- Guest display robustness landed. `container.start` and `prepare` re-resolve `drm_device`
+  for the runtime family (NVIDIA by driver, Mesa by exclusion, keeping a current node that
+  still matches) and write both the cfg and the `gralloc.gbm.device` boot prop;
+  `apply_waydroid_options` pins `persist.waydroid.use_subsurface=false` in the cfg and the
+  boot prop on every start. Live: the resolver read the real `/dev/dri` and matched the
+  running `shell1` node (`renderD128`); a copy of its cfg with `renderD199` was rewritten in
+  both the cfg and `waydroid_base.prop`, and a synthetic two-GPU inventory replaced a stale
+  node with the NVIDIA one. The running guest already used the same effective subsurface
+  value: `getprop` was empty and the hwcomposer's `property_get_bool` default is false
+  (disassembled); the host compositor is Smithay's `CompositorState`, which provides
+  `wl_subcompositor`. The running daemon predates the change, so the first real start through
+  the new path is the next daemon restart. Tests cover family selection, a renumbered node,
+  an unknown driver, a current node left alone, and the cfg/prop rewrite.
 
 ### 2026-12-01
 

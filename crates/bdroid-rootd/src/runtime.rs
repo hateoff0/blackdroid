@@ -19,6 +19,7 @@ impl RootdServer {
             let manifest = bdroid_core::load_runtime_manifest(&self.runtimes_dir, id)?;
             return Ok(Runtime {
                 id: Some(id.clone()),
+                family: Some(manifest.family),
                 python: PathBuf::from(manifest.python),
                 waydroid: self.runtimes_dir.join(id).join(&manifest.entry),
                 // A runtime-bound instance seeds its cfg from the setup-owned image base,
@@ -29,6 +30,7 @@ impl RootdServer {
         if let Some(legacy) = &config.runtime {
             return Ok(Runtime {
                 id: None,
+                family: None,
                 python: PathBuf::from(&legacy.python),
                 waydroid: PathBuf::from(&legacy.waydroid),
                 images: self

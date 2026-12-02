@@ -9,7 +9,7 @@ use crate::{
     HOST_DRI, HOST_DRM, NATIVE_GL_FRONT, NVIDIA_GLIBC_SHIM, NVIDIA_GUEST, NVIDIA_VENDOR_STATE,
     NVIDIA_VERSION, ROOT_HOME, STOCK_ROOT, VENUS_SOCKET,
 };
-use bdroid_proto::{GpuMode, GpuModeStatus, GpuRenderer, GpuReport};
+use bdroid_proto::{GpuMode, GpuModeStatus, GpuRenderer, GpuReport, RuntimeFamily};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -41,6 +41,34 @@ pub fn renderers(dri: &Path, drm: &Path) -> Vec<GpuRenderer> {
             GpuRenderer { node, driver }
         })
         .collect()
+}
+
+/// The render node a runtime family must allocate on: NVIDIA by driver, Mesa by exclusion
+/// (upstream `gpu.py` skips `nvidia` when it auto-detects). A current node that still
+/// matches wins, so two GPUs of one family do not swap on every start; otherwise the first
+/// match in the same order upstream uses. `None` means leave the config alone and let the
+/// runtime report the missing GPU.
+pub fn render_node(
+    family: RuntimeFamily,
+    current: Option<&str>,
+    nodes: &[GpuRenderer],
+) -> Option<String> {
+    let matches = |renderer: &GpuRenderer| match family {
+        RuntimeFamily::Nvidia => renderer.driver.as_deref() == Some("nvidia"),
+        RuntimeFamily::Mesa => renderer.driver.as_deref() != Some("nvidia"),
+    };
+    let current_node = current.map(|path| path.rsplit('/').next().unwrap_or(path));
+    if let Some(current_node) = current_node
+        && nodes
+            .iter()
+            .any(|renderer| renderer.node == current_node && matches(renderer))
+    {
+        return Some(current_node.to_owned());
+    }
+    nodes
+        .iter()
+        .find(|renderer| matches(renderer))
+        .map(|renderer| renderer.node.clone())
 }
 
 pub fn render_nodes(dri: &Path, drm: &Path) -> (bool, String) {
@@ -479,6 +507,68 @@ mod tests {
             format!("DRIVER={driver}\n"),
         )
         .unwrap();
+    }
+
+    fn node(name: &str, driver: Option<&str>) -> GpuRenderer {
+        GpuRenderer {
+            node: name.to_owned(),
+            driver: driver.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn a_matching_render_node_is_kept() {
+        let nodes = [
+            node("renderD128", Some("i915")),
+            node("renderD129", Some("nvidia")),
+        ];
+        assert_eq!(
+            render_node(RuntimeFamily::Nvidia, Some("/dev/dri/renderD129"), &nodes).as_deref(),
+            Some("renderD129")
+        );
+        assert_eq!(
+            render_node(RuntimeFamily::Mesa, Some("/dev/dri/renderD128"), &nodes).as_deref(),
+            Some("renderD128")
+        );
+    }
+
+    #[test]
+    fn a_renumbered_or_replaced_node_is_repinned() {
+        let nodes = [
+            node("renderD128", Some("i915")),
+            node("renderD129", Some("nvidia")),
+        ];
+        assert_eq!(
+            render_node(RuntimeFamily::Nvidia, Some("/dev/dri/renderD199"), &nodes).as_deref(),
+            Some("renderD129")
+        );
+        assert_eq!(
+            render_node(RuntimeFamily::Mesa, Some("/dev/dri/renderD129"), &nodes).as_deref(),
+            Some("renderD128")
+        );
+    }
+
+    #[test]
+    fn mesa_accepts_an_unknown_driver_but_not_nvidia() {
+        let nodes = [node("renderD128", None), node("renderD129", Some("nvidia"))];
+        assert_eq!(
+            render_node(RuntimeFamily::Mesa, Some("/dev/dri/renderD128"), &nodes).as_deref(),
+            Some("renderD128")
+        );
+        assert_eq!(
+            render_node(RuntimeFamily::Nvidia, Some("/dev/dri/renderD128"), &nodes).as_deref(),
+            Some("renderD129")
+        );
+    }
+
+    #[test]
+    fn no_family_node_leaves_the_config_alone() {
+        let nodes = [node("renderD128", Some("i915"))];
+        assert_eq!(
+            render_node(RuntimeFamily::Nvidia, Some("/dev/dri/renderD128"), &nodes),
+            None
+        );
+        assert_eq!(render_node(RuntimeFamily::Nvidia, None, &[]), None);
     }
 
     fn fake_vendor(root: &Path, state: &Path, kernel: &str, image: &Path) {

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Root-owned service configuration: allowlist path, defaults, config loaders.
 
+use bdroid_proto::RuntimeFamily;
 use serde::Deserialize;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -41,6 +42,8 @@ struct RuntimeConfig {
 #[derive(Debug, Clone)]
 pub struct Runtime {
     pub id: Option<String>,
+    /// Runtime family from the bundle manifest; `None` for the legacy bootstrap runtime.
+    pub family: Option<RuntimeFamily>,
     pub python: PathBuf,
     pub waydroid: PathBuf,
     pub images: PathBuf,
@@ -62,6 +65,7 @@ pub fn load_allowlist(path: &Path) -> Result<Vec<u32>, Box<dyn std::error::Error
 pub fn load_runtime(path: &Path) -> Result<Option<Runtime>, Box<dyn std::error::Error>> {
     Ok(read_config(path)?.runtime.map(|runtime| Runtime {
         id: runtime.id,
+        family: None,
         python: runtime.python,
         waydroid: runtime.waydroid,
         images: runtime.images,
