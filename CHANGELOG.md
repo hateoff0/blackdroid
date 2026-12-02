@@ -61,6 +61,12 @@ Next tag: `0.1.1`.
   an enabled `activity-alias`), native ABIs and whether the guest can run them. An ARM-only
   APK is reported as needing libhoudini/libndk, or as translated when the named instance
   already has a translator. Read-only; installation stays `bdroid adb install`.
+- **Update check.** `bdroid update check [--refresh] [--base-url URL]` compares the newest
+  installed runtime of each family and every official image an instance uses with the
+  catalog. It prints the newer id and the exact download/install commands; nothing is
+  installed. Bundle versions compare numerically (`0.10.0` > `0.9.0`), an older catalog does
+  not count as an update, and an unreachable catalog is a warning with exit 1 rather than a
+  false "up to date". `--json` is supported.
 
 ## 0.1.0 — 2026-12-01
 

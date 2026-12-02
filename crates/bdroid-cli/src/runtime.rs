@@ -157,7 +157,7 @@ impl RuntimeRow {
     }
 }
 
-fn family_name(family: Option<RuntimeFamily>) -> &'static str {
+pub(crate) fn family_name(family: Option<RuntimeFamily>) -> &'static str {
     match family {
         Some(RuntimeFamily::Mesa) => "mesa",
         Some(RuntimeFamily::Nvidia) => "nvidia",

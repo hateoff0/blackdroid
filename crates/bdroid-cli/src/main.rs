@@ -38,6 +38,7 @@ mod setup;
 mod trace;
 mod translator;
 mod uninstall;
+mod update;
 
 use bdroid_proto::{
     ArmTranslator, DisplayMode, ErrorKind, GpuMode, TranslatorChoice, WaydroidOptions, WindowScale,
@@ -420,6 +421,11 @@ enum CliCommand {
     },
     /// Every runtime, image and translator in one table.
     Library,
+    /// Compare installed runtimes and images with the release catalog.
+    Update {
+        #[command(subcommand)]
+        command: UpdateCommand,
+    },
     /// Show the host GPU backends, their assets and the recommended renderer.
     Gpu {
         #[command(subcommand)]
@@ -468,6 +474,19 @@ enum ApkCommand {
         /// Instance whose ARM translator decides whether an ARM-only APK runs.
         #[arg(long, value_name = "NAME")]
         instance: Option<String>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum UpdateCommand {
+    /// Report newer catalog builds and the exact install commands; changes nothing.
+    Check {
+        /// Ignore the cached catalog index and fetch metadata again.
+        #[arg(long)]
+        refresh: bool,
+        /// Catalog base: an https:// mirror or a local file:// tree.
+        #[arg(long, value_name = "URL")]
+        base_url: Option<String>,
     },
 }
 
@@ -1515,6 +1534,9 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
         } => clean_cache(&socket, kind.as_deref(), id, all, cli.json),
         CliCommand::Keymap { command } => run_keymap(command, cli.json),
         CliCommand::Library => library(&socket, cli.json),
+        CliCommand::Update {
+            command: UpdateCommand::Check { refresh, base_url },
+        } => update::check(&socket, refresh, base_url, cli.json),
         CliCommand::Gpu { command } => match command {
             None => gpu_report(cli.json),
             Some(GpuCommand::Switch {

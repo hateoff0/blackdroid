@@ -271,7 +271,7 @@ fn newest<'a, T: HasId>(items: impl Iterator<Item = &'a T>) -> Option<&'a T> {
 
 /// Runtime ids end in their bundle version (`blackdroid-nvidia-0.1.0`); compare numeric
 /// segments so `0.10.0` sorts above `0.9.0`.
-fn version_key(id: &str) -> Vec<u64> {
+pub(crate) fn version_key(id: &str) -> Vec<u64> {
     id.rsplit('-')
         .next()
         .unwrap_or(id)

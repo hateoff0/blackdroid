@@ -8,7 +8,7 @@
 
 | Area | What works | Where |
 |---|---|---|
-| CLI | `doctor`, `gpu` (host mode, modes, recommendation), `gpu verify NAME` (guest renderer and display path), `bench NAME [--seconds] [--package PKG]` (frame timing, jank, stalls, coverage), `trace NAME [--seconds] [--package PKG]` (stutters correlated with `logcat -v monotonic`), `crash NAME [--package PKG]` (newest tombstone or Java crash), `apk inspect FILE [--instance NAME]` (package, version, launcher, ABIs, translation verdict), `health NAME` (session, composer, boot, IP, ADB), `library`, `daemon status`, `config`, `create [--dry-run|--yes|--offline]`, `container start`, `start`, `stop`, `session`, `ls [--wide]`, `info`, `logs [--shell|--rootd]`, `adb …` (including `pull`/`screenshot`), `translator list/download/use/remove/verify`, `runtime list/patches/download/install/remove/use/default/rollback`, `image list/download/install/remove/use`, `cache list/clean`, `keymap path/show/validate/init`, `setup`, `uninstall [--launcher|--keep-data|--purge] [--yes]`; `--json` failures carry `message`/`hint`/`kind`/`exit_code`, and exit codes follow plan/ux.md (0/1/2/3/130) | `crates/bdroid-cli` |
+| CLI | `doctor`, `gpu` (host mode, modes, recommendation), `gpu verify NAME` (guest renderer and display path), `bench NAME [--seconds] [--package PKG]` (frame timing, jank, stalls, coverage), `trace NAME [--seconds] [--package PKG]` (stutters correlated with `logcat -v monotonic`), `crash NAME [--package PKG]` (newest tombstone or Java crash), `apk inspect FILE [--instance NAME]` (package, version, launcher, ABIs, translation verdict), `update check [--refresh] [--base-url URL]` (newer runtime/image builds and the install commands), `health NAME` (session, composer, boot, IP, ADB), `library`, `daemon status`, `config`, `create [--dry-run|--yes|--offline]`, `container start`, `start`, `stop`, `session`, `ls [--wide]`, `info`, `logs [--shell|--rootd]`, `adb …` (including `pull`/`screenshot`), `translator list/download/use/remove/verify`, `runtime list/patches/download/install/remove/use/default/rollback`, `image list/download/install/remove/use`, `cache list/clean`, `keymap path/show/validate/init`, `setup`, `uninstall [--launcher|--keep-data|--purge] [--yes]`; `--json` failures carry `message`/`hint`/`kind`/`exit_code`, and exit codes follow plan/ux.md (0/1/2/3/130) | `crates/bdroid-cli` |
 | Daemon | JSON-RPC/NDJSON over UDS, hello-first, instance list/plan/create/status/up, live state and live ADB port, server-pushed state and window events (`events.subscribe`, bounded queues + `daemon.lagged`, `instance.state`/`window.state`), `ui.detached` window-state reporting, downloads as cancelable operations (`op.progress`/`op.done`/`op.cancel`), `gpu.status` inventory, bounded `logs.tail`, runtime catalog/provenance and image/translator listing and selection, unprivileged artifact cache, per-instance runtime resolution, ADB serial selection, structured ADB shell results | `crates/bdroidd` |
 | Root service | uid allowlist (`SO_PEERCRED`), instance prepare/reset, container start/stop/status, guest network (DHCP first, a waited static fallback that also fills the guest interface table, per-bridge DHCP/DNS/forward firewall rules with UFW/direct backend selection), runtime/image binding and use, install preflight (tree version + `patches.json` feature versions, duplicate-id policy), DBus policy, translator apply/remove, ADB key staging, relative-pointer helper lifecycle, stale-process cleanup | `crates/bdroid-rootd` + `bdroid-pointer` |
 | Protocol | JSON-RPC envelope, stable error kinds, instance/runtime/image/translator/ADB/cache DTOs, create-time plan, `AdbOutput` with `exit_code`/`stderr`/`timed_out`/`truncated` | `crates/bdroid-proto` |
@@ -101,6 +101,16 @@ v0.2.0), one Waydroid runtime bundle + image set.
   was `translated by libndk`; HTMLViewer and Settings were `universal`; a text file exited 1
   with a clean "not a valid APK archive". Tests cover UTF-8 and UTF-16 string pools, a nested
   manifest spoof, disabled aliases, ABI verdicts and a deflated test APK.
+- `bdroid update check [--refresh] [--base-url URL]` landed. It compares the newest installed
+  runtime per family and every official image bound to an instance with the runtime/OTA
+  catalogs, and prints the newer id plus the exact download/install commands. Read-only;
+  nothing is downloaded or installed. Bundle versions compare numerically (`0.10.0` >
+  `0.9.0`), a catalog older than the installed build is not an update, and an unused image is
+  not reported. Live on the host: the public catalog said `up to date`; a local `file://`
+  catalog with `blackdroid-nvidia-0.2.0` reported `blackdroid-nvidia-0.1.0 -> 0.2.0 (default,
+  used by 1)` with the two commands, in human and `--json` form. The public catalog indexes
+  were refreshed afterwards. Tests cover numeric versions, family separation, an older
+  catalog, a different image build, an installed current image, and unused/custom images.
 
 ### 2026-12-01
 

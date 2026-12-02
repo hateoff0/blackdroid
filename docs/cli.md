@@ -695,6 +695,19 @@ Write an empty profile if the instance has none
 
 Every runtime, image and translator in one table
 
+## `bdroid update`
+
+Compare installed runtimes and images with the release catalog
+
+### `bdroid update check`
+
+Report newer catalog builds and the exact install commands; changes nothing
+
+| Argument | Kind | Required | Values | Default | Help |
+| --- | --- | --- | --- | --- | --- |
+| `--refresh` | flag | no | — | — | Ignore the cached catalog index and fetch metadata again |
+| `--base-url <URL>` | option | no | — | — | Catalog base: an https:// mirror or a local file:// tree |
+
 ## `bdroid gpu`
 
 Show the host GPU backends, their assets and the recommended renderer

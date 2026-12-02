@@ -140,6 +140,7 @@ bdroid uninstall --purge      # ещё рантаймы, образы, инст�
 | **Keymapping** | нет | JSON-профили scrcpy-mask, переопределения на приложение, редактор и HUD внутри оболочки, мышь-как-касание, обзор в FPS, геймпад и каст-заклинания. |
 | **Буфер обмена** | мост `pyclip` опционален и следует за `WAYLAND_DISPLAY` сессии | текст ходит между хостом и гостем в режиме `shell`; демон ставит shim `pyclip`, отдельно передаёт дисплей хоста, а `bdroid setup` ставит `wl-clipboard`. |
 | **Разбор APK** | нет; пакетный менеджер сообщает только после установки | `bdroid apk inspect FILE` читает бинарный манифест: пакет, версию, activity запуска, нативные ABI и нужен ли гостю ARM-транслятор или он уже стоит. |
+| **Обновления** | вручную; переустановка из дистрибутива | `bdroid update check` сравнивает самый новый установленный рантайм каждой семьи и используемые официальные образы с каталогом и печатает точные команды установки. Только чтение; ничего не ставится автоматически. |
 | **Управление** | CLI и файл конфигурации | лаунчер Tauri + CLI; каждая команда понимает `--json` с `message`/`hint`/`kind`/`exit_code`; `bdroid schema` печатает дерево команд. |
 
 Дело не в числе строк. Каждая строка — отдельный объект со своим жизненным циклом: гость
@@ -166,6 +167,7 @@ bdroid uninstall --purge      # ещё рантаймы, образы, инст�
 $ bdroid runtime list --available
 $ bdroid runtime download blackdroid-nvidia-0.1.0
 $ bdroid runtime install blackdroid-nvidia-0.1.0
+$ bdroid update check                             # новые сборки, без установки
 $ bdroid image list --installed
 $ bdroid create gaming --dry-run                  # план без записи
 $ bdroid create gaming --scale fit --gpu-mode auto

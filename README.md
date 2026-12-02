@@ -139,6 +139,7 @@ The delta against a stock Waydroid install, in objects rather than adjectives:
 | **Keymapping** | not provided | scrcpy-mask JSON profiles, per-app overrides, an in-shell editor and HUD, mouse-as-touch, FPS look, gamepad and cast-spell controls. |
 | **Clipboard** | the `pyclip` bridge is optional and follows the session's `WAYLAND_DISPLAY` | text crosses host↔guest in `shell` mode; the daemon ships the `pyclip` shim, passes the host display separately and `bdroid setup` installs `wl-clipboard`. |
 | **APK inspection** | no; the package manager reports only after install | `bdroid apk inspect FILE` reads the binary manifest: package, version, launcher activity, native ABIs, and whether the guest needs an ARM translator or already has one. |
+| **Updates** | manual; reinstall from the distro | `bdroid update check` compares the newest installed runtime per family and the official images in use with the catalog, then prints the exact install commands. Read-only; nothing is installed automatically. |
 | **Control** | CLI and a config file | Tauri launcher + CLI; every command speaks `--json` with `message`/`hint`/`kind`/`exit_code`; `bdroid schema` prints the command tree. |
 
 The row count is not the point. Each row is a separate object with its own lifecycle: a guest
@@ -165,6 +166,7 @@ be restarted alone, and a closed window is not a stopped Android.
 $ bdroid runtime list --available
 $ bdroid runtime download blackdroid-nvidia-0.1.0
 $ bdroid runtime install blackdroid-nvidia-0.1.0
+$ bdroid update check                             # newer builds, no install
 $ bdroid image list --installed
 $ bdroid create gaming --dry-run                  # resolved plan, no writes
 $ bdroid create gaming --scale fit --gpu-mode auto
