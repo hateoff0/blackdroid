@@ -5,6 +5,7 @@ use bdroid_client::Client;
 use bdroid_core::{home as default_home, socket_path as default_socket};
 use bdroid_proto::{ErrorKind, Event, InstanceState, RpcError, WindowState};
 use std::collections::HashMap;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Child;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -84,6 +85,8 @@ impl std::fmt::Debug for Subscriber {
 #[derive(Debug, Clone)]
 pub struct Server {
     pub(crate) home: PathBuf,
+    /// Directory with the embedded `pyclip` shim, written at construction.
+    pub(crate) python_dir: Option<PathBuf>,
     pub(crate) root_home: PathBuf,
     pub(crate) socket: PathBuf,
     pub(crate) rootd_socket: PathBuf,
@@ -94,6 +97,11 @@ pub struct Server {
     /// mounts into the guest, so the shell socket must live here rather than in
     /// `bdroid_core::runtime_dir()`.
     pub(crate) shell_runtime: PathBuf,
+    /// Display the daemon inherited from the desktop. The session overrides
+    /// `WAYLAND_DISPLAY` with the shell socket, so the clipboard shim needs the
+    /// original values under separate names.
+    pub(crate) host_wayland: Option<OsString>,
+    pub(crate) host_runtime: Option<OsString>,
     pub(crate) config: PathBuf,
     pub(crate) states: Arc<Mutex<HashMap<String, InstanceState>>>,
     /// Host window state per instance; cleared when the shell stops.
@@ -127,17 +135,24 @@ impl Server {
         socket: PathBuf,
         rootd_socket: PathBuf,
     ) -> Self {
+        let python_dir = prepare_python(&home);
+        let host_wayland = std::env::var_os("WAYLAND_DISPLAY");
+        let host_runtime = std::env::var_os("XDG_RUNTIME_DIR");
         Self {
             home,
+            python_dir,
             root_home,
             socket,
             rootd_socket,
             lease_dir: PathBuf::from("/var/lib/misc"),
             adb_bin: PathBuf::from("adb"),
             shell_bin: PathBuf::from("bdroid-shell"),
-            shell_runtime: std::env::var_os("XDG_RUNTIME_DIR")
+            shell_runtime: host_runtime
+                .clone()
                 .map(PathBuf::from)
                 .unwrap_or_else(bdroid_core::runtime_dir),
+            host_wayland,
+            host_runtime,
             config: bdroid_core::config_path(),
             states: Arc::new(Mutex::new(HashMap::new())),
             windows: Arc::new(Mutex::new(HashMap::new())),
@@ -203,6 +218,19 @@ impl Server {
 
     pub fn with_config_path(mut self, path: PathBuf) -> Self {
         self.config = path;
+        self
+    }
+
+    /// Override the host display the clipboard shim talks to. Tests use it to keep
+    /// the assertion independent of the terminal that runs the test.
+    #[cfg(test)]
+    pub(crate) fn with_host_display(
+        mut self,
+        wayland: Option<OsString>,
+        runtime: Option<OsString>,
+    ) -> Self {
+        self.host_wayland = wayland;
+        self.host_runtime = runtime;
         self
     }
 
@@ -339,6 +367,24 @@ impl Server {
     }
 }
 
+/// Write the embedded `pyclip` shim into the user's data root.
+///
+/// Waydroid imports `pyclip` when the session starts, so the module must be on
+/// `PYTHONPATH` before that process runs. A failed write only disables clipboard
+/// sync; the session itself still starts.
+fn prepare_python(home: &Path) -> Option<PathBuf> {
+    let dir = home.join("python");
+    let shim = dir.join("pyclip.py");
+    let source = include_str!("../assets/pyclip.py");
+    bdroid_core::ensure_private_dir(&dir).ok()?;
+    if std::fs::read_to_string(&shim).ok().as_deref() != Some(source) {
+        let temporary = dir.join("pyclip.py.tmp");
+        std::fs::write(&temporary, source).ok()?;
+        std::fs::rename(&temporary, &shim).ok()?;
+    }
+    Some(dir)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -390,5 +436,64 @@ mod tests {
         }
         assert_eq!(lagged.load(Ordering::Relaxed), 5);
         assert_eq!(events.try_iter().count(), EVENT_QUEUE);
+    }
+
+    #[test]
+    fn the_clipboard_shim_uses_the_host_display() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let (server, dir) = server();
+        assert!(server.home().join("python/pyclip.py").is_file());
+
+        let bin = dir.path().join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let clip = dir.path().join("clip");
+        let copy_display = dir.path().join("copy.display");
+        let paste_display = dir.path().join("paste.display");
+        let script = |name: &str, body: &str| {
+            let path = bin.join(name);
+            std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        };
+        script(
+            "wl-copy",
+            "printf '%s' \"$WAYLAND_DISPLAY\" > \"$COPY_DISPLAY\"\ncat > \"$CLIP\"",
+        );
+        script(
+            "wl-paste",
+            "printf '%s' \"$WAYLAND_DISPLAY\" > \"$PASTE_DISPLAY\"\ncat \"$CLIP\"",
+        );
+        let path = format!(
+            "{}:{}",
+            bin.display(),
+            std::env::var("PATH").unwrap_or_default()
+        );
+        let output = std::process::Command::new("python3")
+            .env("PYTHONPATH", server.home().join("python"))
+            .env("BDROID_HOST_WAYLAND_DISPLAY", "wayland-host")
+            .env("BDROID_HOST_XDG_RUNTIME_DIR", "/run/user/1000")
+            .env("PATH", path)
+            .env("CLIP", &clip)
+            .env("COPY_DISPLAY", &copy_display)
+            .env("PASTE_DISPLAY", &paste_display)
+            .arg("-c")
+            .arg("import pyclip; pyclip.copy('hello'); print(pyclip.paste())")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "hello");
+        assert_eq!(std::fs::read_to_string(&clip).unwrap(), "hello");
+        assert_eq!(
+            std::fs::read_to_string(&copy_display).unwrap(),
+            "wayland-host"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&paste_display).unwrap(),
+            "wayland-host"
+        );
     }
 }

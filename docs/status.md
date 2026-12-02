@@ -1,6 +1,6 @@
 # Implementation status
 
-> Snapshot: 2026-12-01 · `main`. This page is the only implementation-status claim. Target
+> Snapshot: 2026-12-02 · `main`. This page is the only implementation-status claim. Target
 > contract: [`architecture.md`](architecture.md); plan: [`roadmap.md`](roadmap.md); budgets:
 > [`development.md`](development.md). Decisions: [`adr/`](adr/).
 
@@ -21,6 +21,7 @@
 | Runtime registry | static `runtimes.toml` catalog (public `blackdroid-runtimes` default, `--base-url` mirror or `file://`, `BDROID_CATALOG_DIR`), cached index, `runtime download` of a verified archive or file-by-file tree into the user cache (archive hash, traversal/symlink checks, bounded unpack), admin install/remove with hashes/atomic staging, local-first list with installed/cached/available states, per-instance `use`/`rollback` | rootd + daemon + CLI |
 | Images | official OTA catalog, one `image.view` inventory (installed/cached/available + `used_by`), download split from install, `--base-url` mirror or `file://` offline tree, local/URL bundle install, remove, per-instance view/`images_path`, runtime-requirement checks | rootd + daemon + CLI |
 | Shell | per-instance Smithay compositor (`display.mode=shell`), fixed guest output, `stretch|fit|native`, resize, configurable fullscreen/sidebar keys (F11/F10 defaults), pointer/keyboard input, scrcpy-mask controllers injected as `wl_touch`, per-app profiles selected by the foreground package, editor auto-pause (an Android text editor suspends bindings, lifts touches and passes the physical keyboard through), opt-in mouse-as-touch, mouse and pad cast spells, FPS mouse-look with pointer lock (touch with per-mapping acceleration and a per-frame delta cap, or opt-in native relative pointer), gamepad input through evdev (`G-*`, `JoyStick`, hotplug, no grab), in-window egui sidebar v1 (a 56 px icon strip on the left or right from `user.panel_position`, lucide icons shared with the launcher, shown by default, configurable key toggles; back/home tap the guest seat, recents taps `KEYCODE_APP_SWITCH` through adb, and the keymap button opens the modal editor; buttons that do not fit the strip height collapse into an ellipsis opening a transient mini-bar beside it; the strip takes window space so the guest is rescaled beside it, its clicks and wheel are consumed while the keyboard stays with Android, no close button), keymap HUD and editor (ADR-0050): the HUD draws every bound controller over the guest at the profile's `overlay_opacity` and never takes input; the 300 px editor replaces the strip on the same side, reflows the guest, edits all implemented controller types, drags markers, manages default/per-app profiles, preserves unknown JSON fields, saves atomically, and pauses/releases the keymap and cancels touches while open; the UI language follows `user.language` in `config.toml` every 500 ms, socket handoff and daemon supervision (an unrequested shell exit stops the instance), window close detaches and keeps rendering offscreen (ADR-0033); title `blackdroid (<name>)`; `display.mode=headless` runs the same compositor without a window, renders to an offscreen EGL target and exposes no host input (ADB-only, ADR-0032) | `bdroid-shell` + `bdroid-panel` + `bdroidd` |
+| Clipboard | host↔guest text through Waydroid's `waydroidclipboard` binder service; the daemon writes a `pyclip` shim that keeps the host display when the session's `WAYLAND_DISPLAY` is the per-instance shell socket, and `bdroid setup` installs `wl-clipboard` | `bdroidd` + runtime |
 | Launcher | Tauri 2 + Vue 3 window with Instances, Runtime, Images, Doctor and Settings screens; one generic RPC bridge over `bdroid-client`, live event subscription, window state and optional start at login; Settings switches the host-wide GPU mode and native GL, and removes only the launcher, all software with data kept, or everything; packaged as `bdroid-desktop` with desktop entries and hicolor icons | `apps/desktop` |
 | Logging | rootd phase log, per-instance `init.log`, daemon/session log rotation at 8 MiB | rootd + daemon |
 
@@ -82,6 +83,15 @@ v0.2.0), one Waydroid runtime bundle + image set.
   unrecognised renderer, a missing line and the hybrid dmabuf/composer failure. Not yet run
   against a live guest; the next check is `bdroid gpu verify` on the host running the NVIDIA
   stack with one instance running.
+- Host clipboard landed. `bdroidd` writes `~/.local/share/bdroid/python/pyclip.py` and puts
+  that directory first on the Waydroid session's `PYTHONPATH`; the shim reads
+  `BDROID_HOST_WAYLAND_DISPLAY`/`BDROID_HOST_XDG_RUNTIME_DIR` and runs `wl-copy`/`wl-paste`
+  against the host display. `wl-clipboard` is now a required host check and setup package.
+  Live on the host: a standalone service using the shim registered `waydroidclipboard`,
+  `getClipboardData` returned the host clipboard over binder, and `sendClipboardData`
+  replaced it; the guest's private selection stayed unchanged. The running session predates
+  the daemon change, so the automatic import was not re-run; it needs a session restart.
+  Text only; images are not bridged.
 
 ### 2026-12-01
 

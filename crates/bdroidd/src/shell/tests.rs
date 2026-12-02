@@ -564,6 +564,36 @@ fn the_session_inherits_the_shell_display() {
 }
 
 #[test]
+fn the_session_gets_the_clipboard_shim_and_the_host_display() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = with_shell(dir.path())
+        .with_host_display(Some("wayland-host".into()), Some("/run/user/1000".into()));
+    let runtime = RuntimeSection {
+        python: "/usr/bin/python3".to_owned(),
+        waydroid: "/waydroid.py".to_owned(),
+    };
+    let command = server.session_command(&runtime, "gaming", Some("bdroid-gaming"));
+    let env: std::collections::HashMap<_, _> = command
+        .get_envs()
+        .map(|(key, value)| (key.to_owned(), value.map(|value| value.to_owned())))
+        .collect();
+    assert_eq!(
+        env.get(std::ffi::OsStr::new("BDROID_HOST_WAYLAND_DISPLAY")),
+        Some(&Some("wayland-host".into()))
+    );
+    assert_eq!(
+        env.get(std::ffi::OsStr::new("BDROID_HOST_XDG_RUNTIME_DIR")),
+        Some(&Some("/run/user/1000".into()))
+    );
+    let pythonpath = env
+        .get(std::ffi::OsStr::new("PYTHONPATH"))
+        .and_then(|value| value.as_ref())
+        .expect("PYTHONPATH");
+    assert!(std::env::split_paths(pythonpath).any(|path| path == server.home().join("python")));
+    assert!(server.home().join("python/pyclip.py").is_file());
+}
+
+#[test]
 fn session_start_creates_the_socket_before_the_guest_session() {
     let dir = tempfile::tempdir().unwrap();
     let server = with_shell(dir.path());

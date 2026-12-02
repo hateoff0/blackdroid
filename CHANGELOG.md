@@ -50,6 +50,12 @@ Next tag: `0.1.1`.
   crashed hwcomposer. The two verdicts are separate because a hardware renderer can still
   fail to present; the command exits 1 when either check fails and supports `--json`.
   Requires a running instance with an active ADB server.
+- **Host clipboard.** The daemon writes a small `pyclip` shim into the user data root and
+  puts it first on the Waydroid session's `PYTHONPATH`. The shim sends `wl-copy`/`wl-paste`
+  to the display the daemon inherited, not to the per-instance shell socket, so Android's
+  `waydroidclipboard` binder service exchanges text with the real host clipboard. It requires
+  `wl-clipboard`; `bdroid setup --install-deps` installs it and `bdroid doctor` reports a
+  missing one. Text only.
 
 ## 0.1.0 — 2026-12-01
 

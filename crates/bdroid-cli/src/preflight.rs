@@ -110,6 +110,7 @@ fn dependency_key(check: &str) -> Option<&'static str> {
         "busctl" => "systemd",
         "firewall" => "iptables",
         "root-helper" => "polkit",
+        "wl-clipboard" => "wl-clipboard",
         _ => return None,
     })
 }
@@ -135,6 +136,7 @@ fn checks(family: Option<crate::setup::Family>) -> Vec<Check> {
     ] {
         checks.push(tool_check(name, program, flag));
     }
+    checks.push(clipboard_check());
     checks.push(wayland_check());
     checks.push(gpu_check());
     checks.push(runtime_check(family));
@@ -175,6 +177,26 @@ fn tool_check(name: &'static str, program: &str, flag: &str) -> Check {
             Err(e) => e.to_string(),
         },
         remedy: format!("install {program}"),
+    }
+}
+
+fn clipboard_check() -> Check {
+    let ok = ["wl-copy", "wl-paste"].iter().all(|tool| {
+        Command::new(tool)
+            .arg("--version")
+            .output()
+            .is_ok_and(|output| output.status.success())
+    });
+    Check {
+        name: "wl-clipboard",
+        required: true,
+        ok,
+        detail: if ok {
+            "wl-copy and wl-paste".to_owned()
+        } else {
+            "wl-copy or wl-paste is missing".to_owned()
+        },
+        remedy: "install wl-clipboard".to_owned(),
     }
 }
 
@@ -527,6 +549,7 @@ mod tests {
         assert_eq!(dependency_key("lxc-attach"), Some("lxc"));
         assert_eq!(dependency_key("busctl"), Some("systemd"));
         assert_eq!(dependency_key("firewall"), Some("iptables"));
+        assert_eq!(dependency_key("wl-clipboard"), Some("wl-clipboard"));
         assert_eq!(dependency_key("wayland"), None);
         assert_eq!(dependency_key("binder"), None);
         assert_eq!(dependency_key("waydroid"), None);

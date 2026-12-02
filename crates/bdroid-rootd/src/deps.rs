@@ -5,8 +5,17 @@ use bdroid_core::CoreError;
 use std::process::Command;
 
 /// Dependency keys the CLI may ask for; the package names stay in this file.
-const KEYS: [&str; 9] = [
-    "lxc", "python3", "curl", "unzip", "tar", "adb", "systemd", "iptables", "polkit",
+const KEYS: [&str; 10] = [
+    "lxc",
+    "python3",
+    "curl",
+    "unzip",
+    "tar",
+    "adb",
+    "systemd",
+    "iptables",
+    "polkit",
+    "wl-clipboard",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,6 +52,7 @@ impl Manager {
             "iptables" => "iptables-nft",
             "polkit" if self == Self::Apt => "polkitd",
             "polkit" => "polkit",
+            "wl-clipboard" => "wl-clipboard",
             _ => unreachable!(),
         }
     }
@@ -146,6 +156,7 @@ mod tests {
         assert_eq!(Manager::Apt.package("adb"), "adb");
         assert_eq!(Manager::Apt.package("iptables"), "iptables");
         assert_eq!(Manager::Dnf.package("iptables"), "iptables-nft");
+        assert_eq!(Manager::Pacman.package("wl-clipboard"), "wl-clipboard");
     }
 
     #[test]

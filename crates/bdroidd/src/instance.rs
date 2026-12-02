@@ -664,6 +664,24 @@ impl Server {
                 .env("XDG_RUNTIME_DIR", &self.shell_runtime)
                 .env("WAYLAND_DISPLAY", socket);
         }
+        // Waydroid's clipboard manager imports pyclip in this process. The shim
+        // reads the host display from BDROID_HOST_* because WAYLAND_DISPLAY now
+        // names the per-instance shell socket.
+        if let Some(dir) = &self.python_dir {
+            let mut paths = vec![dir.clone()];
+            if let Some(existing) = std::env::var_os("PYTHONPATH") {
+                paths.extend(std::env::split_paths(&existing));
+            }
+            if let Ok(paths) = std::env::join_paths(paths) {
+                command.env("PYTHONPATH", paths);
+            }
+        }
+        if let Some(display) = &self.host_wayland {
+            command.env("BDROID_HOST_WAYLAND_DISPLAY", display);
+        }
+        if let Some(host_runtime) = &self.host_runtime {
+            command.env("BDROID_HOST_XDG_RUNTIME_DIR", host_runtime);
+        }
         command
     }
 

@@ -18,6 +18,7 @@ it, distro packages, Waydroid and the NVIDIA host stack remain prerequisites.
 | GPU driver and `/dev/dri/renderD*` | hardware rendering | `bdroid doctor` → `gpu` |
 | `python3`, `curl`, `tar`, `unzip` | Waydroid runtime, runtime archives and translators | `bdroid doctor` |
 | `adb` (android-tools) | host ADB server and the guest authorization key | `bdroid doctor` → `adb` |
+| `wl-clipboard` (`wl-copy`, `wl-paste`) | host↔guest text clipboard in `shell` mode | `bdroid doctor` → `clipboard` |
 | `busctl` (systemd) | supervisor ownership checks before start/delete | `bdroid doctor` → `busctl` |
 | polkit (`pkexec`) or a root shell | privileged setup and admin operations | `command -v pkexec` |
 | systemd with a user manager | units, rootd activation, user daemon | `systemctl --user status` |
@@ -36,6 +37,7 @@ These are starting points, not a portable package map; verify names for your rel
 | LXC | `lxc` | `lxc` | `lxc` |
 | Python, curl, unzip | `python`, `curl`, `unzip` | `python3`, `curl`, `unzip` | `python3`, `curl`, `unzip` |
 | ADB | `android-tools` | `adb` | `android-tools` |
+| Clipboard | `wl-clipboard` | `wl-clipboard` | `wl-clipboard` |
 | polkit / `pkexec` | `polkit` | `polkitd` (older releases: `policykit-1`) | `polkit` |
 | Wayland session | a compositor, e.g. `plasma-workspace` or `gnome-shell` | the same desktop packages | the same desktop packages |
 | GPU | `mesa` or the NVIDIA driver | the Mesa/NVIDIA packages for the GPU | `mesa-dri-drivers` or the NVIDIA driver |
@@ -74,6 +76,7 @@ the remedy names something your desktop or distro does not provide:
 | `lxc-info`, `lxc-start`, `lxc-attach` | install LXC; §1 |
 | `python3`, `curl`, `unzip` | install the missing tool; §1 |
 | `adb` | install `android-tools` (or the distro `adb` package); §1 |
+| `wl-clipboard` | install `wl-clipboard`; host↔guest text clipboard needs `wl-copy` and `wl-paste`; §1 |
 | `busctl` | install systemd; rootd uses it to check supervisor ownership; §1 |
 | `wayland` | run from a Wayland session, not X11 or a bare SSH shell; §1 |
 | `gpu` | install the GPU driver so `/dev/dri/renderD*` appears; §1 |
@@ -185,9 +188,9 @@ bdroid setup --install-deps     # also install distro packages for missing requi
 
 `--install-deps` runs the same required checks as `--check`, installs the missing packages
 with the host's package manager (`pacman`, `apt-get` or `dnf`), then continues setup. It covers
-the tool packages (`lxc`, `python3`, `curl`, `unzip`, `tar`, `adb`, `systemd`, `iptables` and
-`polkit`); kernel binder, the Wayland session, the GPU driver, disk space and optional
-Waydroid/NVIDIA images are still reported but not installed. A missing package manager or a
+the tool packages (`lxc`, `python3`, `curl`, `unzip`, `tar`, `adb`, `systemd`, `iptables`,
+`wl-clipboard` and `polkit`); kernel binder, the Wayland session, the GPU driver, disk space
+and optional Waydroid/NVIDIA images are still reported but not installed. A missing package manager or a
 failed install stops setup before any host file is written. When the host is already
 configured and nothing is missing, setup prints `setup: host is already configured; no
 privileged step needed` and does not ask polkit again. On Arch the AUR offer from §1 runs

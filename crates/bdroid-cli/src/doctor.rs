@@ -67,6 +67,22 @@ pub(crate) fn doctor(socket: &Path, json: bool) -> Result<ExitCode, Box<dyn std:
         },
         remedy: "run bdroid from a Wayland session".to_owned(),
     });
+    let clipboard_ok = ["wl-copy", "wl-paste"].iter().all(|tool| {
+        ProcessCommand::new(tool)
+            .arg("--version")
+            .output()
+            .is_ok_and(|output| output.status.success())
+    });
+    checks.push(Check {
+        name: "clipboard",
+        ok: clipboard_ok,
+        detail: if clipboard_ok {
+            "wl-copy and wl-paste".to_owned()
+        } else {
+            "wl-clipboard is missing".to_owned()
+        },
+        remedy: "install wl-clipboard, then re-run bdroid setup --install-deps".to_owned(),
+    });
     let (gpu_ok, gpu_detail) = render_nodes(
         Path::new(bdroid_core::HOST_DRI),
         Path::new(bdroid_core::HOST_DRM),
