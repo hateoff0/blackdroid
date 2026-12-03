@@ -83,8 +83,8 @@ all other crates consume it.
   "deferred by decision", and deferred items are not presented as planned work.
 - The user-facing README ships twice: `README.md` (English, canonical) and `README.ru.md`
   (Russian) change in the same commit. Everything under `docs/` stays English.
-- A user-visible change gets a `CHANGELOG.md` entry under `Unreleased`; publishing a tag
-  follows `docs/release.md`.
+- A user-visible change gets a `CHANGELOG.md` entry under `Unreleased`, or under the prepared
+  version section until that version is tagged. Publishing a tag follows `docs/release.md`.
 
 ## Hygiene
 

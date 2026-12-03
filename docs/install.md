@@ -387,9 +387,10 @@ stop/delete. rootd selects the backend at each start:
 
 The set covers input `53/udp,tcp` and `67/68`, forward in/out, and the `mangle` CHECKSUM rule
 for DHCP replies. `bdroid doctor` reads the status rootd publishes next to its socket and
-names a missing input/forward/mangle group for every running instance. If
-`bdroid container start` refuses because the rules are incomplete, fix the host firewall
-and start again; do not disable UFW.
+names a missing input/forward/mangle group for every running instance. For an already-running
+guest whose rules went missing, `bdroid health gaming --repair` re-adds only blackdroid's own
+groups and refuses when the bridge or dnsmasq is down. If `bdroid container start` refuses
+because it cannot install the rules, fix the host firewall and start again; do not disable UFW.
 
 `waydroid-net.sh` prefers `iptables-legacy`; UFW on current Arch uses nft. That split
 is why a guest can get DHCP and ping `1.1.1.1` while every page fails with

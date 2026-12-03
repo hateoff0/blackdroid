@@ -1125,7 +1125,7 @@ Fake-boundary evidence still covers runtime/image hash failures, tamper refusal,
 | Setup | units/allowlist/dirs, udmabuf udev rule, user-unit activation, rootd activation with a non-zero exit, first-run `next:` commands, read-only `setup --check` preflight, journaled `setup --dry-run` and rollback, firewall backend report, clean-host prerequisite/remedy guide, checksummed `install.sh` artifact under `/usr/bin`, ADB key generation before boot; live first install, repeat, failed run, plain/`--purge` uninstall and packaged reinstall on one host shape | no-Waydroid, no-NVIDIA and iptables-legacy-first-install cells |
 | Lifecycle | start/session/stop, `delete [--force] [--yes]` (container, bridge/firewall, binderfs, D-Bus policy, tree, user data; confirmation unless `--yes`), `reset --data` on a stopped instance, stale cleanup | no product soak runner; the harness soak is the executable spec |
 | State | in-memory daemon map + rootd status/lxc | persistence and crash adoption |
-| Logging | phase logs + 8 MiB rotation | JSONL, `bdroid logs`, correlation IDs, argv/exit/duration |
+| Logging | phase logs + 8 MiB rotation; `bdroid logs` reads the daemon, shell and rootd tails | JSONL, correlation IDs, argv/exit/duration |
 | Rootd security | allowlist + path checks; no private mount namespace | `openat2`, 0660 group, mount helper, sandbox restoration |
 | Rootd size | 5626 LOC vs 5500 budget (102%); files over 500 lines warn | budget raised by ADR-0026; split by area when a file crosses 500 lines |
 | CLI size | 9763 LOC vs 6600 budget (147%) | ~135 production lines remain before the 150% CI gate; new CLI work needs a budget ADR or a move into a library |
