@@ -109,7 +109,7 @@ curl -fsSL https://raw.githubusercontent.com/hateoff0/blackdroid/main/install.sh
 release `SHA256SUMS`, verifies the archive, then runs the packaged installer. Running the same
 command on an existing install upgrades it in place (see [Updating](#updating)). Runtime
 bundles use separate tags, so the installer filters for `v<version>` releases. Pin a version
-with `--from-release v0.1.0`; `--check` verifies without writing. The archive is cached under
+with `--from-release v0.1.1`; `--check` verifies without writing. The archive is cached under
 `~/.cache/bdroid/install`.
 
 ### From a packaged artifact (no Rust on the target)

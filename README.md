@@ -70,13 +70,13 @@ curl -fsSL https://raw.githubusercontent.com/hateoff0/blackdroid/main/install.sh
 `--from-release` resolves the newest `v*` package release, downloads the archive, verifies its
 SHA256, then runs the packaged installer. Running the same command on an existing install
 updates it in place, refreshes the units through `bdroid setup --force`, and refuses an
-automatic downgrade; pin a version with `--from-release v0.1.0` or add `--check` to verify
+automatic downgrade; pin a version with `--from-release v0.1.1` or add `--check` to verify
 without writing. Runtime and image builds stay separate: `bdroid update check` lists newer
 ones. The archive path also works by hand:
 
 ```sh
-tar -xzf bdroid-0.1.0-x86_64-unknown-linux-gnu.tar.gz
-cd bdroid-0.1.0-x86_64-unknown-linux-gnu
+tar -xzf bdroid-0.1.1-x86_64-unknown-linux-gnu.tar.gz
+cd bdroid-0.1.1-x86_64-unknown-linux-gnu
 ./install.sh --check          # verify SHA256SUMS and the binary version, write nothing
 ./install.sh                  # /usr/bin binaries, units, manifest, icons; no Rust or Bun
 ./install.sh --no-desktop     # daemon and CLI only; no launcher, entries or icons
@@ -157,7 +157,7 @@ be restarted alone, and a closed window is not a stopped Android.
 |---|---|
 | **License** | GPL-3.0-or-later |
 | **Language** | Rust 2024; Vue 3 + TypeScript for the launcher |
-| **Version** | `0.1.0` — [changelog](CHANGELOG.md) |
+| **Version** | `0.1.1` — [changelog](CHANGELOG.md) |
 | **Host** | Linux with kernel `binder`/`binderfs`, a Wayland session, systemd |
 | **Guest** | Android 13 (Waydroid / LineageOS 20), official system/vendor channels |
 | **Runtimes** | `mesa` (stock Waydroid + patch set), `nvidia` (waydroid-nvidia + patch set) |

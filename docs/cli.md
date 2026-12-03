@@ -2,7 +2,7 @@
 
 # bdroid CLI reference
 
-`bdroid` version `0.1.0`. This page is rendered from the compiled clap command tree; `bdroid schema` prints the same contract as JSON.
+`bdroid` version `0.1.1`. This page is rendered from the compiled clap command tree; `bdroid schema` prints the same contract as JSON.
 
 ## Contract
 

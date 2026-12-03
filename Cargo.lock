@@ -168,7 +168,7 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
 name = "bdroid-cli"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bdroid-client",
  "bdroid-core",
@@ -184,7 +184,7 @@ dependencies = [
 
 [[package]]
 name = "bdroid-client"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bdroid-proto",
  "serde",
@@ -194,7 +194,7 @@ dependencies = [
 
 [[package]]
 name = "bdroid-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bdroid-proto",
  "nix 0.30.1",
@@ -207,7 +207,7 @@ dependencies = [
 
 [[package]]
 name = "bdroid-panel"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bdroid-core",
  "egui",
@@ -217,7 +217,7 @@ dependencies = [
 
 [[package]]
 name = "bdroid-pointer"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "bdroid-core",
@@ -227,7 +227,7 @@ dependencies = [
 
 [[package]]
 name = "bdroid-proto"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "schemars",
  "serde",
@@ -237,7 +237,7 @@ dependencies = [
 
 [[package]]
 name = "bdroid-rootd"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bdroid-core",
  "bdroid-proto",
@@ -251,7 +251,7 @@ dependencies = [
 
 [[package]]
 name = "bdroid-shell"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "bdroid-client",
@@ -268,7 +268,7 @@ dependencies = [
 
 [[package]]
 name = "bdroidd"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bdroid-client",
  "bdroid-core",
@@ -2796,7 +2796,7 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 
 [[package]]
 name = "xtask"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde_json",
 ]

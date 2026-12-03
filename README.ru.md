@@ -70,13 +70,13 @@ curl -fsSL https://raw.githubusercontent.com/hateoff0/blackdroid/main/install.sh
 `--from-release` находит свежий пакетный релиз `v*`, скачивает архив, проверяет SHA256 и
 запускает установщик из архива. Повторный запуск на уже установленной системе обновляет её
 на месте, переустанавливает unit-файлы через `bdroid setup --force` и не даёт
-автоматически откатиться на более старый релиз; версию можно закрепить: `--from-release v0.1.0`, а `--check`
+автоматически откатиться на более старый релиз; версию можно закрепить: `--from-release v0.1.1`, а `--check`
 проверяет без записи. Рантаймы и образы обновляются отдельно: `bdroid update check` покажет
 новые сборки. Вручную — тем же архивом:
 
 ```sh
-tar -xzf bdroid-0.1.0-x86_64-unknown-linux-gnu.tar.gz
-cd bdroid-0.1.0-x86_64-unknown-linux-gnu
+tar -xzf bdroid-0.1.1-x86_64-unknown-linux-gnu.tar.gz
+cd bdroid-0.1.1-x86_64-unknown-linux-gnu
 ./install.sh --check          # проверить SHA256SUMS и версию бинарников, ничего не записывая
 ./install.sh                  # /usr/bin, unit-файлы, манифест, иконки; Rust и Bun не нужны
 ./install.sh --no-desktop     # только демон и CLI; без лаунчера, ярлыков и иконок
@@ -159,7 +159,7 @@ bdroid uninstall --purge      # ещё рантаймы, образы, инст�
 |---|---|
 | **Лицензия** | GPL-3.0-or-later |
 | **Языки** | Rust 2024; Vue 3 + TypeScript в лаунчере |
-| **Версия** | `0.1.0` — [журнал изменений](CHANGELOG.md) |
+| **Версия** | `0.1.1` — [журнал изменений](CHANGELOG.md) |
 | **Хост** | Linux с `binder`/`binderfs` в ядре, сессия Wayland, systemd |
 | **Гость** | Android 13 (Waydroid / LineageOS 20), официальные каналы system/vendor |
 | **Рантаймы** | `mesa` (стоковый Waydroid + патч-сет), `nvidia` (waydroid-nvidia + патч-сет) |

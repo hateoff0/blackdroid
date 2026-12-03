@@ -35,8 +35,11 @@ v0.2.0), one Waydroid runtime bundle + image set.
 - First-run defaults changed: `bdroid setup` installs missing distro packages unless
   `--no-deps` is passed, and `install.sh` asks once, passes `--yes` through to the AUR offer
   and hands setup the terminal. A no-TTY fresh install exits 1 unless `--no-setup`. The CLI
-  parser tests and `sh -n install.sh` pass; the live `/usr` pass and the `curl | sh` AUR
-  prompt were not re-run because restarting the host's rootd needs a password.
+  parser tests and `sh -n install.sh` pass. Live: the packaged artifact installed over the
+  existing `/usr` tree, and the privileged setup half then completed and installed the
+  missing `wl-clipboard`; `doctor` was all green afterwards. The installer's own pkexec
+  handoff stopped at the password prompt, so that wrapper stays script-checked, and the
+  `curl | sh` AUR prompt was not re-run.
 - Setup and create install cached artifacts through the daemon's running rootd socket, so a
   fresh install does not raise a second pkexec prompt. The client path is unit-tested; the
   real GPU-swap path stays unreproducible on this host's single render node.
@@ -132,18 +135,22 @@ v0.2.0), one Waydroid runtime bundle + image set.
   `dumpsys SurfaceFlinger` and a filtered `logcat` sample, reports the renderer and the
   display path as separate verdicts, and exits 1 when either is not usable. Nine parser
   tests cover SwiftShader, ANGLE-on-SwiftShader, Venus/NVIDIA, AMD/Intel/virgl, an
-  unrecognised renderer, a missing line and the hybrid dmabuf/composer failure. Not yet run
-  against a live guest; the next check is `bdroid gpu verify` on the host running the NVIDIA
-  stack with one instance running.
+  unrecognised renderer, a missing line and the hybrid dmabuf/composer failure. Live on
+  `shell1`: NVIDIA ANGLE hardware and a clean display path. The first run found a false
+  unknown: a successful but empty `logcat` sample was classified as missing, so a healthy
+  guest exited 1; a successful read with no error lines is now a clean path and only a
+  failed read is unknown.
 - Host clipboard landed. `bdroidd` writes `~/.local/share/bdroid/python/pyclip.py` and puts
   that directory first on the Waydroid session's `PYTHONPATH`; the shim reads
   `BDROID_HOST_WAYLAND_DISPLAY`/`BDROID_HOST_XDG_RUNTIME_DIR` and runs `wl-copy`/`wl-paste`
   against the host display. `wl-clipboard` is now a required host check and setup package.
   Live on the host: a standalone service using the shim registered `waydroidclipboard`,
   `getClipboardData` returned the host clipboard over binder, and `sendClipboardData`
-  replaced it; the guest's private selection stayed unchanged. The running session predates
-  the daemon change, so the automatic import was not re-run; it needs a session restart.
-  Text only; images are not bridged.
+  replaced it; the guest's private selection stayed unchanged. The first session predated
+  the daemon change; after a live `stop`/`start`, the session carried the shim on
+  `PYTHONPATH` and the host display variables, and the guest's `waydroidclipboard` service
+  returned the host clipboard and replaced it in both directions. Text only; images are not
+  bridged.
 - `bdroid apk inspect FILE [--instance NAME]` landed. It reads the APK's ZIP directory and
   the binary AXML manifest itself, without aapt: package, version, launcher activity, native
   ABIs and the translation verdict. Only the root `<manifest>` is trusted, an enabled
@@ -176,6 +183,13 @@ v0.2.0), one Waydroid runtime bundle + image set.
   `wl_subcompositor`. The running daemon predates the change, so the first real start through
   the new path is the next daemon restart. Tests cover family selection, a renumbered node,
   an unknown driver, a current node left alone, and the cfg/prop rewrite.
+- `0.1.1` release pass. `cargo xtask ci` is green; `cargo xtask package` produced
+  `bdroid-0.1.1-x86_64-unknown-linux-gnu.tar.gz`, and `install.sh --check` reports the
+  installed 0.1.0 beside the 0.1.1 artifact. A staged 0.1.0 install upgraded to 0.1.1 with
+  `updating bdroid 0.1.0 -> 0.1.1`; a fresh staged install wrote all six binaries, both
+  desktop entries and a 0.1.1 manifest. A live `crash | head` exposed a panic on the closed
+  stdout; SIGPIPE now has its default disposition, so a closed reader exits 141 quietly.
+  The clean-host smoke on a second host (`docs/release.md` §3.6–7) is still pending.
 
 ### 2026-12-01
 

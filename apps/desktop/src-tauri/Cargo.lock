@@ -233,7 +233,7 @@ checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 
 [[package]]
 name = "bdroid-client"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bdroid-proto",
  "serde",
@@ -242,7 +242,7 @@ dependencies = [
 
 [[package]]
 name = "bdroid-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bdroid-proto",
  "nix",
@@ -253,7 +253,7 @@ dependencies = [
 
 [[package]]
 name = "bdroid-desktop"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
  "bdroid-client",
@@ -271,7 +271,7 @@ dependencies = [
 
 [[package]]
 name = "bdroid-proto"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
  "serde_json",
