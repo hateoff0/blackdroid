@@ -503,6 +503,61 @@ fn subscribe(events: tauri::ipc::Channel<Value>) {
     });
 }
 
+/// Stream one log file to the webview. The first message is the current tail; the rest are
+/// appended lines until the frontend drops the channel.
+#[tauri::command]
+fn subscribe_logs(
+    name: Option<String>,
+    rootd: bool,
+    shell: bool,
+    lines: usize,
+    events: tauri::ipc::Channel<Value>,
+) {
+    std::thread::spawn(move || {
+        let path = bdroid_core::socket_path();
+        let params = bdroid_proto::LogTailParams {
+            name,
+            rootd,
+            shell,
+            lines,
+        };
+        let connected = Client::connect(&path).and_then(|client| client.subscribe_logs(params));
+        let (snapshot, mut subscription) = match connected {
+            Ok(value) => value,
+            Err(error) => {
+                let _ = events.send(serde_json::json!({
+                    "kind": "error",
+                    "message": error.to_string(),
+                }));
+                return;
+            }
+        };
+        if events
+            .send(serde_json::json!({ "kind": "log.snapshot", "result": snapshot }))
+            .is_err()
+        {
+            return;
+        }
+        loop {
+            match subscription.next_event() {
+                Ok(Some(bdroid_proto::Event::LogLine { line })) => {
+                    if events
+                        .send(serde_json::json!({ "kind": "log.line", "line": line }))
+                        .is_err()
+                    {
+                        return;
+                    }
+                }
+                Ok(Some(_)) | Ok(None) => continue,
+                Err(_) => {
+                    let _ = events.send(serde_json::json!({ "kind": "disconnected" }));
+                    return;
+                }
+            }
+        }
+    });
+}
+
 pub fn run() -> tauri::Result<()> {
     // Must be the first plugin: a second launch hands its arguments to the running
     // instance and exits before it creates another window.
@@ -529,6 +584,7 @@ pub fn run() -> tauri::Result<()> {
             host_action,
             read_file_b64,
             subscribe,
+            subscribe_logs,
             language,
             config_list,
             config_set,

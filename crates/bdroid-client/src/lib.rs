@@ -80,7 +80,7 @@ pub struct Client {
     next_id: u64,
 }
 
-/// A server-push connection opened with `events.subscribe`.
+/// A server-push connection opened with `events.subscribe` or `logs.subscribe`.
 ///
 /// The daemon answers the subscribe request and then only writes notifications; use a
 /// separate [`Client`] for RPC while this is open.
@@ -294,6 +294,31 @@ impl Client {
         let value = serde_json::to_value(params).map_err(ClientError::Json)?;
         let response = self.call("logs.tail", Some(value))?;
         response.into_result().map_err(ClientError::Rpc)
+    }
+
+    /// Consume this connection into a log stream. The daemon answers with the current tail,
+    /// then writes only `log.line` events until the peer closes.
+    pub fn subscribe_logs(
+        mut self,
+        params: LogTailParams,
+    ) -> Result<(LogTailResult, Subscription), ClientError> {
+        let value = serde_json::to_value(params).map_err(ClientError::Json)?;
+        let response = self.call("logs.subscribe", Some(value))?;
+        let snapshot = response
+            .into_result::<LogTailResult>()
+            .map_err(ClientError::Rpc)?;
+        // Long-lived: no line for a while is normal, so wake up and let the caller decide
+        // whether to reconnect.
+        self.writer
+            .set_read_timeout(Some(std::time::Duration::from_secs(30)))?;
+        Ok((
+            snapshot,
+            Subscription {
+                reader: self.reader,
+                _writer: self.writer,
+                pending: Vec::new(),
+            },
+        ))
     }
 
     pub fn instance_status(&mut self, name: &str) -> Result<InstanceLiveStatus, ClientError> {

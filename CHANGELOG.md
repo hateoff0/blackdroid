@@ -13,6 +13,17 @@ Next tag: `0.1.2`.
 
 ### Added
 
+- **Live logs.** `logs.subscribe` sends the current tail plus the byte offset just past it,
+  then follows the file on the same NDJSON connection and emits every new line as
+  `log.line`; a closed reader or a shrinking (rotated) file ends or restarts the follower.
+  The launcher's instance log card streams instead of loading a refresh-only tail, keeps the
+  view pinned to the bottom, and treats a replaced stream's late lines as stale. The ack is
+  the same `LogTailResult` as `logs.tail`, which remains for one-shot reads and `bdroid logs`.
+
+## 0.1.1 — 2026-12-03
+
+### Added
+
 - **Complete first run.** `bdroid setup` now installs missing distro packages by default
   (`--no-deps` opts out), `install.sh` asks once and passes `--yes` through to the AUR offer,
   and the runtime install reuses the running rootd instead of asking for the password again.

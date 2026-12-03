@@ -40,6 +40,7 @@ JSON-RPC 2.0, one object per NDJSON line. The first command is `hello`; its
 | `instance.reset` |
 | `instance.status` |
 | `instance.up` |
+| `logs.subscribe` |
 | `logs.tail` |
 | `op.cancel` |
 | `runtime.catalog` |

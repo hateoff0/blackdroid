@@ -4,9 +4,9 @@ import type { RpcError } from "./RpcError";
 import type { WindowState } from "./WindowState";
 
 /**
- * One server-pushed notification on an `events.subscribe` connection.
+ * One server-pushed notification on an `events.subscribe` or `logs.subscribe` connection.
  *
  * The wire envelope is `{"jsonrpc":"2.0","method":"event","params":{...}}`;
  * `params` is this tagged enum.
  */
-export type Event = { "kind": "instance.state", id: string, state: InstanceState, } | { "kind": "window.state", id: string, window: WindowState, } | { "kind": "op.progress", op_id: string, phase: string, done: number, total: number, } | { "kind": "op.done", op_id: string, result?: unknown, error?: RpcError | null, } | { "kind": "daemon.lagged", dropped: number, };
+export type Event = { "kind": "instance.state", id: string, state: InstanceState, } | { "kind": "window.state", id: string, window: WindowState, } | { "kind": "log.line", line: string, } | { "kind": "op.progress", op_id: string, phase: string, done: number, total: number, } | { "kind": "op.done", op_id: string, result?: unknown, error?: RpcError | null, } | { "kind": "daemon.lagged", dropped: number, };

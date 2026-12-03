@@ -496,7 +496,7 @@ pub struct OpCancelResult {
     pub cancelled: bool,
 }
 
-/// One server-pushed notification on an `events.subscribe` connection.
+/// One server-pushed notification on an `events.subscribe` or `logs.subscribe` connection.
 ///
 /// The wire envelope is `{"jsonrpc":"2.0","method":"event","params":{...}}`;
 /// `params` is this tagged enum.
@@ -510,6 +510,9 @@ pub enum Event {
     /// The host window opened, detached or became headless (ADR-0033, ADR-0045).
     #[serde(rename = "window.state")]
     Window { id: String, window: WindowState },
+    /// A line appended after the tail carried by the `logs.subscribe` ack.
+    #[serde(rename = "log.line")]
+    LogLine { line: String },
     /// Bytes or a phase changed. `total` is 0 when the size is unknown.
     #[serde(rename = "op.progress")]
     OpProgress {

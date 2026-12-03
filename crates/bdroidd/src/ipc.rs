@@ -15,9 +15,10 @@ use bdroid_proto::{
     TranslatorDownloadParams, TranslatorInstallParams, TranslatorRemoveParams,
 };
 use std::fs;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::os::unix::fs::{FileTypeExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
@@ -117,18 +118,36 @@ impl Server {
                     // The feature audit reads method names from `"method" =>` arms.
                     #[allow(clippy::match_like_matches_macro)]
                     let streaming = match request.method.as_str() {
-                        "events.subscribe" => true,
+                        "events.subscribe" | "logs.subscribe" => true,
                         _ => false,
                     };
                     if streaming && hello_seen && request.jsonrpc == JSONRPC_VERSION {
-                        // Register before the ack: an event published after the client reads
-                        // the response must already be queued for it.
-                        let (events, lagged, subscriber) = self.subscribe();
-                        let ack = Response::ok(request.id, serde_json::json!({}));
-                        write_response(&mut writer, &ack)?;
-                        let streamed = stream_events(&mut writer, events, lagged);
-                        self.unsubscribe(subscriber);
-                        return streamed;
+                        if request.method == "events.subscribe" {
+                            // Register before the ack: an event published after the client
+                            // reads the response must already be queued for it.
+                            let (events, lagged, subscriber) = self.subscribe();
+                            let ack = Response::ok(request.id, serde_json::json!({}));
+                            write_response(&mut writer, &ack)?;
+                            let streamed = stream_events(&mut writer, events, lagged);
+                            self.unsubscribe(subscriber);
+                            return streamed;
+                        }
+                        let params: LogTailParams = match request.params() {
+                            Ok(params) => params,
+                            Err(e) => {
+                                write_response(&mut writer, &Response::error(request.id, e))?;
+                                continue;
+                            }
+                        };
+                        let (snapshot, path, offset) = match self.log_snapshot(params) {
+                            Ok(value) => value,
+                            Err(e) => {
+                                write_response(&mut writer, &Response::error(request.id, e))?;
+                                continue;
+                            }
+                        };
+                        write_response(&mut writer, &ok(request.id, snapshot))?;
+                        return follow_log(&mut writer, &path, offset);
                     }
                     self.handle(&request, &mut hello_seen)
                 }
@@ -653,7 +672,27 @@ impl Server {
         }
     }
 
-    fn log_tail(&self, params: LogTailParams) -> Result<LogTailResult, RpcError> {
+    fn log_target(&self, params: &LogTailParams) -> Result<(PathBuf, &'static str), RpcError> {
+        if params.rootd {
+            return Ok((bdroid_core::rootd_log(), "rootd"));
+        }
+        let name = params.name.as_deref().ok_or_else(|| {
+            RpcError::new(ErrorKind::InvalidParams, "pass an instance name or rootd")
+        })?;
+        let name = InstanceName::new(name)
+            .map_err(|error| RpcError::new(ErrorKind::InvalidParams, error.to_string()))?;
+        let stream = if params.shell { "shell" } else { "session" };
+        Ok((
+            bdroid_core::instance_log(&self.home, name.as_str(), params.shell),
+            stream,
+        ))
+    }
+
+    /// The tail plus the byte offset just past it, so a follower can continue without a gap.
+    fn log_snapshot(
+        &self,
+        params: LogTailParams,
+    ) -> Result<(LogTailResult, PathBuf, u64), RpcError> {
         const MAX_LINES: usize = 1000;
         if params.lines == 0 || params.lines > MAX_LINES {
             return Err(RpcError::new(
@@ -661,34 +700,87 @@ impl Server {
                 format!("lines must be between 1 and {MAX_LINES}"),
             ));
         }
-        let (path, stream) = if params.rootd {
-            (bdroid_core::rootd_log(), "rootd")
-        } else {
-            let name = params.name.as_deref().ok_or_else(|| {
-                RpcError::new(ErrorKind::InvalidParams, "pass an instance name or rootd")
+        let (path, stream) = self.log_target(&params)?;
+        let (lines, truncated, offset) = bdroid_core::tail_with_offset(&path, params.lines)
+            .map_err(|error| {
+                let kind = if error.kind() == std::io::ErrorKind::NotFound {
+                    ErrorKind::NotFound
+                } else {
+                    ErrorKind::Internal
+                };
+                RpcError::new(kind, format!("cannot read {}: {error}", path.display()))
             })?;
-            let name = InstanceName::new(name)
-                .map_err(|error| RpcError::new(ErrorKind::InvalidParams, error.to_string()))?;
-            let stream = if params.shell { "shell" } else { "session" };
-            (
-                bdroid_core::instance_log(&self.home, name.as_str(), params.shell),
-                stream,
-            )
-        };
-        let (lines, truncated) = bdroid_core::tail(&path, params.lines).map_err(|error| {
-            let kind = if error.kind() == std::io::ErrorKind::NotFound {
-                ErrorKind::NotFound
-            } else {
-                ErrorKind::Internal
-            };
-            RpcError::new(kind, format!("cannot read {}: {error}", path.display()))
-        })?;
-        Ok(LogTailResult {
-            path: path.display().to_string(),
-            stream: stream.to_owned(),
-            lines,
-            truncated,
-        })
+        Ok((
+            LogTailResult {
+                path: path.display().to_string(),
+                stream: stream.to_owned(),
+                lines,
+                truncated,
+            },
+            path,
+            offset,
+        ))
+    }
+
+    fn log_tail(&self, params: LogTailParams) -> Result<LogTailResult, RpcError> {
+        self.log_snapshot(params).map(|(result, _, _)| result)
+    }
+}
+
+/// Stream appended lines for one `logs.subscribe` connection. The ack already carried the
+/// tail and the byte offset; a reader thread only watches for EOF so an idle follower exits.
+fn follow_log(
+    writer: &mut UnixStream,
+    path: &std::path::Path,
+    mut offset: u64,
+) -> std::io::Result<()> {
+    let mut reader = writer.try_clone()?;
+    let closed = Arc::new(AtomicBool::new(false));
+    let flag = Arc::clone(&closed);
+    thread::spawn(move || {
+        let mut buf = [0u8; 64];
+        loop {
+            match reader.read(&mut buf) {
+                Ok(0) | Err(_) => {
+                    flag.store(true, Ordering::Relaxed);
+                    return;
+                }
+                Ok(_) => {}
+            }
+        }
+    });
+    let mut pending: Vec<u8> = Vec::new();
+    loop {
+        if closed.load(Ordering::Relaxed) {
+            return Ok(());
+        }
+        let len = fs::metadata(path).map_or(0, |meta| meta.len());
+        // shortcut: rotation is detected by a shorter file; a replacement that is already
+        // larger than the old offset would lose its first bytes.
+        if len < offset {
+            offset = 0;
+            pending.clear();
+        }
+        if len > offset {
+            let mut file = fs::File::open(path)?;
+            file.seek(SeekFrom::Start(offset))?;
+            let mut bytes = Vec::new();
+            file.take(len - offset).read_to_end(&mut bytes)?;
+            offset = len;
+            pending.extend_from_slice(&bytes);
+            while let Some(position) = pending.iter().position(|byte| *byte == b'\n') {
+                let line: Vec<u8> = pending.drain(..=position).collect();
+                let text = String::from_utf8_lossy(&line[..line.len().saturating_sub(1)]);
+                write_event(
+                    writer,
+                    &Event::LogLine {
+                        line: text.into_owned(),
+                    },
+                )?;
+            }
+            continue;
+        }
+        thread::sleep(Duration::from_millis(250));
     }
 }
 
@@ -1105,6 +1197,68 @@ mod tests {
             bdroid_proto::Event::InstanceState {
                 id: "gaming".to_owned(),
                 state: InstanceState::Running,
+            }
+        );
+
+        drop(reader);
+        drop(client);
+        handle.join().unwrap().unwrap();
+    }
+
+    #[test]
+    fn logs_subscribe_streams_the_tail_and_then_new_lines() {
+        use std::io::{BufRead, BufReader, Write};
+
+        let (server, _dir) = server();
+        let path = bdroid_core::instance_log(&server.home, "gaming", false);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, "old\n").unwrap();
+
+        let (mut client, server_end) = std::os::unix::net::UnixStream::pair().unwrap();
+        let worker = server.clone();
+        let handle = std::thread::spawn(move || worker.connection(server_end));
+        let mut reader = BufReader::new(client.try_clone().unwrap());
+
+        let hello = Request::new(
+            1,
+            "hello",
+            Some(serde_json::json!({"client": "test", "protocol": PROTOCOL_VERSION})),
+        );
+        client
+            .write_all(format!("{}\n", serde_json::to_string(&hello).unwrap()).as_bytes())
+            .unwrap();
+        let mut line = String::new();
+        reader.read_line(&mut line).unwrap();
+
+        let subscribe = Request::new(
+            2,
+            "logs.subscribe",
+            Some(serde_json::json!({"name": "gaming", "lines": 10})),
+        );
+        client
+            .write_all(format!("{}\n", serde_json::to_string(&subscribe).unwrap()).as_bytes())
+            .unwrap();
+        line.clear();
+        reader.read_line(&mut line).unwrap();
+        let ack: Response = serde_json::from_str(&line).unwrap();
+        let snapshot: LogTailResult = ack.into_result().unwrap();
+        assert_eq!(snapshot.lines, ["old"]);
+
+        let mut file = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .unwrap();
+        writeln!(file, "new").unwrap();
+
+        line.clear();
+        reader.read_line(&mut line).unwrap();
+        let note: serde_json::Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(note["method"], "event");
+        let event: bdroid_proto::Event = serde_json::from_value(note["params"].clone()).unwrap();
+        assert_eq!(
+            event,
+            bdroid_proto::Event::LogLine {
+                line: "new".to_owned()
             }
         );
 

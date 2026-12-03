@@ -47,6 +47,7 @@ pub const FEATURES: &[&str] = &[
     "instance.reset",
     "instance.status",
     "instance.up",
+    "logs.subscribe",
     "logs.tail",
     "op.cancel",
     "runtime.catalog",

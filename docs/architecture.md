@@ -187,8 +187,8 @@ sanitized `bugreport`.
 
 Current: command timeouts are partial; session/ADB/start/stop are bounded (start/stop 300 s,
 session 600 s, image download 2 h), writes are not uniformly fsynced. Rootd phase logs,
-per-instance init log, daemon/session log rotation at 8 MiB; `events.subscribe` and bounded
-`logs.tail` are live, `logs.subscribe` is not. See [`status.md`](status.md).
+per-instance init log, daemon/session log rotation at 8 MiB; `events.subscribe`, bounded
+`logs.tail` and `logs.subscribe` are live. See [`status.md`](status.md).
 Android guest is **not** a security boundary (privileged LXC) — stated in README and SECURITY.md.
 
 ## 9. Deliberately absent

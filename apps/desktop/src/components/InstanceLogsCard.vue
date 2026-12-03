@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { nextTick, ref } from "vue";
+import { nextTick, onBeforeUnmount, ref } from "vue";
 import { ChevronRight, Copy, RefreshCw } from "@lucide/vue";
+import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { Button } from "@/components/ui/button";
-import { errorText, rpc } from "@/api/daemon";
+import { errorText } from "@/api/daemon";
 import type { LogTailResult } from "@/api/generated";
 import { useSettingsStore } from "@/stores/settings";
 import { useToastStore } from "@/stores/toasts";
@@ -12,35 +13,87 @@ const props = defineProps<{ id: string }>();
 const settings = useSettingsStore();
 const toasts = useToastStore();
 
+type LogEvent =
+  | { kind: "log.snapshot"; result: LogTailResult }
+  | { kind: "log.line"; line: string }
+  | { kind: "disconnected" }
+  | { kind: "error"; message: string };
+
 const logs = ref<LogTailResult | null>(null);
 const logsShell = ref(false);
 const logsLoading = ref(false);
 const logsError = ref<string | null>(null);
 const logsBox = ref<HTMLElement | null>(null);
+const logsChannel = ref<Channel<LogEvent> | null>(null);
+// A new stream gets a new generation; lines from a replaced one are ignored.
+let generation = 0;
+
+function atBottom(): boolean {
+  const box = logsBox.value;
+  return !box || box.scrollHeight - box.scrollTop - box.clientHeight <= 24;
+}
+
+function scrollToBottom(): void {
+  void nextTick(() => {
+    if (logsBox.value) logsBox.value.scrollTop = logsBox.value.scrollHeight;
+  });
+}
 
 async function loadLogs(): Promise<void> {
-  if (logsLoading.value) return;
+  if (!isTauri()) return;
+  const mine = ++generation;
   logsLoading.value = true;
+  logsError.value = null;
+  const channel = new Channel<LogEvent>();
+  channel.onmessage = (event) => {
+    if (mine !== generation) return;
+    if (event.kind === "log.snapshot") {
+      logs.value = event.result;
+      logsLoading.value = false;
+      scrollToBottom();
+    } else if (event.kind === "log.line") {
+      if (!logs.value) return;
+      const pinned = atBottom();
+      logs.value.lines.push(event.line);
+      if (logs.value.lines.length > 500) {
+        logs.value.lines.splice(0, logs.value.lines.length - 500);
+      }
+      if (pinned) scrollToBottom();
+    } else {
+      logsLoading.value = false;
+      if (event.kind === "error") logsError.value = event.message;
+    }
+  };
+  logsChannel.value = channel;
   try {
-    logs.value = await rpc<LogTailResult>("logs.tail", {
+    await invoke("subscribe_logs", {
       name: props.id,
       rootd: false,
       shell: logsShell.value,
       lines: 300,
+      events: channel,
     });
-    logsError.value = null;
-    await nextTick();
-    if (logsBox.value) logsBox.value.scrollTop = logsBox.value.scrollHeight;
   } catch (reason) {
-    logsError.value = errorText(reason);
-  } finally {
-    logsLoading.value = false;
+    if (mine === generation) {
+      logsLoading.value = false;
+      logsError.value = errorText(reason);
+    }
   }
 }
 
 function onToggle(event: Event): void {
-  if ((event.target as HTMLDetailsElement).open && !logs.value) void loadLogs();
+  if ((event.target as HTMLDetailsElement).open) {
+    void loadLogs();
+  } else {
+    generation += 1;
+    logsChannel.value = null;
+  }
 }
+
+onBeforeUnmount(() => {
+  generation += 1;
+  logsChannel.value = null;
+});
 
 async function copyLogs(): Promise<void> {
   if (!logs.value) return;

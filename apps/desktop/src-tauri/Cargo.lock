@@ -258,6 +258,7 @@ dependencies = [
  "base64 0.22.1",
  "bdroid-client",
  "bdroid-core",
+ "bdroid-proto",
  "glib",
  "serde",
  "serde_json",

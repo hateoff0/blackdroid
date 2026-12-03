@@ -23,12 +23,20 @@ pub fn rootd_log() -> PathBuf {
 
 /// The newest `limit` lines of `path`. The bool is `true` when older output was omitted.
 pub fn tail(path: &Path, limit: usize) -> std::io::Result<(Vec<String>, bool)> {
+    let (lines, truncated, _) = tail_with_offset(path, limit)?;
+    Ok((lines, truncated))
+}
+
+/// Same as [`tail`], plus the byte offset just past the returned output. A follower can
+/// reopen there without skipping bytes that were appended while the tail was read.
+pub fn tail_with_offset(path: &Path, limit: usize) -> std::io::Result<(Vec<String>, bool, u64)> {
     let mut file = File::open(path)?;
     let len = file.metadata()?.len();
     let start = len.saturating_sub(TAIL_BYTES);
     file.seek(SeekFrom::Start(start))?;
     let mut bytes = Vec::new();
     file.read_to_end(&mut bytes)?;
+    let end = file.stream_position()?;
     let text = String::from_utf8_lossy(&bytes);
     // A read that starts mid-file may begin mid-line; drop that fragment.
     let text = if start > 0 {
@@ -40,7 +48,7 @@ pub fn tail(path: &Path, limit: usize) -> std::io::Result<(Vec<String>, bool)> {
     let truncated = start > 0 || total > limit;
     let mut lines: Vec<String> = text.lines().rev().take(limit).map(str::to_owned).collect();
     lines.reverse();
-    Ok((lines, truncated))
+    Ok((lines, truncated, end))
 }
 
 #[cfg(test)]
@@ -63,6 +71,9 @@ mod tests {
         let (all, truncated) = tail(&path, 10).unwrap();
         assert_eq!(all.len(), 10);
         assert!(!truncated);
+        let (lines, _, end) = super::tail_with_offset(&path, 3).unwrap();
+        assert_eq!(lines, ["line 7", "line 8", "line 9"]);
+        assert_eq!(end, std::fs::metadata(&path).unwrap().len());
     }
 
     #[test]
