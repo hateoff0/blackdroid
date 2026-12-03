@@ -397,7 +397,7 @@ per-guest settings), `bdroid keymap path gaming` (where the profile lives), `bdr
 - Out of scope by design, not "later, maybe": Windows/macOS, QEMU or VM paths, root-for-apps
   (Magisk), IMEI/phone identity, Play Integrity and anti-cheat bypasses, X11 sessions, ARM hosts.
 - `bdroid-rootd` is development-grade on purpose: 0666 socket + uid allowlist, canonical-prefix
-  path checks instead of `openat2`, no private mount namespace. The `0.1.0` gate is a
+  path checks instead of `openat2`, no private mount namespace. The `1.0` gate is a
   security review.
 - The window renders the guest at its fixed Android resolution; `stretch` distorts, `fit`
   letterboxes. Android does not follow the window size.
