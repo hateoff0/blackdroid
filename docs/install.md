@@ -4,9 +4,9 @@ This guide takes a supported Linux host to the first guest. It is the user-facin
 [`plan/setup-testing.md`](plan/setup-testing.md), which records the setup contract and the
 open hardening work.
 
-`bdroid setup` configures the product's own files, units and allowlist. With
-`--install-deps` it also installs the distro packages for missing required host tools; without
-it, distro packages, Waydroid and the NVIDIA host stack remain prerequisites.
+`bdroid setup` configures the product's own files, units and allowlist and installs the distro
+packages for missing required host tools. Pass `--no-deps` when packages are managed elsewhere;
+then distro packages, Waydroid and the NVIDIA host stack remain prerequisites.
 
 ## 1. Host prerequisites
 
@@ -25,8 +25,8 @@ it, distro packages, Waydroid and the NVIDIA host stack remain prerequisites.
 | UFW or nft/iptables | per-bridge DHCP, DNS and forwarding | see §6 |
 | Disk space for images and instance data | system/vendor images, userdata | `df -h /var/lib/bdroid` |
 
-Install these with the distribution's package manager. The exact package names differ; the
-names above are the binaries `doctor` looks for.
+Install these with the distribution's package manager, or let `bdroid setup` do it. The exact
+package names differ; the names above are the binaries `doctor` looks for.
 
 ### Distro package examples
 
@@ -51,8 +51,8 @@ offer the two AUR host pieces below.
 
 ### Arch AUR offer
 
-On Arch, `bdroid setup --install-deps` offers to install two host pieces from AUR as the
-invoking user, after naming them on the terminal:
+On Arch, `bdroid setup` offers to install two host pieces from AUR as the invoking user,
+after naming them on the terminal:
 
 - `binder_linux-dkms` when the running kernel has no Android binder;
 - `waydroid-nvidia-bin` on NVIDIA hosts when no waydroid-nvidia root is staged yet. The
@@ -60,8 +60,8 @@ invoking user, after naming them on the terminal:
 
 `yay` or `paru` is used when one is installed; otherwise the official AUR snapshot plus
 `makepkg -si`. The offer is skipped when Secure Boot is enabled (dkms modules need a reboot
-for MOK enrollment), when there is no terminal, in `--json` mode, and with `--no-wdn`. A
-decline never fails setup: the exact manual command is printed. waydroid-nvidia itself comes
+for MOK enrollment), when there is no terminal and `--yes` was not passed, in `--json` mode,
+and with `--no-wdn`. A decline never fails setup: the exact manual command is printed. waydroid-nvidia itself comes
 from [its upstream](https://github.com/Shiro836/waydroid-nvidia); the AUR package is the
 maintained Arch packaging.
 
@@ -94,8 +94,8 @@ one host remain a product gap.
 
 A stock Waydroid installation is the source of the shared `system.img`/`vendor.img`; `setup`
 hardlinks them into the private image sets when they are present. If Waydroid is not installed,
-setup still completes and `doctor` reports the missing image base — install an image set
-explicitly instead.
+setup still completes; `bdroid create` downloads the image its runtime requires, or you can
+install an image set explicitly.
 
 ## 2. Install the package
 
@@ -146,11 +146,12 @@ without either component flag keeps the set already installed, so a daemon-only 
 grow a launcher; `--desktop` re-adds it. It verifies the artifact checksums before any write
 and does not need a Rust or Bun toolchain.
 
-After installing under `/usr`, the script asks `Setup with dependencies? [Y/n]` (an update asks
-`Finish the update with setup? [Y/n]`). Answering yes runs `bdroid setup --install-deps` as the
-invoking user (§3); answering no leaves the package installed and prints the command to run
-later. A non-interactive install with no terminal skips setup. `--check` and `--prefix` never
-run setup.
+After installing under `/usr`, the script asks once,
+`Set up the host now? … [Y/n]` (an update asks `Finish the update with setup? … [Y/n]`).
+Answering yes runs `bdroid setup --yes` as the invoking user (§3); the `--yes` covers the AUR
+offer, so the one-line install does not stop again. Answering no leaves the package installed
+and prints the command to run later. A non-interactive install with no terminal is incomplete
+and exits 1 unless `--no-setup`; `--check` and `--prefix` never run setup.
 
 ### Updating
 
@@ -161,7 +162,7 @@ older than the installed build; pass an explicit `--from-release TAG` to downgra
 `--check` now prints the installed version beside the artifact and still writes nothing.
 
 An upgrade is not only the binaries: the systemd units, the udev rule and the allowlist are
-owned by setup, so the script runs `bdroid setup --install-deps --force` after installing the
+owned by setup, so the script runs `bdroid setup --yes --force` after installing the
 new package. `--force` makes the privileged pass run even when preflight says the host is
 already configured; without it, setup would correctly skip the pass and leave the previous
 units in place. Running guests survive both service restarts (`KillMode=process`); a running
@@ -208,19 +209,20 @@ listed as warnings because an image set can be installed explicitly.
 Then run setup:
 
 ```sh
-bdroid setup                    # host files and the runtime matching the GPU
-bdroid setup --install-deps     # also install distro packages for missing required tools
+bdroid setup                    # host files, missing packages and the GPU-matched runtime
+bdroid setup --no-deps          # skip distro packages; their tools must already be present
 ```
 
-`--install-deps` runs the same required checks as `--check`, installs the missing packages
-with the host's package manager (`pacman`, `apt-get` or `dnf`), then continues setup. It covers
-the tool packages (`lxc`, `python3`, `curl`, `unzip`, `tar`, `adb`, `systemd`, `iptables`,
+Setup runs the same required checks as `--check`, installs the missing packages with the
+host's package manager (`pacman`, `apt-get` or `dnf`), then continues. It covers the tool
+packages (`lxc`, `python3`, `curl`, `unzip`, `tar`, `adb`, `systemd`, `iptables`,
 `wl-clipboard` and `polkit`); kernel binder, the Wayland session, the GPU driver, disk space
-and optional Waydroid/NVIDIA images are still reported but not installed. A missing package manager or a
-failed install stops setup before any host file is written. When the host is already
-configured and nothing is missing, setup prints `setup: host is already configured; no
+and optional Waydroid/NVIDIA images are still reported but not installed. A missing package
+manager or a failed install stops setup before any host file is written. When the host is
+already configured and nothing is missing, setup prints `setup: host is already configured; no
 privileged step needed` and does not ask polkit again. On Arch the AUR offer from §1 runs
-after the package pass, with its own consent prompt.
+after the package pass. `install.sh` passes `--yes` after its single question; a manual
+`bdroid setup` keeps its own AUR prompt, and `--no-wdn` skips it.
 
 Setup also provisions the runtime that matches the host GPU. It uses the same policy as
 `--gpu-mode auto`: an NVIDIA render node selects the `nvidia` family, every other renderer
@@ -279,14 +281,14 @@ data are preserved. Runtime provisioning runs after this activation, through the
 On success, setup prints the remaining first-run commands with a `next:` prefix, for example:
 
 ```text
-next: bdroid image download --official --android-version 13
 next: bdroid create android --runtime blackdroid-nvidia-0.1.0
 next: bdroid start android
 ```
 
-Installed runtime/image ids replace the placeholders, and an existing instance reduces the list
-to its `start` command. Images and instances remain explicit commands; setup installs only the
-runtime.
+Installed runtime ids replace the placeholders, and an existing instance reduces the list
+to its `start` command. Images are not a separate first-run step: `bdroid create` downloads
+and installs a missing image set itself. On a host without a runtime, setup prints
+`next: bdroid setup` instead.
 
 Current limit: rollback covers only the files setup writes; host packages, Waydroid/WDN assets
 and the runtime provisioning step are never rolled back. Run `bdroid doctor`
@@ -316,8 +318,9 @@ systemctl status bdroid-rootd.service
 
 ## 5. Runtime and images
 
-Choose a runtime bundle and an image set before creating an instance. Runtimes come from the
-public `blackdroid-runtimes` catalog by default:
+Choose a runtime bundle and, if needed, an image set before creating an instance. Setup
+already installs the GPU-matched runtime; `create` downloads and installs the image its
+manifest requires. Runtimes and explicit image choices come from the public catalogs:
 
 ```sh
 bdroid runtime list --available
@@ -353,8 +356,8 @@ resumes it. A failed transfer does not replace an already cached image; a hash o
 mismatch discards the partial set and names the source problem. Network failures print a
 remedy instead of falling back to another source.
 
-`bdroid image list` shows the catalog and installed state. The runtime's required image set must
-be installed before `image use` is accepted.
+`bdroid image list` shows the catalog and installed state. `bdroid create --image <id>` binds
+an explicit set and installs it when only the cache has it.
 
 After changing an instance's runtime, re-run `bdroid prepare <name>` with the same display and
 resource options; it regenerates the instance's base prop and LXC config. `bdroid runtime use`

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Install the distro packages named by `bdroid setup --install-deps`.
+//! Install the distro packages named by `bdroid setup`.
 
 use bdroid_core::CoreError;
 use std::process::Command;

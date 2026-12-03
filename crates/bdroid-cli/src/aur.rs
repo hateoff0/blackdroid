@@ -1,8 +1,9 @@
-//! AUR-assisted host installs. bdroid never builds PKGBUILDs as root and never installs
-//! kernel drivers silently: `bdroid setup --install-deps` proposes the AUR packages it can
-//! see, the user consents on the terminal, and the work runs as the invoking user through
-//! yay/paru when one exists, or through the official AUR snapshot plus `makepkg -si` when
-//! none does. Every decline leaves setup running and prints the exact manual command.
+//! AUR-assisted host installs. bdroid never builds PKGBUILDs as root: `bdroid setup` proposes
+//! the AUR packages it can see and the user consents on the terminal. install.sh asks once
+//! for the whole host setup and passes `--yes`, so the one-line install does not stop again.
+//! The work runs as the invoking user through yay/paru when one exists, or through the
+//! official AUR snapshot plus `makepkg -si` when none does. Every decline leaves setup
+//! running and prints the exact manual command.
 //! shortcut: Arch only, no PKGBUILD review before the first build; upgrade to reviewable
 //! diffs when a signed package channel exists.
 
@@ -130,9 +131,10 @@ fn report(packages: &[&'static str]) {
     }
 }
 
-/// Offer and, on consent, install the missing AUR-backed host pieces. Never fails setup:
-/// every decline or failure prints the manual command and lets setup continue.
-pub(crate) fn offer(allow_wdn: bool, nvidia: bool, json: bool) {
+/// Offer and, on consent, install the missing AUR-backed host pieces. `assume_yes` is used by
+/// install.sh after its single host-setup question. Never fails setup: every decline or
+/// failure prints the manual command and lets setup continue.
+pub(crate) fn offer(allow_wdn: bool, nvidia: bool, json: bool, assume_yes: bool) {
     if !Path::new("/usr/bin/pacman").is_file() {
         return;
     }
@@ -166,20 +168,22 @@ pub(crate) fn offer(allow_wdn: bool, nvidia: bool, json: bool) {
         println!("  → {}", manual_commands(&packages));
         return;
     }
-    if !std::io::stdin().is_terminal() {
-        println!("aur: no terminal; not installed. Run manually:");
-        println!("  → {}", manual_commands(&packages));
-        return;
-    }
-    print!("aur: install from AUR as the current user? [Y/n] ");
-    let _ = std::io::stdout().flush();
-    let mut answer = String::new();
-    if std::io::stdin().read_line(&mut answer).unwrap_or(0) == 0
-        || matches!(answer.trim().to_ascii_lowercase().as_str(), "n" | "no")
-    {
-        println!("aur: skipped. Run manually:");
-        println!("  → {}", manual_commands(&packages));
-        return;
+    if !assume_yes {
+        if !std::io::stdin().is_terminal() {
+            println!("aur: no terminal; not installed. Run manually:");
+            println!("  → {}", manual_commands(&packages));
+            return;
+        }
+        print!("aur: install from AUR as the current user? [Y/n] ");
+        let _ = std::io::stdout().flush();
+        let mut answer = String::new();
+        if std::io::stdin().read_line(&mut answer).unwrap_or(0) == 0
+            || matches!(answer.trim().to_ascii_lowercase().as_str(), "n" | "no")
+        {
+            println!("aur: skipped. Run manually:");
+            println!("  → {}", manual_commands(&packages));
+            return;
+        }
     }
     let ok = match helper() {
         Some(program) => install_with_helper(program, &packages),

@@ -12,6 +12,7 @@ use std::process::ExitCode;
 
 use crate::admin::{AdminOutput, admin_operation};
 use crate::emit;
+use crate::progress::Progress;
 
 pub(crate) fn print_binding(result: &bdroid_proto::RuntimeBindingResult) {
     match &result.previous_runtime_id {
@@ -321,7 +322,11 @@ pub(crate) fn download_runtime(
     json: bool,
 ) -> Result<ExitCode, Box<dyn std::error::Error>> {
     let mut client = Client::connect(socket)?;
-    let result = client.download_runtime(id, base_url)?;
+    let mut progress = Progress::new(!json);
+    let result = client.download_runtime_with_progress(id, base_url, |phase, done, total| {
+        progress.update(phase, done, total);
+    })?;
+    progress.finish();
     emit(json, &result, || {
         println!("{} cached at {}", result.id, result.bundle);
         println!("next: bdroid runtime install {}", result.id);

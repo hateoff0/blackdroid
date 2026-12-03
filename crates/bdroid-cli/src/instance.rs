@@ -2,7 +2,6 @@
 //! Instance listing, session start and container operations.
 
 use bdroid_client::Client;
-use bdroid_core::{image_cache_dir, runtime_cache_dir};
 use bdroid_proto::{
     DisplayMode, InstanceList, InstancePlan, InstancePlanParams, InstanceState, InstanceSummary,
     PrepareInstanceParams, TranslatorChoice, WaydroidOptions, WindowScale,
@@ -12,9 +11,9 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
-use crate::admin::{AdminOutput, admin_operation};
 use crate::emit;
 use crate::images::{ImageDownloadOptions, cache_image};
+use crate::progress::Progress;
 
 pub(crate) fn container_op(
     socket: &Path,
@@ -292,13 +291,16 @@ pub(crate) fn create_instance(
         };
         confirm_destructive(json, options.yes, &format!("{what} for {}", options.name))?;
     }
+    let mut progress = Progress::new(!json);
     for item in &plan.downloads {
         match item.kind.as_str() {
             "translator" => {
                 let translator = plan
                     .translator
                     .ok_or("the plan asked for a translator download without a translator")?;
-                client.download_translator(translator)?;
+                client.download_translator_with_progress(translator, |phase, done, total| {
+                    progress.update(phase, done, total);
+                })?;
             }
             "image" => {
                 cache_image(
@@ -313,30 +315,37 @@ pub(crate) fn create_instance(
                         arch: None,
                         base_url: options.base_url.clone(),
                     },
+                    |phase, done, total| {
+                        progress.update(phase, done, total);
+                    },
                 )?;
             }
             "runtime" => {
-                client.download_runtime(&item.id, options.base_url.clone())?;
+                client.download_runtime_with_progress(
+                    &item.id,
+                    options.base_url.clone(),
+                    |phase, done, total| {
+                        progress.update(phase, done, total);
+                    },
+                )?;
             }
             other => return Err(format!("unknown plan download kind {other}").into()),
         }
     }
+    progress.finish();
     for item in &plan.installs {
-        let path = match item.kind.as_str() {
-            "image" => image_cache_dir(&bdroid_core::home()).join(&item.id),
-            "runtime" => runtime_cache_dir(&bdroid_core::home()).join(&item.id),
+        match item.kind.as_str() {
+            // The daemon calls rootd over its already-running socket. That keeps `create`
+            // to one privileged prompt (the setup pass) instead of one pkexec per artifact.
+            "image" => {
+                client.install_image_id(&item.id)?;
+            }
+            "runtime" => {
+                client.install_runtime_id(&item.id)?;
+            }
             "translator" => continue,
             other => return Err(format!("unknown plan install kind {other}").into()),
-        };
-        let _ = admin_operation(
-            if item.kind == "image" {
-                "image.install"
-            } else {
-                "runtime.install"
-            },
-            &path.display().to_string(),
-            AdminOutput::Silent,
-        )?;
+        }
     }
     let result = client.create_instance(prepare_params(
         options.name,

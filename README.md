@@ -69,8 +69,8 @@ curl -fsSL https://raw.githubusercontent.com/hateoff0/blackdroid/main/install.sh
 
 `--from-release` resolves the newest `v*` package release, downloads the archive, verifies its
 SHA256, then runs the packaged installer. Running the same command on an existing install
-updates it in place, refreshes the units through `bdroid setup --install-deps --force`, and
-refuses an automatic downgrade; pin a version with `--from-release v0.1.0` or add `--check` to verify
+updates it in place, refreshes the units through `bdroid setup --force`, and refuses an
+automatic downgrade; pin a version with `--from-release v0.1.0` or add `--check` to verify
 without writing. Runtime and image builds stay separate: `bdroid update check` lists newer
 ones. The archive path also works by hand:
 
@@ -83,9 +83,9 @@ cd bdroid-0.1.0-x86_64-unknown-linux-gnu
 ./install.sh --desktop        # re-add the launcher to a daemon-only install
 ```
 
-After installing under `/usr`, the script asks `Setup with dependencies? [Y/n]` and runs
-`bdroid setup --install-deps` as the invoking user; on Arch it also offers
-`binder_linux-dkms` and `waydroid-nvidia-bin` from AUR with your consent. `--no-desktop` keeps the daemon, shell,
+After installing under `/usr`, the script asks `Set up the host now? [Y/n]` and runs
+`bdroid setup --yes` as the invoking user; on Arch it also installs
+`binder_linux-dkms` and `waydroid-nvidia-bin` from AUR after that single question. `--no-desktop` keeps the daemon, shell,
 pointer helper and CLI; the launcher and its entries/icons are skipped, and an update keeps
 that choice (`--desktop` re-adds it). Uninstall removes whichever component set is installed.
 
@@ -106,8 +106,8 @@ carries one archive plus its checksums. Runtime bundles live in
 ```sh
 bdroid setup --check          # read-only: kernel binder, LXC, Wayland, GPU, disk, runtime
 bdroid setup --dry-run        # print the plan, write nothing
-bdroid setup                  # host files + the runtime matching the GPU
-bdroid setup --install-deps   # also install distro packages for missing host tools
+bdroid setup                  # host files, missing packages and the runtime matching the GPU
+bdroid setup --no-deps        # skip distro packages; their tools must already be present
 bdroid setup --no-runtime     # host files only; install a runtime yourself
 bdroid doctor                 # one remedy per failed check
 ```
@@ -168,14 +168,8 @@ be restarted alone, and a closed window is not a stopped Android.
 ## 30-second tour
 
 ```text
-$ bdroid runtime list --available
-$ bdroid runtime download blackdroid-nvidia-0.1.0
-$ bdroid runtime install blackdroid-nvidia-0.1.0
-$ bdroid update check                             # newer builds, no install
-$ bdroid image list --installed
-$ bdroid create gaming --dry-run                  # resolved plan, no writes
-$ bdroid create gaming --scale fit --gpu-mode auto
-$ bdroid image use gaming official-a13
+$ bdroid setup                                    # host packages, units, GPU-matched runtime
+$ bdroid create gaming                             # downloads the image the runtime needs
 $ bdroid start gaming                             # container + window + ADB
 $ bdroid adb install gaming app.apk
 $ bdroid ls
@@ -328,13 +322,10 @@ apps/desktop            Tauri 2 + Vue 3 launcher
 to boot, starts the desktop session and connects ADB. It is safe to repeat.
 
 ```text
-bdroid runtime list --installed                    # setup already installed the GPU-matched bundle
-bdroid image list --installed                      # official-a13 when setup found stock images
+bdroid setup                                       # host + the GPU-matched runtime; once
+bdroid create gaming --scale fit --gpu-mode auto   # downloads the image the runtime needs
 
-bdroid create gaming --scale fit --gpu-mode auto   # --translator auto resolves by CPU
-bdroid image use gaming official-a13
 bdroid start gaming                                # window + booted Android + ADB
-
 bdroid adb shell gaming getprop sys.boot_completed   # 1
 bdroid adb install gaming app.apk
 bdroid translator download libhoudini
@@ -347,9 +338,9 @@ gaming    running   shell    5555
 bdroid stop gaming
 ```
 
-No stock Waydroid on the host? Run
-`bdroid image download --official --android-version 13 --variant gapps`, then install and
-use the id it prints in place of `official-a13`.
+`create` resolves the runtime's image requirement and downloads and installs a missing set
+itself, so no separate `bdroid image download` step is needed. To choose a set explicitly,
+pass `--image <id>` after downloading it.
 
 One-shot helpers: `bdroid gpu` (renderer readiness), `bdroid library` (every runtime, image
 and translator), `bdroid config` and `bdroid config instance gaming` (global and effective

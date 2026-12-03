@@ -11,6 +11,12 @@ Next tag: `0.1.1`.
 
 ### Added
 
+- **Complete first run.** `bdroid setup` now installs missing distro packages by default
+  (`--no-deps` opts out), `install.sh` asks once and passes `--yes` through to the AUR offer,
+  and the runtime install reuses the running rootd instead of asking for the password again.
+  Runtime, image and translator downloads show phase, bytes, speed and ETA in the CLI. The
+  launcher Create dialog preselects the recommended GPU mode, stores it in the instance, and
+  downloads and installs missing images itself with visible progress.
 - **Launcher update check.** Settings → Updates runs the same read-only catalog comparison
   as `bdroid update check`: newer runtimes and official images in use are listed with a
   warning when a catalog is unreachable, and nothing is installed. The check can run

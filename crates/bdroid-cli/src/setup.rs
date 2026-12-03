@@ -5,7 +5,6 @@
 //! root-owned store and the daemon makes it the default. A catalog or network failure does not
 //! undo host setup; the exact retry command is printed instead.
 
-use crate::admin::{AdminOutput, admin_operation};
 use bdroid_client::Client;
 use bdroid_core::gpu;
 use bdroid_proto::{
@@ -13,6 +12,8 @@ use bdroid_proto::{
 };
 use std::path::Path;
 use std::process::ExitCode;
+
+use crate::progress::Progress;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 pub(crate) enum Family {
@@ -230,17 +231,17 @@ fn install(
     json: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     say(json, &format!("runtime: downloading {}", entry.id));
-    let downloaded = client.download_runtime(&entry.id, None)?;
+    let mut progress = Progress::new(!json);
+    let downloaded =
+        client.download_runtime_with_progress(&entry.id, None, |phase, done, total| {
+            progress.update(phase, done, total);
+        })?;
+    progress.finish();
     say(json, &format!("runtime: downloaded {}", downloaded.bundle));
-    let _ = admin_operation(
-        "runtime.install",
-        &downloaded.bundle,
-        if json {
-            AdminOutput::Silent
-        } else {
-            AdminOutput::Human
-        },
-    )?;
+    // Setup already activated rootd; its socket is the privileged path. Spawning pkexec a
+    // second time here was the reason a fresh install asked for the password twice.
+    let installed = client.install_runtime_id(&entry.id)?;
+    say(json, &format!("runtime: installed {}", installed.id));
     client.set_runtime_default(&entry.id)?;
     say(
         json,
@@ -332,7 +333,7 @@ fn nvidia_prerequisite(family: RuntimeFamily, json: bool) {
 
 pub(crate) fn next_steps(json: bool) {
     let home = Path::new(bdroid_core::ROOT_HOME);
-    for step in bdroid_core::next_steps(home, &home.join("runtimes"), &home.join("images")) {
+    for step in bdroid_core::next_steps(home, &home.join("runtimes")) {
         say(json, &format!("next: {step}"));
     }
 }

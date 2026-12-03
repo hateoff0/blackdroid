@@ -151,7 +151,7 @@ existing runtime/images (S4, landed). The journal is the diagnostic record and i
   `/usr/share/doc/bdroid/{install.md,LICENSE}`. It re-execs through `pkexec` only when the
   target is not writable; `--check` writes nothing and `--prefix DIR` stages for tests.
   Running it on an existing install reports the installed version, refuses an automatic
-  `--from-release` downgrade and runs `bdroid setup --install-deps --force` after an upgrade;
+  `--from-release` downgrade and runs `bdroid setup --force` after an upgrade;
   a no-terminal upgrade prints that exact command and exits 1 instead of skipping the host
   pass silently.
 - systemd units and the udev rule stay compile-time `include_str!` sources in `setup.rs`;

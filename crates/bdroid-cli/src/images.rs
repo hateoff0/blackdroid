@@ -15,6 +15,7 @@ use std::process::ExitCode;
 
 use crate::admin::{AdminOutput, admin_operation};
 use crate::emit;
+use crate::progress::Progress;
 
 pub(crate) struct ImageDownloadOptions {
     pub(crate) id: Option<String>,
@@ -52,28 +53,35 @@ impl ImageDownloadOptions {
 }
 
 /// Fetch into the cache. No root, no instance change.
-pub(crate) fn cache_image(
+pub(crate) fn cache_image<F>(
     socket: &Path,
     options: ImageDownloadOptions,
-) -> Result<ImageDownloadResult, Box<dyn std::error::Error>> {
+    on_progress: F,
+) -> Result<ImageDownloadResult, Box<dyn std::error::Error>>
+where
+    F: FnMut(&str, u64, u64),
+{
     options.validate()?;
     let mut client = Client::connect(socket)?;
     if let Some(url) = options.url {
-        return Ok(client.download_image(ImageDownloadParams { url })?);
+        return Ok(client.download_image_with_progress(ImageDownloadParams { url }, on_progress)?);
     }
     let (system_type, vendor_type) = if options.id.is_some() {
         (None, None)
     } else {
         (Some(system_type(&options.variant)?), Some(options.vendor))
     };
-    Ok(client.download_official_image(ImageDownloadOfficialParams {
-        id: options.id,
-        android_version: options.android_version,
-        arch: options.arch,
-        system_type,
-        vendor_type,
-        base: options.base_url,
-    })?)
+    Ok(client.download_official_image_with_progress(
+        ImageDownloadOfficialParams {
+            id: options.id,
+            android_version: options.android_version,
+            arch: options.arch,
+            system_type,
+            vendor_type,
+            base: options.base_url,
+        },
+        on_progress,
+    )?)
 }
 
 pub(crate) fn download_image(
@@ -81,7 +89,11 @@ pub(crate) fn download_image(
     options: ImageDownloadOptions,
     json: bool,
 ) -> Result<ExitCode, Box<dyn std::error::Error>> {
-    let result = cache_image(socket, options)?;
+    let mut progress = Progress::new(!json);
+    let result = cache_image(socket, options, |phase, done, total| {
+        progress.update(phase, done, total);
+    })?;
+    progress.finish();
     emit(json, &result, || {
         println!("downloaded {} to {}", result.id, result.bundle);
         println!("next: bdroid image install {}", result.id);
@@ -138,6 +150,7 @@ pub(crate) fn install_image(
     let bundle = if let Some(target) = options.target.as_deref() {
         resolve_target(target)?
     } else {
+        let mut progress = Progress::new(!json);
         let result = cache_image(
             socket,
             ImageDownloadOptions {
@@ -150,7 +163,11 @@ pub(crate) fn install_image(
                 arch: options.arch,
                 base_url: options.base_url,
             },
+            |phase, done, total| {
+                progress.update(phase, done, total);
+            },
         )?;
+        progress.finish();
         if !json {
             println!("downloaded {} to {}", result.id, result.bundle);
         }

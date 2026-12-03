@@ -48,7 +48,7 @@ host are not productized.
 
 ## Does blackdroid install the NVIDIA driver for me?
 
-No. The driver stays a distro decision: on Arch, `bdroid setup --install-deps` offers
+No. The driver stays a distro decision: on Arch, `bdroid setup` offers
 `waydroid-nvidia-bin` from AUR and that package pulls in the driver — but only after you
 confirm on the terminal, never under Secure Boot, never silently. On other distros the
 prompt does not appear at all: install the driver and waydroid-nvidia from your vendor or

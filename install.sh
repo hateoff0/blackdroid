@@ -5,13 +5,15 @@
 #   ./install.sh                 install or update under /usr (asks for root through pkexec)
 #   ./install.sh --no-desktop    install the daemon and CLI only
 #   ./install.sh --desktop       re-add the launcher to a daemon-only install
+#   ./install.sh --no-setup      install package files only; do not offer host setup
 #   ./install.sh --check         verify the artifact without writing anything
 #   ./install.sh --prefix DIR    stage under DIR (used by packaging tests)
 #   ./install.sh --from-release  download the newest v* package release and install it
 #   curl -fsSL .../install.sh | sh -s -- --from-release
 #
-# `bdroid setup` remains the only host-setup entry point; this script only installs the
-# package files. `bdroid setup` then downloads the GPU-matched runtime; images stay explicit.
+# `bdroid setup` remains the only host-setup entry point. After installing package files this
+# script offers that setup once; the setup pass then installs missing host packages, the
+# GPU-matched runtime and (on NVIDIA) the AUR host stack. Images stay explicit until create.
 
 set -eu
 
@@ -22,10 +24,11 @@ desktop_set=0
 from_release=0
 release_tag=""
 tag_auto=0
+with_setup=1
 
 usage() {
     cat <<'EOF'
-usage: ./install.sh [--check] [--prefix DIR] [--desktop|--no-desktop] [--from-release [TAG]]
+usage: ./install.sh [--check] [--prefix DIR] [--desktop|--no-desktop] [--no-setup] [--from-release [TAG]]
        curl -fsSL https://raw.githubusercontent.com/hateoff0/blackdroid/main/install.sh | sh -s -- --from-release [TAG]
 
   --check        verify SHA256SUMS and the packaged binary version, write nothing
@@ -33,14 +36,17 @@ usage: ./install.sh [--check] [--prefix DIR] [--desktop|--no-desktop] [--from-re
   --no-desktop   install the daemon and CLI only; skip the launcher, its desktop
                  entries and icons (bdroid-shell and bdroid-pointer stay)
   --desktop      re-add the launcher to an install that used --no-desktop
+  --no-setup     install package files only; skip host setup even on a terminal
   --from-release [TAG]
                  download a GitHub release (default: the newest v* package release),
                  verify its SHA256, then install from the extracted artifact
 
 Re-running the script updates an existing install in place. Without --desktop or
 --no-desktop the component set already installed is kept. After installing under
-/usr the script asks whether to run `bdroid setup` with the missing host-tool
-packages; an update also refreshes the units and the udev rule.
+/usr the script offers to run `bdroid setup`, which installs missing host packages,
+the runtime matching the GPU and the AUR host pieces it can build. An update also
+refreshes the units and the udev rule. Without a terminal the install fails unless
+--no-setup is passed, so automation cannot mistake package files for a working host.
 EOF
 }
 
@@ -74,6 +80,10 @@ while [ $# -gt 0 ]; do
             [ "$desktop_set" -eq 1 ] && die "--desktop and --no-desktop are mutually exclusive"
             with_desktop=1
             desktop_set=1
+            shift
+            ;;
+        --no-setup)
+            with_setup=0
             shift
             ;;
         --from-release)
@@ -362,10 +372,12 @@ run_setup() {
     if [ "$1" -eq 1 ]; then
         # An upgrade replaces units and the udev rule too; force the privileged pass even
         # when preflight says the host is already configured.
-        set -- setup --install-deps --force
+        set -- setup --yes --force
     else
-        set -- setup --install-deps
+        set -- setup --yes
     fi
+    # Setup may ask about AUR packages. A `curl | sh` install has the script on stdin, so
+    # hand it the terminal explicitly or the AUR offer reads "no terminal" and skips.
     uid=${PKEXEC_UID:-${SUDO_UID:-}}
     if [ -n "$uid" ] && [ -d "/run/user/$uid" ] && command -v runuser >/dev/null 2>&1; then
         name=$(id -nu "$uid" 2>/dev/null) || name=""
@@ -376,40 +388,52 @@ run_setup() {
                 HOME="$home" \
                 XDG_RUNTIME_DIR="/run/user/$uid" \
                 DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
-                "$bin_dir/bdroid" "$@"
+                "$bin_dir/bdroid" "$@" </dev/tty
             return
         fi
     fi
-    "$bin_dir/bdroid" "$@"
+    "$bin_dir/bdroid" "$@" </dev/tty
 }
 
 if [ "$prefix" = "/usr" ]; then
+    if [ "$with_setup" -eq 0 ]; then
+        echo "install.sh: package files are installed; host setup was skipped (--no-setup)" >&2
+        if [ "$upgrade" -eq 1 ]; then
+            echo "install.sh: units and udev are not refreshed; run: bdroid setup --force" >&2
+        else
+            echo "install.sh: run \`bdroid setup\` before the first instance" >&2
+        fi
+        exit 0
+    fi
     answer=""
     if [ -r /dev/tty ]; then
+        printf '\n' > /dev/tty
         if [ "$upgrade" -eq 1 ]; then
-            printf 'Finish the update with setup? [Y/n] ' > /dev/tty
+            printf 'Finish the update with `bdroid setup`? It refreshes units and udev. [Y/n] ' > /dev/tty
         else
-            printf 'Setup with dependencies? [Y/n] ' > /dev/tty
+            printf 'Set up the host now? `bdroid setup` installs missing packages, the GPU-matched runtime and the AUR host stack it can build. [Y/n] ' > /dev/tty
         fi
         IFS= read -r answer < /dev/tty || answer=n
     else
-        echo "install.sh: no terminal; setup skipped" >&2
+        # Package files alone are not a working host: do not let automation mistake this
+        # for a completed install. --no-setup is the explicit package-only path.
         if [ "$upgrade" -eq 1 ]; then
-            # The package is new but the setup-owned host files are not. Report an incomplete
-            # update rather than a success that automation would trust.
-            echo "install.sh: package files are new, host files were not refreshed; run: bdroid setup --install-deps --force" >&2
-            exit 1
+            echo "install.sh: no terminal; the host was not refreshed" >&2
+            echo "install.sh: run: bdroid setup --force" >&2
+        else
+            echo "install.sh: no terminal; the host was not set up" >&2
+            echo "install.sh: run: bdroid setup" >&2
         fi
-        answer=n
+        exit 1
     fi
     case $answer in
         ""|[yY]*)
             if ! run_setup "$upgrade"; then
                 echo "install.sh: bdroid is installed, but setup did not finish" >&2
                 if [ "$upgrade" -eq 1 ]; then
-                    echo "install.sh: fix the error above, then run: bdroid setup --install-deps --force" >&2
+                    echo "install.sh: fix the error above, then run: bdroid setup --force" >&2
                 else
-                    echo "install.sh: fix the error above, then run: bdroid setup --install-deps" >&2
+                    echo "install.sh: fix the error above, then run: bdroid setup" >&2
                 fi
                 exit 1
             fi
@@ -420,10 +444,10 @@ if [ "$prefix" = "/usr" ]; then
             ;;
         *)
             if [ "$upgrade" -eq 1 ]; then
-                echo "setup skipped; package files are new. Run \`bdroid setup --install-deps --force\` to refresh units and udev."
-            else
-                echo "setup skipped; bdroid is installed. Run \`bdroid setup --install-deps\` when ready."
+                echo "setup skipped; package files are new. Run \`bdroid setup --force\` to refresh units and udev." >&2
+                exit 1
             fi
+            echo "setup skipped; bdroid is installed. Run \`bdroid setup\` when ready."
             ;;
     esac
 else

@@ -14,8 +14,6 @@ pub(crate) enum AdminOutput {
     Human,
     /// Send child output to stderr and print one `{command, exit_code}` object.
     Json,
-    /// Send child output to stderr and print nothing; the caller owns stdout.
-    Silent,
 }
 
 impl AdminOutput {

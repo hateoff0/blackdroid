@@ -30,6 +30,9 @@ export const useDaemonStore = defineStore("daemon", () => {
   const toasts = useToastStore();
   let connecting = false;
   let channel: Channel<LiveEvent> | null = null;
+  // `op.done` can arrive before `waitForOp` is called; keep the outcome briefly.
+  const finishedOps = new Map<string, string | null>();
+  const opWaiters = new Map<string, (error: string | null) => void>();
 
   type LiveEvent = Event | { kind: "subscribed" } | { kind: "disconnected" };
 
@@ -76,6 +79,10 @@ export const useDaemonStore = defineStore("daemon", () => {
         void refresh();
       } else if (event.kind === "disconnected") {
         live.value = false;
+        for (const waiter of opWaiters.values()) {
+          waiter("daemon event stream disconnected; the operation may still be running");
+        }
+        opWaiters.clear();
       } else if (event.kind === "daemon.lagged") {
         void refresh();
       } else if (event.kind === "op.progress") {
@@ -84,6 +91,18 @@ export const useDaemonStore = defineStore("daemon", () => {
         delete ops.value[event.op_id];
         opsDone.value += 1;
         if (event.error) toasts.push(event.error.message);
+        const error = event.error?.message ?? null;
+        const waiter = opWaiters.get(event.op_id);
+        if (waiter) {
+          waiter(error);
+          opWaiters.delete(event.op_id);
+        } else {
+          finishedOps.set(event.op_id, error);
+          if (finishedOps.size > 64) {
+            const oldest = finishedOps.keys().next().value;
+            if (oldest) finishedOps.delete(oldest);
+          }
+        }
       } else {
         apply(event);
         void refreshSoon();
@@ -159,6 +178,16 @@ export const useDaemonStore = defineStore("daemon", () => {
     void rpc("op.cancel", { op_id: opId }).catch((reason) => toasts.push(errorText(reason)));
   }
 
+  /// Resolve with the daemon's error text, or null on success.
+  function waitForOp(opId: string): Promise<string | null> {
+    const finished = finishedOps.get(opId);
+    if (finished !== undefined) {
+      finishedOps.delete(opId);
+      return Promise.resolve(finished);
+    }
+    return new Promise((resolve) => opWaiters.set(opId, resolve));
+  }
+
   return {
     daemon,
     instances,
@@ -177,5 +206,6 @@ export const useDaemonStore = defineStore("daemon", () => {
     remove,
     reset,
     cancelOp,
+    waitForOp,
   };
 });

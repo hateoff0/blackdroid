@@ -9,28 +9,23 @@ use std::path::Path;
 /// The remaining first-run commands.
 ///
 /// An existing instance already implies a runtime and image were chosen, so only the launch
-/// command is printed for it. Otherwise the runtime, image and instance steps are printed in
-/// order, using the installed ids when they exist and a placeholder when the user still has to
-/// choose the bundle or image.
-pub fn next_steps(home: &Path, runtimes: &Path, images: &Path) -> Vec<String> {
+/// command is printed for it. Without a runtime, setup did not finish; retrying setup is the
+/// only useful step. With a runtime, `create` resolves the image requirement, downloads the
+/// missing image and installs it, so there is no separate image step.
+pub fn next_steps(home: &Path, runtimes: &Path) -> Vec<String> {
     if let Some(name) = first_instance(home) {
         return vec![format!("bdroid start {name}")];
     }
-    let runtime = first_manifest(crate::list_runtime_manifests(runtimes).unwrap_or_default());
-    let image = first_manifest(crate::list_image_manifests(images).unwrap_or_default());
-    let mut steps = Vec::new();
-    if runtime.is_none() {
-        steps.push("bdroid runtime install ./runtime-bundle".to_owned());
-    }
-    if image.is_none() {
-        steps.push("bdroid image download --official --android-version 13".to_owned());
-    }
-    let runtime = runtime.unwrap_or_else(|| "<runtime-id>".to_owned());
-    // Create resolves the runtime's image requirement itself and installs a cached set, so
-    // an extra `image use` after it would only repeat the binding.
-    steps.push(format!("bdroid create android --runtime {runtime}"));
-    steps.push("bdroid start android".to_owned());
-    steps
+    let Some(runtime) = first_manifest(crate::list_runtime_manifests(runtimes).unwrap_or_default())
+    else {
+        return vec!["bdroid setup".to_owned()];
+    };
+    // Create resolves the runtime's image requirement itself, downloads and installs a
+    // missing image, so an extra `image download`/`image use` would only repeat the work.
+    vec![
+        format!("bdroid create android --runtime {runtime}"),
+        "bdroid start android".to_owned(),
+    ]
 }
 
 fn first_manifest<T>(entries: Vec<(String, Result<T, String>)>) -> Option<String> {
@@ -62,19 +57,6 @@ mod tests {
         std::fs::write(dir.join("instance.toml"), toml::to_string(&config).unwrap()).unwrap();
     }
 
-    fn write_image(home: &Path, id: &str) {
-        let dir = home.join("images").join(id);
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(
-            dir.join("image.toml"),
-            format!(
-                "schema_version = 1\nid = \"{id}\"\nandroid = \"13\"\nvariant = \"VANILLA\"\n\
-                 channel = \"local\"\nsystem_sha256 = \"s\"\nvendor_sha256 = \"v\"\n"
-            ),
-        )
-        .unwrap();
-    }
-
     fn write_runtime(home: &Path) -> String {
         let id = "runtime-a";
         let dir = home.join("runtimes").join(id);
@@ -101,30 +83,21 @@ mod tests {
     }
 
     #[test]
-    fn empty_host_gets_the_full_first_run_sequence() {
+    fn a_host_without_a_runtime_retries_setup() {
         let dir = tempfile::tempdir().unwrap();
         let home = dir.path().join("home");
-        let steps = next_steps(&home, &home.join("runtimes"), &home.join("images"));
-        assert_eq!(
-            steps,
-            [
-                "bdroid runtime install ./runtime-bundle",
-                "bdroid image download --official --android-version 13",
-                "bdroid create android --runtime <runtime-id>",
-                "bdroid start android",
-            ]
-        );
+        let steps = next_steps(&home, &home.join("runtimes"));
+        assert_eq!(steps, ["bdroid setup"]);
     }
 
     #[test]
-    fn installed_runtime_and_image_are_not_repeated() {
+    fn create_fetches_the_image_in_the_same_step() {
         let dir = tempfile::tempdir().unwrap();
         let home = dir.path().join("home");
         std::fs::create_dir_all(&home).unwrap();
         let runtime = write_runtime(&home);
         assert_eq!(runtime, "runtime-a");
-        write_image(&home, "image-a");
-        let steps = next_steps(&home, &home.join("runtimes"), &home.join("images"));
+        let steps = next_steps(&home, &home.join("runtimes"));
         assert_eq!(
             steps,
             [
@@ -139,7 +112,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let home = dir.path().join("home");
         write_instance(&home, "gaming");
-        let steps = next_steps(&home, &home.join("runtimes"), &home.join("images"));
+        let steps = next_steps(&home, &home.join("runtimes"));
         assert_eq!(steps, ["bdroid start gaming"]);
         std::fs::create_dir_all(home.join("instances/broken")).unwrap();
         std::fs::write(
@@ -147,7 +120,7 @@ mod tests {
             "schema_version = 1\n",
         )
         .unwrap();
-        let steps = next_steps(&home, &home.join("runtimes"), &home.join("images"));
+        let steps = next_steps(&home, &home.join("runtimes"));
         assert_eq!(steps, ["bdroid start gaming"]);
     }
 }

@@ -58,6 +58,16 @@ const planLoading = ref(false);
 const planError = ref<string | null>(null);
 const creating = ref(false);
 const createError = ref<string | null>(null);
+const stage = ref<string | null>(null);
+const currentOp = ref<string | null>(null);
+const currentProgress = computed(() =>
+  currentOp.value ? daemon.ops[currentOp.value] : undefined,
+);
+const progressPercent = computed(() => {
+  const op = currentProgress.value;
+  if (!op?.total) return 0;
+  return Math.min(100, Math.round((op.done / op.total) * 100));
+});
 
 const readyGpuModes = computed(() => host.gpu?.modes.filter((entry) => entry.state === "ready") ?? []);
 const NAME_RE = /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/;
@@ -85,7 +95,6 @@ const blocked = computed(
   () =>
     !plan.value ||
     plan.value.errors.length > 0 ||
-    missing.value.length > 0 ||
     planLoading.value ||
     creating.value ||
     nameError.value !== null,
@@ -160,7 +169,7 @@ watch(
   () => props.open,
   (open) => {
     if (!open) return;
-    name.value = "";
+    name.value = "android";
     runtimeId.value = "auto";
     imageSystem.value = "auto";
     gpuMode.value = "auto";
@@ -170,27 +179,74 @@ watch(
     planError.value = null;
     planLoading.value = false;
     createError.value = null;
+    stage.value = null;
+    currentOp.value = null;
     planSeq += 1;
     void loadDefaultMode();
-    void host.load(true);
+    void host.load(true).then(() => {
+      const recommended = host.gpu?.recommended;
+      if (
+        gpuMode.value === "auto" &&
+        recommended &&
+        readyGpuModes.value.some((entry) => entry.mode === recommended)
+      ) {
+        gpuMode.value = recommended;
+      }
+    });
     void daemon.refresh();
   },
 );
 
+/// Start one daemon operation and wait for its terminal event.
+async function runOp(method: string, params: unknown): Promise<void> {
+  if (!daemon.live) throw new Error(settings.t("create.noEvents"));
+  const started = await rpc<{ op_id: string }>(method, params);
+  currentOp.value = started.op_id;
+  const error = await daemon.waitForOp(started.op_id);
+  currentOp.value = null;
+  if (error) throw new Error(error);
+}
+
+async function acquire(target: InstancePlan): Promise<void> {
+  for (const item of target.downloads) {
+    if (item.kind === "translator") {
+      stage.value = settings.t("create.acquiring", { item: item.id });
+      await runOp("translator.download", { translator: target.translator });
+    } else if (item.kind === "image") {
+      stage.value = settings.t("create.acquiring", { item: item.id });
+      await runOp("image.download_official", { id: item.id });
+    } else if (item.kind === "runtime") {
+      stage.value = settings.t("create.acquiring", { item: item.id });
+      await runOp("runtime.download", { id: item.id, base: null });
+    }
+  }
+  for (const item of target.installs) {
+    if (item.kind !== "image" && item.kind !== "runtime") continue;
+    stage.value = settings.t("create.installing", { item: item.id });
+    await runOp(`${item.kind}.install`, { id: item.id });
+  }
+}
+
 async function create(): Promise<void> {
-  if (!plan.value || blocked.value) return;
+  const target = plan.value;
+  if (!target || blocked.value) return;
   creating.value = true;
   createError.value = null;
   try {
+    await acquire(target);
+    stage.value = settings.t("create.creating");
     const params: PrepareInstanceParams = {
-      name: plan.value.name,
+      name: target.name,
       mode: mode.value,
       scale: scale.value,
-      runtime_id: plan.value.runtime_id,
-      translator: plan.value.translator,
-      image_system: plan.value.image_system,
-      image_vendor: plan.value.image_vendor,
-      waydroid: {},
+      runtime_id: target.runtime_id,
+      translator: target.translator,
+      image_system: target.image_system,
+      image_vendor: target.image_vendor,
+      waydroid: {
+        gpu_mode: target.gpu_mode ?? null,
+        native_gl: target.native_gl,
+      },
     };
     const result = await rpc<PrepareInstanceResult>("instance.create", params);
     emit("update:open", false);
@@ -199,6 +255,8 @@ async function create(): Promise<void> {
     createError.value = errorText(reason);
   } finally {
     creating.value = false;
+    stage.value = null;
+    currentOp.value = null;
   }
 }
 </script>
@@ -365,23 +423,27 @@ async function create(): Promise<void> {
                 <span class="min-w-0 break-words">{{ error }}</span>
               </li>
             </ul>
-            <div v-if="missing.length" class="space-y-1.5 text-destructive">
+            <div v-if="missing.length" class="space-y-1 text-muted-foreground">
               <p>{{ settings.t("create.needsInstall", { items: missing.map((item) => item.id).join(", ") }) }}</p>
-              <div class="flex flex-wrap gap-2">
-                <Button
-                  v-for="kind in [...new Set(missing.map((item) => item.kind))]"
-                  :key="kind"
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  class="h-7 text-xs"
-                  @click="go(kind === 'runtime' ? '/runtime' : '/images')"
-                >
-                  {{ kind === "runtime" ? settings.t("create.openRuntime") : settings.t("create.openImages") }}
-                </Button>
-              </div>
             </div>
           </div>
+        </div>
+
+        <div v-if="creating && stage" class="space-y-1.5">
+          <p class="text-sm">{{ stage }}</p>
+          <div v-if="currentProgress" class="h-1.5 overflow-hidden rounded-full bg-muted">
+            <div
+              class="h-full rounded-full bg-primary transition-[width] duration-300"
+              :style="{ width: `${progressPercent}%` }"
+            />
+          </div>
+          <p v-if="currentProgress" class="text-xs text-muted-foreground">
+            {{ currentProgress.phase }}
+            <span v-if="currentProgress.total">
+              · {{ progressPercent }}% · {{ formatBytes(currentProgress.done) }} /
+              {{ formatBytes(currentProgress.total) }}
+            </span>
+          </p>
         </div>
       </div>
 

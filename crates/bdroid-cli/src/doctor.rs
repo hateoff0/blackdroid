@@ -81,7 +81,7 @@ pub(crate) fn doctor(socket: &Path, json: bool) -> Result<ExitCode, Box<dyn std:
         } else {
             "wl-clipboard is missing".to_owned()
         },
-        remedy: "install wl-clipboard, then re-run bdroid setup --install-deps".to_owned(),
+        remedy: "install wl-clipboard, then re-run bdroid setup".to_owned(),
     });
     let (gpu_ok, gpu_detail) = render_nodes(
         Path::new(bdroid_core::HOST_DRI),

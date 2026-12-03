@@ -69,7 +69,7 @@ curl -fsSL https://raw.githubusercontent.com/hateoff0/blackdroid/main/install.sh
 
 `--from-release` находит свежий пакетный релиз `v*`, скачивает архив, проверяет SHA256 и
 запускает установщик из архива. Повторный запуск на уже установленной системе обновляет её
-на месте, переустанавливает unit-файлы через `bdroid setup --install-deps --force` и не даёт
+на месте, переустанавливает unit-файлы через `bdroid setup --force` и не даёт
 автоматически откатиться на более старый релиз; версию можно закрепить: `--from-release v0.1.0`, а `--check`
 проверяет без записи. Рантаймы и образы обновляются отдельно: `bdroid update check` покажет
 новые сборки. Вручную — тем же архивом:
@@ -83,9 +83,9 @@ cd bdroid-0.1.0-x86_64-unknown-linux-gnu
 ./install.sh --desktop        # вернуть лаунчер в установку без него
 ```
 
-После установки в `/usr` скрипт спрашивает `Setup with dependencies? [Y/n]` и запускает
-`bdroid setup --install-deps` от имени вызвавшего пользователя; на Arch он дополнительно
-предложит `binder_linux-dkms` и `waydroid-nvidia-bin` из AUR с вашего согласия. `--no-desktop` оставляет
+После установки в `/usr` скрипт спрашивает `Set up the host now? [Y/n]` и запускает
+`bdroid setup --yes` от имени вызвавшего пользователя; на Arch он после этого же вопроса
+дополнительно ставит `binder_linux-dkms` и `waydroid-nvidia-bin` из AUR. `--no-desktop` оставляет
 демон, оболочку, pointer-хелпер и CLI, пропуская лаунчер, его ярлыки и иконки; обновление
 сохраняет этот выбор (`--desktop` возвращает лаунчер). Uninstall удаляет установленный набор
 компонентов.
@@ -107,8 +107,8 @@ cd bdroid-0.1.0-x86_64-unknown-linux-gnu
 ```sh
 bdroid setup --check          # read-only: binder в ядре, LXC, Wayland, GPU, диск, рантайм
 bdroid setup --dry-run        # напечатать план, ничего не записывая
-bdroid setup                  # файлы хоста + рантайм под обнаруженный GPU
-bdroid setup --install-deps   # ещё пакеты дистрибутива для недостающих инструментов
+bdroid setup                  # файлы хоста, недостающие пакеты и рантайм под обнаруженный GPU
+bdroid setup --no-deps        # без пакетов дистрибутива; инструменты должны быть уже установлены
 bdroid setup --no-runtime     # только файлы хоста; рантайм ставится вручную
 bdroid doctor                 # на каждую упавшую проверку — одно конкретное лечение
 ```
@@ -170,14 +170,8 @@ bdroid uninstall --purge      # ещё рантаймы, образы, инст�
 ## За 30 секунд
 
 ```text
-$ bdroid runtime list --available
-$ bdroid runtime download blackdroid-nvidia-0.1.0
-$ bdroid runtime install blackdroid-nvidia-0.1.0
-$ bdroid update check                             # новые сборки, без установки
-$ bdroid image list --installed
-$ bdroid create gaming --dry-run                  # план без записи
-$ bdroid create gaming --scale fit --gpu-mode auto
-$ bdroid image use gaming official-a13
+$ bdroid setup
+$ bdroid create gaming                             # скачает образ, нужный рантайму
 $ bdroid start gaming                             # контейнер + окно + ADB
 $ bdroid adb install gaming app.apk
 $ bdroid ls
@@ -332,13 +326,10 @@ apps/desktop            лаунчер на Tauri 2 + Vue 3
 Android, запустить сессию рабочего стола и подключить ADB. Повторять безопасно.
 
 ```text
-bdroid runtime list --installed                    # setup уже поставил бандл под обнаруженный GPU
-bdroid image list --installed                      # official-a13, если setup нашёл образы стокового Waydroid
+bdroid setup                                       # хост + рантайм под обнаруженный GPU; один раз
+bdroid create gaming --scale fit --gpu-mode auto   # скачает нужный образу набор
 
-bdroid create gaming --scale fit --gpu-mode auto   # --translator auto выбирается по CPU
-bdroid image use gaming official-a13
 bdroid start gaming                                # окно + загрузившийся Android + ADB
-
 bdroid adb shell gaming getprop sys.boot_completed   # 1
 bdroid adb install gaming app.apk
 bdroid translator download libhoudini
@@ -351,8 +342,9 @@ gaming    running   shell    5555
 bdroid stop gaming
 ```
 
-Нет стокового Waydroid? `bdroid image download --official --android-version 13 --variant gapps`,
-затем установите образ и используйте его id вместо `official-a13`.
+`create` сам разрешает требование рантайма к образу и скачивает с установкой недостающий
+набор, поэтому отдельный `bdroid image download` не нужен. Чтобы выбрать образ явно,
+передайте `--image <id>` после его загрузки.
 
 Одноразовые помощники: `bdroid gpu` (готовность рендереров), `bdroid library` (все рантаймы,
 образы и трансляторы), `bdroid config` и `bdroid config instance gaming` (глобальные и

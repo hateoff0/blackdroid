@@ -32,6 +32,7 @@ mod keymap;
 mod library;
 mod logs;
 mod preflight;
+mod progress;
 mod runtime;
 mod schema;
 mod setup;
@@ -130,16 +131,21 @@ enum CliCommand {
         /// Print the changes setup would make without writing them.
         #[arg(long)]
         dry_run: bool,
-        /// Install distro packages for missing host tools; skip the privileged pass on a fully
-        /// configured host.
-        #[arg(long)]
+        /// Legacy spelling of the default dependency install; kept for existing scripts.
+        #[arg(long, hide = true)]
         install_deps: bool,
+        /// Do not install distro packages; missing host tools must already be present.
+        #[arg(long, conflicts_with_all = ["install_deps", "check"])]
+        no_deps: bool,
         /// Re-apply host files even when preflight reports the host configured; used after a
         /// package upgrade so new units and the udev rule are installed.
         #[arg(long)]
         force: bool,
+        /// Accept the AUR offer without a second prompt; install.sh asks once and passes this.
+        #[arg(long, conflicts_with = "check")]
+        yes: bool,
         /// Skip the AUR proposal for waydroid-nvidia on Arch hosts.
-        #[arg(long, requires = "install_deps")]
+        #[arg(long)]
         no_wdn: bool,
         /// Skip runtime provisioning; images and runtimes stay explicit commands.
         #[arg(long, conflicts_with_all = ["runtime_family", "runtime"])]
@@ -1042,14 +1048,8 @@ fn refresh_menu_cache() {
 /// The privileged setup pass is only needed to install packages or configure an
 /// incomplete host; a fully configured host must not trigger another pkexec prompt unless
 /// the caller forces it after a package upgrade.
-fn setup_needs_admin(
-    dry_run: bool,
-    install_deps: bool,
-    missing: &[&str],
-    configured: bool,
-    force: bool,
-) -> bool {
-    dry_run || force || !install_deps || !missing.is_empty() || !configured
+fn setup_needs_admin(dry_run: bool, missing: &[&str], configured: bool, force: bool) -> bool {
+    dry_run || force || !missing.is_empty() || !configured
 }
 
 fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
@@ -1069,8 +1069,10 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
         CliCommand::Setup {
             check,
             dry_run,
-            install_deps,
+            install_deps: _,
+            no_deps,
             force,
+            yes,
             no_wdn,
             no_runtime,
             runtime_family,
@@ -1079,6 +1081,9 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
             if check {
                 preflight(cli.json, runtime_family)
             } else {
+                // Setup exists to make the host work: missing distro packages are part of it
+                // unless the caller explicitly asks for a package-only pass.
+                let install_deps = !no_deps;
                 let dependencies = if install_deps {
                     preflight::missing_dependency_keys()
                 } else {
@@ -1099,17 +1104,14 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
                 }
                 let args = args.iter().map(String::as_str).collect::<Vec<_>>();
                 let configured = preflight::ok(runtime_family);
-                let status =
-                    if setup_needs_admin(dry_run, install_deps, &dependencies, configured, force) {
-                        admin_args(&args, AdminOutput::from_json(cli.json))?
-                    } else {
-                        if !cli.json {
-                            println!(
-                                "setup: host is already configured; no privileged step needed"
-                            );
-                        }
-                        ExitCode::SUCCESS
-                    };
+                let status = if setup_needs_admin(dry_run, &dependencies, configured, force) {
+                    admin_args(&args, AdminOutput::from_json(cli.json))?
+                } else {
+                    if !cli.json {
+                        println!("setup: host is already configured; no privileged step needed");
+                    }
+                    ExitCode::SUCCESS
+                };
                 if dry_run {
                     setup::plan(no_runtime, runtime_family, runtime.as_deref(), cli.json);
                     Ok(status)
@@ -1122,7 +1124,7 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
                                     setup::detected_family(),
                                     Some(bdroid_proto::RuntimeFamily::Nvidia)
                                 ));
-                        aur::offer(!no_wdn, nvidia, cli.json);
+                        aur::offer(!no_wdn, nvidia, cli.json, yes);
                     }
                     if no_runtime {
                         setup::next_steps(cli.json);
@@ -1627,6 +1629,22 @@ mod tests {
     }
 
     #[test]
+    fn parser_accepts_setup_package_opt_out_and_yes() {
+        let cli = Cli::try_parse_from(["bdroid", "setup", "--no-deps", "--yes"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            CliCommand::Setup {
+                no_deps: true,
+                yes: true,
+                ..
+            }
+        ));
+        assert!(Cli::try_parse_from(["bdroid", "setup", "--no-deps", "--install-deps"]).is_err());
+        assert!(Cli::try_parse_from(["bdroid", "setup", "--check", "--no-deps"]).is_err());
+        assert!(Cli::try_parse_from(["bdroid", "setup", "--check", "--yes"]).is_err());
+    }
+
+    #[test]
     fn parser_accepts_setup_force() {
         let cli = Cli::try_parse_from(["bdroid", "setup", "--install-deps", "--force"]).unwrap();
         assert!(matches!(cli.command, CliCommand::Setup { force: true, .. }));
@@ -1665,12 +1683,11 @@ mod tests {
 
     #[test]
     fn setup_prompts_for_admin_only_when_work_remains() {
-        assert!(setup_needs_admin(false, false, &[], true, false));
-        assert!(!setup_needs_admin(false, true, &[], true, false));
-        assert!(setup_needs_admin(false, true, &["adb"], true, false));
-        assert!(setup_needs_admin(false, true, &[], false, false));
-        assert!(setup_needs_admin(true, true, &[], true, false));
-        assert!(setup_needs_admin(false, true, &[], true, true));
+        assert!(!setup_needs_admin(false, &[], true, false));
+        assert!(setup_needs_admin(false, &["adb"], true, false));
+        assert!(setup_needs_admin(false, &[], false, false));
+        assert!(setup_needs_admin(true, &[], true, false));
+        assert!(setup_needs_admin(false, &[], true, true));
     }
 
     #[test]

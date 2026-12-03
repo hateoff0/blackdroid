@@ -23,17 +23,17 @@ use serde::de::DeserializeOwned;
 use bdroid_proto::{
     AdbInstallParams, AdbOpParams, AdbOutput, AdbPackageParams, AdbPullParams, AdbPullResult,
     AdbPushParams, AdbPushResult, AdbResult, AdbScreenshotParams, AdbScreenshotResult,
-    AdbShellParams, AdbUiDumpParams, AdbUiDumpResult, ArmTranslator, ArtifactInstallPathParams,
-    CacheCleanParams, CacheCleanResult, CacheList, DaemonStatus, EnsureResult, ErrorKind, Event,
-    GpuReport, HelloParams, HelloResult, ImageBindingResult, ImageDownloadOfficialParams,
-    ImageDownloadParams, ImageDownloadResult, ImageUseParams, ImageView, ImageViewParams,
-    InstanceList, InstanceLiveStatus, InstanceNetwork, InstanceOpParams, InstanceOpResult,
-    InstancePlan, InstancePlanParams, InstanceResetResult, InstanceStatus, LogTailParams,
-    LogTailResult, MAX_MESSAGE_BYTES, OpCancelParams, OpCancelResult, OpStarted, PROTOCOL_VERSION,
-    PrepareInstanceParams, PrepareInstanceResult, Request, Response, RpcError,
-    RuntimeBindingResult, RuntimeCatalog, RuntimeCatalogParams, RuntimeDefaultParams,
-    RuntimeDefaultResult, RuntimeDownloadParams, RuntimeDownloadResult, RuntimeList,
-    RuntimePatches, RuntimePatchesParams, RuntimeRollbackParams, RuntimeUseParams,
+    AdbShellParams, AdbUiDumpParams, AdbUiDumpResult, ArmTranslator, ArtifactInstallParams,
+    ArtifactInstallPathParams, ArtifactInstallResult, CacheCleanParams, CacheCleanResult,
+    CacheList, DaemonStatus, EnsureResult, ErrorKind, Event, GpuReport, HelloParams, HelloResult,
+    ImageBindingResult, ImageDownloadOfficialParams, ImageDownloadParams, ImageDownloadResult,
+    ImageUseParams, ImageView, ImageViewParams, InstanceList, InstanceLiveStatus, InstanceNetwork,
+    InstanceOpParams, InstanceOpResult, InstancePlan, InstancePlanParams, InstanceResetResult,
+    InstanceStatus, LogTailParams, LogTailResult, MAX_MESSAGE_BYTES, OpCancelParams,
+    OpCancelResult, OpStarted, PROTOCOL_VERSION, PrepareInstanceParams, PrepareInstanceResult,
+    Request, Response, RpcError, RuntimeBindingResult, RuntimeCatalog, RuntimeCatalogParams,
+    RuntimeDefaultParams, RuntimeDefaultResult, RuntimeDownloadParams, RuntimeDownloadResult,
+    RuntimeList, RuntimePatches, RuntimePatchesParams, RuntimeRollbackParams, RuntimeUseParams,
     TranslatorCacheResult, TranslatorDownloadParams, TranslatorInstallParams, TranslatorList,
     TranslatorRemoveParams, TranslatorResult,
 };
@@ -131,8 +131,23 @@ impl Subscription {
     /// Block until `op_id` finishes and decode its result. A lag marker is an error
     /// here: the dropped event may be this operation's `op.done`.
     pub fn wait<T: DeserializeOwned>(&mut self, op_id: &str) -> Result<T, ClientError> {
+        self.wait_with(op_id, |_, _, _| {})
+    }
+
+    /// Like [`wait`](Self::wait), but reports every progress event for `op_id`.
+    pub fn wait_with<T, F>(&mut self, op_id: &str, mut on_progress: F) -> Result<T, ClientError>
+    where
+        T: DeserializeOwned,
+        F: FnMut(&str, u64, u64),
+    {
         loop {
             match self.next_event()? {
+                Some(Event::OpProgress {
+                    op_id: progress,
+                    phase,
+                    done,
+                    total,
+                }) if progress == op_id => on_progress(&phase, done, total),
                 Some(Event::OpDone {
                     op_id: done,
                     result,
@@ -244,14 +259,20 @@ impl Client {
 
     /// Subscribe first, then start: events are not replayed, so a listener opened after
     /// the start could miss `op.done`.
-    fn operation<T: DeserializeOwned, P: serde::Serialize>(
+    fn operation_reporting<T, P, F>(
         &mut self,
         method: &str,
         params: &P,
-    ) -> Result<T, ClientError> {
+        on_progress: F,
+    ) -> Result<T, ClientError>
+    where
+        T: DeserializeOwned,
+        P: serde::Serialize,
+        F: FnMut(&str, u64, u64),
+    {
         let mut events = Client::connect(&self.socket_path())?.subscribe()?;
         let started = self.start(method, params)?;
-        events.wait(&started.op_id)
+        events.wait_with(&started.op_id, on_progress)
     }
 
     pub fn status(&mut self) -> Result<DaemonStatus, ClientError> {
@@ -376,7 +397,18 @@ impl Client {
         &mut self,
         params: ImageDownloadOfficialParams,
     ) -> Result<ImageDownloadResult, ClientError> {
-        self.operation("image.download_official", &params)
+        self.download_official_image_with_progress(params, |_, _, _| {})
+    }
+
+    pub fn download_official_image_with_progress<F>(
+        &mut self,
+        params: ImageDownloadOfficialParams,
+        on_progress: F,
+    ) -> Result<ImageDownloadResult, ClientError>
+    where
+        F: FnMut(&str, u64, u64),
+    {
+        self.operation_reporting("image.download_official", &params, on_progress)
     }
 
     /// Start without waiting; use a [`Subscription`] for progress and `op.done`.
@@ -391,7 +423,18 @@ impl Client {
         &mut self,
         params: ImageDownloadParams,
     ) -> Result<ImageDownloadResult, ClientError> {
-        self.operation("image.download", &params)
+        self.download_image_with_progress(params, |_, _, _| {})
+    }
+
+    pub fn download_image_with_progress<F>(
+        &mut self,
+        params: ImageDownloadParams,
+        on_progress: F,
+    ) -> Result<ImageDownloadResult, ClientError>
+    where
+        F: FnMut(&str, u64, u64),
+    {
+        self.operation_reporting("image.download", &params, on_progress)
     }
 
     /// Start without waiting; use a [`Subscription`] for progress and `op.done`.
@@ -448,11 +491,23 @@ impl Client {
         id: &str,
         base: Option<String>,
     ) -> Result<RuntimeDownloadResult, ClientError> {
+        self.download_runtime_with_progress(id, base, |_, _, _| {})
+    }
+
+    pub fn download_runtime_with_progress<F>(
+        &mut self,
+        id: &str,
+        base: Option<String>,
+        on_progress: F,
+    ) -> Result<RuntimeDownloadResult, ClientError>
+    where
+        F: FnMut(&str, u64, u64),
+    {
         let params = RuntimeDownloadParams {
             id: id.to_owned(),
             base,
         };
-        self.operation("runtime.download", &params)
+        self.operation_reporting("runtime.download", &params, on_progress)
     }
 
     /// Start without waiting; use a [`Subscription`] for progress and `op.done`.
@@ -574,8 +629,19 @@ impl Client {
         &mut self,
         translator: ArmTranslator,
     ) -> Result<TranslatorCacheResult, ClientError> {
+        self.download_translator_with_progress(translator, |_, _, _| {})
+    }
+
+    pub fn download_translator_with_progress<F>(
+        &mut self,
+        translator: ArmTranslator,
+        on_progress: F,
+    ) -> Result<TranslatorCacheResult, ClientError>
+    where
+        F: FnMut(&str, u64, u64),
+    {
         let params = TranslatorDownloadParams { translator };
-        self.operation("translator.download", &params)
+        self.operation_reporting("translator.download", &params, on_progress)
     }
 
     /// Start without waiting; use a [`Subscription`] for progress and `op.done`.
@@ -612,6 +678,28 @@ impl Client {
         };
         let value = serde_json::to_value(params).map_err(ClientError::Json)?;
         let response = self.call("image.install", Some(value))?;
+        response.into_result().map_err(ClientError::Rpc)
+    }
+
+    /// Install a runtime already in the download cache through the daemon, which calls
+    /// rootd. This is the no-second-pkexec path used by `setup` and `create`.
+    pub fn install_runtime_id(&mut self, id: &str) -> Result<ArtifactInstallResult, ClientError> {
+        self.install_artifact("runtime.install", id)
+    }
+
+    /// Install an image already in the download cache through the daemon.
+    pub fn install_image_id(&mut self, id: &str) -> Result<ArtifactInstallResult, ClientError> {
+        self.install_artifact("image.install", id)
+    }
+
+    fn install_artifact(
+        &mut self,
+        method: &str,
+        id: &str,
+    ) -> Result<ArtifactInstallResult, ClientError> {
+        let params = ArtifactInstallParams { id: id.to_owned() };
+        let value = serde_json::to_value(params).map_err(ClientError::Json)?;
+        let response = self.call(method, Some(value))?;
         response.into_result().map_err(ClientError::Rpc)
     }
 

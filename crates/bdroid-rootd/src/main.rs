@@ -325,7 +325,7 @@ fn admin(argv: &[String]) -> ExitCode {
                     }
                 }
                 if !quiet_next {
-                    for step in next_steps(&home, &runtimes, &images) {
+                    for step in next_steps(&home, &runtimes) {
                         println!("next: {step}");
                     }
                 }

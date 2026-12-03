@@ -1,6 +1,6 @@
 # Implementation status
 
-> Snapshot: 2026-12-02 · `main`. This page is the only implementation-status claim. Target
+> Snapshot: 2026-12-03 · `main`. This page is the only implementation-status claim. Target
 > contract: [`architecture.md`](architecture.md); plan: [`roadmap.md`](roadmap.md); budgets:
 > [`development.md`](development.md). Decisions: [`adr/`](adr/).
 
@@ -30,6 +30,21 @@
 Host: 2026-12-01, example-gpu, LXC 7, WDN 0.2.0-1 (`nvidia-prolapse` vendor image
 v0.2.0), one Waydroid runtime bundle + image set.
 
+### 2026-12-03
+
+- First-run defaults changed: `bdroid setup` installs missing distro packages unless
+  `--no-deps` is passed, and `install.sh` asks once, passes `--yes` through to the AUR offer
+  and hands setup the terminal. A no-TTY fresh install exits 1 unless `--no-setup`. The CLI
+  parser tests and `sh -n install.sh` pass; the live `/usr` pass and the `curl | sh` AUR
+  prompt were not re-run because restarting the host's rootd needs a password.
+- Setup and create install cached artifacts through the daemon's running rootd socket, so a
+  fresh install does not raise a second pkexec prompt. The client path is unit-tested; the
+  real GPU-swap path stays unreproducible on this host's single render node.
+- CLI downloads now print phase, bytes, speed and ETA; `create` and `setup` show runtime,
+  image and translator progress. The launcher Create dialog preselects the recommended GPU
+  mode, stores `waydroid.gpu_mode`, and downloads and installs missing images with progress.
+  Covered by `cargo xtask ci`; no large live download or desktop run in this slice.
+
 ### 2026-12-02
 
 - Launcher Settings has an Updates card. It calls `bdroid --json update check` through a
@@ -45,11 +60,11 @@ v0.2.0), one Waydroid runtime bundle + image set.
   exit 1, while an explicit `--from-release v0.0.9` still downgraded. A staged
   `--no-desktop` install stayed launcher-free through a plain update, and `--desktop`
   re-added the binary and entries. An upgrade calls
-  `bdroid setup --install-deps --force`, because units, the udev rule and the allowlist are
+  `bdroid setup --force`, because units, the udev rule and the allowlist are
   setup-owned and a configured host otherwise skips the privileged pass. The forced pass is
   unit-tested (`setup_needs_admin`) and the shell is `sh -n` clean; the real `/usr` admin pass
   was not live-run because restarting the host's rootd needs a password. A no-terminal
-  upgrade prints `bdroid setup --install-deps --force` and exits 1 instead of claiming
+  upgrade prints `bdroid setup --force` and exits 1 instead of claiming
   success. Runtime and image builds stay explicit and are named by `bdroid update check`.
 - Catalog image downloads now satisfy the runtime requirement. `runtime.toml` names image
   roles (`official-a13`, `nvidia-a13|official-a13`), but the official catalog names a set
@@ -190,16 +205,17 @@ v0.2.0), one Waydroid runtime bundle + image set.
   read-only `runtime.patches` call from the bundle manifest; a missing or broken manifest is
   an error with the next command, not a partial row. Unit tests cover installed, cached and
   unknown ids.
-- `bdroid setup --install-deps` on the configured host printed
+- `bdroid setup` on the configured host printed
   `setup: host is already configured; no privileged step needed` and exited 0 without a
   pkexec prompt (live, `--no-runtime`); the second prompt the `install.sh` yes-path used to
   raise is gone when the host is already configured.
-- Arch AUR offers: `bdroid setup --install-deps` proposes `binder_linux-dkms` (kernel
+- Arch AUR offers: `bdroid setup` proposes `binder_linux-dkms` (kernel
   binder missing) and `waydroid-nvidia-bin` (NVIDIA family, no staged root) via yay/paru or
   the AUR snapshot + `makepkg -si`, user-side after terminal consent, with Secure Boot,
-  `--json`, no-TTY and `--no-wdn` gates and a manual command on every decline. Unit tests
-  cover candidate selection; live on this host the offer is correctly silent (binder
-  present, WDN staged) and `--no-wdn` without `--install-deps` is a clean clap refusal.
+  `--json`, no-TTY and `--no-wdn` gates and a manual command on every decline. `install.sh`
+  asks once and passes `--yes`, which covers the offer. Unit tests cover candidate selection;
+  live on this host the offer is correctly silent (binder present, WDN staged) and
+  `bdroid setup --no-deps --no-wdn` parses cleanly.
   The install path itself was not exercised end-to-end: this host already has both packages.
 - The headless live check from the 2026-11-16 note ran: a temporary
   `bdroid create head1 --mode headless --offline` + `bdroid start head1` booted Android to
