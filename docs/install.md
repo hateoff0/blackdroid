@@ -290,10 +290,10 @@ next: bdroid create android --runtime blackdroid-nvidia-0.1.0
 next: bdroid start android
 ```
 
-Installed runtime ids replace the placeholders, and an existing instance reduces the list
-to its `start` command. Images are not a separate first-run step: `bdroid create` downloads
-and installs a missing image set itself. On a host without a runtime, setup prints
-`next: bdroid setup` instead.
+Installed runtime ids replace the placeholders. An existing instance prints no remaining
+host-setup step: starting a guest is a user action, not part of setup. Images are not a
+separate first-run step: `bdroid create` downloads and installs a missing image set itself.
+On a host without a runtime, setup prints `next: bdroid setup` instead.
 
 Current limit: rollback covers only the files setup writes; host packages, Waydroid/WDN assets
 and the runtime provisioning step are never rolled back. Run `bdroid doctor`

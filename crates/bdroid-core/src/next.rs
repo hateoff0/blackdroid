@@ -8,13 +8,14 @@ use std::path::Path;
 
 /// The remaining first-run commands.
 ///
-/// An existing instance already implies a runtime and image were chosen, so only the launch
-/// command is printed for it. Without a runtime, setup did not finish; retrying setup is the
-/// only useful step. With a runtime, `create` resolves the image requirement, downloads the
-/// missing image and installs it, so there is no separate image step.
+/// An existing instance already implies a runtime and image were chosen, and starting a guest
+/// is not part of host setup, so nothing is printed for it. Without a runtime, setup did not
+/// finish; retrying setup is the only useful step. With a runtime, `create` resolves the image
+/// requirement, downloads the missing image and installs it, so there is no separate image
+/// step.
 pub fn next_steps(home: &Path, runtimes: &Path) -> Vec<String> {
-    if let Some(name) = first_instance(home) {
-        return vec![format!("bdroid start {name}")];
+    if first_instance(home).is_some() {
+        return Vec::new();
     }
     let Some(runtime) = first_manifest(crate::list_runtime_manifests(runtimes).unwrap_or_default())
     else {
@@ -108,19 +109,17 @@ mod tests {
     }
 
     #[test]
-    fn an_existing_instance_only_needs_up() {
+    fn an_existing_instance_has_no_first_run_steps() {
         let dir = tempfile::tempdir().unwrap();
         let home = dir.path().join("home");
         write_instance(&home, "gaming");
-        let steps = next_steps(&home, &home.join("runtimes"));
-        assert_eq!(steps, ["bdroid start gaming"]);
+        assert!(next_steps(&home, &home.join("runtimes")).is_empty());
         std::fs::create_dir_all(home.join("instances/broken")).unwrap();
         std::fs::write(
             home.join("instances/broken/instance.toml"),
             "schema_version = 1\n",
         )
         .unwrap();
-        let steps = next_steps(&home, &home.join("runtimes"));
-        assert_eq!(steps, ["bdroid start gaming"]);
+        assert!(next_steps(&home, &home.join("runtimes")).is_empty());
     }
 }

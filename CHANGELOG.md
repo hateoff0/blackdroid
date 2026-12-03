@@ -143,6 +143,9 @@ version actually does and what is still fixture-only.
   resolves and installs the runtime's image itself; the printed sequence is download, create,
   start. Downloaded official images also store the Android major (`13`) instead of the
   LineageOS version (`20.0`) in `image.toml`, and old manifests are normalized when listed.
+- **Setup no longer suggests starting an existing instance.** An existing instance means host
+  setup is complete; starting a guest is a user action, not a remaining first-run step, so
+  setup prints no `next:` line for it and a running guest is not told to start again.
 
 ## 0.1.0 — 2026-12-01
 
