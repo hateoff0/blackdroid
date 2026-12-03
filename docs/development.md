@@ -48,25 +48,25 @@ fails only above **150 %** of a crate budget. Raw files over **500
 lines** are soft warnings. `cargo xtask deps` counts transitive dependencies and also fails
 above 150 %. Raising a budget requires an ADR.
 
-Current (`2026-11-25`, rebased by ADR-0049; re-run `cargo xtask loc` before refreshing this
+Current (`2026-12-03`; rebased by ADR-0049; re-run `cargo xtask loc` before refreshing this
 table):
 
 | Crate | LOC | Budget | Used | Status |
 |---|---:|---:|---:|---|
-| bdroid-proto | 1419 | 1700 | 83% | TS derives (ADR-0041, rebased by ADR-0049) |
-| bdroid-core | 4068 | 4800 | 84% | rebased by ADR-0049 |
-| bdroid-client | 818 | 1000 | 81% | rebased by ADR-0049 (was ADR-0044) |
-| bdroidd | 6608 | 7600 | 86% | rebased by ADR-0049 (was ADR-0043) |
-| bdroid-rootd | 4739 | 5500 | 86% | rebased by ADR-0049 |
-| bdroid-cli | 5793 | 6600 | 87% | rebased by ADR-0049 (was ADR-0039) |
-| bdroid-panel | 3340 | 3600 | 93% | keymap editor, HUD and sidebar (ADR-0050) |
-| bdroid-shell | 6192 | 6600 | 94% | rebased by ADR-0049; editor/HUD glue (ADR-0050) |
+| bdroid-proto | 1474 | 1700 | 86% | TS derives (ADR-0041, rebased by ADR-0049) |
+| bdroid-core | 5964 | 4800 | 124% | rebased by ADR-0049 |
+| bdroid-client | 951 | 1000 | 95% | rebased by ADR-0049 (was ADR-0044) |
+| bdroidd | 7697 | 7600 | 101% | rebased by ADR-0049 (was ADR-0043) |
+| bdroid-rootd | 5626 | 5500 | 102% | rebased by ADR-0049 |
+| bdroid-cli | 9763 | 6600 | 147% | rebased by ADR-0049 (was ADR-0039) |
+| bdroid-panel | 3530 | 3600 | 98% | keymap editor, HUD and sidebar (ADR-0050) |
+| bdroid-shell | 6351 | 6600 | 96% | rebased by ADR-0049; editor/HUD glue (ADR-0050) |
 | bdroid-pointer | 357 | 1200 | 29% | ok |
-| src-tauri | 474 | 600 | 79% | launcher bridge; budget raised by ADR-0047 |
-| xtask | 1298 | 1500 | 86% | rebased by ADR-0049 (was ADR-0040) |
+| src-tauri | 723 | 600 | 120% | launcher bridge; budget raised by ADR-0047 |
+| xtask | 1307 | 1500 | 87% | rebased by ADR-0049 (was ADR-0040) |
 
 Dependencies are within budget: proto 11, core 25/40, client 12/30, daemon 34/120,
-rootd 34/60, cli 53/100, pointer 40/50, xtask 5; panel 45, shell 152 and src-tauri 276 have no
+rootd 34/60, cli 55/100, pointer 40/50, xtask 5; panel 45, shell 152 and src-tauri 276 have no
 dep budget. The optional `ts` feature adds `ts-rs` only to the
 binding generator, not to default builds. Do not raise a budget silently (ADR-0022). Pure on-disk
 helpers live in

@@ -114,7 +114,9 @@ That is usually the iptables frontend split: `waydroid-net.sh` prefers `iptables
 UFW on current Arch uses nft. rootd installs the per-bridge DHCP/DNS/forward rules through
 UFW or direct nft/iptables, and `bdroid doctor` names a missing input/forward/mangle group for
 every running instance. `bdroid health NAME` checks the same published groups together with
-the instance bridge, dnsmasq and lease, so the output names the broken layer. A foreign nft
+the instance bridge, dnsmasq and lease, so the output names the broken layer;
+`bdroid health NAME --repair` re-adds only blackdroid's missing groups and refuses when the
+bridge or dnsmasq is down. A foreign nft
 table that redirects port 53 is not visible without root: when all of the above is green, run
 `sudo nft list ruleset` and look for another table matching `waydroid-*`. See
 [install.md §6](install.md#6-first-instance) for the live-rule commands.

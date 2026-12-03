@@ -230,9 +230,11 @@ reports frame percentiles, jank against the game's own period, stalls and captur
 with `logcat -v monotonic`: ANRs, network timeouts, ad stacks, pauses, GC and the rest.
 `bdroid crash gaming` prints the newest native tombstone (signal, cause, top frame) from the
 instance's data root and falls back to the guest's crash buffer for Java crashes;
-`--package` filters by app, subprocesses included. `bdroid health gaming` is a read-only
-check of the session process, container, composer freshness, boot, IP and ADB; it exits 1
-and names each missing signal.
+`--package` filters by app, subprocesses included. `bdroid health gaming` checks the session
+process, container, composer freshness, boot, IP, ADB, the guest audio stack and the network
+layers; it exits 1 and names each missing signal. `--repair` re-adds only blackdroid's
+missing per-bridge firewall rules (never foreign tables) and refuses when the bridge or
+dnsmasq is down.
 
 ## Keymapping
 

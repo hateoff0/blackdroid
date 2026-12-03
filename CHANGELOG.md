@@ -7,7 +7,7 @@ version actually does and what is still fixture-only.
 
 ## Unreleased
 
-Next tag: `0.1.2`.
+Next tag: `0.1.1`.
 
 ## 0.1.1 — 2026-12-03
 
@@ -32,6 +32,22 @@ Next tag: `0.1.2`.
   `--json` gains a `network` object. Live: shell1 green with every check up; the
   unpublished-status path was forced with a socket override, the other failures are
   unit-tested.
+- **Audio-wedge detection in `bdroid health`.** The check now counts
+  `AudioFlinger not published` lines in the guest's recent `logcat`. One or two waits are
+  normal at boot; five or more mean the audio HAL never published and every audio-using app
+  blocks behind it. The output gains an `audio` line and object (`ok`, `wedged`, or
+  `unknown` when ADB is unavailable); a wedge is a named failure, not an automatic repair.
+  Live: shell1 reports `audio: ok` with zero lines; the threshold is unit-tested with the
+  measured five-repeat log. No new protocol method: `health` uses the existing `adb.shell`.
+- **Explicit firewall repair in `bdroid health --repair`.** After the read-only diagnosis,
+  the flag asks rootd to re-add only blackdroid's missing per-bridge input/forward/mangle
+  rules. `bridge_rules` checks each rule with `-C` before inserting, so a repeated repair
+  cannot duplicate rules, and foreign firewall tables are never read or changed. The CLI
+  refuses when the instance is not running, the bridge is down, or dnsmasq is not running
+  (those need a real start, not a rule fix); a complete firewall is a no-op. A successful
+  repair republishes the status file and the command re-reads it before printing. The
+  privileged path is unit-tested with a fake firewall program; live: `health shell1 --repair`
+  is a no-op on the already-complete rules.
 - **Launcher update check.** Settings → Updates runs the same read-only catalog comparison
   as `bdroid update check`: newer runtimes and official images in use are listed with a
   warning when a catalog is unreachable, and nothing is installed. The check can run

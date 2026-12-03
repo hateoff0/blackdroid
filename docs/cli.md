@@ -298,11 +298,12 @@ Read package, version, launcher, native ABIs and the translation verdict
 
 ## `bdroid health`
 
-Read-only session health: processes, boot, IP, ADB, composer freshness and network
+Session health: processes, boot, IP, ADB, composer, audio and network
 
 | Argument | Kind | Required | Values | Default | Help |
 | --- | --- | --- | --- | --- | --- |
 | `NAME` | positional | yes | — | — |  |
+| `--repair` | flag | no | — | — | Re-add rootd's missing per-bridge firewall rules; never touches foreign tables |
 
 ## `bdroid input`
 

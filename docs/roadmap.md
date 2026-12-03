@@ -29,6 +29,23 @@ F  real CLI acceptance ─ core lifecycle/ADB/translator live; 20-cycle soak pas
 G  shell v0 live; keymaps, FPS mouse-look and launcher live; default mode, shortcut recorder, egui sidebar and keymap HUD/editor built, live check open
 ```
 
+## 1.1 Current gaps
+
+This is the short list of what is actually open. Completed phase text below is design and
+evidence history, not a backlog.
+
+| Gap | Why it is still open |
+|---|---|
+| 0.1.1 install and tag | the installer's pkexec handoff needs the user's terminal; clean-host cells need a second host |
+| Shell v1 controls | the sidebar has no start/stop, ADB or profile buttons yet; start/stop and ADB already have daemon RPCs and launcher cards, the sidebar wiring is missing |
+| Clean-host matrix | no-Waydroid, no-NVIDIA and iptables-legacy first-install cells need hosts with those shapes |
+| Product soak runner | the harness soak is the executable spec; no product-owned runner |
+| Rootd hardening | `openat2`, 0660 group socket, mount helper and sandbox restoration are the 1.0 gate |
+| Audio HAL restart | detection only; the repair waits for a real wedge to reproduce |
+| MultiUser profiles, in-guest IME APK, link forwarding | deferred or dropped by decision; not planned work |
+
+Do not add an item here without a live gate or an explicit decision.
+
 ## 2. Done
 
 | Phase | Output | Evidence |
@@ -265,9 +282,10 @@ still untuned. Relative FPS look is an opt-in path through Waydroid's native poi
 default. The Tauri launcher is live and packaged (`bdroid-desktop` with desktop entries and
 icons); its Settings screen picks the default display mode for new instances, the sidebar
 default and records all four shortcuts, and the instance card changes that instance's mode.
-Open: the live check of the sidebar, the mode selector/default and the key recorder, the
-keymap editor/HUD live check, and the Mesa and `angle`/`native` cells. The input live gates
-are closed; remaining touch-feel tuning is a polish item, not a panel gate.
+Open live evidence (not unimplemented features): the live check of the sidebar, the mode
+selector/default and the key recorder, the keymap editor/HUD live check, and the Mesa and
+`angle`/`native` cells. The input live gates are closed; remaining touch-feel tuning is a
+polish item, not a panel gate.
 
 - `bdroid-shell`: Smithay, fixed Android resolution, `stretch|fit|native`, configurable
   fullscreen/sidebar keys (F11/F10 defaults), scrcpy-mask controllers injected as `wl_touch`,

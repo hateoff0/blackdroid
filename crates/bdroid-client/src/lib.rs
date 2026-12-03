@@ -625,6 +625,18 @@ impl Client {
         )
     }
 
+    /// Re-add rootd's missing per-bridge firewall rules. Idempotent and limited
+    /// to rules rootd owns; foreign firewall tables are never touched.
+    pub fn repair_network(&mut self, name: &str) -> Result<(), ClientError> {
+        let params = InstanceOpParams {
+            name: name.to_owned(),
+            pointer: false,
+        };
+        let value = serde_json::to_value(params).map_err(ClientError::Json)?;
+        let response = self.call("instance.repair_network", Some(value))?;
+        response.into_result().map_err(ClientError::Rpc)
+    }
+
     pub fn adb_connect(&mut self, name: &str) -> Result<AdbResult, ClientError> {
         self.adb_op("adb.connect", name)
     }

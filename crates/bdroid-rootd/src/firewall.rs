@@ -235,6 +235,14 @@ impl RootdServer {
         }
         Ok(())
     }
+
+    /// Re-add only the per-bridge rules rootd owns. `bridge_rules` checks each
+    /// rule before inserting, so a repeated repair cannot duplicate rules, and
+    /// foreign tables are never read or changed.
+    pub(crate) fn repair_network(&self, name: &str) -> Result<(), CoreError> {
+        let name = bdroid_core::InstanceName::new(name)?;
+        self.bridge_rules(name.as_str(), true)
+    }
 }
 
 #[cfg(test)]
@@ -311,5 +319,40 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(status.bridges.len(), 16);
+    }
+
+    #[test]
+    fn repair_adds_missing_rules_and_publishes_a_complete_status() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        let config = home.join("gaming/lxc/waydroid-gaming/config");
+        std::fs::create_dir_all(config.parent().unwrap()).unwrap();
+        std::fs::write(&config, "lxc.net.0.link = waydroid-gaming\n").unwrap();
+        let log = dir.path().join("iptables.log");
+        let script = dir.path().join("iptables");
+        std::fs::write(
+            &script,
+            format!(
+                "#!/bin/sh\nprintf '%s\\n' \"$*\" >> {}\ncase \" $* \" in *\" -C \"*) exit 1 ;; esac\nexit 0\n",
+                log.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let server = RootdServer::new(home, dir.path().join("run/rootd.sock"), Vec::new())
+            .with_firewall(Plan::direct(script.display().to_string()));
+
+        server.repair_network("gaming").unwrap();
+
+        let calls = std::fs::read_to_string(&log).unwrap();
+        assert!(calls.contains("-I INPUT"), "{calls}");
+        assert!(calls.contains("-I FORWARD"), "{calls}");
+        assert!(calls.contains("-t mangle -A POSTROUTING"), "{calls}");
+        let status = bdroid_core::load_firewall_status(&dir.path().join("run/firewall.json"))
+            .unwrap()
+            .unwrap();
+        assert!(status.for_instance("gaming").unwrap().complete());
     }
 }

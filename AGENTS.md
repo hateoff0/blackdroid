@@ -4,8 +4,10 @@ Rules for humans and AI agents working on this repository. Read before writing c
 
 ## Where the truth is
 
-- [`docs/status.md`](docs/status.md) — implemented vs planned, live vs fake-fixture claims.
-- [`docs/roadmap.md`](docs/roadmap.md) — ordered phases C2–G and acceptance.
+- [`docs/status.md`](docs/status.md) — the only implementation-status claim: implemented vs
+  not implemented, live vs fake-fixture, and what is deferred by decision.
+- [`docs/roadmap.md`](docs/roadmap.md) — dependency order, phase acceptance and release
+  gates. It is not a backlog; historical "work remaining" text does not override status.
 - [`docs/architecture.md`](docs/architecture.md) — target contract; changes need an ADR.
 
 ## What this project is
@@ -42,7 +44,9 @@ Every complication needs a written reason. The smallest working diff wins; delet
   (`BDROID_SOCKET`, `BDROID_HOME`, `BDROID_LOG`, `BDROID_NO_COLOR`, `BDROID_RUNTIME_DIR`, `BDROID_CATALOG_DIR`).
 - Every external boundary (JSON/TOML/OTA/zip/socket) enforces a size limit at the door.
 - Network lives only in `bdroidd`; `rootd` has no network, no arbitrary exec, and only operates on
-  validated specs (see ADR-0002). Do not widen the rootd allowlist.
+  validated specs (see ADR-0002). Do not widen the rootd UID allowlist. A new rootd operation
+  needs the security review in roadmap §5 and must reuse an existing privileged path; it may
+  not add a path, network access or arbitrary execution.
 - Do not add download sources, pins, channels, or dependencies without explicit justification in the PR.
 - Every non-trivial piece of logic ships with one runnable check (test, snapshot, proptest).
 - Budgets per crate (LOC, transitive deps) are in `xtask/src/crates.rs`; growth past 150 % breaks CI.
@@ -74,7 +78,9 @@ all other crates consume it.
 - Spike before commitment: an uncertain technology gets a timeboxed spike with success criteria and
   a fallback; each spike ends in an ADR.
 - Documentation classes: ADRs/architecture by hand, short; reference docs generated;
-  guides after the feature works. Do not create hand-written reference copies.
+  guides after the feature works. Do not create hand-written reference copies. A completed
+  item leaves "work remaining" or is marked done; status separates "not implemented" from
+  "deferred by decision", and deferred items are not presented as planned work.
 - The user-facing README ships twice: `README.md` (English, canonical) and `README.ru.md`
   (Russian) change in the same commit. Everything under `docs/` stays English.
 - A user-visible change gets a `CHANGELOG.md` entry under `Unreleased`; publishing a tag

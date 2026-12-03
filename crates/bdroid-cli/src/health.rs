@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! `bdroid health`: read-only session health for one instance.
+//! `bdroid health`: session health for one instance. Read-only unless `--repair`
+//! re-adds rootd's missing per-bridge firewall rules.
 
 use bdroid_client::Client;
 use bdroid_core::health::{self, Health};
@@ -15,11 +16,17 @@ use std::process::ExitCode;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const ADB_TIMEOUT_SECS: u64 = 5;
+/// Five repeats mean AudioFlinger never published; one or two are normal at boot.
+const AUDIO_MARKER: &str = "AudioFlinger not published";
+const AUDIO_WEDGE_LINES: usize = 5;
+const AUDIO_LOGCAT_LINES: &str = "500";
+const AUDIO_TIMEOUT_SECS: u64 = 10;
 
 pub(crate) fn run(
     socket: &Path,
     name: &str,
     json: bool,
+    repair: bool,
 ) -> Result<ExitCode, Box<dyn std::error::Error>> {
     let name = InstanceName::new(name).map_err(|e| crate::refused(e.to_string()))?;
     let mut client = Client::connect(socket)?;
@@ -44,6 +51,10 @@ pub(crate) fn run(
             .and_then(|text| health::lease_ip(&text, now_secs()));
     }
     let adb_running = adb_enabled.then(|| adb_ok(&mut client, name.as_str()));
+    let audio = match adb_running {
+        Some(true) => audio_state(&mut client, name.as_str()),
+        _ => Audio::Unknown,
+    };
 
     let health = Health {
         session_running: session.is_some(),
@@ -58,22 +69,42 @@ pub(crate) fn run(
     let bridge = format!("waydroid-{}", name.as_str());
     let rootd_socket = std::env::var("BDROID_ROOTD_SOCKET")
         .unwrap_or_else(|_| "/run/bdroid/rootd.sock".to_owned());
-    let firewall = Path::new(&rootd_socket)
-        .parent()
-        .map(|run_dir| firewall_state(&firewall_status_path(run_dir), name.as_str()))
+    let firewall_path = Path::new(&rootd_socket).parent().map(firewall_status_path);
+    let firewall = firewall_path
+        .as_deref()
+        .map(|path| firewall_state(path, name.as_str()))
         .unwrap_or_else(|| Firewall::Unreadable(format!("{rootd_socket} has no parent directory")));
-    let network = Network {
+    let mut network = Network {
         bridge_up: Path::new("/sys/class/net").join(&bridge).exists(),
         bridge,
         dnsmasq: proc_start(name.as_str(), Proc::Dnsmasq).is_some(),
         firewall,
     };
-    let failures: Vec<String> = health
+    if repair {
+        match repair_gate(running, &network) {
+            RepairGate::Refused(reason) => return Err(crate::refused(reason)),
+            RepairGate::Nothing => {}
+            RepairGate::Allowed => {
+                client
+                    .repair_network(name.as_str())
+                    .map_err(|e| crate::refused(format!("network repair failed: {e}")))?;
+                if let Some(path) = firewall_path {
+                    network.firewall = firewall_state(&path, name.as_str());
+                }
+            }
+        }
+    }
+    let mut failures: Vec<String> = health
         .failures()
         .into_iter()
         .map(str::to_owned)
         .chain(network_issues(&network, running))
         .collect();
+    if let Audio::Wedged { lines } = audio {
+        failures.push(format!(
+            "audio stack is wedged ({lines} \"{AUDIO_MARKER}\" lines); restart the instance"
+        ));
+    }
     let healthy = health.is_healthy() && failures.is_empty();
 
     if json {
@@ -90,6 +121,11 @@ pub(crate) fn run(
                 "has_ip": health.has_ip,
                 "ip": ip,
                 "adb_running": health.adb_running,
+                "audio": match audio {
+                    Audio::Ok { lines } => json!({"state": "ok", "not_published": lines}),
+                    Audio::Wedged { lines } => json!({"state": "wedged", "not_published": lines}),
+                    Audio::Unknown => json!({"state": "unknown"}),
+                },
                 "network": {
                     "bridge": &network.bridge,
                     "bridge_up": network.bridge_up,
@@ -138,6 +174,7 @@ pub(crate) fn run(
                 None => "disabled",
             }
         );
+        println!("audio:     {}", audio_line(audio));
         println!("network:   {}", network_line(&network, running));
         if !healthy {
             println!();
@@ -152,6 +189,84 @@ pub(crate) fn run(
     } else {
         ExitCode::FAILURE
     })
+}
+
+/// AudioFlinger publishes once at boot. One or two waits are normal; repeated
+/// waits mean the HAL is wedged and every audio-using app blocks behind it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Audio {
+    Ok { lines: usize },
+    Wedged { lines: usize },
+    Unknown,
+}
+
+fn audio_not_published(logcat: &str) -> usize {
+    logcat
+        .lines()
+        .filter(|line| line.contains(AUDIO_MARKER))
+        .count()
+}
+
+fn audio_state(client: &mut Client, name: &str) -> Audio {
+    let args = vec![
+        "logcat".to_owned(),
+        "-d".to_owned(),
+        "-b".to_owned(),
+        "main".to_owned(),
+        "-b".to_owned(),
+        "system".to_owned(),
+        "-t".to_owned(),
+        AUDIO_LOGCAT_LINES.to_owned(),
+    ];
+    match client.adb_shell_with_timeout(name, args, AUDIO_TIMEOUT_SECS) {
+        Ok(output) if !output.timed_out && output.exit_code == 0 => {
+            let lines = audio_not_published(&output.output);
+            if lines >= AUDIO_WEDGE_LINES {
+                Audio::Wedged { lines }
+            } else if output.truncated {
+                // The newest lines may be missing; do not claim the stack is healthy.
+                Audio::Unknown
+            } else {
+                Audio::Ok { lines }
+            }
+        }
+        _ => Audio::Unknown,
+    }
+}
+
+fn audio_line(audio: Audio) -> String {
+    match audio {
+        Audio::Ok { .. } => "ok".to_owned(),
+        Audio::Wedged { lines } => {
+            format!("wedged ({lines} \"{AUDIO_MARKER}\" lines; restart the instance)")
+        }
+        Audio::Unknown => "not checked (ADB unavailable)".to_owned(),
+    }
+}
+
+/// Whether `--repair` may touch the firewall. Only the layer rootd owns is
+/// repairable; a missing bridge or dnsmasq needs a real instance start.
+#[derive(Debug, PartialEq, Eq)]
+enum RepairGate {
+    Allowed,
+    Nothing,
+    Refused(&'static str),
+}
+
+fn repair_gate(running: bool, network: &Network) -> RepairGate {
+    if !running {
+        return RepairGate::Refused("the instance is not running");
+    }
+    if !network.bridge_up {
+        return RepairGate::Refused("the network bridge is down; start the instance");
+    }
+    if !network.dnsmasq {
+        return RepairGate::Refused("dnsmasq is not running; start the instance");
+    }
+    match network.firewall {
+        Firewall::Complete => RepairGate::Nothing,
+        _ => RepairGate::Allowed,
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -372,5 +487,40 @@ mod tests {
             network_line(&network, false),
             "not checked (container not running)"
         );
+    }
+
+    #[test]
+    fn five_audio_waits_mean_a_wedge() {
+        let line = "12-03 08:00:00.000  1086 20805 W AudioSystem: AudioFlinger not published, waiting...\n";
+        assert_eq!(audio_not_published(&line.repeat(4)), 4);
+        assert_eq!(audio_not_published(&line.repeat(5)), 5);
+        assert_eq!(audio_not_published("I ActivityManager: all is well"), 0);
+        assert_eq!(audio_not_published(""), 0);
+    }
+
+    #[test]
+    fn repair_only_touches_a_running_bridge_with_a_firewall_gap() {
+        assert_eq!(
+            repair_gate(false, &network()),
+            RepairGate::Refused("the instance is not running")
+        );
+        let mut down = network();
+        down.bridge_up = false;
+        assert_eq!(
+            repair_gate(true, &down),
+            RepairGate::Refused("the network bridge is down; start the instance")
+        );
+        let mut no_dns = network();
+        no_dns.dnsmasq = false;
+        assert_eq!(
+            repair_gate(true, &no_dns),
+            RepairGate::Refused("dnsmasq is not running; start the instance")
+        );
+        assert_eq!(repair_gate(true, &network()), RepairGate::Nothing);
+        let mut missing = network();
+        missing.firewall = Firewall::Incomplete {
+            missing: vec!["input"],
+        };
+        assert_eq!(repair_gate(true, &missing), RepairGate::Allowed);
     }
 }

@@ -44,6 +44,7 @@ pub const FEATURES: &[&str] = &[
     "instance.list",
     "instance.plan",
     "instance.prepare",
+    "instance.repair_network",
     "instance.reset",
     "instance.status",
     "instance.up",

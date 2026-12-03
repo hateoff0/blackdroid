@@ -33,10 +33,12 @@ instance (session or shell) or rootd log; it validates the instance name and nev
 path from the client. `ui.detached` is the shell's one-shot report that the user closed
 the host window (ADR-0033, ADR-0045); it only moves a tracked window to `detached`.
 
-`rootd` serves `hello`, `daemon.status`, `instance.list/prepare/network/delete/reset`,
+`rootd` serves `hello`, `daemon.status`, `instance.list/prepare/network/repair_network/delete/reset`,
 `container.start/stop/status`, `runtime.use/rollback`, `image.use`,
 `translator.apply/remove`. Runtime/image listing and the per-instance binding view are read
-from disk by `bdroidd`; rootd keeps the writes.
+from disk by `bdroidd`; rootd keeps the writes. `instance.repair_network` re-adds only the
+per-bridge input/forward/mangle rules rootd owns; it is idempotent and never touches foreign
+tables.
 
 `events.subscribe` turns one connection into a server-push stream of `Event`s
 (`instance.state`, `window.state`, `op.progress`, `op.done`, `daemon.lagged`). It is one-way after the ack;

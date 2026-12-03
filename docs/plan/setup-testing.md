@@ -220,8 +220,8 @@ Each cell needs a disposable host, not the development bench.
   become mandatory once a released version exists (not in the pre-release line). Development
   schema 1 is
   recreated/converted, not migrated en masse.
-- Rootd LOC budget is 5000 (ADR-0026); currently 4835 (96%). Add root operations to the
-  matching module and keep every file under 500 lines.
+- Rootd LOC budget is 5500 (ADR-0049 rebased ADR-0026); currently 5626 (102%). Add root
+  operations to the matching module and keep every file under 500 lines.
 - Rootd security changes need a review note and negative tests (bad uid, symlink, tampered
   bundle, path escape, referenced removal).
 - Tests never mutate the real `/var/lib/bdroid` or user home.

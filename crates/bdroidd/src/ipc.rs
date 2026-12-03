@@ -618,6 +618,22 @@ impl Server {
                     Err(e) => Response::error(id, e),
                 }
             }
+            "instance.repair_network" => {
+                let params: InstanceOpParams = match request.params() {
+                    Ok(params) => params,
+                    Err(e) => return Response::error(id, e),
+                };
+                match self.rootd() {
+                    Ok(mut client) => match client.repair_network(&params.name) {
+                        Ok(()) => ok(id, ()),
+                        Err(e) => Response::error(
+                            id,
+                            RpcError::new(ErrorKind::Precondition, e.to_string()),
+                        ),
+                    },
+                    Err(e) => Response::error(id, e),
+                }
+            }
             "instance.reset" => {
                 let params: bdroid_proto::InstanceResetParams = match request.params() {
                     Ok(params) => params,

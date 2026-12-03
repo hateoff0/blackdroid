@@ -29,6 +29,7 @@ pub const FEATURES: &[&str] = &[
     "instance.list",
     "instance.network",
     "instance.prepare",
+    "instance.repair_network",
     "instance.reset",
     "runtime.install",
     "runtime.rollback",
@@ -244,6 +245,15 @@ impl RootdServer {
             "instance.network" => match request.params::<InstanceOpParams>() {
                 Ok(params) => match self.network(&params.name) {
                     Ok(network) => ok(id, network),
+                    Err(e) => {
+                        Response::error(id, RpcError::new(ErrorKind::Precondition, e.to_string()))
+                    }
+                },
+                Err(e) => Response::error(id, e),
+            },
+            "instance.repair_network" => match request.params::<InstanceOpParams>() {
+                Ok(params) => match self.repair_network(&params.name) {
+                    Ok(()) => ok(id, ()),
                     Err(e) => {
                         Response::error(id, RpcError::new(ErrorKind::Precondition, e.to_string()))
                     }

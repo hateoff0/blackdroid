@@ -8,9 +8,9 @@
 
 | Area | What works | Where |
 |---|---|---|
-| CLI | `doctor`, `gpu` (host mode, modes, recommendation), `gpu verify NAME` (guest renderer and display path), `bench NAME [--seconds] [--package PKG]` (frame timing, jank, stalls, coverage), `trace NAME [--seconds] [--package PKG]` (stutters correlated with `logcat -v monotonic`), `crash NAME [--package PKG]` (newest tombstone or Java crash), `apk inspect FILE [--instance NAME]` (package, version, launcher, ABIs, translation verdict), `update check [--refresh] [--base-url URL]` (newer runtime/image builds and the install commands), `health NAME` (session, composer, boot, IP, ADB), `library`, `daemon status`, `config`, `create [--dry-run|--yes|--offline]`, `container start`, `start`, `stop`, `session`, `ls [--wide]`, `info`, `logs [--shell|--rootd]`, `adb …` (including `pull`/`screenshot`), `translator list/download/use/remove/verify`, `runtime list/patches/download/install/remove/use/default/rollback`, `image list/download/install/remove/use`, `cache list/clean`, `keymap path/show/validate/init`, `setup`, `uninstall [--launcher|--keep-data|--purge] [--yes]`; `--json` failures carry `message`/`hint`/`kind`/`exit_code`, and exit codes follow plan/ux.md (0/1/2/3/130) | `crates/bdroid-cli` |
+| CLI | `doctor`, `gpu` (host mode, modes, recommendation), `gpu verify NAME` (guest renderer and display path), `bench NAME [--seconds] [--package PKG]` (frame timing, jank, stalls, coverage), `trace NAME [--seconds] [--package PKG]` (stutters correlated with `logcat -v monotonic`), `crash NAME [--package PKG]` (newest tombstone or Java crash), `apk inspect FILE [--instance NAME]` (package, version, launcher, ABIs, translation verdict), `update check [--refresh] [--base-url URL]` (newer runtime/image builds and the install commands), `health NAME [--repair]` (session, composer, boot, IP, ADB, guest audio and network; `--repair` re-adds missing own firewall rules), `library`, `daemon status`, `config`, `create [--dry-run|--yes|--offline]`, `container start`, `start`, `stop`, `session`, `ls [--wide]`, `info`, `logs [--shell|--rootd]`, `adb …` (including `pull`/`screenshot`), `translator list/download/use/remove/verify`, `runtime list/patches/download/install/remove/use/default/rollback`, `image list/download/install/remove/use`, `cache list/clean`, `keymap path/show/validate/init`, `setup`, `uninstall [--launcher|--keep-data|--purge] [--yes]`; `--json` failures carry `message`/`hint`/`kind`/`exit_code`, and exit codes follow plan/ux.md (0/1/2/3/130) | `crates/bdroid-cli` |
 | Daemon | JSON-RPC/NDJSON over UDS, hello-first, instance list/plan/create/status/up, live state and live ADB port, server-pushed state and window events (`events.subscribe`, bounded queues + `daemon.lagged`, `instance.state`/`window.state`), `ui.detached` window-state reporting, downloads as cancelable operations (`op.progress`/`op.done`/`op.cancel`), `gpu.status` inventory, bounded `logs.tail` plus `logs.subscribe` (the tail, then followed lines on one connection), runtime catalog/provenance and image/translator listing and selection, unprivileged artifact cache, per-instance runtime resolution, ADB serial selection, structured ADB shell results | `crates/bdroidd` |
-| Root service | uid allowlist (`SO_PEERCRED`), instance prepare/reset, container start/stop/status, guest network (DHCP first, a waited static fallback that also fills the guest interface table, per-bridge DHCP/DNS/forward firewall rules with UFW/direct backend selection), runtime/image binding and use, install preflight (tree version + `patches.json` feature versions, duplicate-id policy), DBus policy, translator apply/remove, ADB key staging, relative-pointer helper lifecycle, stale-process cleanup | `crates/bdroid-rootd` + `bdroid-pointer` |
+| Root service | uid allowlist (`SO_PEERCRED`), instance prepare/reset, container start/stop/status, guest network (DHCP first, a waited static fallback that also fills the guest interface table, per-bridge DHCP/DNS/forward firewall rules with UFW/direct backend selection, and an explicit idempotent repair of those own rules), runtime/image binding and use, install preflight (tree version + `patches.json` feature versions, duplicate-id policy), DBus policy, translator apply/remove, ADB key staging, relative-pointer helper lifecycle, stale-process cleanup | `crates/bdroid-rootd` + `bdroid-pointer` |
 | Protocol | JSON-RPC envelope, stable error kinds, instance/runtime/image/translator/ADB/cache DTOs, create-time plan, `AdbOutput` with `exit_code`/`stderr`/`timed_out`/`truncated` | `crates/bdroid-proto` |
 | Core | paths, instance names, `instance.toml` schema 3, registry, runtime/image manifests, scrcpy-mask keymap profiles and bindings | `crates/bdroid-core` |
 | GPU | product renderer names (`mesa`, `nvidia-prolapse`, `glibc-shim`, `venus`) with `native_gl` split out, host-wide switch through waydroid-nvidia, `--gpu-mode auto`, legacy letter-name migration, host asset report with the active base-cfg mode, per-instance Mesa, guest renderer/display verification from SurfaceFlinger and logcat | proto + core + rootd + CLI |
@@ -32,6 +32,14 @@ v0.2.0), one Waydroid runtime bundle + image set.
 
 ### 2026-12-03
 
+- `bdroid health` now also reports the guest audio stack and can repair the one network
+  layer rootd owns. It counts `AudioFlinger not published` lines in the recent logcat
+  (five or more is a wedge; one or two are normal at boot) and labels the signal `unknown`
+  when ADB is off. `--repair` re-adds only blackdroid's missing per-bridge input/forward/
+  mangle rules; it refuses when the instance is stopped, the bridge is down, or dnsmasq is
+  not running. Live: shell1 reported `audio: ok` with zero marker lines and `--repair` was
+  a no-op on the already-complete rules; the insert/publish path is unit-tested with a fake
+  firewall program.
 - First-run defaults changed: `bdroid setup` installs missing distro packages unless
   `--no-deps` is passed, and `install.sh` asks once, passes `--yes` through to the AUR offer
   and hands setup the terminal. A no-TTY fresh install exits 1 unless `--no-setup`. The CLI
@@ -127,7 +135,8 @@ v0.2.0), one Waydroid runtime bundle + image set.
   from ADB status or the dnsmasq lease; ADB is proved with a guest `echo`, and a disabled ADB
   is not counted as a fault. The network line reads the instance bridge, the dnsmasq bound to
   it and rootd's published per-bridge input/forward/mangle groups, so a running guest with no
-  DNS names the broken layer; a stopped guest is not judged on network. Read-only, exits 1
+  DNS names the broken layer; a stopped guest is not judged on network. Read-only by
+  default (`--repair` is the explicit exception), exits 1
   when unhealthy, `--json`. Live: shell1 green; the dead/stale paths are unit-tested and were
   not forced on the running guest. The unpublished-status path was forced with a socket
   override; the incomplete-rule path is unit-tested.
@@ -1118,18 +1127,31 @@ Fake-boundary evidence still covers runtime/image hash failures, tamper refusal,
 | State | in-memory daemon map + rootd status/lxc | persistence and crash adoption |
 | Logging | phase logs + 8 MiB rotation | JSONL, `bdroid logs`, correlation IDs, argv/exit/duration |
 | Rootd security | allowlist + path checks; no private mount namespace | `openat2`, 0660 group, mount helper, sandbox restoration |
-| Rootd size | 4834 LOC vs 5000 budget (96%); files over 500 lines warn | budget raised by ADR-0026; split by area when a file crosses 500 lines |
+| Rootd size | 5626 LOC vs 5500 budget (102%); files over 500 lines warn | budget raised by ADR-0026; split by area when a file crosses 500 lines |
+| CLI size | 9763 LOC vs 6600 budget (147%) | ~135 production lines remain before the 150% CI gate; new CLI work needs a budget ADR or a move into a library |
 
 ## Not implemented
 
 - C/D GPU modes, mixed A/B + C–G, GPU capability resolution.
-- Shell v1: start/stop, ADB and profile switching stay in the launcher until they have
-  daemon RPCs. The sidebar is a thin icon strip beside the guest with back/home/recents; the
-  keymap editor and HUD are in-window (ADR-0050). The launcher is a separate live
-  `bdroid-desktop` process (Tauri 2 + Vue 3, ADR-0005); the sidebar/editor/HUD are egui
-  panels rendered by `bdroid-shell`, not separate webview windows.
+- Shell v1 controls: the shell window and its sidebar exist, but the sidebar has no
+  start/stop, ADB or per-app profile buttons yet. The daemon RPCs (`instance.up`,
+  `container.stop`, `adb.start/connect/stop`) and the launcher cards exist; the missing
+  piece is sidebar wiring, and profile switching is an in-shell action. The sidebar is a
+  56 px strip with back/home/recents and the keymap button; the editor and HUD are in-window
+  (ADR-0050). The launcher is a separate live `bdroid-desktop` process (Tauri 2 + Vue 3,
+  ADR-0005).
 - Remaining clean-host matrix cells: no Waydroid, no NVIDIA, iptables-legacy first install.
 - Product soak runner (the harness soak is the executable spec).
+
+## Deferred by decision
+
+- **MultiUser profiles** (one Android, several users). Not the same as per-instance
+  isolation; useful for account-heavy games, not core.
+- **In-guest IME APK fallback.** The host-side `<instance>.ime` signal is the default; the
+  APK is only a fallback and has not been started.
+- **Link forwarding.** Dropped permanently; the shared text clipboard covers the need.
+- **Audio HAL restart.** Detection is in `health`; the repair (`pkill` of a fixed HAL name)
+  waits for a real wedge to reproduce and is not automated.
 
 ## Known limits
 
@@ -1165,4 +1187,9 @@ Fake-boundary evidence still covers runtime/image hash failures, tamper refusal,
   (`hateoff0/smithay`, branch `v0.7-relative`; ADR-0025, ADR-0046). The pinned rev is public,
   so CI needs no deploy key. Both patches drop once an upstream Smithay release carries them.
 - `waydroid`/LXC output is not fully structured; some failures still require `lxc-attach`.
+- `health --repair` restores only rootd's own firewall rules. It does not recreate a missing
+  bridge or dnsmasq (restart the instance), and it cannot see a foreign table that hijacks
+  port 53; the read-only output says when the own layers are complete.
+- Audio-wedge detection reads the last 500 lines of the main/system logcat. With ADB
+  disabled, a timeout, or a truncated sample it reports `unknown`, not "healthy".
 - `cargo deny` may fail offline when the advisory DB cannot be fetched.

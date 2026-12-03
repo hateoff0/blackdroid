@@ -388,8 +388,13 @@ enum CliCommand {
         #[command(subcommand)]
         command: ApkCommand,
     },
-    /// Read-only session health: processes, boot, IP, ADB, composer freshness and network.
-    Health { name: String },
+    /// Session health: processes, boot, IP, ADB, composer, audio and network.
+    Health {
+        name: String,
+        /// Re-add rootd's missing per-bridge firewall rules; never touches foreign tables.
+        #[arg(long)]
+        repair: bool,
+    },
     /// Send tap, swipe, text or key input to the guest.
     Input {
         #[command(subcommand)]
@@ -1344,7 +1349,7 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
         CliCommand::Apk {
             command: ApkCommand::Inspect { file, instance },
         } => apk::run(&file, instance.as_deref(), cli.json),
-        CliCommand::Health { name } => health::run(&socket, &name, cli.json),
+        CliCommand::Health { name, repair } => health::run(&socket, &name, cli.json, repair),
         CliCommand::Input { command } => input::run(&socket, command, cli.json),
         CliCommand::Stop { name } => container_op(&socket, &name, false, cli.json),
         CliCommand::Session { name } => session(&socket, &name, cli.json),
@@ -2361,7 +2366,17 @@ mod tests {
             .unwrap()
             .command
         {
-            CliCommand::Health { name } => assert_eq!(name, "gaming"),
+            CliCommand::Health { name, repair } => {
+                assert_eq!(name, "gaming");
+                assert!(!repair);
+            }
+            _ => panic!("expected health"),
+        }
+        match Cli::try_parse_from(["bdroid", "health", "gaming", "--repair"])
+            .unwrap()
+            .command
+        {
+            CliCommand::Health { repair, .. } => assert!(repair),
             _ => panic!("expected health"),
         }
         assert!(Cli::try_parse_from(["bdroid", "health"]).is_err());
