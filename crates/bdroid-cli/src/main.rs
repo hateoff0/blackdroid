@@ -976,7 +976,22 @@ fn print_json_failure(failure: &Failure, code: u8) {
     }
 }
 
+// SAFETY: restoring the default SIGPIPE disposition has no failure mode and touches no
+// memory; it only stops Rust's ignored-signal panic when a pipe reader exits.
+#[allow(unsafe_code)]
+fn restore_sigpipe() {
+    let _ = unsafe {
+        nix::sys::signal::signal(
+            nix::sys::signal::Signal::SIGPIPE,
+            nix::sys::signal::SigHandler::SigDfl,
+        )
+    };
+}
+
 fn main() -> ExitCode {
+    // Rust ignores SIGPIPE, so a closed stdout turns the next `println!` into a panic.
+    // Restore the default so `bdroid ... | head` exits quietly like other Unix tools.
+    restore_sigpipe();
     // `--json` is global, but a usage error may stop clap before it is parsed.
     let args: Vec<String> = std::env::args().collect();
     let json = args.iter().any(|arg| arg == "--json");
