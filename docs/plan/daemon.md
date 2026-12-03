@@ -51,7 +51,7 @@ not replayed, so a client subscribes before starting.
 Admin one-shot (`bdroid-rootd admin …`, no socket path): `runtime.install/remove`,
 `image.install/remove`, `setup`, `uninstall`.
 
-Not implemented: `op.list`, `instance.update`, `gpu.refresh`, `logs.subscribe`,
+Not implemented: `op.list`, `instance.update`, `gpu.refresh`,
 `translator.verify` (uses ADB directly), `runtime.status`.
 Runtime/image install/remove are admin one-shot, not socket calls. Doctor also stays in the
 CLI: its main job is to diagnose a host whose daemon is not reachable, so an RPC served by
