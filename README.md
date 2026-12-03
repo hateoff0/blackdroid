@@ -83,8 +83,9 @@ cd bdroid-0.1.1-x86_64-unknown-linux-gnu
 ./install.sh --desktop        # re-add the launcher to a daemon-only install
 ```
 
-After installing under `/usr`, the script asks `Set up the host now? [Y/n]` and runs
-`bdroid setup --yes` as the invoking user; on Arch it also installs
+After installing under `/usr`, the script asks `Set up the host now? [Y/n]` and runs the
+privileged setup in its own root process, then `bdroid setup --yes` as the invoking user for
+the AUR offer and the runtime; the password is asked once. On Arch it also installs
 `binder_linux-dkms` and `waydroid-nvidia-bin` from AUR after that single question. `--no-desktop` keeps the daemon, shell,
 pointer helper and CLI; the launcher and its entries/icons are skipped, and an update keeps
 that choice (`--desktop` re-adds it). Uninstall removes whichever component set is installed.

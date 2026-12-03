@@ -135,6 +135,11 @@ fn report(packages: &[&'static str]) {
 /// install.sh after its single host-setup question. Never fails setup: every decline or
 /// failure prints the manual command and lets setup continue.
 pub(crate) fn offer(allow_wdn: bool, nvidia: bool, json: bool, assume_yes: bool) {
+    // install.sh sets this in its root pass; the following user pass runs the offer again
+    // as the invoking uid, where yay/makepkg are allowed to build.
+    if std::env::var_os("BDROID_NO_AUR").is_some() {
+        return;
+    }
     if !Path::new("/usr/bin/pacman").is_file() {
         return;
     }

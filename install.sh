@@ -369,13 +369,25 @@ if [ "$with_desktop" -eq 1 ]; then
 fi
 echo "  $lib_dir/manifest.toml"
 run_setup() {
-    if [ "$1" -eq 1 ]; then
-        # An upgrade replaces units and the udev rule too; force the privileged pass even
-        # when preflight says the host is already configured.
-        set -- setup --yes --force
-    else
-        set -- setup --yes
+    # install.sh already runs as root here (it re-execs through pkexec). Run the privileged
+    # pass in this process: a pkexec started from a runuser session has no logind session,
+    # so polkit cannot authenticate it ("No session for cookie") and setup fails. AUR work
+    # is skipped in this pass and offered by the user pass below.
+    #
+    # Force on every /usr install, not only on a version change: a reinstall also replaces
+    # the binaries, and a previous setup may have failed before it wrote the units. Setup is
+    # idempotent, so repeating the pass only restores the files this artifact owns.
+    set -- setup --yes --force --no-runtime
+    if ! BDROID_NO_AUR=1 "$bin_dir/bdroid" "$@" </dev/tty; then
+        return 1
     fi
+    # Host files are in place. The user pass only offers AUR packages and provisions the
+    # runtime, so setup sees a configured host and does not spawn pkexec again. The marker
+    # also stops a second prompt when a required check (for example binder) is not fixable
+    # by the privileged pass.
+    BDROID_SETUP_ADMIN_DONE=1
+    export BDROID_SETUP_ADMIN_DONE
+    set -- setup --yes
     # Setup may ask about AUR packages. A `curl | sh` install has the script on stdin, so
     # hand it the terminal explicitly or the AUR offer reads "no terminal" and skips.
     uid=${PKEXEC_UID:-${SUDO_UID:-}}
@@ -388,6 +400,7 @@ run_setup() {
                 HOME="$home" \
                 XDG_RUNTIME_DIR="/run/user/$uid" \
                 DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
+                BDROID_SETUP_ADMIN_DONE=1 \
                 "$bin_dir/bdroid" "$@" </dev/tty
             return
         fi
@@ -428,7 +441,7 @@ if [ "$prefix" = "/usr" ]; then
     fi
     case $answer in
         ""|[yY]*)
-            if ! run_setup "$upgrade"; then
+            if ! run_setup; then
                 echo "install.sh: bdroid is installed, but setup did not finish" >&2
                 if [ "$upgrade" -eq 1 ]; then
                     echo "install.sh: fix the error above, then run: bdroid setup --force" >&2

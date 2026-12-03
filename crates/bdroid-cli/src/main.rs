@@ -1069,6 +1069,11 @@ fn refresh_menu_cache() {
 /// incomplete host; a fully configured host must not trigger another pkexec prompt unless
 /// the caller forces it after a package upgrade.
 fn setup_needs_admin(dry_run: bool, missing: &[&str], configured: bool, force: bool) -> bool {
+    // install.sh runs the privileged pass itself and starts the user pass with this set; a
+    // second pkexec from that runuser session cannot authenticate (no logind session).
+    if std::env::var_os("BDROID_SETUP_ADMIN_DONE").is_some() {
+        return false;
+    }
     dry_run || force || !missing.is_empty() || !configured
 }
 

@@ -36,8 +36,9 @@ broken" is usually a missing host prerequisite, not a missing `setup` action.
   non-zero with `systemctl status`/`journalctl` when rootd never becomes active; a failed user
   manager prints the exact `systemctl --user` and `loginctl enable-linger` commands;
 - `bdroid setup --force` runs the privileged pass even when preflight reports a configured
-  host; `install.sh` uses it after a package upgrade so new units, the udev rule and the
-  allowlist are applied instead of skipped;
+  host; `install.sh` always uses it for its privileged pass, so a package upgrade or a
+  reinstall applies the current units, the udev rule and the allowlist instead of skipping
+  them;
 - prints the remaining first-run commands (`runtime install`, `image download|install`,
   `create`, `image use`, `start`, `session`) and omits the steps already satisfied;
 - reports the detected firewall backend (`ufw` before-chains or direct `INPUT`/`FORWARD`); the
@@ -151,9 +152,11 @@ existing runtime/images (S4, landed). The journal is the diagnostic record and i
   `/usr/share/doc/bdroid/{install.md,LICENSE}`. It re-execs through `pkexec` only when the
   target is not writable; `--check` writes nothing and `--prefix DIR` stages for tests.
   Running it on an existing install reports the installed version, refuses an automatic
-  `--from-release` downgrade and runs `bdroid setup --force` after an upgrade;
-  a no-terminal upgrade prints that exact command and exits 1 instead of skipping the host
-  pass silently.
+  `--from-release` downgrade and runs the forced privileged setup pass in the installer's
+  root process after an upgrade, then an unprivileged pass as the invoking user for AUR
+  packages and the runtime; a second pkexec is not attempted from the runuser session, where
+  polkit has no logind session. A no-terminal upgrade prints the exact `--force` command and
+  exits 1 instead of skipping the host pass silently.
 - systemd units and the udev rule stay compile-time `include_str!` sources in `setup.rs`;
   setup writes them to `/etc`, so the package does not ship a second, drifting copy. There are
   no shell completions yet.

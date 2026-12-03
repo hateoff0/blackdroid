@@ -148,10 +148,13 @@ and does not need a Rust or Bun toolchain.
 
 After installing under `/usr`, the script asks once,
 `Set up the host now? … [Y/n]` (an update asks `Finish the update with setup? … [Y/n]`).
-Answering yes runs `bdroid setup --yes` as the invoking user (§3); the `--yes` covers the AUR
-offer, so the one-line install does not stop again. Answering no leaves the package installed
-and prints the command to run later. A non-interactive install with no terminal is incomplete
-and exits 1 unless `--no-setup`; `--check` and `--prefix` never run setup.
+Answering yes runs the privileged setup in the installer's own root process, then
+`bdroid setup --yes` as the invoking user (§3); the `--yes` covers the AUR offer, so the
+one-line install does not stop again. Setup is not asked for the password a second time:
+`pkexec` started from a `runuser` session has no logind session, so polkit would reject the
+authentication. Answering no leaves the package installed and prints the command to run
+later. A non-interactive install with no terminal is incomplete and exits 1 unless
+`--no-setup`; `--check` and `--prefix` never run setup.
 
 ### Updating
 
@@ -161,14 +164,16 @@ not touched. It refuses an automatic downgrade when `--from-release` resolves to
 older than the installed build; pass an explicit `--from-release TAG` to downgrade on purpose.
 `--check` now prints the installed version beside the artifact and still writes nothing.
 
-An upgrade is not only the binaries: the systemd units, the udev rule and the allowlist are
-owned by setup, so the script runs `bdroid setup --yes --force` after installing the
-new package. `--force` makes the privileged pass run even when preflight says the host is
-already configured; without it, setup would correctly skip the pass and leave the previous
-units in place. Running guests survive both service restarts (`KillMode=process`); a running
-shell keeps its current binary until the next session. With no terminal the setup step is
-skipped, the exact `--force` command is printed, and the script exits 1 so automation does not
-treat an incomplete update as finished; run that command before the next start.
+Package files are not the whole update: the systemd units, the udev rule and the allowlist are
+owned by setup, so the script runs a forced privileged pass after installing them. The pass
+is forced on every `/usr` install, not only on a version change, so a reinstall also restores
+those files and a previous setup that failed before writing them is repaired; setup is
+idempotent. A second, unprivileged pass as the invoking user then offers AUR packages
+and provisions the runtime. Running guests survive both service restarts
+(`KillMode=process`); a running shell keeps its current binary until the next session. With
+no terminal the setup step is skipped, the exact `--force` command is printed, and the
+script exits 1 so automation does not treat an incomplete update as finished; run that
+command before the next start.
 
 Runtime bundles and image sets are separate, versioned artifacts. A package update leaves them
 alone; run `bdroid update check` after the update to see newer builds and their install
