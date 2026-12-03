@@ -95,6 +95,9 @@ Next tag: `0.1.1`.
 
 ### Fixed
 
+- **`bdroid gpu verify` no longer fails a quiet guest.** A successful logcat read with no
+  display errors is a clean display path; an unreadable sample is still reported as unknown.
+  Previously both were treated as missing and a healthy guest exited 1.
 - **Re-running `install.sh` upgrades an existing install through setup.** The installer now
   reads the installed `bdroid --version`, prints old → new, and refuses an automatic
   `--from-release` downgrade (an explicit tag still allows one). After an upgrade it runs

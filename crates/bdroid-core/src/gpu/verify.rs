@@ -81,9 +81,14 @@ const SOFTWARE_MARKERS: &[&str] = &[
 ];
 
 /// Classify a `dumpsys SurfaceFlinger` sample and a logcat sample.
-pub fn classify_graphics(surfaceflinger: &str, logcat: &str) -> GpuVerdict {
+/// `logcat: None` means the sample could not be read; `Some("")` is a successful read with
+/// no matching error lines, which is a clean display path.
+pub fn classify_graphics(surfaceflinger: &str, logcat: Option<&str>) -> GpuVerdict {
     let mut verdict = classify_gles(surfaceflinger);
-    verdict.display = classify_display(logcat);
+    verdict.display = logcat.map_or_else(
+        || DisplayHealth::unknown("no logcat sample"),
+        classify_display,
+    );
     verdict
 }
 
@@ -177,11 +182,9 @@ pub fn classify_gles(dumpsys: &str) -> GpuVerdict {
 
 /// Classify display-path failures in a logcat sample.
 ///
-/// A clean sample only proves that the sampled window is clean; the detail says so.
+/// A clean sample only proves that the sampled window is clean; the detail says so. Callers
+/// that could not read the log must pass `None` to [`classify_graphics`], not an empty string.
 pub fn classify_display(logcat: &str) -> DisplayHealth {
-    if logcat.trim().is_empty() {
-        return DisplayHealth::unknown("no logcat sample");
-    }
     let import: Vec<&str> = logcat
         .lines()
         .filter(|line| line.contains("failed to import supplied dmabufs"))
@@ -304,7 +307,7 @@ mod tests {
     fn hardware_rendering_can_still_fail_to_display() {
         let verdict = classify_graphics(
             "GLES: AMD, AMD Ryzen 7 7700X 8-Core Processor (radeonsi, raphael_mendocino, ACO, DRM 3.64, 7.0.0-38-generic), OpenGL ES 3.2 Mesa 26.0.8\n",
-            HYBRID_FAILURE,
+            Some(HYBRID_FAILURE),
         );
         assert_eq!(verdict.status, AccelStatus::Hardware);
         assert_eq!(verdict.display.status, DisplayStatus::Failed);
@@ -315,12 +318,16 @@ mod tests {
     }
 
     #[test]
-    fn clean_log_is_ok_and_empty_log_is_unknown() {
+    fn clean_log_is_ok_and_a_missing_sample_is_unknown() {
         assert_eq!(
             classify_display("--------- beginning of main\nI/ActivityManager: start\n").status,
             DisplayStatus::Ok
         );
-        assert_eq!(classify_display("").status, DisplayStatus::Unknown);
+        assert_eq!(classify_display("").status, DisplayStatus::Ok);
+        let verdict =
+            classify_graphics("GLES: Intel, Mesa Intel(R) Graphics, OpenGL ES 3.2\n", None);
+        assert_eq!(verdict.display.status, DisplayStatus::Unknown);
+        assert!(verdict.display.detail.contains("no logcat sample"));
     }
 
     #[test]

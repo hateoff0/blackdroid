@@ -66,7 +66,7 @@ pub(crate) fn verify(
         );
     }
     let surface_text = usable(&surface);
-    let log_text = usable(&log);
+    let log_text = (!log.timed_out && log.exit_code == 0).then_some(log.output.as_str());
     let verdict = bdroid_core::gpu::verify::classify_graphics(surface_text, log_text);
     if json {
         println!("{}", serde_json::to_string_pretty(&verdict)?);
