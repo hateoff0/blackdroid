@@ -298,7 +298,7 @@ Read package, version, launcher, native ABIs and the translation verdict
 
 ## `bdroid health`
 
-Read-only session health: processes, boot, IP, ADB and composer freshness
+Read-only session health: processes, boot, IP, ADB, composer freshness and network
 
 | Argument | Kind | Required | Values | Default | Help |
 | --- | --- | --- | --- | --- | --- |

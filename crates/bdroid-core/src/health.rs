@@ -89,6 +89,18 @@ pub fn composer_args(args: &[String]) -> bool {
         .is_some_and(|arg| arg.starts_with("/vendor/bin/hw/android.hardware.graphics.composer"))
 }
 
+/// Whether argv is a dnsmasq serving this instance's bridge.
+///
+/// The bridge name is the contract: dnsmasq is started with
+/// `--interface=waydroid-<name>`, so `gaming` cannot match `gaming-2`.
+pub fn dnsmasq_args(args: &[String], name: &str) -> bool {
+    let program = args.first().and_then(|arg| arg.rsplit('/').next());
+    program == Some("dnsmasq")
+        && args
+            .iter()
+            .any(|arg| arg == &format!("--interface=waydroid-{name}"))
+}
+
 /// Whether a `/proc/PID/cgroup` file names this instance's LXC payload.
 ///
 /// The container name is `waydroid-<instance>`, so an exact suffix match keeps
@@ -252,6 +264,22 @@ mod tests {
             "-c",
             "grep android.hardware.graphics.composer",
         ])));
+    }
+
+    #[test]
+    fn dnsmasq_argv_matches_only_its_bridge() {
+        let argv = args(&[
+            "dnsmasq",
+            "--pid-file=/run/waydroid-lxc-waydroid-shell1/dnsmasq.pid",
+            "--interface=waydroid-shell1",
+            "--dhcp-leasefile=/var/lib/misc/dnsmasq.waydroid-shell1.leases",
+        ]);
+        assert!(dnsmasq_args(&argv, "shell1"));
+        assert!(!dnsmasq_args(&argv, "shell"));
+        assert!(!dnsmasq_args(
+            &args(&["bash", "-c", "grep --interface=waydroid-shell1"]),
+            "shell1"
+        ));
     }
 
     #[test]

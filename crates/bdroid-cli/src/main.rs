@@ -388,7 +388,7 @@ enum CliCommand {
         #[command(subcommand)]
         command: ApkCommand,
     },
-    /// Read-only session health: processes, boot, IP, ADB and composer freshness.
+    /// Read-only session health: processes, boot, IP, ADB, composer freshness and network.
     Health { name: String },
     /// Send tap, swipe, text or key input to the guest.
     Input {

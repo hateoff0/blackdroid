@@ -122,8 +122,12 @@ v0.2.0), one Waydroid runtime bundle + image set.
   its LXC cgroup so two instances cannot be confused. Composer start time is compared with
   the session: more than a minute later is a stale binder connection, not "healthy". IP comes
   from ADB status or the dnsmasq lease; ADB is proved with a guest `echo`, and a disabled ADB
-  is not counted as a fault. Read-only, exits 1 when unhealthy, `--json`. Live: shell1 green;
-  the dead/stale paths are unit-tested and were not forced on the running guest.
+  is not counted as a fault. The network line reads the instance bridge, the dnsmasq bound to
+  it and rootd's published per-bridge input/forward/mangle groups, so a running guest with no
+  DNS names the broken layer; a stopped guest is not judged on network. Read-only, exits 1
+  when unhealthy, `--json`. Live: shell1 green; the dead/stale paths are unit-tested and were
+  not forced on the running guest. The unpublished-status path was forced with a socket
+  override; the incomplete-rule path is unit-tested.
 - `bdroid gpu verify NAME` landed. It reads the guest's `GLES:` line from
   `dumpsys SurfaceFlinger` and a filtered `logcat` sample, reports the renderer and the
   display path as separate verdicts, and exits 1 when either is not usable. Nine parser

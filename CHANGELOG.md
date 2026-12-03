@@ -17,6 +17,13 @@ Next tag: `0.1.1`.
   Runtime, image and translator downloads show phase, bytes, speed and ETA in the CLI. The
   launcher Create dialog preselects the recommended GPU mode, stores it in the instance, and
   downloads and installs missing images itself with visible progress.
+- **Network diagnosis in `bdroid health`.** The check now also reads the instance bridge,
+  dnsmasq bound to it, and rootd's published per-bridge input/forward/mangle groups. A
+  running guest with no DNS names the missing layer (bridge, dnsmasq, a firewall group, or
+  unpublished status) and exits 1; a stopped guest is not judged on network. Read-only;
+  `--json` gains a `network` object. Live: shell1 green with every check up; the
+  unpublished-status path was forced with a socket override, the other failures are
+  unit-tested.
 - **Launcher update check.** Settings → Updates runs the same read-only catalog comparison
   as `bdroid update check`: newer runtimes and official images in use are listed with a
   warning when a catalog is unreachable, and nothing is installed. The check can run
