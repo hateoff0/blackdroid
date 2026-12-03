@@ -193,7 +193,7 @@ pub(crate) fn run(
 
 /// AudioFlinger publishes once at boot. One or two waits are normal; repeated
 /// waits mean the HAL is wedged and every audio-using app blocks behind it.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Audio {
     Ok { lines: usize },
     Wedged { lines: usize },
@@ -220,17 +220,20 @@ fn audio_state(client: &mut Client, name: &str) -> Audio {
     ];
     match client.adb_shell_with_timeout(name, args, AUDIO_TIMEOUT_SECS) {
         Ok(output) if !output.timed_out && output.exit_code == 0 => {
-            let lines = audio_not_published(&output.output);
-            if lines >= AUDIO_WEDGE_LINES {
-                Audio::Wedged { lines }
-            } else if output.truncated {
-                // The newest lines may be missing; do not claim the stack is healthy.
-                Audio::Unknown
-            } else {
-                Audio::Ok { lines }
-            }
+            audio_verdict(audio_not_published(&output.output), output.truncated)
         }
         _ => Audio::Unknown,
+    }
+}
+
+fn audio_verdict(lines: usize, truncated: bool) -> Audio {
+    if lines >= AUDIO_WEDGE_LINES {
+        Audio::Wedged { lines }
+    } else if truncated {
+        // The newest lines may be missing; do not claim the stack is healthy.
+        Audio::Unknown
+    } else {
+        Audio::Ok { lines }
     }
 }
 
@@ -490,12 +493,16 @@ mod tests {
     }
 
     #[test]
-    fn five_audio_waits_mean_a_wedge() {
+    fn four_audio_waits_are_normal_and_five_are_a_wedge() {
         let line = "12-03 08:00:00.000  1086 20805 W AudioSystem: AudioFlinger not published, waiting...\n";
         assert_eq!(audio_not_published(&line.repeat(4)), 4);
         assert_eq!(audio_not_published(&line.repeat(5)), 5);
         assert_eq!(audio_not_published("I ActivityManager: all is well"), 0);
         assert_eq!(audio_not_published(""), 0);
+        assert_eq!(audio_verdict(4, false), Audio::Ok { lines: 4 });
+        assert_eq!(audio_verdict(5, false), Audio::Wedged { lines: 5 });
+        assert_eq!(audio_verdict(5, true), Audio::Wedged { lines: 5 });
+        assert_eq!(audio_verdict(0, true), Audio::Unknown);
     }
 
     #[test]
