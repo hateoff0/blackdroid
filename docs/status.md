@@ -43,11 +43,15 @@ v0.2.0), one Waydroid runtime bundle + image set.
 - First-run defaults changed: `bdroid setup` installs missing distro packages unless
   `--no-deps` is passed, and `install.sh` asks once, passes `--yes` through to the AUR offer
   and hands setup the terminal. A no-TTY fresh install exits 1 unless `--no-setup`. The CLI
-  parser tests and `sh -n install.sh` pass. Live: the packaged artifact installed over the
-  existing `/usr` tree, and the privileged setup half then completed and installed the
-  missing `wl-clipboard`; `doctor` was all green afterwards. The installer's own pkexec
-  handoff stopped at the password prompt, so that wrapper stays script-checked, and the
-  `curl | sh` AUR prompt was not re-run.
+  parser tests and `sh -n install.sh` pass. Live: the rebuilt installer ran the privileged
+  setup in its root process and completed the whole run with one password prompt. The root
+  pass wrote the units, udev rule and allowlist, installed the missing `wl-clipboard`, and
+  printed `setup: ok` and `activation: bdroid-rootd.service active`; the user pass did not
+  raise a second pkexec. `bdroid --version`, `bdroid setup --check` and `bdroid doctor` were
+  green afterwards. The earlier failure was a second pkexec under `runuser` ending in
+  `polkit-agent-helper-1: ... No session for cookie`; the installer now keeps that pass in
+  the root process and leaves only the AUR/user steps to the second one. The `curl | sh`
+  AUR prompt was not re-run.
 - Setup and create install cached artifacts through the daemon's running rootd socket, so a
   fresh install does not raise a second pkexec prompt. The client path is unit-tested; the
   real GPU-swap path stays unreproducible on this host's single render node.

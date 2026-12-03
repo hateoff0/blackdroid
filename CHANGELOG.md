@@ -7,8 +7,6 @@ version actually does and what is still fixture-only.
 
 ## Unreleased
 
-Next tag: `0.1.1`.
-
 ## 0.1.1 — 2026-12-03
 
 ### Added
