@@ -32,12 +32,17 @@ const advancedRules: Record<string, { min: number; max?: number }> = {
   data_size_mib: { min: 1 },
 };
 
+/// Numeric inputs hand back numbers; text fields hand back strings.
+function text(value: string | number | undefined): string {
+  return value == null ? "" : String(value).trim();
+}
+
 /// Present values must be integers inside their range, and the soft memory limit
 /// can never exceed the hard one.
-export function advancedProblems(values: Record<string, string>): MessageKey[] {
+export function advancedProblems(values: Record<string, string | number>): MessageKey[] {
   const out: MessageKey[] = [];
   for (const [key, label] of instanceNumberFields) {
-    const raw = values[key]?.trim();
+    const raw = text(values[key]);
     if (!raw) continue;
     const value = Number(raw);
     const rule = advancedRules[key];
@@ -49,8 +54,8 @@ export function advancedProblems(values: Record<string, string>): MessageKey[] {
   const limit = Number(values.memory_limit_mib);
   const high = Number(values.memory_high_mib);
   if (
-    values.memory_limit_mib?.trim() &&
-    values.memory_high_mib?.trim() &&
+    text(values.memory_limit_mib) &&
+    text(values.memory_high_mib) &&
     Number.isInteger(limit) &&
     Number.isInteger(high) &&
     high > limit &&
@@ -65,7 +70,7 @@ export function advancedProblems(values: Record<string, string>): MessageKey[] {
 /// and the soft memory limit can never exceed the hard one.
 export function mergeWaydroidOptions(
   base: WaydroidOptions,
-  values: Record<string, string>,
+  values: Record<string, string | number>,
   gpu: string,
   nativeGl: boolean,
   adb: boolean,
@@ -73,7 +78,7 @@ export function mergeWaydroidOptions(
   const result: Record<string, unknown> = { ...base };
   for (const [key] of instanceNumberFields) {
     if (!(key in values)) continue;
-    const raw = values[key]?.trim();
+    const raw = text(values[key]);
     if (raw) result[key] = Number(raw);
     else delete result[key];
   }

@@ -49,6 +49,13 @@ test("out-of-range and fractional advanced values are reported", () => {
   expect(advancedProblems({ memory_limit_mib: String(memoryMin - 1) })).toEqual(["instance.adv.mem"]);
 });
 
+test("number-input values are accepted like text fields", () => {
+  expect(advancedProblems({ width: 1920, refresh_hz: 60 })).toEqual([]);
+  const merged = mergeWaydroidOptions(base, { width: 1920, height: 1080 }, "__auto__", false, true);
+  expect(merged.width).toBe(1920);
+  expect(merged.height).toBe(1080);
+});
+
 test("the soft memory limit may not exceed the hard one", () => {
   expect(advancedProblems({ memory_limit_mib: "2048", memory_high_mib: "4096" })).toEqual([
     "instance.adv.memHigh",

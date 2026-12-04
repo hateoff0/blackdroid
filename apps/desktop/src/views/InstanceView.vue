@@ -2,7 +2,15 @@
 import { computed, onMounted, ref } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import { useIntervalFn } from "@vueuse/core";
-import { AlertTriangle, ArrowLeft, ChevronRight, RefreshCw } from "@lucide/vue";
+import {
+  Activity,
+  AlertTriangle,
+  ArrowLeft,
+  ChevronRight,
+  Gauge,
+  RefreshCw,
+  SlidersHorizontal,
+} from "@lucide/vue";
 import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import ErrorBanner from "@/components/ErrorBanner.vue";
 import InstanceAdbCard from "@/components/InstanceAdbCard.vue";
@@ -16,6 +24,7 @@ import InstanceLogsCard from "@/components/InstanceLogsCard.vue";
 import InstancePlanCard from "@/components/InstancePlanCard.vue";
 import InstanceStatusCard from "@/components/InstanceStatusCard.vue";
 import StateBadge from "@/components/StateBadge.vue";
+import WindowBadge from "@/components/WindowBadge.vue";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { errorText, rpc } from "@/api/daemon";
@@ -103,6 +112,35 @@ async function confirmAdvanced(): Promise<void> {
 const running = computed(
   () => instance.value?.state === "running" || instance.value?.state === "frozen",
 );
+const adbPort = computed(() =>
+  status.value ? status.value.adb_port : (instance.value?.adb_port ?? null),
+);
+const sections = computed(() => {
+  const items: { id: string; label: MessageKey }[] = [
+    { id: "overview", label: "instance.group.overview" },
+  ];
+  if (running.value) {
+    items.push(
+      { id: "controls", label: "instance.controls.title" },
+      { id: "apps", label: "instance.apps.title" },
+    );
+  }
+  items.push(
+    { id: "config", label: "instance.group.config" },
+    { id: "diagnostics", label: "instance.group.diagnostics" },
+  );
+  return items;
+});
+
+function jump(id: string): void {
+  const target = document.getElementById(id);
+  if (!target) return;
+  const header = document.querySelector<HTMLElement>("[data-instance-header]");
+  // The sticky header height changes when it wraps; keep the target clear of it.
+  target.style.scrollMarginTop = `${(header?.offsetHeight ?? 0) + 16}px`;
+  target.scrollIntoView({ block: "start" });
+}
+
 const stoppedOrBroken = computed(
   () => instance.value?.state === "stopped" || instance.value?.state === "broken",
 );
@@ -147,8 +185,8 @@ onMounted(() => {
 </script>
 
 <template>
-  <section class="mx-auto max-w-3xl space-y-5">
-    <div>
+  <section class="mx-auto max-w-4xl space-y-5">
+    <div v-if="!instance && daemon.loading">
       <Button variant="ghost" size="sm" as-child class="-ml-2 text-muted-foreground">
         <RouterLink to="/instances">
           <ArrowLeft />
@@ -177,10 +215,33 @@ onMounted(() => {
     </div>
 
     <template v-else-if="instance">
-      <header class="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-3 bg-background py-2">
-        <div class="flex min-w-0 items-center gap-3">
-          <h1 class="truncate text-2xl font-semibold tracking-tight">{{ instance.name }}</h1>
-          <StateBadge :state="instance.state" />
+      <header data-instance-header class="sticky top-0 z-20 -mx-2 flex flex-wrap items-center gap-2 rounded-lg border bg-background/95 px-3 py-2.5 shadow-xs backdrop-blur">
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          as-child
+          class="-ml-1 shrink-0 text-muted-foreground"
+          :title="settings.t('instance.back')"
+        >
+          <RouterLink to="/instances" :aria-label="settings.t('instance.back')">
+            <ArrowLeft />
+          </RouterLink>
+        </Button>
+        <div class="min-w-0 flex-1">
+          <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+            <h1 class="truncate text-xl font-semibold tracking-tight sm:text-2xl">{{ instance.name }}</h1>
+            <StateBadge :state="instance.state" />
+            <WindowBadge v-if="instance.display_mode === 'shell'" :instance="instance" />
+          </div>
+          <p class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+            <span class="font-mono">{{ instance.runtime_id ?? settings.t("common.auto") }}</span>
+            <span aria-hidden="true">·</span>
+            <span class="font-mono">{{ instance.image_system ?? settings.t("common.auto") }}</span>
+            <span aria-hidden="true">·</span>
+            <span>{{ settings.t(modeLabels[instance.display_mode]) }}</span>
+            <span aria-hidden="true">·</span>
+            <span>{{ adbPort ? settings.t("instance.adb", { port: adbPort }) : settings.t("instance.adbOff") }}</span>
+          </p>
         </div>
         <InstanceActions
           :instance="instance"
@@ -190,23 +251,27 @@ onMounted(() => {
         />
       </header>
 
-      <p class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-        <span class="font-mono">{{ instance.runtime_id ?? settings.t("common.auto") }}</span>
-        <span aria-hidden="true">·</span>
-        <span class="font-mono">{{ instance.image_system ?? settings.t("common.auto") }}</span>
-        <span aria-hidden="true">·</span>
-        <span>{{ settings.t(modeLabels[instance.display_mode]) }}</span>
-        <span aria-hidden="true">·</span>
-        <span>ADB {{ status?.adb_port ?? "—" }}</span>
-      </p>
+      <nav class="flex flex-wrap items-center gap-1" :aria-label="settings.t('instance.nav')">
+        <a
+          v-for="item in sections"
+          :key="item.id"
+          :href="`#${item.id}`"
+          class="rounded-md px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+          @click.prevent="jump(item.id)"
+        >
+          {{ settings.t(item.label) }}
+        </a>
+      </nav>
 
       <p v-if="instance.broken" class="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
         <AlertTriangle class="mt-0.5 size-4 shrink-0" />
         {{ instance.broken }}
       </p>
 
-      <h2 class="pt-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+      <h2 id="overview" class="flex scroll-mt-24 items-center gap-2 pt-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+        <Gauge class="size-3.5" />
         {{ settings.t("instance.group.overview") }}
+        <span class="h-px flex-1 bg-border" aria-hidden="true" />
       </h2>
 
       <div class="grid gap-4 md:grid-cols-2">
@@ -220,17 +285,22 @@ onMounted(() => {
         />
       </div>
 
-      <InstanceControlsCard
-        v-if="running"
-        :key="instance.id"
-        :id="instance.id"
-        :name="instance.name"
-      />
+      <div v-if="running" id="controls" class="space-y-4 scroll-mt-24">
+        <InstanceControlsCard
+          :key="instance.id"
+          :id="instance.id"
+          :name="instance.name"
+        />
+      </div>
 
-      <InstanceAppsCard v-if="running" :key="instance.id" :id="instance.id" />
+      <div v-if="running" id="apps" class="scroll-mt-24">
+        <InstanceAppsCard :key="instance.id" :id="instance.id" />
+      </div>
 
-      <h2 class="pt-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+      <h2 id="config" class="flex scroll-mt-24 items-center gap-2 pt-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+        <SlidersHorizontal class="size-3.5" />
         {{ settings.t("instance.group.config") }}
+        <span class="h-px flex-1 bg-border" aria-hidden="true" />
       </h2>
 
       <InstanceBindingsCard
@@ -256,8 +326,10 @@ onMounted(() => {
         :name="instance.name"
       />
 
-      <h2 class="pt-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+      <h2 id="diagnostics" class="flex scroll-mt-24 items-center gap-2 pt-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+        <Activity class="size-3.5" />
         {{ settings.t("instance.group.diagnostics") }}
+        <span class="h-px flex-1 bg-border" aria-hidden="true" />
       </h2>
 
       <InstancePlanCard :key="instance.id" :instance="instance" />

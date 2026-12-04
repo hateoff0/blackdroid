@@ -330,13 +330,16 @@ onMounted(() => {
       <div
         v-for="instance in visible"
         :key="instance.id"
-        class="flex flex-col gap-3 rounded-xl border bg-card p-4"
+        class="group relative flex flex-col gap-3 rounded-xl border bg-card p-4 transition-colors hover:border-foreground/20 hover:bg-accent/30"
       >
+        <RouterLink
+          :to="`/instances/${instance.id}`"
+          :aria-label="settings.t('instances.open', { name: instance.name })"
+          class="absolute inset-0 z-0 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        />
         <div class="flex items-start justify-between gap-2">
           <div class="min-w-0">
-            <RouterLink :to="`/instances/${instance.id}`" class="block truncate font-medium hover:underline">
-              {{ instance.name }}
-            </RouterLink>
+            <p class="truncate font-medium group-hover:underline">{{ instance.name }}</p>
             <p class="mt-1 truncate text-xs text-muted-foreground">
               {{ instance.runtime_id ?? settings.t("common.auto") }}
             </p>
@@ -351,7 +354,7 @@ onMounted(() => {
         <p class="text-xs text-muted-foreground">
           {{ instance.adb_port ? settings.t("instance.adb", { port: instance.adb_port }) : settings.t("instance.adbOff") }}
         </p>
-        <div class="mt-auto flex justify-end pt-1">
+        <div class="relative z-10 mt-auto self-end pt-1">
           <InstanceActions
             :instance="instance"
             compact
@@ -366,13 +369,16 @@ onMounted(() => {
       <div
         v-for="instance in visible"
         :key="instance.id"
-        class="flex items-center gap-3 rounded-xl border bg-card px-4 py-3"
+        class="group relative flex items-center gap-3 rounded-xl border bg-card px-4 py-3 transition-colors hover:border-foreground/20 hover:bg-accent/30"
       >
+        <RouterLink
+          :to="`/instances/${instance.id}`"
+          :aria-label="settings.t('instances.open', { name: instance.name })"
+          class="absolute inset-0 z-0 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        />
         <div class="min-w-0 flex-1">
           <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-            <RouterLink :to="`/instances/${instance.id}`" class="truncate font-medium hover:underline">
-              {{ instance.name }}
-            </RouterLink>
+            <p class="truncate font-medium group-hover:underline">{{ instance.name }}</p>
             <StateBadge :state="instance.state" />
             <Badge v-if="instance.broken" variant="destructive">
               <AlertTriangle data-icon="inline-start" />
@@ -390,6 +396,7 @@ onMounted(() => {
         <WindowBadge :instance="instance" class="hidden shrink-0 sm:inline-flex" />
         <InstanceActions
           :instance="instance"
+          class="relative z-10"
           @delete="pendingDelete = $event"
           @reset="pendingReset = $event"
         />

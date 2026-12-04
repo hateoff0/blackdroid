@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { ref } from "vue";
 import { invoke } from "@tauri-apps/api/core";
-import { AlertTriangle, ChevronRight, Mouse, RefreshCw, Trash2, Upload } from "@lucide/vue";
+import { AlertTriangle, AppWindow, ChevronRight, Keyboard, Mouse, RefreshCw, Trash2, Upload } from "@lucide/vue";
 import ConfirmDialog from "@/components/ConfirmDialog.vue";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -157,13 +158,16 @@ async function confirmKeymapDelete(): Promise<void> {
 
 <template>
   <details class="group rounded-xl border bg-card" @toggle="onToggle">
-    <summary class="flex cursor-pointer list-none items-center gap-2 px-4 py-3 text-sm font-medium [&::-webkit-details-marker]:hidden">
+    <summary class="flex cursor-pointer list-none items-center gap-2.5 px-4 py-3 [&::-webkit-details-marker]:hidden">
       <ChevronRight class="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" />
-      {{ settings.t("instance.keymap.title") }}
-      <span v-if="keymap" class="font-normal text-muted-foreground">· {{ keymap.length }}</span>
-      <span class="font-normal text-muted-foreground">· {{ settings.t("instance.keymap.hint") }}</span>
+      <Keyboard class="size-4 shrink-0 text-muted-foreground" />
+      <span class="text-sm font-medium">{{ settings.t("instance.keymap.title") }}</span>
+      <Badge v-if="keymap" variant="secondary" class="text-[10px]">{{ keymap.length }}</Badge>
+      <span class="ml-auto hidden text-xs font-normal text-muted-foreground sm:inline">
+        {{ settings.t("instance.keymap.hint") }}
+      </span>
     </summary>
-    <div class="space-y-2 px-4 pb-4">
+    <div class="space-y-3 border-t px-4 py-3">
       <div class="flex flex-wrap items-center gap-2">
         <Button
           size="sm"
@@ -172,6 +176,7 @@ async function confirmKeymapDelete(): Promise<void> {
           :disabled="keymapBusy || (keymap?.length ?? 0) > 0"
           @click="void createKeymap()"
         >
+          <Keyboard class="size-3.5" />
           {{ settings.t("instance.keymap.create") }}
         </Button>
         <Button
@@ -182,10 +187,16 @@ async function confirmKeymapDelete(): Promise<void> {
           @click="pickKeymapFile(null)"
         >
           <Upload class="size-3.5" />
-          {{ settings.t("instance.keymap.import") }}
+          {{ settings.t("instance.keymap.importDefault") }}
         </Button>
-        <div class="flex min-w-0 flex-wrap items-center gap-2">
-          <span class="text-xs text-muted-foreground">{{ settings.t("instance.keymap.overlay") }}</span>
+      </div>
+      <div class="space-y-2 rounded-lg border bg-muted/20 p-3">
+        <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <AppWindow class="size-3.5 text-muted-foreground" />
+          <span class="text-xs font-medium">{{ settings.t("instance.keymap.overlayTitle") }}</span>
+          <span class="text-[11px] text-muted-foreground">{{ settings.t("instance.keymap.overlayHint") }}</span>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
           <template v-if="appsError">
             <span class="text-xs text-muted-foreground">{{ settings.t("instance.keymap.overlayUnavailable") }}</span>
             <Button size="sm" variant="ghost" class="h-7 px-2 text-xs" :disabled="appsLoading" @click="void loadApps()">
@@ -194,16 +205,18 @@ async function confirmKeymapDelete(): Promise<void> {
             </Button>
           </template>
           <template v-else>
-            <Select v-model="keymapOverlayPackage">
-              <SelectTrigger class="h-7 w-44 text-xs" :disabled="appsLoading" :aria-label="settings.t('instance.keymap.overlay')">
-                <SelectValue :placeholder="settings.t(appsLoading ? 'common.loading' : 'instance.keymap.overlayPlaceholder')" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem v-for="pkg in apps" :key="pkg" :value="pkg">
-                  <span class="font-mono">{{ pkg }}</span>
-                </SelectItem>
-              </SelectContent>
-            </Select>
+            <div class="min-w-0 flex-1">
+              <Select v-model="keymapOverlayPackage">
+                <SelectTrigger class="h-8 w-full text-xs" :disabled="appsLoading" :aria-label="settings.t('instance.keymap.overlayTitle')">
+                  <SelectValue :placeholder="settings.t(appsLoading ? 'common.loading' : 'instance.keymap.overlayPlaceholder')" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem v-for="pkg in apps" :key="pkg" :value="pkg">
+                    <span class="font-mono">{{ pkg }}</span>
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
             <Button
               size="sm"
               variant="outline"
@@ -211,7 +224,8 @@ async function confirmKeymapDelete(): Promise<void> {
               :disabled="keymapBusy || !keymapOverlayPackage"
               @click="pickKeymapFile(keymapOverlayPackage)"
             >
-              {{ settings.t("instance.keymap.import") }}
+              <Upload class="size-3.5" />
+              {{ settings.t("instance.keymap.importFor") }}
             </Button>
           </template>
         </div>
@@ -236,23 +250,30 @@ async function confirmKeymapDelete(): Promise<void> {
       <p v-else-if="keymap && !keymap.length" class="text-sm text-muted-foreground">
         {{ settings.t("instance.keymap.empty") }}
       </p>
-      <ul v-else-if="keymap" class="divide-y">
-        <li v-for="row in keymap" :key="row.package ?? ''" class="py-2">
-          <div class="flex items-center gap-3">
-            <span
-              class="min-w-0 flex-1 truncate text-sm"
-              :class="row.package && 'font-mono text-xs'"
-            >
-              {{ row.package ?? settings.t("instance.keymap.default") }}
-            </span>
-            <span class="shrink-0 text-xs text-muted-foreground">
-              {{ settings.t("instance.keymap.bindings", { n: row.mappings }) }}
+      <ul v-else-if="keymap" class="divide-y rounded-lg border">
+        <li v-for="row in keymap" :key="row.package ?? ''" class="px-3 py-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="flex min-w-0 flex-1 items-center gap-2">
+              <AppWindow v-if="row.package" class="size-4 shrink-0 text-muted-foreground" />
+              <Keyboard v-else class="size-4 shrink-0 text-muted-foreground" />
+              <span class="min-w-0">
+                <span
+                  class="block truncate text-sm"
+                  :class="row.package && 'font-mono text-xs'"
+                >
+                  {{ row.package ?? settings.t("instance.keymap.default") }}
+                </span>
+                <span class="block text-[11px] text-muted-foreground">
+                  {{ settings.t("instance.keymap.bindings", { n: row.mappings }) }}
+                </span>
+              </span>
             </span>
             <span
               class="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground"
               :title="settings.t('instance.keymap.mouseHint')"
             >
               <Mouse class="size-3.5" />
+              <span class="hidden sm:inline">{{ settings.t("instance.keymap.mouseAsTouch") }}</span>
               <Switch
                 :id="`keymap-mouse-${row.package ?? 'default'}`"
                 :model-value="row.mouse_as_touch"

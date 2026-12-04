@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { Eraser, Loader2, RotateCcw, ShieldCheck, Undo2 } from "@lucide/vue";
+import { Boxes, Eraser, Languages, Loader2, Monitor, RotateCcw, ShieldCheck, Undo2 } from "@lucide/vue";
 import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Select,
   SelectContent,
@@ -299,150 +299,193 @@ async function confirmPrepare(): Promise<void> {
   <Card size="sm">
     <CardHeader>
       <CardTitle>{{ settings.t("instance.section.bindings") }}</CardTitle>
+      <p class="text-xs text-muted-foreground">{{ settings.t("instance.bindings.hint") }}</p>
     </CardHeader>
-    <CardContent class="grid gap-x-6 gap-y-2.5 sm:grid-cols-2">
-      <div class="flex items-center justify-between gap-3">
-        <span class="text-muted-foreground">{{ settings.t("instance.field.runtime") }}</span>
-        <Select
-          v-if="stoppedOrBroken && host.installedRuntimes.length > 1"
-          :key="`r-${runtimeKey}`"
-          :model-value="instance.runtime_id ?? ''"
-          :disabled="runtimeBusy"
-          @update:model-value="pickRuntime"
-        >
-          <SelectTrigger class="h-7 w-52" :aria-label="settings.t('instance.field.runtime')">
-            <SelectValue :placeholder="settings.t('common.auto')" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem v-for="runtime in host.installedRuntimes" :key="runtime.id" :value="runtime.id">
-              {{ runtime.id }}
-            </SelectItem>
-          </SelectContent>
-        </Select>
-        <span v-else class="truncate font-mono text-xs">{{ instance.runtime_id ?? settings.t("common.auto") }}</span>
-        <Button
-          v-if="stoppedOrBroken && instance.runtime_id"
-          size="icon-sm"
-          variant="ghost"
-          class="shrink-0 text-muted-foreground hover:text-foreground"
-          :disabled="runtimeBusy"
-          :aria-label="settings.t('instance.runtime.rollback')"
-          :title="settings.t('instance.runtime.rollback')"
-          @click="pendingRollback = true"
-        >
-          <Loader2 v-if="runtimeBusy" class="size-3.5 animate-spin" />
-          <Undo2 v-else class="size-3.5" />
-        </Button>
-      </div>
-      <div class="flex items-center justify-between gap-3">
-        <span class="text-muted-foreground">{{ settings.t("instance.field.images") }}</span>
-        <Select
-          v-if="stoppedOrBroken && host.installedImages.length"
-          :key="selectKey"
-          :model-value="instance.image_system ?? ''"
-          @update:model-value="pickImage"
-        >
-          <SelectTrigger class="h-7 w-52" :aria-label="settings.t('instance.field.images')">
-            <SelectValue :placeholder="settings.t('common.auto')" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem v-for="image in host.installedImages" :key="image.id" :value="image.id">
-              {{ image.id }}
-            </SelectItem>
-          </SelectContent>
-        </Select>
-        <span v-else class="truncate font-mono text-xs">{{ instance.image_system ?? settings.t("common.auto") }}</span>
-      </div>
-      <div class="flex items-center justify-between gap-3">
-        <span class="text-muted-foreground">{{ settings.t("instance.field.mode") }}</span>
-        <Select :model-value="instance.display_mode" :disabled="modeSaving || !canEditAdvanced" @update:model-value="pickMode">
-          <SelectTrigger class="h-7 w-32" :aria-label="settings.t('instance.field.mode')">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="shell">{{ settings.t("create.mode.shell") }}</SelectItem>
-            <SelectItem value="direct">{{ settings.t("create.mode.direct") }}</SelectItem>
-            <SelectItem value="headless">{{ settings.t("create.mode.headless") }}</SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
-      <div
-        v-if="instance.display_mode === 'shell'"
-        class="flex items-center justify-between gap-3"
-      >
-        <span class="text-muted-foreground">{{ settings.t("instance.field.scale") }}</span>
-        <Select
-          :model-value="instance.display_scale"
-          :disabled="scaleSaving || !canEditAdvanced"
-          @update:model-value="pickScale"
-        >
-          <SelectTrigger class="h-7 w-32" :aria-label="settings.t('instance.field.scale')">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="stretch">{{ settings.t("create.scale.stretch") }}</SelectItem>
-            <SelectItem value="fit">{{ settings.t("create.scale.fit") }}</SelectItem>
-            <SelectItem value="native">{{ settings.t("create.scale.native") }}</SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
-      <div class="flex items-center justify-between gap-3">
-        <span class="text-muted-foreground">{{ settings.t("instance.field.translator") }}</span>
-        <div class="flex min-w-0 items-center gap-1.5">
-          <Button
-            v-if="running"
-            size="icon-sm"
-            variant="ghost"
-            class="shrink-0 text-muted-foreground hover:text-foreground"
-            :disabled="verifyBusy"
-            :aria-label="settings.t('instance.translator.verify')"
-            :title="settings.t('instance.translator.verify')"
-            @click="void verifyTranslator()"
-          >
-            <Loader2 v-if="verifyBusy" class="animate-spin" />
-            <ShieldCheck v-else />
-          </Button>
-          <Button
-            v-if="stoppedOrBroken && instance.translator !== 'none'"
-            size="icon-sm"
-            variant="ghost"
-            class="shrink-0 text-muted-foreground hover:text-destructive"
-            :disabled="translatorBusy"
-            :aria-label="settings.t('instance.translator.remove')"
-            :title="settings.t('instance.translator.remove')"
-            @click="pendingTranslatorRemove = true"
-          >
-            <Eraser />
-          </Button>
-          <Select
-            v-if="stoppedOrBroken"
-            :key="`t-${instance.translator}-${translatorBusy}`"
-            :model-value="instance.translator"
-            :disabled="translatorBusy"
-            @update:model-value="applyTranslator"
-          >
-            <SelectTrigger class="h-7 w-32 font-mono" :aria-label="settings.t('instance.field.translator')">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="auto">{{ settings.t("common.auto") }}</SelectItem>
-              <SelectItem value="none">none</SelectItem>
-              <SelectItem value="libndk">libndk</SelectItem>
-              <SelectItem value="libhoudini">libhoudini</SelectItem>
-            </SelectContent>
-          </Select>
-          <span v-else>{{ instance.translator }}</span>
+    <CardContent class="space-y-5">
+      <section class="space-y-3">
+        <h3 class="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+          <Boxes class="size-3.5" />
+          {{ settings.t("instance.bindings.runtimeGroup") }}
+        </h3>
+        <div class="grid gap-4 sm:grid-cols-2">
+          <div class="flex min-w-0 flex-col gap-1.5">
+            <span class="text-sm font-medium">{{ settings.t("instance.field.runtime") }}</span>
+            <div class="flex min-w-0 items-center gap-1.5">
+              <div v-if="stoppedOrBroken && host.installedRuntimes.length > 1" class="min-w-0 flex-1">
+                <Select
+                  :key="`r-${runtimeKey}`"
+                  :model-value="instance.runtime_id ?? ''"
+                  :disabled="runtimeBusy"
+                  @update:model-value="pickRuntime"
+                >
+                  <SelectTrigger class="h-8 w-full" :aria-label="settings.t('instance.field.runtime')">
+                    <SelectValue :placeholder="settings.t('common.auto')" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem v-for="runtime in host.installedRuntimes" :key="runtime.id" :value="runtime.id">
+                      {{ runtime.id }}
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <span
+                v-else
+                class="flex h-8 min-w-0 flex-1 items-center rounded-md border bg-muted/30 px-2.5 font-mono text-xs text-muted-foreground"
+              >
+                <span class="truncate">{{ instance.runtime_id ?? settings.t("common.auto") }}</span>
+              </span>
+              <Button
+                v-if="stoppedOrBroken && instance.runtime_id"
+                size="icon-sm"
+                variant="ghost"
+                class="shrink-0 text-muted-foreground hover:text-foreground"
+                :disabled="runtimeBusy"
+                :aria-label="settings.t('instance.runtime.rollback')"
+                :title="settings.t('instance.runtime.rollback')"
+                @click="pendingRollback = true"
+              >
+                <Loader2 v-if="runtimeBusy" class="size-3.5 animate-spin" />
+                <Undo2 v-else class="size-3.5" />
+              </Button>
+            </div>
+          </div>
+          <div class="flex min-w-0 flex-col gap-1.5">
+            <span class="text-sm font-medium">{{ settings.t("instance.field.images") }}</span>
+            <Select
+              v-if="stoppedOrBroken && host.installedImages.length"
+              :key="selectKey"
+              :model-value="instance.image_system ?? ''"
+              @update:model-value="pickImage"
+            >
+              <SelectTrigger class="h-8 w-full" :aria-label="settings.t('instance.field.images')">
+                <SelectValue :placeholder="settings.t('common.auto')" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem v-for="image in host.installedImages" :key="image.id" :value="image.id">
+                  {{ image.id }}
+                </SelectItem>
+              </SelectContent>
+            </Select>
+            <span
+              v-else
+              class="flex h-8 items-center rounded-md border bg-muted/30 px-2.5 font-mono text-xs text-muted-foreground"
+            >
+              <span class="truncate">{{ instance.image_system ?? settings.t("common.auto") }}</span>
+            </span>
+          </div>
         </div>
-      </div>
+      </section>
+
+      <section class="space-y-3 border-t pt-4">
+        <h3 class="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+          <Monitor class="size-3.5" />
+          {{ settings.t("instance.bindings.displayGroup") }}
+        </h3>
+        <div class="grid gap-4 sm:grid-cols-2">
+          <div class="flex min-w-0 flex-col gap-1.5">
+            <span class="text-sm font-medium">{{ settings.t("instance.field.mode") }}</span>
+            <Select :model-value="instance.display_mode" :disabled="modeSaving || !canEditAdvanced" @update:model-value="pickMode">
+              <SelectTrigger class="h-8 w-full" :aria-label="settings.t('instance.field.mode')">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="shell">{{ settings.t("create.mode.shell") }}</SelectItem>
+                <SelectItem value="direct">{{ settings.t("create.mode.direct") }}</SelectItem>
+                <SelectItem value="headless">{{ settings.t("create.mode.headless") }}</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div v-if="instance.display_mode === 'shell'" class="flex min-w-0 flex-col gap-1.5">
+            <span class="text-sm font-medium">{{ settings.t("instance.field.scale") }}</span>
+            <Select
+              :model-value="instance.display_scale"
+              :disabled="scaleSaving || !canEditAdvanced"
+              @update:model-value="pickScale"
+            >
+              <SelectTrigger class="h-8 w-full" :aria-label="settings.t('instance.field.scale')">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="stretch">{{ settings.t("create.scale.stretch") }}</SelectItem>
+                <SelectItem value="fit">{{ settings.t("create.scale.fit") }}</SelectItem>
+                <SelectItem value="native">{{ settings.t("create.scale.native") }}</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+      </section>
+
+      <section class="space-y-3 border-t pt-4">
+        <h3 class="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+          <Languages class="size-3.5" />
+          {{ settings.t("instance.bindings.compatGroup") }}
+        </h3>
+        <div class="flex flex-wrap items-start justify-between gap-3">
+          <div class="min-w-0">
+            <span class="text-sm font-medium">{{ settings.t("instance.field.translator") }}</span>
+            <p class="text-xs text-muted-foreground">{{ settings.t("instance.bindings.translatorHint") }}</p>
+          </div>
+          <div class="flex min-w-0 items-center gap-1.5">
+            <Button
+              v-if="running"
+              size="icon-sm"
+              variant="ghost"
+              class="shrink-0 text-muted-foreground hover:text-foreground"
+              :disabled="verifyBusy"
+              :aria-label="settings.t('instance.translator.verify')"
+              :title="settings.t('instance.translator.verify')"
+              @click="void verifyTranslator()"
+            >
+              <Loader2 v-if="verifyBusy" class="animate-spin" />
+              <ShieldCheck v-else />
+            </Button>
+            <Button
+              v-if="stoppedOrBroken && instance.translator !== 'none'"
+              size="icon-sm"
+              variant="ghost"
+              class="shrink-0 text-muted-foreground hover:text-destructive"
+              :disabled="translatorBusy"
+              :aria-label="settings.t('instance.translator.remove')"
+              :title="settings.t('instance.translator.remove')"
+              @click="pendingTranslatorRemove = true"
+            >
+              <Eraser />
+            </Button>
+            <Select
+              v-if="stoppedOrBroken"
+              :key="`t-${instance.translator}-${translatorBusy}`"
+              :model-value="instance.translator"
+              :disabled="translatorBusy"
+              @update:model-value="applyTranslator"
+            >
+              <SelectTrigger class="h-8 w-36 font-mono" :aria-label="settings.t('instance.field.translator')">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="auto">{{ settings.t("common.auto") }}</SelectItem>
+                <SelectItem value="none">none</SelectItem>
+                <SelectItem value="libndk">libndk</SelectItem>
+                <SelectItem value="libhoudini">libhoudini</SelectItem>
+              </SelectContent>
+            </Select>
+            <span
+              v-else
+              class="flex h-8 items-center rounded-md border bg-muted/30 px-2.5 font-mono text-xs text-muted-foreground"
+            >
+              {{ instance.translator }}
+            </span>
+          </div>
+        </div>
+      </section>
     </CardContent>
-    <div v-if="stoppedOrBroken" class="flex flex-wrap items-center gap-2 border-t px-4 py-2.5">
+    <CardFooter v-if="stoppedOrBroken" class="flex-wrap items-center gap-2 border-t">
       <Button size="sm" variant="outline" :disabled="preparing" @click="pendingPrepare = true">
         <Loader2 v-if="preparing" class="animate-spin" />
         <RotateCcw v-else />
         {{ preparing ? settings.t("instance.prepare.doing") : settings.t("instance.prepare.action") }}
       </Button>
       <span class="text-xs text-muted-foreground">{{ settings.t("instance.prepare.hint") }}</span>
-    </div>
+    </CardFooter>
   </Card>
 
   <ConfirmDialog

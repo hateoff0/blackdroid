@@ -55,7 +55,7 @@ export function useAdvancedSettings(status: Ref<InstanceLiveStatus | null>) {
   }
 
   function advValue(key: string): number | null {
-    const raw = adv[key]?.trim();
+    const raw = String(adv[key] ?? "").trim();
     if (!raw) return null;
     const value = Number(raw);
     return Number.isFinite(value) && value > 0 ? value : null;
@@ -130,7 +130,7 @@ export function useAdvancedSettings(status: Ref<InstanceLiveStatus | null>) {
     setter(Number((event.target as HTMLInputElement).value));
   }
 
-  function memoryGiB(value: string): string {
+  function memoryGiB(value: string | number): string {
     const mib = Number(value);
     if (!Number.isFinite(mib) || mib <= 0) return "";
     return `${(mib / 1024).toFixed(mib % 1024 === 0 ? 0 : 1)} GiB`;
