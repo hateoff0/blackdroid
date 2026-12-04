@@ -1,6 +1,6 @@
 # Implementation status
 
-> Snapshot: 2026-12-03 · `main`. This page is the only implementation-status claim. Target
+> Snapshot: 2026-12-04 · `main`. This page is the only implementation-status claim. Target
 > contract: [`architecture.md`](architecture.md); plan: [`roadmap.md`](roadmap.md); budgets:
 > [`development.md`](development.md). Decisions: [`adr/`](adr/).
 
@@ -29,6 +29,16 @@
 
 Host: 2026-12-01, example-gpu, LXC 7, WDN 0.2.0-1 (`nvidia-prolapse` vendor image
 v0.2.0), one Waydroid runtime bundle + image set.
+
+### 2026-12-04
+
+- Launcher polish landed: an opt-in tray with close-to-tray and hidden autostart, the Settings
+  tab rework, the instance list/page layout, and the Runtime/Images/Doctor inventory screens
+  including cached ARM translator removal. `cargo xtask ci` is green; unit tests cover the
+  tray plan and preference, the autostart entry and the keymap startup path. Translator removal
+  was exercised against a mocked launcher. The live tray click-through, a real translator
+  cache removal and the three inventory pages in a launcher window were not exercised on the
+  host; the clean-host smoke remains pending.
 
 ### 2026-12-03
 
@@ -1127,6 +1137,7 @@ Fake-boundary evidence still covers runtime/image hash failures, tamper refusal,
 | Images | official catalog and `--base-url` mirror/offline tree, resumable downloads, per-instance binding, disk preflight for install/downloads | older-build selection, mixed A/B + C–G, live vendor matrix |
 | Translator | libndk and libhoudini live install/verify/remove; arm64-only APK installed, launched and ran ARM binaries under libhoudini, then was rejected without it | auto-verify after boot, sha256/size hardening, Termux bootstrap hit one Houdini illegal-address log while other ARM binaries continued |
 | Setup | units/allowlist/dirs, udmabuf udev rule, user-unit activation, rootd activation with a non-zero exit, first-run `next:` commands, read-only `setup --check` preflight, journaled `setup --dry-run` and rollback, firewall backend report, clean-host prerequisite/remedy guide, checksummed `install.sh` artifact under `/usr/bin`, ADB key generation before boot; live first install, repeat, failed run, plain/`--purge` uninstall and packaged reinstall on one host shape | no-Waydroid, no-NVIDIA and iptables-legacy-first-install cells |
+| Launcher tray | opt-in Settings switch (off by default); when on and a StatusNotifier host is present: localized "Open blackdroid"/"Quit", left-click open, close hides the window, autostart passes `--hidden`; no AppIndicator library loaded | live tray interaction and hidden autostart not exercised on the host; GNOME without the AppIndicator extension has no tray and falls back to window-and-quit |
 | Lifecycle | start/session/stop, `delete [--force] [--yes]` (container, bridge/firewall, binderfs, D-Bus policy, tree, user data; confirmation unless `--yes`), `reset --data` on a stopped instance, stale cleanup | no product soak runner; the harness soak is the executable spec |
 | State | in-memory daemon map + rootd status/lxc | persistence and crash adoption |
 | Logging | phase logs + 8 MiB rotation; `bdroid logs` reads the daemon, shell and rootd tails | JSONL, correlation IDs, argv/exit/duration |

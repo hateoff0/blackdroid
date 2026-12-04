@@ -47,15 +47,23 @@ instances exist, and what can I do now. Technical inventory lives in Doctor.
   - Starting/Stopping: disabled action plus progress.
   - Broken: `Details`, `Delete`, remedy in the row.
 - Grid: the same data without previews, 2–3 cards per row.
+- The whole row or grid card opens the instance page; the primary action and `⋯`
+  menu sit above that link and keep their own clicks.
 - Empty state: icon, `No instances yet`, **Create**.
 - Loading: skeleton rows; never a blank window.
 
 ## Instance page
 
-A separate route. Header: back, name, state, primary action, `⋯` menu. Sections:
+A separate route. A sticky header keeps back, name, state, runtime, image, display mode,
+ADB and the primary action in view, plus the window badge for shell instances. A jump
+strip moves to Overview, Controls, Apps, Configuration and Diagnostics; targets stop clear
+of the header even when it wraps. Sections:
 
 - **Status**: boot completed, foreground package, window state, last error.
-- **Bindings**: runtime, image set, GPU mode/native GL, translator, display mode, scale.
+- **Bindings**: grouped into runtime & image, display and compatibility; runtime, image set,
+  translator, display mode, scale, re-prepare.
+- **Display & performance**: grouped into display (resolution, density, refresh), resources
+  (CPU, memory limits) and renderer & access (GPU, native GL, ADB); advanced limits collapse.
 - **ADB**: port, guest IP, serial, connect state.
 - **Details**: collapsible JSON for bug reports.
 
@@ -93,20 +101,39 @@ go to the instance page; Start is a separate action.
 
 ## Runtime and Images
 
-- Runtime: cards grouped by family (stock/nvidia), badges `default`, `in use`, `cached`,
-  `broken`, modes, version, patches. Read-only in v1; install/remove/default stay in the
-  CLI.
-- Images: channel cards with variant, size, `installed`/`cached`/`catalog`, and users.
-  Read-only in v1; download/install stay in the CLI.
-- Catalog errors are warnings; local rows remain visible.
+- Runtime: cards grouped by family (mesa/nvidia) with icon/count headings, badges
+  `default`, `in use`, `cached`, `broken`, modes, version and size. Cached bundles install
+  or are removed from the cache; an installed non-default bundle can become default. The
+  catalog lists missing bundles with size/modes and a Download action that turns into
+  Cancel while the operation runs.
+- ARM translators: the resolved `auto` policy sits under the heading; cached payloads show
+  their size and users and can be removed after a confirmation, missing ones offer Download.
+- Images: channel cards with variant, size, `installed`/`cached`/`catalog`, users and
+  actions aligned at the bottom of the card; removal is the header icon, install/download
+  the primary action.
+- Catalog errors are warnings; local rows remain visible. The image catalog fallback names
+  the failure and offers Retry.
 
 ## Settings and Doctor
 
-- **Settings**: theme, language, window behaviour, launcher version.
+- **Settings**: General, Instances, Graphics, Updates, System and Maintenance tabs; theme,
+  language, window behaviour, tray, start at login, shortcuts, host GPU mode/native GL,
+  instance limit, update checks, config registry, cache and uninstall.
 - **Doctor**: host checks (binder, Wayland, LXC, python/curl/unzip/adb, GPU, daemon,
-  rootd, official image), render nodes and GPU modes, daemon socket/version, copy report.
-  The full check currently lives in the CLI; the launcher may call
-  `bdroid doctor --json` through a small Tauri command as a temporary bridge.
+  rootd, official image), render nodes and GPU modes with translated state badges,
+  daemon socket/version, copy report and the daemon log disclosure with copy. Refresh
+  reloads both the host report and the daemon status. The full check currently lives in
+  the CLI; the launcher may call `bdroid doctor --json` through a small Tauri command as a
+  temporary bridge.
+
+## Tray and closing
+
+- The tray is off by default. With the Settings switch on and a StatusNotifier host present,
+  the launcher keeps a tray icon: **Open blackdroid** (left click on the icon, or the menu
+  item) and **Quit** (right-click menu). Close hides the window; the autostart entry starts it
+  hidden in the tray. Quit ends only the launcher, never a daemon or instance.
+- Without a host (e.g. GNOME without the AppIndicator extension), the switch is unavailable,
+  close quits and autostart opens the window.
 
 ## Display modes
 
@@ -193,7 +220,8 @@ them. This also makes direct mode honest instead of leaving a half-dead instance
 | `image download --official` | Images page Download button | official catalog entries only; op progress in the button, which turns into Cancel while active |
 | `bugreport` | Doctor page Bug report button | CLI bridge writes the bundle into ~/Downloads |
 | `adb ui_dump` | detail Controls "UI tree" dialog | filter, click copies tap coordinates, Save XML to Downloads |
-| `translator list`, `translator download` | Runtime page ARM translators card | auto resolution in the header, cached badge, Download runs the op |
+| `translator list`, `translator download` | Runtime page ARM translators card | auto resolution under the heading, cached badge and size, Download runs the op |
+| `cache clean --kind translator` | Runtime page ARM translators card | confirmed removal of a cached payload; instances that already applied it are named |
 | `translator use`, `translator remove`, `translator verify` | detail Bindings translator row | picker (auto/none/libndk/libhoudini) and eraser when stopped; shield verify when running |
 | `cache list/clean` | Settings Download cache | purge is destructive-confirm |
 | `input key` | detail Controls card | Back/Home/Recents, running only |

@@ -7,9 +7,17 @@ version actually does and what is still fixture-only.
 
 ## Unreleased
 
-## 0.1.1 — 2026-12-03
+## 0.1.1 — 2026-12-04
 
 ### Added
+
+- **Launcher tray (opt-in).** A Settings switch, off by default, adds a tray icon with
+  "Open blackdroid" (left click or the menu) and "Quit" when a StatusNotifier host is present;
+  closing the window then hides it, and "Start at login" starts it hidden. No AppIndicator
+  library is loaded. Without a host, or with the switch off, close and login keep the
+  window-only behaviour.
+- **Remove cached ARM translators.** The Runtime page offers the same confirmed cache removal
+  for libndk and libhoudini, and names the instances that already use the payload.
 
 - **Live logs.** `logs.subscribe` sends the current tail plus the byte offset just past it,
   then follows the file on the same NDJSON connection and emits every new line as
@@ -115,7 +123,34 @@ version actually does and what is still fixture-only.
   pinned to `false` on every start, because a host compositor that does not commit the parent
   when a subsurface commits freezes the frame until an input event.
 
+### Changed
+
+- **Runtime, Images and Doctor.** Section headings show an icon and item count, card actions
+  stay aligned at the bottom of each card, the image catalog falls back to cached rows with a
+  warning and retry instead of a generic error, renderer states are translated and colour-coded,
+  and the Doctor refresh also reloads the daemon status. The daemon log opens with a chevron,
+  copy and path, like the instance logs.
+- **Instances list and page.** The whole row or grid card opens the instance page while
+  Start/Stop and the menu stay clickable. The instance page has a sticky header with the
+  window badge and metadata, jump links to its sections, icon-led group headings and a
+  wider layout.
+- **Settings layout.** Settings is split into General, Instances, Graphics, Updates, System
+  and Maintenance tabs; update checks left System. The GPU card now shows the active host
+  mode in a dedicated block and offers each renderer as a radio card with its status,
+  description and recommendation; Native GL shows its current state next to the switch.
+- **Instance settings.** Runtime & session groups bindings into runtime & image, display and
+  compatibility. Display & performance groups resolution, density and refresh, then CPU and
+  memory limits, then renderer and ADB access; a header badge tracks unsaved changes.
+  Keyboard & mouse separates default and per-app imports and labels each profile.
+
 ### Fixed
+
+- **Instance page spacing and advanced fields.** The Screen section no longer touches the
+  Controls card, jump links stop clear of the sticky header when it wraps, and typing into a
+  numeric advanced field no longer throws or blocks Apply.
+- **New instances start without a keymap file.** A missing fallback keymap no longer makes
+  `bdroid-shell` exit before binding its socket; the profile is picked up once the editor
+  creates it. Existing invalid keymap files still fail with the parse error.
 
 - **`bdroid gpu verify` no longer fails a quiet guest.** A successful logcat read with no
   display errors is a clean display path; an unreadable sample is still reported as unknown.
