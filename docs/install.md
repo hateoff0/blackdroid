@@ -44,6 +44,12 @@ These are starting points, not a portable package map; verify names for your rel
 | iptables frontend | `iptables-nft`; add `iptables-legacy` when the host needs that frontend | the distro `iptables` package; add the legacy frontend when it is split out | `iptables-nft` |
 | UFW (optional) | `ufw` | `ufw` | `ufw` |
 
+**Launcher tray (optional).** The launcher offers a tray icon that is off by default; turn it
+on in Settings. It needs a StatusNotifier host: KDE provides one, GNOME needs the
+AppIndicator/KStatusNotifierItem extension, and other desktops may need a similar host. No
+AppIndicator library is loaded. Without a host the switch is disabled, the launcher stays
+window-only, close quits and the autostart entry opens the window.
+
 Kernel binder support is not a portable package name. Check it with `bdroid setup --check`;
 when the kernel lacks `CONFIG_ANDROID_BINDER_IPC`, use a kernel or DKMS module that provides
 `binder_linux`/`binderfs`. Waydroid remains a separate upstream install; on Arch, setup can

@@ -19,12 +19,17 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 bdroid-client = { path = "../../../crates/bdroid-client" }
 glib = "0.18"
+gio = "0.18"
 bdroid-core = { path = "../../../crates/bdroid-core" }
 bdroid-proto = { path = "../../../crates/bdroid-proto" }
 base64 = "0.22"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["tray-icon"] }
+# Tauri pins tray-icon to its AppIndicator backend, which has no click events on
+# Linux and always opens the menu on left click. The ksni feature is additive and
+# replaces that backend with a native StatusNotifierItem that reports clicks.
+tray-icon = { version = "0.25", default-features = false, features = ["ksni"] }
 tauri-plugin-single-instance = "2"
 tauri-plugin-mcp-bridge = { version = "0.13", optional = true }
 webkit2gtk-nvidia-quirk = "2.3"

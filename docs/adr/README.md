@@ -43,6 +43,8 @@
 | 0048 | Instance state follows the container, not the Android boot | accepted | a client needs a boot phase that `boot_completed` cannot express |
 | 0049 | Rebase the LOC budgets on shipped code | accepted | a crate that needs its budget raised again before `0.1.0`, or a split out of `bdroid-core` |
 | 0050 | Keymap editor and HUD in the shell; shared UI language; panel budget | accepted | the editor needs a second writer of profile files, or `bdroid-panel` grows past 3600 production lines |
+| 0051 | Launcher tray icon and close-to-tray | accepted | a per-instance tray surface, or the bridge crossing the 150 % LOC gate |
+| 0052 | Raise the `src-tauri` LOC budget for the launcher tray | accepted | another launcher change before a split, or a generated command layer |
 
 Originally planned but never recorded: 0008 JSON-RPC transport (D10) · 0009 files-as-database (D11) ·
 0010 data layout (D12) · 0011 install method (D13) · 0012 v1.0 boundary (D14/D15) ·

@@ -67,7 +67,7 @@ pub const CRATES: &[Crate] = &[
     Crate {
         name: "src-tauri",
         path: "apps/desktop/src-tauri",
-        loc_budget: 600,
+        loc_budget: 1100,
         dep_budget: None,
     },
     Crate {

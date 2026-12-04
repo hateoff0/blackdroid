@@ -54,19 +54,19 @@ table):
 | Crate | LOC | Budget | Used | Status |
 |---|---:|---:|---:|---|
 | bdroid-proto | 1474 | 1700 | 86% | TS derives (ADR-0041, rebased by ADR-0049) |
-| bdroid-core | 5964 | 4800 | 124% | rebased by ADR-0049 |
+| bdroid-core | 5965 | 4800 | 124% | rebased by ADR-0049 |
 | bdroid-client | 951 | 1000 | 95% | rebased by ADR-0049 (was ADR-0044) |
 | bdroidd | 7697 | 7600 | 101% | rebased by ADR-0049 (was ADR-0043) |
 | bdroid-rootd | 5626 | 5500 | 102% | rebased by ADR-0049 |
-| bdroid-cli | 9763 | 6600 | 147% | rebased by ADR-0049 (was ADR-0039) |
+| bdroid-cli | 9776 | 6600 | 148% | rebased by ADR-0049 (was ADR-0039) |
 | bdroid-panel | 3530 | 3600 | 98% | keymap editor, HUD and sidebar (ADR-0050) |
 | bdroid-shell | 6351 | 6600 | 96% | rebased by ADR-0049; editor/HUD glue (ADR-0050) |
 | bdroid-pointer | 357 | 1200 | 29% | ok |
-| src-tauri | 723 | 600 | 120% | launcher bridge; budget raised by ADR-0047 |
-| xtask | 1307 | 1500 | 87% | rebased by ADR-0049 (was ADR-0040) |
+| src-tauri | 1046 | 1100 | 95% | launcher bridge; tray (ADR-0051); budget raised by ADR-0052 |
+| xtask | 1312 | 1500 | 87% | rebased by ADR-0049 (was ADR-0040) |
 
 Dependencies are within budget: proto 11, core 25/40, client 12/30, daemon 34/120,
-rootd 34/60, cli 55/100, pointer 40/50, xtask 5; panel 45, shell 152 and src-tauri 276 have no
+rootd 34/60, cli 55/100, pointer 40/50, xtask 5; panel 45, shell 152 and src-tauri 286 have no
 dep budget. The optional `ts` feature adds `ts-rs` only to the
 binding generator, not to default builds. Do not raise a budget silently (ADR-0022). Pure on-disk
 helpers live in

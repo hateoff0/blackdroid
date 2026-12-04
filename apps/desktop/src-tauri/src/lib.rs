@@ -7,6 +7,7 @@ use bdroid_client::Client;
 use serde_json::Value;
 
 mod autostart;
+mod tray;
 
 /// Run one daemon request on a worker thread. Tauri's sync commands run on the
 /// main thread; the daemon may take up to its 900 s timeout.
@@ -132,7 +133,11 @@ fn host_action(
         Err(stdout.trim().to_owned())
     } else {
         // A canceled pkexec prompt writes nothing; keep the toast readable.
-        Err(format!("bdroid {} exited {}", args.join(" "), output.status))
+        Err(format!(
+            "bdroid {} exited {}",
+            args.join(" "),
+            output.status
+        ))
     }
 }
 
@@ -558,17 +563,28 @@ fn subscribe_logs(
     });
 }
 
+/// Bring the launcher window back from the tray or a second launch.
+fn show_main(app: &tauri::AppHandle) {
+    use tauri::Manager;
+    if let Some(window) = app.get_webview_window("main") {
+        // Tauri can still consider a Wayland window visible after the close
+        // button hid it, making show() a no-op. A hide/show pair remaps it.
+        if tray::take_hidden(app) {
+            let _ = window.hide();
+        }
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
 pub fn run() -> tauri::Result<()> {
+    use tauri::Manager;
     // Must be the first plugin: a second launch hands its arguments to the running
     // instance and exits before it creates another window.
     let builder =
         tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            use tauri::Manager;
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.unminimize();
-                let _ = window.show();
-                let _ = window.set_focus();
-            }
+            show_main(app);
         }));
     // Debug-only bridge for agent-driven UI checks; it is not part of a release build.
     #[cfg(feature = "mcp")]
@@ -593,6 +609,8 @@ pub fn run() -> tauri::Result<()> {
             window_state_reset,
             autostart::autostart_enabled,
             autostart::set_autostart,
+            tray::tray_status,
+            tray::tray_set_enabled,
             save_upload_b64,
             save_pulled,
             keymap_list,
@@ -603,6 +621,16 @@ pub fn run() -> tauri::Result<()> {
             bugreport
         ])
         .setup(|app| {
+            autostart::upgrade_existing(app.handle());
+            // Create the tray before the window: whether it is active decides the
+            // startup visibility. The same state backs the Settings toggle and
+            // the close handler, so both apply without a restart.
+            let tray_state = tray::init(app.handle());
+            let show = tray::plan(
+                tray_state.active(),
+                std::env::args().any(|arg| arg == "--hidden"),
+            );
+            app.manage(tray_state);
             // The main window has `"create": false`: geometry from the previous
             // session has to land before the first map, or Wayland ignores it.
             let handle = app.handle().clone();
@@ -614,6 +642,9 @@ pub fn run() -> tauri::Result<()> {
                 .find(|window| window.label == "main")
             {
                 let mut builder = tauri::WebviewWindowBuilder::from_config(&handle, cfg)?;
+                if !show {
+                    builder = builder.visible(false);
+                }
                 let saved = window_state_path(&handle)
                     .ok()
                     .and_then(|path| std::fs::read_to_string(path).ok())
@@ -628,7 +659,19 @@ pub fn run() -> tauri::Result<()> {
                         builder = builder.position(x, y);
                     }
                 }
-                builder.build()?;
+                let window = builder.build()?;
+                // Hiding is decided at close time: the tray can be switched off
+                // in Settings while this window is already open.
+                let hide = window.clone();
+                window.on_window_event(move |event| {
+                    if let tauri::WindowEvent::CloseRequested { api, .. } = event
+                        && tray::active(hide.app_handle())
+                    {
+                        tray::note_hidden(hide.app_handle());
+                        let _ = hide.hide();
+                        api.prevent_close();
+                    }
+                });
             }
             Ok(())
         })

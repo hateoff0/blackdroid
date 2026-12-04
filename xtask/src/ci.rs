@@ -41,6 +41,11 @@ pub fn run(_args: &[String]) -> TaskResult {
                 "warnings",
             ],
         )?;
+        sh::run_in(
+            desktop,
+            "cargo",
+            &["test", "--manifest-path", "src-tauri/Cargo.toml", "--lib"],
+        )?;
     }
     Ok(())
 }

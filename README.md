@@ -387,6 +387,10 @@ per-guest settings), `bdroid keymap path gaming` (where the profile lives), `bdr
 
 - the NVIDIA driver + the waydroid-nvidia host stack → the NVIDIA renderer modes
 - translator blobs, downloaded on request → ARM-only apps
+- a StatusNotifier host plus the tray switch in Settings → a tray icon and close-to-tray;
+  the switch is off by default, KDE provides a host, GNOME needs the
+  AppIndicator/KStatusNotifierItem extension, and without a host the launcher stays
+  window-only and close quits
 
 `bdroid setup --check` names every missing one before anything is written, and
 [`docs/install.md`](docs/install.md) has per-distro package names and a remedy index.
