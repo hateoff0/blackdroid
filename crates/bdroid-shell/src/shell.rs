@@ -205,27 +205,7 @@ impl Shell {
         let keymap = if headless {
             None
         } else {
-            if let Some(path) = &args.keymap
-                && !path.is_file()
-            {
-                bail!("cannot load keymap {}: not found", path.display());
-            }
-            match &args.keymap {
-                Some(path) => {
-                    let profile = KeymapProfile::load(path)
-                        .with_context(|| format!("cannot load keymap {}", path.display()))?;
-                    for diagnostic in profile.diagnostics() {
-                        warn!(%diagnostic, "keymap");
-                    }
-                    info!(
-                        mappings = profile.mappings.len(),
-                        path = %path.display(),
-                        "keymap loaded"
-                    );
-                    Some(Keymap::new(profile, (args.width, args.height)))
-                }
-                None => None,
-            }
+            initial_keymap(args.keymap.as_deref(), (args.width, args.height))?
         };
         let gamepad = keymap
             .as_ref()
@@ -792,6 +772,30 @@ pub fn run(args: Args) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Load the fallback keymap if its file exists. The daemon always passes the
+/// path so the editor can create the profile later; the reload source starts
+/// watching it, and a missing file simply means no keymap at startup.
+fn initial_keymap(path: Option<&Path>, size: (i32, i32)) -> anyhow::Result<Option<Keymap>> {
+    let Some(path) = path else {
+        return Ok(None);
+    };
+    if !path.is_file() {
+        info!(path = %path.display(), "keymap profile not created yet");
+        return Ok(None);
+    }
+    let profile = KeymapProfile::load(path)
+        .with_context(|| format!("cannot load keymap {}", path.display()))?;
+    for diagnostic in profile.diagnostics() {
+        warn!(%diagnostic, "keymap");
+    }
+    info!(
+        mappings = profile.mappings.len(),
+        path = %path.display(),
+        "keymap loaded"
+    );
+    Ok(Some(Keymap::new(profile, size)))
+}
+
 /// Bind the window control socket and leave a stale one behind if it is a socket.
 fn bind_control(path: &Path) -> anyhow::Result<UnixListener> {
     if let Some(parent) = path.parent() {
@@ -813,4 +817,31 @@ fn bind_control(path: &Path) -> anyhow::Result<UnixListener> {
     std::fs::set_permissions(path, std::os::unix::fs::PermissionsExt::from_mode(0o600))
         .with_context(|| format!("cannot restrict {}", path.display()))?;
     Ok(listener)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_path(name: &str) -> PathBuf {
+        std::env::temp_dir().join(format!(
+            "bdroid-shell-keymap-{}-{name}.json",
+            std::process::id()
+        ))
+    }
+
+    #[test]
+    fn a_missing_keymap_does_not_block_startup() {
+        let path = temp_path("missing");
+        let _ = std::fs::remove_file(&path);
+        assert!(initial_keymap(Some(&path), (1280, 720)).unwrap().is_none());
+    }
+
+    #[test]
+    fn a_broken_keymap_is_still_an_error() {
+        let path = temp_path("broken");
+        std::fs::write(&path, "not json").unwrap();
+        assert!(initial_keymap(Some(&path), (1280, 720)).is_err());
+        let _ = std::fs::remove_file(&path);
+    }
 }
