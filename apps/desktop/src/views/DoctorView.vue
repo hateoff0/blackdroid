@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref } from "vue";
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import { Check, Copy, FileArchive, Loader2, MoreHorizontal, RefreshCw, X } from "@lucide/vue";
+import { Check, ChevronRight, Copy, FileArchive, Loader2, MoreHorizontal, RefreshCw, X } from "@lucide/vue";
 import ErrorBanner from "@/components/ErrorBanner.vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -41,6 +41,26 @@ async function buildBugreport(): Promise<void> {
 }
 
 const failed = computed(() => host.issues.length);
+const refreshing = computed(() => host.loading || daemon.loading);
+
+async function refreshAll(): Promise<void> {
+  await Promise.all([host.load(true), daemon.refresh()]);
+}
+
+function modeState(state: string): string {
+  switch (state) {
+    case "ready":
+      return settings.t("doctor.state.ready");
+    case "stale":
+      return settings.t("doctor.state.stale");
+    case "missing":
+      return settings.t("doctor.state.missing");
+    case "unavailable":
+      return settings.t("doctor.state.unavailable");
+    default:
+      return state;
+  }
+}
 
 const daemonLog = ref<LogTailResult | null>(null);
 const logLoading = ref(false);
@@ -77,6 +97,16 @@ async function copy(): Promise<void> {
   }
 }
 
+async function copyLog(): Promise<void> {
+  if (!daemonLog.value) return;
+  try {
+    await navigator.clipboard.writeText(daemonLog.value.lines.join("\n"));
+    toasts.push(settings.t("common.copied"));
+  } catch (reason) {
+    toasts.push(errorText(reason));
+  }
+}
+
 function onLogToggle(event: Event): void {
   if ((event.target as HTMLDetailsElement).open && !daemonLog.value) void loadDaemonLog();
 }
@@ -88,15 +118,15 @@ onMounted(() => {
 </script>
 
 <template>
-  <section class="mx-auto max-w-4xl space-y-5">
+  <section class="mx-auto max-w-5xl space-y-5">
     <header class="flex flex-wrap items-start justify-between gap-3">
       <div>
         <h1 class="text-2xl font-semibold tracking-tight">{{ settings.t("doctor.title") }}</h1>
         <p class="mt-1 text-sm text-muted-foreground">{{ settings.t("doctor.subtitle") }}</p>
       </div>
       <div class="flex gap-2">
-        <Button variant="outline" size="sm" :disabled="host.loading" @click="host.load(true)">
-          <RefreshCw :class="{ 'animate-spin': host.loading }" />
+        <Button variant="outline" size="sm" :disabled="refreshing" @click="refreshAll">
+          <RefreshCw :class="{ 'animate-spin': refreshing }" />
           {{ settings.t("common.refresh") }}
         </Button>
         <DropdownMenu>
@@ -138,7 +168,11 @@ onMounted(() => {
       <CardHeader>
         <CardTitle class="flex items-center justify-between gap-3">
           {{ settings.t("doctor.host") }}
-          <Badge v-if="host.doctor" :variant="failed ? 'destructive' : 'secondary'">
+          <Badge
+            v-if="host.doctor"
+            :variant="failed ? 'destructive' : 'outline'"
+            :class="failed ? '' : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'"
+          >
             {{ failed ? settings.t("doctor.checksFail", { n: failed }) : settings.t("doctor.checksPass") }}
           </Badge>
         </CardTitle>
@@ -163,9 +197,9 @@ onMounted(() => {
               <component :is="check.ok ? Check : X" class="size-3" />
             </span>
             <div class="min-w-0 flex-1">
-              <p class="font-mono text-xs font-medium">{{ check.name }}</p>
+              <p class="text-sm font-medium">{{ check.name }}</p>
               <p class="truncate text-xs text-muted-foreground" :title="check.detail">{{ check.detail }}</p>
-              <p v-if="!check.ok" class="mt-0.5 text-xs text-muted-foreground">
+              <p v-if="!check.ok" class="mt-0.5 text-xs text-amber-600 dark:text-amber-400">
                 {{ settings.t("doctor.remedy", { text: check.remedy }) }}
               </p>
             </div>
@@ -184,7 +218,7 @@ onMounted(() => {
             <Skeleton v-for="index in 3" :key="index" class="h-6 w-full" />
           </div>
           <p v-else-if="!host.gpu" class="text-sm text-muted-foreground">
-            {{ settings.t("doctor.unavailable") }}
+            {{ settings.t("doctor.unavailableGraphics") }}
           </p>
           <template v-else>
             <div>
@@ -210,8 +244,16 @@ onMounted(() => {
               <ul class="mt-1 space-y-1">
                 <li v-for="mode in host.gpu.modes" :key="mode.mode" class="text-xs">
                   <span class="font-mono">{{ mode.mode }}</span>
-                  <Badge :variant="mode.state === 'ready' ? 'secondary' : 'outline'" class="ml-1">
-                    {{ mode.state }}
+                  <Badge
+                    :variant="mode.state === 'missing' ? 'destructive' : 'outline'"
+                    class="ml-1"
+                    :class="mode.state === 'ready'
+                      ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
+                      : mode.state === 'stale'
+                        ? 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400'
+                        : mode.state === 'unavailable' ? 'text-muted-foreground' : ''"
+                  >
+                    {{ modeState(mode.state) }}
                   </Badge>
                   <span class="ml-1 text-muted-foreground">{{ mode.detail }}</span>
                 </li>
@@ -250,23 +292,40 @@ onMounted(() => {
       </Card>
     </div>
 
-    <details class="rounded-xl border bg-card" @toggle="onLogToggle">
-      <summary class="flex cursor-pointer items-center gap-2 px-4 py-3 text-sm font-medium">
+    <details class="group rounded-xl border bg-card" @toggle="onLogToggle">
+      <summary class="flex cursor-pointer list-none items-center gap-2 px-4 py-3 text-sm font-medium [&::-webkit-details-marker]:hidden">
+        <ChevronRight class="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" />
         {{ settings.t("doctor.log.title") }}
-        <span v-if="daemonLog" class="font-normal truncate font-mono text-[10px] text-muted-foreground">{{ daemonLog.path }}</span>
       </summary>
       <div class="space-y-2 px-4 pb-4">
-        <Button
-          size="sm"
-          variant="ghost"
-          class="h-7 px-2 text-xs"
-          :disabled="logLoading"
-          @click="void loadDaemonLog()"
-        >
-          <RefreshCw class="size-3.5" :class="logLoading && 'animate-spin'" />
-          {{ settings.t("instance.logs.refresh") }}
-        </Button>
+        <div class="flex items-center gap-1.5">
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            class="size-7"
+            :aria-label="settings.t('instance.logs.refresh')"
+            :disabled="logLoading"
+            @click="void loadDaemonLog()"
+          >
+            <RefreshCw class="size-3.5" :class="logLoading && 'animate-spin'" />
+          </Button>
+          <Button
+            v-if="daemonLog?.lines.length"
+            size="icon-sm"
+            variant="ghost"
+            class="size-7"
+            :aria-label="settings.t('common.copy')"
+            :title="settings.t('common.copy')"
+            @click="void copyLog()"
+          >
+            <Copy class="size-3.5" />
+          </Button>
+          <span v-if="daemonLog" class="ml-auto truncate font-mono text-[10px] text-muted-foreground">{{ daemonLog.path }}</span>
+        </div>
         <p v-if="logError" class="text-sm text-destructive">{{ logError }}</p>
+        <p v-else-if="!daemonLog && logLoading" class="text-sm text-muted-foreground">
+          {{ settings.t("common.loading") }}
+        </p>
         <pre
           v-else-if="daemonLog"
           ref="logBox"

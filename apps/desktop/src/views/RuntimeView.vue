@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
-import { AlertTriangle, Boxes, Download, Loader2, PackagePlus, RefreshCw, Trash2, X } from "@lucide/vue";
+import { AlertTriangle, Boxes, Download, Languages, Loader2, PackagePlus, RefreshCw, Trash2, X } from "@lucide/vue";
 import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import ErrorBanner from "@/components/ErrorBanner.vue";
 import StateCard from "@/components/StateCard.vue";
@@ -162,6 +162,31 @@ async function downloadTranslator(name: string): Promise<void> {
   }
 }
 
+const pendingTranslatorRemove = ref<TranslatorInfo | null>(null);
+const translatorRemoveBusy = ref<string | null>(null);
+
+async function removeTranslator(): Promise<void> {
+  const translator = pendingTranslatorRemove.value;
+  pendingTranslatorRemove.value = null;
+  if (!translator || translatorRemoveBusy.value) return;
+  translatorRemoveBusy.value = translator.name;
+  try {
+    await rpc("cache.clean", { kind: "translator", id: translator.name, all: true });
+    toasts.push(settings.t("runtime.translators.removed", { name: translator.name }));
+    await loadTranslators();
+  } catch (reason) {
+    toasts.push(errorText(reason));
+  } finally {
+    translatorRemoveBusy.value = null;
+  }
+}
+
+const translatorRemoveBody = computed(() => {
+  const translator = pendingTranslatorRemove.value;
+  if (!translator?.instances.length) return settings.t("runtime.translators.removeBody");
+  return settings.t("runtime.translators.removeBodyUsed", { names: translator.instances.join(", ") });
+});
+
 const refreshing = computed(() => host.loading || catalogLoading.value || translatorsLoading.value);
 
 async function refreshAll(): Promise<void> {
@@ -218,6 +243,8 @@ function familyLabel(family: string): string {
       return settings.t("runtime.family.stock");
     case "nvidia":
       return settings.t("runtime.family.nvidia");
+    case "mesa":
+      return settings.t("runtime.family.mesa");
     default:
       return family;
   }
@@ -245,7 +272,7 @@ onMounted(() => {
 
     <ErrorBanner v-if="host.errors.runtime" :message="host.errors.runtime" />
 
-    <div v-if="host.loading && !host.runtimes.length" class="grid gap-3 sm:grid-cols-2">
+    <div v-if="host.loading && !host.runtimes.length" class="grid gap-3 md:grid-cols-2">
       <Skeleton v-for="index in 4" :key="index" class="h-40 rounded-xl" />
     </div>
 
@@ -256,8 +283,13 @@ onMounted(() => {
     />
 
     <section v-for="[family, runtimes] in groups" :key="family" class="space-y-3">
-      <h2 class="text-sm font-medium text-muted-foreground">{{ familyLabel(family) }}</h2>
-      <div class="grid gap-3 sm:grid-cols-2">
+      <h2 class="flex items-center gap-2 pt-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+        <Boxes class="size-3.5" />
+        {{ familyLabel(family) }}
+        <span class="h-px flex-1 bg-border" aria-hidden="true" />
+        <span class="normal-case tracking-normal tabular-nums">{{ runtimes.length }}</span>
+      </h2>
+      <div class="grid gap-3 md:grid-cols-2">
         <Card v-for="runtime in runtimes" :key="runtime.id" size="sm">
           <CardHeader>
             <CardTitle class="flex flex-wrap items-center gap-2 font-mono text-sm">
@@ -307,13 +339,16 @@ onMounted(() => {
               </Button>
             </CardAction>
           </CardHeader>
-          <CardContent class="space-y-2 text-sm">
+          <CardContent class="flex flex-1 flex-col gap-2 text-sm">
             <p class="text-muted-foreground">
               {{ settings.t("runtime.meta", { version: runtime.waydroid_version, features: Object.keys(runtime.features).length }) }}
+              <span v-if="runtime.size"> · {{ formatBytes(runtime.size) }}</span>
             </p>
-            <p class="text-xs text-muted-foreground">{{ runtime.wdn ?? settings.t("common.none") }}</p>
-            <div class="flex flex-wrap gap-1">
+            <p v-if="runtime.wdn" class="text-xs text-muted-foreground">waydroid-nvidia {{ runtime.wdn }}</p>
+            <div class="flex flex-wrap items-center gap-1">
+              <span class="mr-1 text-xs text-muted-foreground">{{ settings.t("runtime.modes") }}</span>
               <Badge v-for="mode in runtime.modes" :key="mode" variant="outline">{{ mode }}</Badge>
+              <span v-if="!runtime.modes.length" class="text-xs text-muted-foreground">{{ settings.t("common.none") }}</span>
             </div>
             <p v-if="runtime.instances" class="text-xs text-muted-foreground">
               {{ settings.t("runtime.instances", { n: runtime.instances }) }}
@@ -322,38 +357,46 @@ onMounted(() => {
               <AlertTriangle class="mt-0.5 size-3 shrink-0" />
               {{ runtime.broken }}
             </p>
-            <Button
-              v-if="runtime.cached && !runtime.installed && !runtime.broken"
-              size="sm"
-              variant="outline"
-              class="w-full"
-              :disabled="installBusy !== null"
-              @click="void install('runtime.install', runtime.id)"
+            <div
+              v-if="(runtime.cached && !runtime.installed && !runtime.broken) || (runtime.installed && !runtime.default)"
+              class="mt-auto space-y-2 pt-1"
             >
-              <Loader2 v-if="installBusy === runtime.id" class="animate-spin" />
-              <PackagePlus v-else />
-              {{ settings.t("runtime.install") }}
-            </Button>
-            <Button
-              v-if="runtime.installed && !runtime.default"
-              size="sm"
-              class="w-full"
-              :disabled="busyRuntime !== null"
-              @click="makeDefault(runtime.id)"
-            >
-              <Loader2 v-if="busyRuntime === runtime.id" class="animate-spin" />
-              {{ settings.t("runtime.makeDefault") }}
-            </Button>
+              <Button
+                v-if="runtime.cached && !runtime.installed && !runtime.broken"
+                size="sm"
+                variant="outline"
+                class="w-full"
+                :disabled="installBusy !== null"
+                @click="void install('runtime.install', runtime.id)"
+              >
+                <Loader2 v-if="installBusy === runtime.id" class="animate-spin" />
+                <PackagePlus v-else />
+                {{ settings.t("runtime.install") }}
+              </Button>
+              <Button
+                v-if="runtime.installed && !runtime.default"
+                size="sm"
+                class="w-full"
+                :disabled="busyRuntime !== null"
+                @click="makeDefault(runtime.id)"
+              >
+                <Loader2 v-if="busyRuntime === runtime.id" class="animate-spin" />
+                {{ settings.t("runtime.makeDefault") }}
+              </Button>
+            </div>
           </CardContent>
         </Card>
       </div>
     </section>
 
     <section class="space-y-3">
-      <h2 class="text-sm font-medium text-muted-foreground">
+      <h2 class="flex items-center gap-2 pt-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+        <Download class="size-3.5" />
         {{ settings.t("runtime.catalog.title") }}
-        <span v-if="catalogSource" class="font-normal">· {{ catalogSource }}</span>
+        <span class="h-px flex-1 bg-border" aria-hidden="true" />
+        <span v-if="catalog" class="normal-case tracking-normal tabular-nums">{{ downloadable.length }}</span>
       </h2>
+      <p v-if="catalogSource" class="truncate font-mono text-xs text-muted-foreground">{{ catalogSource }}</p>
       <div v-if="catalogLoading && !catalog" class="space-y-1.5">
         <Skeleton v-for="index in 3" :key="index" class="h-14 rounded-xl" />
       </div>
@@ -373,7 +416,10 @@ onMounted(() => {
           class="flex items-center gap-3 rounded-xl border bg-card px-4 py-2.5"
         >
           <div class="min-w-0 flex-1">
-            <p class="truncate font-mono text-sm">{{ entry.id }}</p>
+            <p class="flex flex-wrap items-center gap-2 font-mono text-sm">
+              <span class="truncate">{{ entry.id }}</span>
+              <Badge variant="outline">{{ familyLabel(entry.family) }}</Badge>
+            </p>
             <p class="text-xs text-muted-foreground">
               {{ settings.t("runtime.meta", { version: entry.waydroid_version, features: Object.keys(entry.features).length }) }}
               · {{ formatBytes(entry.size) }}
@@ -397,10 +443,16 @@ onMounted(() => {
     </section>
 
     <section class="space-y-3">
-      <h2 class="text-sm font-medium text-muted-foreground">
+      <h2 class="flex items-center gap-2 pt-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+        <Languages class="size-3.5" />
         {{ settings.t("runtime.translators.title") }}
-        <span v-if="translators" class="font-normal">· {{ settings.t("runtime.translators.autoLabel") }}: {{ translators.auto }} — {{ translators.auto_reason }}</span>
+        <span class="h-px flex-1 bg-border" aria-hidden="true" />
+        <span v-if="translators" class="normal-case tracking-normal tabular-nums">{{ translators.translators.length }}</span>
       </h2>
+      <p v-if="translators" class="text-xs text-muted-foreground">
+        {{ settings.t("runtime.translators.autoLabel") }} <span class="font-mono text-foreground">{{ translators.auto }}</span>
+        <span v-if="translators.auto_reason"> — {{ translators.auto_reason }}</span>
+      </p>
       <div v-if="translatorsLoading && !translators" class="space-y-1.5">
         <Skeleton v-for="index in 2" :key="index" class="h-14 rounded-xl" />
       </div>
@@ -427,6 +479,18 @@ onMounted(() => {
             </p>
           </div>
           <Badge v-if="translator.cached" variant="secondary">{{ settings.t("runtime.translators.cached") }}</Badge>
+          <Button
+            v-if="translator.cached"
+            size="sm"
+            variant="ghost"
+            class="text-muted-foreground hover:text-destructive"
+            :disabled="translatorRemoveBusy !== null"
+            @click="pendingTranslatorRemove = translator"
+          >
+            <Loader2 v-if="translatorRemoveBusy === translator.name" class="animate-spin" />
+            <Trash2 v-else />
+            {{ settings.t("runtime.remove") }}
+          </Button>
           <Button
             v-else
             size="sm"
@@ -461,6 +525,16 @@ onMounted(() => {
       destructive
       @update:open="pendingCacheRemove = null"
       @confirm="removeCachedRuntime"
+    />
+
+    <ConfirmDialog
+      :open="!!pendingTranslatorRemove"
+      :title="settings.t('runtime.translators.removeTitle', { name: pendingTranslatorRemove?.name ?? '' })"
+      :description="translatorRemoveBody"
+      :confirm-label="settings.t('runtime.remove')"
+      destructive
+      @update:open="pendingTranslatorRemove = null"
+      @confirm="removeTranslator"
     />
   </section>
 </template>

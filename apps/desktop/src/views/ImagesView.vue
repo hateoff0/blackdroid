@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
-import { AlertTriangle, Download, Globe, Images, Loader2, PackagePlus, RefreshCw, Trash2, X } from "@lucide/vue";
+import { AlertTriangle, Download, Globe, Images, Layers, Loader2, PackagePlus, RefreshCw, Trash2, X } from "@lucide/vue";
 import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import ErrorBanner from "@/components/ErrorBanner.vue";
 import StateCard from "@/components/StateCard.vue";
@@ -184,11 +184,18 @@ onMounted(() => host.load());
     <ErrorBanner v-if="host.errors.image" :message="host.errors.image" />
 
     <Alert v-if="host.images?.catalog_error">
-      <AlertTitle>{{ settings.t("images.catalog.error") }}</AlertTitle>
-      <AlertDescription>{{ host.images.catalog_error }}</AlertDescription>
+      <AlertTriangle class="mt-0.5 size-4 text-amber-600 dark:text-amber-400" />
+      <AlertTitle>{{ settings.t("images.catalog.offline") }}</AlertTitle>
+      <AlertDescription>
+        <p>{{ settings.t("images.catalog.cached", { error: host.images.catalog_error }) }}</p>
+        <Button size="sm" variant="outline" class="mt-2" :disabled="host.loading" @click="host.load(true)">
+          <RefreshCw :class="{ 'animate-spin': host.loading }" />
+          {{ settings.t("common.retry") }}
+        </Button>
+      </AlertDescription>
     </Alert>
 
-    <div v-if="host.loading && !images.length" class="grid gap-3 sm:grid-cols-2">
+    <div v-if="host.loading && !images.length" class="grid gap-3 md:grid-cols-2">
       <Skeleton v-for="index in 4" :key="index" class="h-36 rounded-xl" />
     </div>
 
@@ -206,10 +213,13 @@ onMounted(() => host.load());
     </StateCard>
 
     <section v-for="[channel, entries] in channels" :key="channel" class="space-y-3">
-      <h2 class="text-sm font-medium text-muted-foreground">
+      <h2 class="flex items-center gap-2 pt-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+        <Layers class="size-3.5" />
         {{ settings.t("images.channel", { channel }) }}
+        <span class="h-px flex-1 bg-border" aria-hidden="true" />
+        <span class="normal-case tracking-normal tabular-nums">{{ entries.length }}</span>
       </h2>
-      <div class="grid gap-3 sm:grid-cols-2">
+      <div class="grid gap-3 md:grid-cols-2">
         <Card v-for="image in entries" :key="image.id" size="sm">
           <CardHeader>
             <CardTitle class="flex flex-wrap items-center gap-2 font-mono text-sm">
@@ -229,21 +239,21 @@ onMounted(() => host.load());
             </CardTitle>
             <CardAction>
               <Button
-                v-if="image.installed && !image.used_by.length"
+                v-if="image.cached || (image.installed && !image.used_by.length)"
                 size="icon-sm"
                 variant="ghost"
                 class="text-muted-foreground hover:text-destructive"
-                :disabled="removeBusy !== null"
+                :disabled="removeBusy !== null || cacheBusy !== null"
                 :aria-label="settings.t('images.remove')"
                 :title="settings.t('images.remove')"
-                @click="pendingRemove = image"
+                @click="image.installed ? pendingRemove = image : pendingCacheRemove = image"
               >
-                <Loader2 v-if="removeBusy === image.id" class="animate-spin" />
+                <Loader2 v-if="removeBusy === image.id || cacheBusy === image.id" class="animate-spin" />
                 <Trash2 v-else />
               </Button>
             </CardAction>
           </CardHeader>
-          <CardContent class="space-y-2 text-sm">
+          <CardContent class="flex flex-1 flex-col gap-2 text-sm">
             <p>
               {{ settings.t("images.android", { version: image.android }) }}
               <span class="text-muted-foreground"> · {{ image.variant }}</span>
@@ -262,7 +272,7 @@ onMounted(() => host.load());
               v-if="image.cached && !image.installed && !image.broken"
               size="sm"
               variant="outline"
-              class="w-full"
+              class="mt-auto w-full"
               :disabled="installBusy !== null"
               @click="void install(image.id)"
             >
@@ -271,22 +281,10 @@ onMounted(() => host.load());
               {{ settings.t("images.install") }}
             </Button>
             <Button
-              v-if="image.cached && !image.installed"
-              size="sm"
-              variant="outline"
-              class="w-full text-destructive hover:text-destructive"
-              :disabled="cacheBusy !== null"
-              @click="pendingCacheRemove = image"
-            >
-              <Loader2 v-if="cacheBusy === image.id" class="animate-spin" />
-              <Trash2 v-else />
-              {{ settings.t("images.remove") }}
-            </Button>
-            <Button
               v-if="image.available && !image.cached && !image.installed && !image.broken"
               size="sm"
               :variant="downloadId === image.id ? 'secondary' : 'outline'"
-              class="w-full"
+              class="mt-auto w-full"
               :disabled="downloadOp !== null && downloadId !== image.id"
               @click="downloadId === image.id && downloadOp ? daemon.cancelOp(downloadOp) : void download(image.id)"
             >
